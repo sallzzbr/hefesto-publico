@@ -9,7 +9,7 @@ Diagnóstico local de ambientes de IA, caches e simuladores. Node.js 22+; a revi
 | `auditar-ambiente-ia` | Mostra a origem de skills, instalações e versões em cache e compara arquivos homônimos. |
 | `revisar-residuos-ia` | Revisa resíduos de IA e arquiva worktrees inativas com prova de merge ou de cópia remota. |
 | `limpar-computador` | Mede o espaço no Mac e limpa caches de Chrome, Claude e Slack com prévia e medição após reabertura. |
-| `limpar-desenvolvimento` | Mede caches e simuladores no macOS e limpa módulos recompiláveis do Clang com verificação do ganho real. |
+| `limpar-desenvolvimento` | Mede caches e simuladores no macOS, limpa módulos recompiláveis do Clang e retira simuladores iOS selecionados com verificação do espaço livre. |
 
 Peça “audite as skills deste projeto” ou “revise as worktrees antigas desta pasta”. Informe o diretório para ampliar a análise. A saída vai para a conversa.
 
@@ -53,7 +53,7 @@ Peça “mostre a prévia do cache recriável do Xcode, limpe e confira quanto v
 
 Use `node scripts/diagnostico.mjs uv --executavel "<nome>" --root "<projeto>"`. As raízes repetíveis indicam quais ambientes de projeto conferir. Sem filtro, o coletor investiga todos os ambientes Python sob `archive-v0`. Ele cruza os links dos índices do uv, as instalações da ferramenta, executáveis do usuário, as pastas `.venv` indicadas, o ambiente ativo e uma amostra dos arquivos abertos visíveis ao usuário no macOS. Mostra composição, referências, motivos e GB por classe. A análise mantém fontes diretas e itens adicionais na raiz para revisão individual. A medição expressa uma hipótese de recriação, sujeita à disponibilidade das dependências e à preservação do estado do consumidor. O coletor só lê arquivos e metadados.
 
-Para executar as provas de Claude-Mem, rode `python3 -B scripts/verificar-claude-mem.py` e forneça o JSON do modo uv a `python3 -B scripts/provar-ambientes-uv.py` pela entrada padrão. Para preparar uma lista exata de aparelhos e imagens, rode `node scripts/plano-ios.mjs "<modelo a manter>" "<versão do iOS>"`. Os três comandos produzem evidência em leitura. A skill descreve como verificar o consumidor e medir o ganho após uma retirada autorizada.
+Para executar as provas de Claude-Mem, rode `python3 -B scripts/verificar-claude-mem.py` e forneça o JSON do modo uv a `python3 -B scripts/provar-ambientes-uv.py` pela entrada padrão. Para preparar uma lista exata de aparelhos e imagens, rode `node scripts/plano-ios.mjs "<modelo a manter>" "<versão do iOS>"`. Os três comandos produzem evidência em leitura. Para retirar dispositivos ou imagens de forma seletiva, gere o JSON com `scripts/plano-ios.mjs prever`, passando `--manter`, `--dispositivo` e `--imagem` conforme os IDs selecionados. Com a seleção autorizada, entregue aquele JSON ao modo `aplicar` pela entrada padrão. A skill detalha como conferir dependências, o estado dos simuladores preservados e a variação de espaço.
 
 ## Rascunhos por sessão
 

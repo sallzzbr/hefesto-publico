@@ -46,6 +46,28 @@ Agrupe por ferramenta em cada volume. Mostre `potencialGB` e `percentualDaCapaci
 - Quando o pedido for reduzir a quantidade de simuladores, consulte o comando de teste do projeto. Identifique se cria um aparelho, abre um existente ou exige um já ligado, e se uma tarefa especializada exige um modelo ou versão. Proponha o conjunto mínimo para o trabalho habitual e os modelos a recriar sob demanda. Para um cenário de retirada, some os aparelhos dispensáveis. Inclua a imagem e o cache associado apenas se toda a versão puder sair. Apresente esse cenário à parte da estimativa padrão até o dono dispensar o estado local.
 - Indique as lacunas da leitura. Blocos compartilhados pelo APFS podem reduzir o ganho real.
 
+## Retirar dispositivos e imagens iOS por ID
+
+O diagnóstico e o plano por modelo ajudam a escolher. Para a retirada, monte uma prévia com os UUIDs do dispositivo a preservar, dos dispositivos a excluir e das imagens a retirar. Repita cada opção conforme a seleção e omita as categorias sem alvos. Use os UUIDs de imagem do registro que o Xcode mostra em `xcrun simctl runtime list -j`.
+
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/scripts/plano-ios.mjs" prever --manter "<UDID>" --dispositivo "<UDID>" --imagem "<UUID>" > "<plano.json>"
+```
+
+Mostre o modelo, a versão, o ID e o tamanho informado pelo Xcode para os dados, os logs e a imagem. Um campo nulo indica tamanho indisponível. Excluir um aparelho apaga os dados locais dele, inclusive apps, mídia e configurações. Recriar o modelo gera um aparelho novo. Para repor uma imagem, procure a versão em Xcode > Settings > Components. [Componentes do Xcode](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components)
+
+Para cada imagem, indique os aparelhos dependentes que precisariam sair e confira os testes dos projetos que precisam daquela versão. Mostre o campo `coberturaDependencias` da prévia. Ele identifica o conjunto padrão, o Previews e o XCTestDevices da conta atual quando encontrado. Um dependente em Previews ou XCTestDevices bloqueia a retirada da imagem. A seleção de aparelhos para exclusão cobre o conjunto padrão.
+
+A imagem é compartilhada no Mac. Em cada outra conta que usa o Simulator, peça que sejam conferidos o conjunto padrão com `xcrun simctl list -j devices`, o Previews com `xcrun simctl --set previews list -j devices` e, se existir, o XCTestDevices com `xcrun simctl --set "$HOME/Library/Developer/XCTestDevices" list -j devices`. Para cada conjunto personalizado conhecido, rode `xcrun simctl --set "<diretório>" list -j devices` na conta que o usa. Busque pela chave do runtime no campo `devices` e preserve a imagem se houver dependentes ou se algum desses conjuntos ficar sem confirmação. A prévia também recusa aparelho ativo ou pareado, alvo ambíguo e imagem com algum dispositivo dependente do conjunto padrão fora da seleção.
+
+Com autorização explícita para os IDs da prévia, aplique aquele JSON. Aguarde os testes e outras operações de simulador terminarem antes de iniciar. O executor relê o inventário imediatamente antes de cada exclusão, usa apenas o `simctl` do Xcode e retira os aparelhos dependentes antes da imagem.
+
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/scripts/plano-ios.mjs" aplicar < "<plano.json>"
+```
+
+Relate os IDs cuja ausência foi confirmada, os dispositivos preservados e a variação líquida em GB e percentual por volume. A conferência inclui a lista de apps dos aparelhos preservados que já estavam ligados. Nos desligados, confere o registro do aparelho e do runtime. O espaço é uma medição do volume, sujeita à atividade concorrente e a liberações posteriores do APFS. Em falha parcial, a tentativa incerta exige inspeção do inventário. Gere outra prévia para os alvos restantes. Se uma interrupção deixar a pasta `.higeia-remocao-ios` no diretório CoreSimulator do usuário, confira se o executor e o simctl terminaram antes de remover a trava vazia.
+
 ## Verificações executáveis no macOS
 
 Para o Claude-Mem local com Chroma, use Python 3 e o Node do diagnóstico. Com a saída do inventário uv já obtida no workspace do diagnóstico, rode:
@@ -62,7 +84,7 @@ A segunda prova isola a inicialização de cada chroma-mcp com o sandbox do macO
 
 Para essa falha específica no Claude-Mem 13.6.0, ensaie a receita do consumidor acrescentando `--with pydantic==2.13.5` ao uvx que inicia `chroma-mcp==0.2.6`. Com o ensaio aprovado, use a opção de processo `CLAUDE_MEM_CHROMA_UVX_PATH` apontando para um lançador privado chamado `uvx`: ele delega ao executável real do uv com `tool run`, acrescentando a restrição somente para esse pacote e versão. Configure a variável no ambiente do host que inicia o worker. Espere uma fila vazia, pare e inicie o worker com esse ambiente, confira o novo processo e rode a prova de consulta. Para outra versão, investigue a receita atual. Preserve a configuração do uv dos demais consumidores.
 
-O plano de iOS exige um aparelho disponível e identificável pelo modelo e versão. A saída traz seu UDID, os demais aparelhos iOS desligados e as imagens de iOS fora da versão pedida. Um estado ativo ou uma identidade ambígua suspende o plano. Com autorização explícita para executar, releia o plano e compare os IDs. Use o simctl do Xcode para remover somente os IDs aprovados. Confira de novo o aparelho, os apps e o registro de imagens quando a remoção terminar.
+O plano por modelo e versão é uma consulta em leitura. Use apenas os IDs selecionados pelo usuário na prévia de retirada.
 
 Em uma limpeza de ambientes já autorizada, teste o consumidor corrigido com o acervo real, obtenha a trava exclusiva do uv e confira novamente identidades, índices, referências e arquivos em uso. Isole os candidatos e seus links em um cache temporário no mesmo volume. Teste a consulta com os ambientes isolados antes de expurgar esse cache com o uv. Conserve o mapa de origem e destino para reverter a etapa caso o teste falhe. Meça o espaço disponível no mesmo volume antes e depois de cada categoria, aguardando a remoção assíncrona. Informe o ganho líquido, seu percentual da capacidade e as exceções que precisam de decisão.
 

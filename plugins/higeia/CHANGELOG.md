@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0 — 2026-11-26
+
+- Prepara a retirada seletiva de dispositivos e imagens iOS por UUID. Revalida os alvos e dependências antes de cada exclusão pelo Xcode, confere os aparelhos preservados e mede GB e percentual do espaço livre. A prévia de imagens indica a cobertura do inventário da conta e bloqueia dependentes em Previews e XCTestDevices.
+
 ## 0.13.0 — 2026-11-26
 
 - Mostra tamanho ocupado e ação por item na revisão das categorias pessoais do macOS. Preserva arquivos parciais ou de controle conhecidos e os nomes finais associados em Downloads.
