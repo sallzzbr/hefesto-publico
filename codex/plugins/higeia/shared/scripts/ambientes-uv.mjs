@@ -13,7 +13,40 @@ function arquivosAbertos() {
   return r.stdout.split('\0').filter(f => f.startsWith('n/')).map(f => f.slice(1));
 }
 
-export function investigarUv({ raizes, executavel, home = homedir(), env = process.env, abertos = arquivosAbertos }) {
+function processosDoUsuario() {
+  const uid = String(process.getuid());
+  function consultar(opcoes) {
+    const r = spawnSync('/bin/ps', [...opcoes, '-o', 'uid=', '-o', 'pid=', '-o', 'args='], {
+      encoding: 'utf8', timeout: 20000, maxBuffer: 32 * 1024 * 1024,
+    });
+    if (r.status !== 0 || r.stderr?.trim()) throw Error('ps indisponível ou parcial');
+    // O seletor do ps do macOS pode incluir outros usuários com -x. Filtre o UID de cada linha.
+    return r.stdout.split('\n').flatMap(linha => {
+      const campos = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(linha);
+      return campos?.[1] === uid ? [{ pid: campos[2], args: campos[3] }] : [];
+    });
+  }
+  const lista = consultar(['-xww', '-U', uid]);
+  const comandos = lista.map(p => p.args);
+  // O Python framework pode substituir argv[0] pelo binário base. O launcher original
+  // continua visível no ambiente inicial desses PIDs. Descarte os outros valores.
+  const python = lista.filter(p => /(?:^|\/)Python\.app\/Contents\/MacOS\/Python(?:\s|$)/.test(p.args));
+  if (python.length) {
+    const pids = new Set(python.map(p => p.pid));
+    // Inclua este processo para que PIDs encerrados entre as duas consultas não causem erro.
+    for (const p of consultar(['-Eww', '-p', [...pids, process.pid].join(',')])) {
+      if (!pids.has(p.pid)) continue;
+      const launcher = /(?:^|\s)__PYVENV_LAUNCHER__=(.+?)(?=\s[A-Za-z_][\w]*=|$)/.exec(p.args)?.[1];
+      if (launcher) comandos.push(launcher);
+    }
+  }
+  return comandos;
+}
+
+export function investigarUv({
+  raizes, executavel, home = homedir(), env = process.env,
+  abertos = arquivosAbertos, processos = processosDoUsuario,
+}) {
   if (executavel && !/^[\w][\w.+-]*$/.test(executavel)) throw Error('Informe somente o nome do executável em bin.');
   const cache = env.UV_CACHE_DIR || join(env.XDG_CACHE_HOME || join(home, '.cache'), 'uv');
   const ferramentas = env.UV_TOOL_DIR || join(env.XDG_DATA_HOME || join(home, '.local/share'), 'uv/tools');
@@ -62,7 +95,7 @@ export function investigarUv({ raizes, executavel, home = homedir(), env = proce
         }
         const composicao = python && dist.length ? createHash('sha256').update(JSON.stringify([python, dist.sort()])).digest('hex') : null;
         ambientes.set(arq.name, { caminho, python, composicao, pacotes: dist.length, itensExtrasNaRaiz: locais, fontesDiretas,
-          indices: [], dependentes: [], arquivoAberto: false });
+          indices: [], dependentes: [], arquivoAberto: false, citadoEmProcesso: false });
       } catch (e) { erro(caminho, e); }
     }
   } else if (info(arquivos)) limites.push({ caminho: arquivos, erro: 'arquivo de pacotes redirecionado' });
@@ -127,11 +160,27 @@ export function investigarUv({ raizes, executavel, home = homedir(), env = proce
         }
       }
     } catch (e) { erro('arquivos abertos do usuário', e); }
+    try {
+      const comandos = processos();
+      for (const ambiente of ambientes.values()) {
+        // O ps devolve texto, inclusive caminhos com espaços. Somente o indicador sai no inventário.
+        ambiente.citadoEmProcesso = [ambiente.caminho, ...ambiente.indices].some(path => {
+          return comandos.some(comando => {
+            const partes = comando.split(path);
+            return partes.slice(1).some((depois, i) =>
+              /(?:^|[\s"'=])$/.test(partes[i]) && (depois.startsWith(sep) || /^(?:[\s"']|$)/.test(depois)));
+          });
+        });
+      }
+    } catch {
+      limites.push({ caminho: 'processos do usuário', erro: 'consulta de processos indisponível ou parcial' });
+    }
   }
 
   const candidatos = [...ambientes.values()].map(a => {
-    const revisar = !limites.length && !a.arquivoAberto && !a.dependentes.length && !a.itensExtrasNaRaiz && !a.fontesDiretas && a.indices.length && a.composicao;
-    const motivo = a.arquivoAberto ? 'arquivo aberto na amostra' : a.dependentes.length ? 'vínculo fora do índice de ambientes'
+    const revisar = !limites.length && !a.arquivoAberto && !a.citadoEmProcesso && !a.dependentes.length && !a.itensExtrasNaRaiz && !a.fontesDiretas && a.indices.length && a.composicao;
+    const motivo = a.arquivoAberto ? 'arquivo aberto na amostra'
+      : a.citadoEmProcesso ? 'caminho citado em processo ativo' : a.dependentes.length ? 'vínculo fora do índice de ambientes'
       : a.itensExtrasNaRaiz || a.fontesDiretas ? 'itens adicionais ou pacotes de fonte direta exigem verificação'
       : limites.length ? 'investigação incompleta' : !a.indices.length ? 'sem vínculo reconhecido de ambiente recriável'
       : !a.composicao ? 'composição desconhecida' : 'apenas referências de cache nas fontes examinadas; confirmar recriação e estado local';

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0 — 2026-11-28
+
+- Prepara e aplica a retirada individual de um ambiente recriável do cache uv no macOS. Confere os arquivos contra uma reconstrução, testa o ambiente original antes da retirada e a cópia reconstruída após o isolamento. Mede a variação do espaço livre.
+
 ## 0.14.0 — 2026-11-26
 
 - Prepara a retirada seletiva de dispositivos e imagens iOS por UUID. Revalida os alvos e dependências antes de cada exclusão pelo Xcode, confere os aparelhos preservados e mede GB e percentual do espaço livre. A prévia de imagens indica a cobertura do inventário da conta e bloqueia dependentes em Previews e XCTestDevices.

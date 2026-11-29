@@ -1,6 +1,6 @@
 ---
 name: limpar-desenvolvimento
-description: "Measure and clean development caches and older simulator runtimes on macOS. Use when o usuário pedir para limpar o cache de módulos do Xcode, medir caches de desenvolvimento, simuladores antigos, espaço liberável em GB ou percentual do disco por categoria."
+description: "Measure and clean development caches and older simulator runtimes on macOS. Use when o usuário pedir para limpar o cache de módulos do Xcode, medir caches de desenvolvimento, simuladores antigos, ambientes recriáveis do cache uv, espaço liberável em GB ou percentual do disco por categoria."
 ---
 
 # Diagnosticar caches de desenvolvimento e simuladores
@@ -67,6 +67,21 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/plano-ios.mjs" aplicar < "<plano.json>"
 ```
 
 Relate os IDs cuja ausência foi confirmada, os dispositivos preservados e a variação líquida em GB e percentual por volume. A conferência inclui a lista de apps dos aparelhos preservados que já estavam ligados. Nos desligados, confere o registro do aparelho e do runtime. O espaço é uma medição do volume, sujeita à atividade concorrente e a liberações posteriores do APFS. Em falha parcial, a tentativa incerta exige inspeção do inventário. Gere outra prévia para os alvos restantes. Se uma interrupção deixar a pasta `.higeia-remocao-ios` no diretório CoreSimulator do usuário, confira se o executor e o simctl terminaram antes de remover a trava vazia.
+
+## Retirar um ambiente de ferramenta do cache uv
+
+Use o diagnóstico `uv --executavel NOME --root PROJETO` para encontrar os caminhos elegíveis. Informe todas as raízes dos consumidores conhecidos. Confirme como a ferramenta é chamada e escolha uma operação funcional com dados descartáveis. Se o ambiente for chamado diretamente por outros consumidores, ou se houver estado de uso incerto, preserve-o. A ação cobre o layout conferido no macOS com uv 0.12.0, Node.js 22+ e Python 3.11+.
+
+Selecione um único caminho em `archive-v0`. No JSON de entrada, informe `alvo` (caminho absoluto canônico do inventário), `comando` (nome do executável), `pacote` (`nome==versão`), `argumentos` (lista de argumentos do teste), `esperado` (trecho esperado de stdout), `raizes` (lista dos projetos consumidores) e `wheels` (`null` para PyPI ou a pasta de wheels fora do cache para uma prova offline). Use um teste sem rede, com estado em caminhos relativos ao diretório de trabalho. A reconstrução usa cache vazio, o mesmo Python base e apenas wheels. A comparação inclui todos os arquivos, inclusive arquivos gerados. Diferenças de dependência, bytecode ou dados locais preservam o ambiente. Informe na prévia quando a comparação divergir, pois até bytecode gerado em uso normal pode impedir a retirada.
+
+```sh
+python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/limpar-ambiente-uv.py" prever < "<selecao.json>" > "<plano.json>"
+python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/limpar-ambiente-uv.py" aplicar < "<plano.json>"
+```
+
+Mostre o alvo, os consumidores examinados e o tamanho estimado da prévia. Aplique após autorização para esse alvo. A aplicação confirma novamente uso, índices, conteúdo e reconstrução sob a trava do uv. Isola o ambiente com seus índices, repete a prova na cópia reconstruída e só então expurga a seleção. A prova em cache descartável cobre a receita informada. A trava cobre operações do uv. A amostra consulta arquivos abertos, raízes conhecidas e menções ao caminho do ambiente ou dos índices nos comandos da conta atual e no caminho inicial de lançamento do Python framework. Um consumidor iniciado por outro caminho ou após a amostra pode passar despercebido. Aplique somente com o escopo conhecido e com os consumidores parados.
+
+Se o teste falhar ou o executor receber SIGINT, SIGTERM ou SIGHUP antes do expurgo, ele tenta devolver os originais. Se restar a pasta irmã `.higeia-ambiente-uv-<nome-do-cache>`, consulte `origens.json` com o uv parado. Confira cada par antes de qualquer restauração e preserve destinos que já existam. A presença do marcador `expurgando` indica que os arquivos restantes podem estar incompletos. Nesse caso, use a receita validada para reconstruir. Relate `variacaoLivreBytes`, `variacaoLivreGB` e `percentualLiberado` como medições do volume, sujeitas a atividade concorrente e a blocos compartilhados pelo APFS.
 
 ## Verificações executáveis no macOS
 

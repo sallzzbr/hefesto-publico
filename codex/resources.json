@@ -1021,6 +1021,10 @@
       "target": "plugins/higeia/shared/scripts/ambientes-uv.mjs"
     },
     {
+      "source": "plugins/higeia/scripts/limpar-ambiente-uv.py",
+      "target": "plugins/higeia/shared/scripts/limpar-ambiente-uv.py"
+    },
+    {
       "source": "plugins/higeia/scripts/plano-ios.mjs",
       "target": "plugins/higeia/shared/scripts/plano-ios.mjs"
     },

@@ -666,7 +666,7 @@ test('uv distingue índice recriável, projeto dependente, arquivo aberto e cont
   const home = temp(t), cache = join(home, '.cache/uv'), raiz = join(home, 'projeto');
   const arquivo = join(cache, 'archive-v0'), indice = join(cache, 'environments-v2', 'python');
   mkdirSync(indice, { recursive: true }); mkdirSync(raiz);
-  const nomes = ['livre', 'projeto', 'aberto', 'extra', 'origem', 'wheel', 'sem-indice'];
+  const nomes = ['livre', 'projeto', 'aberto', 'extra', 'origem', 'wheel', 'sem-indice', 'alias ativo', 'direto ativo'];
   const direto = join(cache, 'environments-v2', 'central'); put(join(direto, 'pyvenv.cfg'), 'centralizado');
   for (const nome of nomes) {
     const p = join(arquivo, nome);
@@ -679,12 +679,27 @@ test('uv distingue índice recriável, projeto dependente, arquivo aberto e cont
   put(join(arquivo, 'extra', 'banco.db'), 'estado local');
   put(join(arquivo, 'origem', 'lib/python3.12/site-packages/mod-1.0.dist-info/direct_url.json'), '{}');
   mkdirSync(join(cache, 'wheels-v6')); linkDir(join(arquivo, 'wheel'), join(cache, 'wheels-v6', 'mod'));
-  const consultar = (abertos, env = {}) => investigarUv({ home, env, raizes: [raiz], executavel: 'ferramenta', abertos });
-  const r = consultar(() => [join(indice, 'aberto', 'bin/ferramenta')]);
+  const consultar = (abertos, env = {}, processos = () => []) =>
+    investigarUv({ home, env, raizes: [raiz], executavel: 'ferramenta', abertos, processos });
+  const r = consultar(() => [join(indice, 'aberto', 'bin/ferramenta')], {}, () => [
+    join(indice, 'alias ativo', 'bin/python') + ' -c segredo-sintético',
+    '"' + join(arquivo, 'direto ativo', 'bin/python') + '" -m pacote',
+    join(arquivo, 'livre-vizinho', 'bin/python'),
+  ]);
   assert.deepEqual(r.ambientesDiretosNoIndice, [direto]);
   assert.deepEqual(r.limites, []);
   assert.deepEqual(r.candidatos.filter(c => c.classe === 'revisar').map(c => c.caminho), [join(arquivo, 'livre')]);
   assert.ok(r.candidatos.find(c => c.caminho.endsWith('aberto')).arquivoAberto);
+  for (const nome of ['alias ativo', 'direto ativo']) {
+    const ativo = r.candidatos.find(c => c.caminho.endsWith(nome));
+    assert.equal(ativo.motivo, 'caminho citado em processo ativo');
+    assert.equal(ativo.citadoEmProcesso, true);
+    assert.equal(ativo.arquivoAberto, false);
+  }
+  assert.doesNotMatch(JSON.stringify(r), /segredo-sintético/);
+  const parcial = consultar(() => [], {}, () => { throw Error('segredo-sintético'); });
+  assert.ok(parcial.candidatos.every(c => c.classe === 'preservar'));
+  assert.doesNotMatch(JSON.stringify(parcial), /segredo-sintético/);
   assert.equal(new Set(r.candidatos.map(c => c.composicao)).size, 1);
   assert.ok(consultar(() => { throw Error('indisponível'); }).candidatos.every(c => c.classe === 'preservar'));
   assert.ok(consultar(() => [], { VIRTUAL_ENV: join(arquivo, 'livre') }).candidatos.find(c => c.caminho.endsWith('livre')).dependentes.length);
