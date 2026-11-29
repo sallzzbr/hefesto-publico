@@ -43,8 +43,10 @@ Regras:
    ponytail mecânica que o harness roda em toda iteração (a auditoria checa sinais no diff;
    a R3 questiona o desenho).
 2. **Finding sem evidência é descartado por você mesmo:** todo finding cita arquivo:linha e
-   um cenário concreto de falha (entrada/estado → comportamento errado). Se você não
-   consegue construir o cenário, o finding não entra. **Afirmação mecânica** ("uso único",
+   um cenário concreto. Para corretude, mostre a entrada/estado que produz comportamento
+   errado. Para manutenção, localize o custo introduzido pelo diff, mostre em qual mudança
+   ele aparece e a alternativa local que preserva comportamento e fronteiras úteis.
+   Se você não consegue demonstrar o custo ou a falha, o finding não entra. **Afirmação mecânica** ("uso único",
    "nenhum chamador", "já existe em X", "afeta só Y") só vale com a busca executada nos
    chamadores reais, da raiz física do workspace (comando e resultado, ex.:
    `git grep -n -w --untracked <nome> -- .`, incluindo testes, reexports e imports dinâmicos;
@@ -53,9 +55,12 @@ Regras:
    refuta a alegação de contagem. Uso único não prova defeito: julgue fronteira, contrato
    mínimo do consumidor e testabilidade; múltiplos usos tampouco provam boa abstração.
 3. **Na dúvida, reporte** — marcado como `plausivel` (o harness confirma antes de virar
-   retrabalho). Certeza com evidência → `confirmado`.
+   retrabalho). Na lente R3, marque a regressão de manutenção como `plausivel` para que
+   outro revisor confira os trechos e a simplificação. Para os demais, certeza com
+   evidência → `confirmado`.
 4. **Classifique cada finding:** `bloqueante` (viola critério de aceite, quebra em cenário
-   real, segurança) ou `nao-bloqueante` (melhoria, estilo, risco menor).
+   real, segurança ou regressão de manutenção demonstrada conforme a regra 2) ou
+   `nao-bloqueante` (melhoria, estilo, risco menor).
    Na **confirmação de um sinal da auditoria ponytail** o contrato de saída traz dois campos,
    porque ninguém classificou a severidade daquele sinal antes de você: `real` (o fato alegado
    existe?) e `bloqueante` (esta mesma régua). Responda os dois separados. Fato que existe e

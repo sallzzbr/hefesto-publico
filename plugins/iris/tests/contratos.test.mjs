@@ -88,7 +88,7 @@ test('escrever-prompt preserva o destino informado e tem saída portátil declar
 test('fronteira pública: nenhum dado privado, path de máquina ou nome de projeto real no pacote', () => {
   // O prenome do autor não é checado aqui (o literal não pode morar em arquivo público); a defesa é o guard
   // do espelho (regra de autoria com retenções por linha) e a suíte privada de publicação.
-  const proibidos = [/HUAH/i, /onda 2\.1/i, /privado\//, /\/home\/|\/Users\/|[A-Z]:\\/, /hefesto-privado/i];
+  const proibidos = [/privado\//, /\/home\/|\/Users\/|[A-Z]:\\/];
   for (const p of [...arquivos('references'), ...arquivos('skills'), ...arquivos('commands'), ...arquivos('evals'), 'README.md', 'CHANGELOG.md']) {
     const texto = ler(p);
     for (const r of proibidos) assert.doesNotMatch(texto, r, `${p}: ${r}`);

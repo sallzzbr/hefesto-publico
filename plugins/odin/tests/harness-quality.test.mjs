@@ -101,6 +101,39 @@ test('A3 semantic quality issues use confirmation and confirmed defects cause re
     assert.equal(result.iteracoes, confirmed ? 2 : 1);
   }
 });
+test('A confirmed maintenance regression reaches the worker for local redesign even with green tests', async () => {
+  const table = responses();
+  const finding = {
+    summary: 'The preview and checkout paths each gained their own copy of the eligibility rule.',
+    scenario: 'Adding another eligible state requires two edits; both paths can call the existing decision function.',
+  };
+  for (const perfil of profiles) {
+    let audits = 0;
+    const { result, calls } = await runHarness({ options: { perfil }, overrides: {
+      'ponytail:': opts => {
+        const audit = table['ponytail:'](opts);
+        if (++audits === 1) Object.assign(audit.qualityReview.find(item => item.id === 'Q-COHESION'), { status: 'issue', finding });
+        return audit;
+      },
+      'confirmar:': () => ({ real: true, bloqueante: true, porque: 'Both call paths independently enumerate eligible states. They can delegate without changing their callers.' }),
+    } });
+    assertQualityReport(result, contract());
+    const authors = calls.filter(call => call.label.startsWith('impl:'));
+    assert.equal(authors.length, 2, perfil);
+    assert.ok(authors.every(call => call.prompt.includes('Você decide o desenho local')), perfil);
+    assert.ok(authors.every(call => /abra um caminho ativo.*implementação que toma a decisão/s.test(call.prompt)), perfil);
+    assert.ok(authors.every(call => /cite no resumo o chamador e a implementação examinados/.test(call.prompt)), perfil);
+    assert.ok(authors.every(call => call.prompt.includes('Após a última edição, rode os testes e checks aprovados')), perfil);
+    assert.ok(!authors[0].prompt.includes(finding.scenario));
+    assert.ok(authors[1].prompt.includes(finding.scenario), 'Correction must reach the author with its maintenance cost and local alternative');
+    const auditor = calls.find(call => call.label === 'ponytail:i1');
+    const confirmers = calls.filter(call => call.label.startsWith('confirmar:'));
+    assert.equal(confirmers.length, 1, perfil);
+    assert.match(auditor.prompt, /mudança concreta que ficou/);
+    assert.match(confirmers[0].prompt, /regressão de manutenção comprovada/);
+    assert.notEqual(authors[0].agentType, confirmers[0].agentType);
+  }
+});
 test('A3 legitimate single-consumer boundary is retained after architectural confirmation', async () => {
   const table = responses();
   const { result, calls } = await runHarness({ overrides: {

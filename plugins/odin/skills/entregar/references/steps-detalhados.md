@@ -96,7 +96,7 @@ diretórios, tipos especiais e pendência-link continuam recusados.
 ## Self-review do modo Solo — checklist expandido
 
 - ✅ Está de acordo com o **plano** aprovado?
-- ✅ Segue a **arquitetura** e os padrões do projeto (estrutura de arquivos, convenções)?
+- ✅ Respeita contratos e convenções explícitas do projeto? Confira onde será feita a próxima mudança da regra e corrija no escopo a duplicação ou o acoplamento que o seu diff introduziu.
 - ✅ Está **padronizado** (nomenclatura, estilo, idioma)?
 - ✅ **Espaçamento/legibilidade:** conforme formatter e convenções resolvidas; sem comprimir passos distintos (`convencoes-formatacao.md`, nesta mesma pasta)
 - ✅ Reaproveita o que foi identificado na exploração do Step 4?

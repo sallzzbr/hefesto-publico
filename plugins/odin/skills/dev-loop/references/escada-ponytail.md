@@ -20,7 +20,9 @@ dependência **criada** vira um item do relato de escada (degrau e porquê); uni
 modificou o que existia declara `semCriacao: true`, e a auditoria confronta o diff com o relato:
 
 - **P1.** Não escreva o que não precisa existir — YAGNI é a primeira pergunta, não a última.
-- **P2.** Já existe no codebase? Reuse. Grep/find ANTES de criar — não reescreva o que a base resolve.
+- **P2.** Busque antes de criar. Reuse o componente que já responde pela regra quando seu
+  contrato serve à mudança. Se a solução vizinha espalha a regra ou exige mais exceções,
+  aplique a orientação de autoria de `quality-contract.md` para simplificar dentro da unidade.
 - **P3.** A stdlib da linguagem faz isso? Use a stdlib.
 - **P4.** É feature nativa da plataforma? Use a plataforma.
 - **P5.** Alguma dependência **já instalada** faz isso? Use ela.

@@ -6,15 +6,16 @@ import { consultarHooksCodex } from './hooks-codex.mjs';
 import { memoria } from './memoria.mjs';
 import { desenvolvimento } from './desenvolvimento.mjs';
 import { computador } from './computador.mjs';
-import { ambiente } from './ambiente.mjs';
+import { ambiente, compararPedidos } from './ambiente.mjs';
 import { residuos } from './residuos.mjs';
 
 try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { execucao: { type: 'string' }, 'pacote-codex': { type: 'string' }, 'hooks-codex': { type: 'boolean' }, executavel: { type: 'string' }, desenvolvimento: { type: 'boolean' }, root: { type: 'string', multiple: true }, base: { type: 'string' }, memoria: { type: 'string' }, branch: { type: 'string' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { execucao: { type: 'string' }, 'pacote-codex': { type: 'string' }, 'hooks-codex': { type: 'boolean' }, executavel: { type: 'string' }, desenvolvimento: { type: 'boolean' }, root: { type: 'string', multiple: true }, pedido: { type: 'string', multiple: true }, base: { type: 'string' }, memoria: { type: 'string' }, branch: { type: 'string' } } });
   const [modo] = positionals;
   const geral = modo === 'computador';
-  const aceitaRaizes = modo === 'espaco' || modo === 'uv';
+  const aceitaRaizes = ['ambiente', 'espaco', 'uv'].includes(modo);
   if (positionals.length !== 1 || !['ambiente', 'residuos', 'espaco', 'desenvolvimento', 'uv', 'computador'].includes(modo)
+    || (values.pedido && (modo !== 'ambiente' || values.pedido.some(p => !/[\p{L}\p{N}]/u.test(p))))
     || (values['hooks-codex'] && modo !== 'ambiente')
     || (values.execucao !== undefined && (modo !== 'residuos' || !values.execucao.trim()))
     || (values['pacote-codex'] !== undefined && (!values.execucao || !values['pacote-codex'].trim()))
@@ -23,7 +24,7 @@ try {
     || (modo !== 'espaco' && values.desenvolvimento) || ((modo === 'desenvolvimento' || geral) && values.root)
     || (values.branch && !values.memoria) || (values.memoria !== undefined && !values.memoria.trim())
     || (values.executavel !== undefined && (modo !== 'uv' || !values.executavel))) {
-    throw Error('Uso: node diagnostico.mjs ambiente|residuos|espaco|desenvolvimento|uv|computador [--root DIR] [--hooks-codex (ambiente)] [--executavel NOME (uv)] [--desenvolvimento (espaco)] [--base REF (residuos)] [--execucao CAMINHO [--pacote-codex DIR] (residuos)] [--memoria TERMO [--branch NOME]]');
+    throw Error('Uso: node diagnostico.mjs ambiente|residuos|espaco|desenvolvimento|uv|computador [--root DIR] [--hooks-codex (ambiente)] [--pedido FRASE (ambiente)] [--executavel NOME (uv)] [--desenvolvimento (espaco)] [--base REF (residuos)] [--execucao CAMINHO [--pacote-codex DIR] (residuos)] [--memoria TERMO [--branch NOME]]');
   }
   if (geral && process.platform !== 'darwin') throw Error('O diagnóstico geral do computador requer macOS.');
   const inventario = geral ? computador() : null;
@@ -33,6 +34,7 @@ try {
   const candidatos = inventario?.candidatos ?? [];
   const limitesInventario = inventario?.limites ?? [];
   let resultado = { raizes };
+  const projetos = [];
   if (inventario) {
     const { idadeRelatorioDias, arquivoGrandeBytes } = inventario;
     resultado.computador = { idadeRelatorioDias, arquivoGrandeBytes };
@@ -42,7 +44,12 @@ try {
       const dados = ambiente(raiz);
       candidatos.push(...candidatosAmbiente(dados));
       limitesInventario.push(...dados.limites);
-      if (modo === 'ambiente') resultado = dados;
+      if (modo === 'ambiente') {
+        if (values.pedido) dados.pedidos = compararPedidos(dados.skills, values.pedido);
+        if (values['hooks-codex']) dados.hooksCodex = await consultarHooksCodex(raiz);
+        if (values.memoria) dados.memoria = memoria(raiz, values.memoria, values.branch);
+        projetos.push(dados);
+      }
     }
     if (modo === 'residuos' || modo === 'espaco') {
       const dados = residuos(raiz, values.base, { execucao: values.execucao, pacoteCodex: values['pacote-codex'] });
@@ -64,13 +71,13 @@ try {
     limitesInventario.push(...limites);
     resultado.uv = inventario;
   }
+  if (modo === 'ambiente') resultado = projetos.length === 1 ? projetos[0] : { raizes, projetos };
   resultado.espaco = medirEspaco(raizes, candidatos);
   if (limitesInventario.length) {
     resultado.espaco.parcial = true;
     resultado.espaco.limitesInventario = limitesInventario;
   }
-  if (values['hooks-codex']) resultado.hooksCodex = await consultarHooksCodex(root);
-  if (values.memoria) resultado.memoria = memoria(root, values.memoria, values.branch);
+  if (modo === 'residuos' && values.memoria) resultado.memoria = memoria(root, values.memoria, values.branch);
   console.log(JSON.stringify(resultado, null, 2));
 } catch (e) {
   console.error(e.message);

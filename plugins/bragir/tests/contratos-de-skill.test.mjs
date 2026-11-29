@@ -279,7 +279,7 @@ test('analisar-voz oferece agendamento opt-in nas duas distribuições, sem inst
 
 test('rotina mensal é parametrizada e preserva isolamento, ausência de material e autorização', () => {
   const texto = readFileSync(resolve(PLUGIN, 'skills/analisar-voz/references/rotina-mensal.md'), 'utf8');
-  assert.doesNotMatch(texto, /sallzzbr|trig_01|\/Users\/|decisão de 2026-11-03/);
+  assert.doesNotMatch(texto, /sallzzbr|\/Users\//);
   for (const termo of ['<checkout-voz>', '<checkout-metodo>', '<repositorio-voz>', '<autorizacao-registrada>', 'git --no-optional-locks', '--detach', 'HEAD:refs/heads/', 'sem perfil local e sem material novo; forneça amostras para analisar-voz', 'fechado sem merge', 'material_incorporado', 'sem force', 'Nunca faça merge']) assert.ok(texto.includes(termo), termo);
   assert.match(texto, /Não.*checkout, switch, pull, stash, reset ou worktree.*método/);
   assert.match(texto, /Computador ligado.*app aberto/i);

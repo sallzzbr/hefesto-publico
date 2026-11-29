@@ -96,6 +96,14 @@ test('A5 both distributions contain byte-identical canonical quality resources',
   assert.ok(references.length >= 4, 'Base and three specialty references must be distributed');
   for (const name of references) assert.equal(readFileSync(new URL('references/' + name, source), 'utf8'), readFileSync(new URL('references/' + name, target), 'utf8'));
 });
+test('Native Solo entry points keep independent review pending for the delivered diff', () => {
+  for (const reference of ['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md', 'skills/dev-loop/references/execucao.md']) {
+    const solo = readFileSync(join(packagePath, reference), 'utf8').replace(/\s+/g, ' ');
+    assert.match(solo, /revisão independente pendente/i, reference);
+    assert.match(solo, /revisão humana no PR/i, reference);
+    assert.match(solo, /contexto (?:independente )?autorizado/i, reference);
+  }
+});
 test('A11 the mutation script, the harness and the Mutar phase reach both distributions and the sync inventory', () => {
   const source = new URL('../../plugins/odin/skills/dev-loop/', import.meta.url);
   const target = new URL('../plugins/odin/shared/skills/dev-loop/', import.meta.url);

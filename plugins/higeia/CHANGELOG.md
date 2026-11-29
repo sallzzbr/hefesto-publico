@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0 — 2026-11-28
+
+- Compara a origem e o escopo de skills entre projetos, localiza a configuração lida e explica como reverter uma desativação. Usa exemplos para investigar gatilhos sobrepostos, indica as restrições encontradas na configuração e informa a janela de uso quando o cliente fornece evidência.
+
 ## 0.15.0 — 2026-11-28
 
 - Prepara e aplica a retirada individual de um ambiente recriável do cache uv no macOS. Confere os arquivos contra uma reconstrução, testa o ambiente original antes da retirada e a cópia reconstruída após o isolamento. Mede a variação do espaço livre.

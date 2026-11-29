@@ -18,6 +18,10 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Dependências e saída
 
+No Solo, registre **revisão independente pendente** depois da autorrevisão até obter
+a revisão humana no PR ou o parecer de outro contexto autorizado, conforme o
+[contrato de qualidade](../../shared/skills/dev-loop/references/quality-contract.md).
+
 Resolva inputs e destinos pelo RUNTIME: pedido explícito, AGENTS.md do workspace, defaults Codex do plugin, descoberta inequívoca, default do domínio. Artefatos pertencem ao workspace, nunca ao cache do pacote. Reutilize autorizações registradas no Log para a mesma entrega, ação e custo igual ou menor, inclusive na retomada; commit, push, PR e publicação continuam exigindo OK na sessão corrente e conferência do estado real. Verifique por leitura ou comando o que é mecânico (branch principal, validações, branch da entrega, `baseRef`) em vez de perguntar. Pergunta necessária segue o [contrato de conversa](../../shared/skills/descobrir/references/contrato-de-conversa.md): é curta, completa, registrada como `[pendente]` no Log quando muda args, escopo ou custo, fecha a mensagem e encerra o turno; o trabalho que não depende dela vem antes. Sem ferramenta/conector/dependência real, informe o passo bloqueado e a evidência faltante, sem inventar resultados ou instalar silenciosamente. O relatório distingue executado, proposto, bloqueado e não verificado, com paths e fontes reais.
 
 O inventário usa `inspecionar-git.mjs quality <paths-json> [base [pendenciasPath]]` no diretório

@@ -203,7 +203,7 @@ Nome segue `convencao_branch` dos defaults (default `feat/<entrega-slug>`), sem 
 
 **Modo SOLO** (mudança pequena, 1 unidade, ou sem harness multi-agente) — quebrar em **fases**; para cada fase:
 
-1. **Anunciar** em 1 frase e pedir OK pra começar. Em software, ler o contrato de qualidade aprovado e aplicar seu recorte durante a implementação, antes do self-review; preservar decisões e atualizar decomposição se o arquivo crescer.
+1. **Anunciar** em 1 frase e pedir OK pra começar. Em software, aplicar a seção **Autoria de código** de `../dev-loop/references/quality-contract.md` desde o primeiro diff. Ler o fluxo real, decidir o desenho interno da fase e simplificar localmente antes do self-review. Preservar as decisões da SPEC e atualizar a decomposição se o arquivo crescer.
 2. **TDD primeiro:** escrever os testes da fase, classificados em reprodução e preservação, **confirmar o vermelho das reproduções** (e o verde dos controles), só então implementar até o verde — sem afrouxar teste pra passar. Implementação já presente (retomada): meça o vermelho numa cópia da base, sem reverter a worktree: `node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/copia-base.mjs" criar <baseRef do Log> '<array JSON dos testes>'` da raiz física do workspace (`--apoio '<JSON>'` para helpers e fixtures do portão, `--vincular '<JSON>'` para diretórios de dependência), rode cada teste pelo próprio comando dentro da cópia (reprodução falha por asserção, preservação passa) e `copia-base.mjs remover <dir>` ao fim. Teste que passa também na base é teste inútil (reescrever ou cortar), não implementação anterior; módulo que a entrega cria (adicionado em `inspecionar-git.mjs alteracoes <baseRef>`) e ainda não existe na base conta como vermelho válido; qualquer outro erro de import, sintaxe ou infraestrutura é evidência inválida. Base que não pode ser medida: registre no Log a decisão do dono nos campos do `rebaselineTdd` (critérios, motivo, quem, quando) e escreva "vermelho não medido", nunca "vermelho confirmado".
 3. **Self-review** (checklist em `references/steps-detalhados.md`).
 4. **Gate de qualidade (OBRIGATÓRIO)** — seguir `../dev-loop/references/quality-contract.md`
@@ -212,6 +212,8 @@ Nome segue `convencao_branch` dos defaults (default `feat/<entrega-slug>`), sem 
    decomposição. Aplicar P1–P18 por responsabilidade e risco, sem penalizar interface de uso
    único nem exigir comentário de processo. O relato Solo declara autorrevisão; não equivale
    à auditoria independente do Loop. Problema dentro do escopo → corrigir antes de apresentar.
+   Registre **revisão independente pendente** até a revisão humana no PR ou a manifestação
+   de um revisor em contexto independente autorizado, conforme `quality-contract.md`.
 
 5. **Apresentar resumo** e **aguardar OK** antes da próxima fase.
 6. **Commit de checkpoint opcional** ao fim da fase — só com OK, regras do Step 9.

@@ -3,13 +3,13 @@
 // relatório com a continuidade registrada; e que a skill nativa ensina a montar esses args.
 // Fixtures reaproveitadas da suíte Claude (mesmo bloco que controllers.test.mjs avalia).
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { iniciar, responder } from '../runtime/bridge.mjs';
+import { iniciar, proximo, responder } from '../runtime/bridge.mjs';
 
 const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(CODEX, '..');
@@ -59,7 +59,7 @@ async function replay(t, args, overrides = {}) {
     catch (e) { assert.fail(`bridge recusou a resposta de ${pedido.label}: ${e.message}`); }
   }
   assert.equal(saida.status, 'concluido');
-  return { resultado: saida.resultado, chamadas };
+  return { resultado: saida.resultado, chamadas, runDir: join(dir, 'run') };
 }
 
 const ARGS = { workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts', specPath: 'spec.md', branch: 'feat/x', perfil: 'economico', validacoes: ['npm test'], hoje: '2026-11-01' };
@@ -90,16 +90,29 @@ test('odin Codex com CHANGELOG', () => {
 });
 
 test('replay Codex: suíte mista com 4 regressões vermelhas e 6 controles verdes fecha verde', async (t) => {
-  const { DEFAULTS, repro, controle, idsDoSchema, execucao, TESTE, HASH_A } = fixtures();
+  const { DEFAULTS, repro, controle, idsDoSchema, execucao } = fixtures();
   const ids = Array.from({ length: 10 }, (_, i) => `C${i + 1}`);
-  const { resultado } = await replay(t, ARGS, {
+  const testes = ids.map((id, i) => i < 4 ? repro(id) : controle(id));
+  testes[4].tipo = 'reproducao'; // O controle T5 foi declarado com o tipo errado.
+  const { resultado, chamadas, runDir } = await replay(t, ARGS, {
     ...specCom(DEFAULTS, ids, ids.slice(4)),
-    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: ids.map((id, i) => (i < 4 ? repro(id) : controle(id))) }),
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes }),
+    'recoleta:tipos:tdd': () => ({ tipos: { T5: 'preservacao' } }),
     'tdd:vermelho': (o) => ({ ...DEFAULTS['tdd:vermelho'](o), execucoes: idsDoSchema(o).map((x, i) => execucao(x, i >= 4)) }),
   });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
   assert.equal(resultado.tdd.reproducoes.length, 4);
   assert.equal(resultado.tdd.preservacoes.length, 6);
+  const estado = JSON.parse(readFileSync(join(runDir, 'state.json'), 'utf8'));
+  const portaoId = chamadas.find(c => c.label === 'tdd:portao').id;
+  assert.equal(estado.respostas[portaoId].resultado.testes[4].tipo, 'reproducao', 'a declaração original é evidência do portão');
+  const recoletas = chamadas.filter(c => c.label === 'recoleta:tipos:tdd');
+  assert.equal(recoletas.length, 1);
+  assert.deepEqual(estado.respostas[recoletas[0].id].resultado, { tipos: { T5: 'preservacao' } });
+  const retomado = await proximo(PACOTE, runDir);
+  assert.equal(retomado.resultado.status, 'verde');
+  assert.deepEqual(retomado.resultado.tdd, resultado.tdd);
+  assert.ok(retomado.resultado.modelos.execucoes.some(e => e.id === recoletas[0].id), 'a retomada preserva a execução do revisor');
 });
 
 const AUT = { criterios: ['C1'], evidencia: 'run anterior bloqueado: C1 só preserva comportamento', autorizacao: 'pode seguir com C1 sem vermelho', autorizadoPor: 'dono', registradaEm: '2026-11-01' };
@@ -135,6 +148,67 @@ test('replay Codex: o bridge impõe o schema novo do preflight (tipos) e da exec
   const { DEFAULTS } = fixtures();
   await recusa(t, ARGS, { 'spec:ids': () => ({ ok: true, ids: ['C1'], erros: [], verificacoesComplementares: {} }) }, 'spec:ids');
   await recusa(t, ARGS, { 'tdd:vermelho': (o) => { const r = DEFAULTS['tdd:vermelho'](o); delete r.alteracoes; return r; } }, 'tdd:vermelho');
+});
+
+test('replay Codex: declaração recolhida uma vez e hashes dos helpers reais permitem retomar com a worktree intacta', async (t) => {
+  const pai = realpathSync(mkdtempSync(join(tmpdir(), 'codex-odin-apoio-')));
+  t.after(() => rmSync(pai, { recursive: true, force: true }));
+  const workspace = join(pai, 'workspace');
+  mkdirSync(join(workspace, 'src'), { recursive: true });
+  mkdirSync(join(workspace, 'tests'));
+  const opts = { cwd: workspace, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } };
+  delete opts.env.NODE_TEST_CONTEXT;
+  const git = (...args) => execFileSync('git', args, opts).trim();
+  const script = (nome, ...args) => JSON.parse(execFileSync(process.execPath, [join(PACOTE, 'shared/skills/dev-loop/scripts', nome), ...args], opts));
+  const { DEFAULTS, repro, TESTE } = fixtures();
+  const apoio = 'tests/valor.json', producao = 'src/a.js';
+  git('init', '-q');
+  writeFileSync(join(workspace, producao), 'module.exports = 1;\n');
+  git('add', producao);
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base');
+  const sha = git('rev-parse', 'HEAD');
+  writeFileSync(join(workspace, producao), 'module.exports = 2;\n');
+  writeFileSync(join(workspace, apoio), '2\n');
+  writeFileSync(join(workspace, TESTE), "require('node:test')('C1', () => require('node:assert/strict').equal(require('../src/a.js'), require('./valor.json')));\n");
+  const args = { ...ARGS, workspaceRoot: workspace, baseRef: sha, vermelhoNaBase: true };
+  const statusInicial = git('status', '--porcelain=v1');
+  const diffInicial = git('diff', sha);
+  const hashes = () => script('hashes-testes.mjs', JSON.stringify([TESTE, apoio]));
+  const hashesIniciais = hashes();
+  const medir = cwd => spawnSync(process.execPath, ['--test', '--test-name-pattern=C1', TESTE], { ...opts, cwd });
+  let registroDaCopia;
+  const { resultado, chamadas } = await replay(t, args, {
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')], apoio: [apoio, producao] }),
+    'recoleta:apoio:tdd': () => ({ apoio: [apoio] }),
+    'tdd:vermelho': o => {
+      const copia = script('copia-base.mjs', 'criar', sha, JSON.stringify([TESTE]), '--apoio', JSON.stringify([apoio]), '--pai', pai);
+      registroDaCopia = { dir: copia.dir, sha: copia.sha, hashesDosTestes: copia.hashesDosTestes };
+      assert.deepEqual(Object.keys(copia.hashesDosTestes), [TESTE]);
+      const vermelho = medir(copia.dir);
+      assert.equal(vermelho.status, 1, vermelho.stdout + vermelho.stderr);
+      assert.match(vermelho.stdout, /ERR_ASSERTION/);
+      script('copia-base.mjs', 'remover', copia.dir);
+      const hashesDosTestes = hashes();
+      return { ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes, alteracoes: script('inspecionar-git.mjs', 'alteracoes', sha),
+        copiaBase: { dir: copia.dir, sha: copia.sha, removida: true, vinculados: [], hashesDosTestes: { [TESTE]: null, [apoio]: hashesDosTestes[apoio] } } };
+    },
+    'recoleta:hashes-copia:tdd': () => registroDaCopia,
+    'validar:': o => {
+      assert.equal(medir(workspace).status, 0);
+      const r = DEFAULTS['validar:'](o);
+      r.qualityInventory.files.push({ path: apoio, status: 'text', lines: 1, bytes: 2 });
+      return { ...r, hashesDosTestes: hashes() };
+    },
+  });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.deepEqual(resultado.tdd.apoio, [apoio]);
+  assert.deepEqual(resultado.tdd.implementacaoPreexistente.arquivos, [producao]);
+  assert.equal(chamadas.filter(c => c.label === 'recoleta:apoio:tdd').length, 1);
+  assert.equal(chamadas.filter(c => c.label === 'tdd:vermelho').length, 1);
+  assert.equal(chamadas.filter(c => c.label === 'recoleta:hashes-copia:tdd').length, 1);
+  assert.deepEqual(hashes(), hashesIniciais);
+  assert.equal(git('diff', sha), diffInicial);
+  assert.equal(git('status', '--porcelain=v1'), statusInicial);
 });
 
 test('replay Codex: retomada com vermelho na base mede na cópia e fecha verde sem continuidade', async (t) => {
@@ -342,4 +416,24 @@ test('decisão 12: nenhuma doc do pacote odin condiciona a exceção ao perfil m
     'shared/skills/entregar/references/steps-detalhados.md', 'shared/skills/dev-loop/references/spec-template.md']) {
     assert.deepEqual(frasesAmbiguas(ler(rel)), [], `codex/plugins/odin/${rel}`);
   }
+});
+
+test('bridge Odin devolve erro de Args sem despacho quando validacoes chega como texto', async t => {
+  const { resultado, chamadas } = await replay(t, { ...ARGS, validacoes: 'npm test' });
+  assert.equal(resultado.status, 'erro');
+  assert.equal(resultado.fase, 'Args');
+  assert.match(resultado.detalhe, /validacoes/);
+  assert.deepEqual(chamadas, []);
+});
+
+test('bridge Odin transporta a recoleta sem transformar vermelho sem causa em três implementações', async t => {
+  const { DEFAULTS } = fixtures();
+  const { resultado, chamadas } = await replay(t, ARGS, {
+    'validar:': p => ({ ...DEFAULTS['validar:'](p), verde: false, falhas: [] }),
+    'recoleta:falhas:': () => ({ falhas: [] }),
+  });
+  assert.equal(resultado.status, 'erro');
+  assert.equal(resultado.campo, 'falhas');
+  assert.equal(chamadas.filter(c => c.label.startsWith('impl:')).length, 1);
+  assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, 1);
 });

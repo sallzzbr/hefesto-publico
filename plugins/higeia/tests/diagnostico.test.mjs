@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { investigarUv } from '../scripts/ambientes-uv.mjs';
 import { computador } from '../scripts/computador.mjs';
 import { desenvolvimento } from '../scripts/desenvolvimento.mjs';
-import { ambiente } from '../scripts/ambiente.mjs';
+import { ambiente, compararPedidos } from '../scripts/ambiente.mjs';
 import { residuos } from '../scripts/residuos.mjs';
 import { medirEspaco, candidatosAmbiente, candidatosResiduos } from '../scripts/espaco.mjs';
 import { memoria } from '../scripts/memoria.mjs';
@@ -486,6 +486,160 @@ test('separa origem e versões em cache, aplica perfis explícitos e distingue c
   assert.equal(res.sobreposicoes[0].tipo, 'conteúdo diferente');
   assert.ok(res.skills.every(s => s.nome === 'revisar')); assert.match(res.uso, /desconhecido/);
   assert.match(res.plugins[0].estado, /versão em cache/);
+});
+
+test('auditoria compara duas raízes e repete exemplos de gatilho nos dois pacotes', t => {
+  const home = temp(t), primeiro = join(home, 'primeiro'), segundo = join(home, 'segundo');
+  const codex = join(home, 'perfil-codex'), claude = join(home, 'perfil-claude');
+  const declaracao = (nome, descricao) => `---\nname: ${nome}\ndescription: "${descricao}"\n---\n`;
+  const comum = join(codex, 'skills/roteiro/SKILL.md');
+  const plugin = join(codex, 'plugins/cache/catalogo/revisao/1/skills/pauta/SKILL.md');
+  const local = join(primeiro, '.agents/skills/edicao/SKILL.md');
+  const global = join(codex, 'config.toml'), override = join(segundo, '.codex/config.toml');
+  const claudeLocal = join(primeiro, '.claude/skills/pauta/SKILL.md');
+  const claudeConfig = join(primeiro, '.claude/settings.local.json');
+  put(comum, declaracao('roteiro', 'Use para revisão de roteiro.'));
+  put(local, declaracao('edicao', 'Ajuda na REVISÃO DE ROTEIRO.'));
+  put(plugin, declaracao('pauta', 'Use para revisão de roteiro.'));
+  put(claudeLocal, declaracao('pauta', 'Use para revisão de roteiro.'));
+  put(claudeConfig, '{"skillOverrides":{"pauta":"off"}}');
+  put(global, `[projects."${segundo}"]\ntrust_level = "trusted"\n[plugins."revisao@catalogo"]\nenabled = true\n`);
+  put(override, '[plugins."revisao@catalogo"]\nenabled = false\n');
+  git(primeiro, 'init', '-b', 'main'); git(segundo, 'init', '-b', 'main');
+  const args = ['ambiente', '--root', primeiro, '--root', segundo, '--pedido', 'Revisao de roteiro', '--pedido', 'Exportar legendas'];
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: codex, CLAUDE_CONFIG_DIR: claude };
+  const executar = (script, ...opcoes) => JSON.parse(execFileSync(process.execPath, [script, ...opcoes], { env, encoding: 'utf8' }));
+  const relatorio = executar(cliResiduos, ...args);
+  const empacotado = fileURLToPath(new URL('../../../codex/plugins/higeia/shared/scripts/diagnostico.mjs', import.meta.url));
+  const pacote = executar(empacotado, ...args);
+  assert.deepEqual(pacote.raizes, relatorio.raizes);
+  assert.deepEqual(pacote.projetos, relatorio.projetos);
+  assert.deepEqual(relatorio.raizes, [primeiro, segundo]);
+  const [a, b] = relatorio.projetos;
+  assert.match(a.uso, /desconhecido/); assert.match(b.uso, /desconhecido/);
+  assert.equal(a.skills.find(s => s.caminho === local).escopo, primeiro);
+  assert.ok(!b.skills.some(s => s.caminho === local));
+  assert.equal(a.skills.find(s => s.caminho === plugin).configuracao.caminho, global);
+  assert.equal(b.skills.find(s => s.caminho === plugin).configuracao.caminho, override);
+  assert.equal(b.skills.find(s => s.caminho === plugin).configuracao.valorDeclarado, false);
+  assert.match(b.skills.find(s => s.caminho === plugin).configuracao.reversao, /valor anterior/);
+  assert.equal(a.skills.find(s => s.caminho === claudeLocal).configuracao.caminho, claudeConfig);
+  assert.deepEqual(a.pedidos[0].sobreposicoes.map(g => g.nomes), [['edicao', 'revisao@catalogo:pauta', 'roteiro']]);
+  assert.deepEqual(b.pedidos[0].sobreposicoes, []);
+  assert.deepEqual(a.pedidos[1].correspondencias, []);
+  assert.deepEqual(b.pedidos[1].correspondencias, []);
+  assert.equal(executar(cliResiduos, 'ambiente', '--root', primeiro).raiz, primeiro);
+  assert.equal(readFileSync(override, 'utf8'), '[plugins."revisao@catalogo"]\nenabled = false\n');
+  assert.equal(readFileSync(claudeConfig, 'utf8'), '{"skillOverrides":{"pauta":"off"}}');
+});
+
+test('auditoria trata configuração não confiável e versões em cache como evidência de disco', t => {
+  const home = temp(t), root = join(home, 'repo'), c = join(home, 'codex');
+  mkdirSync(root); git(root, 'init', '-b', 'main');
+  const config = join(c, 'config.toml');
+  const local = join(root, '.codex/config.toml');
+  const comum = join(c, 'skills/roteiro/SKILL.md');
+  const skill = nome => `---\nname: ${nome}\ndescription: >-\n  Faça revisão\n  de roteiro.\n---\n`;
+  put(comum, skill('roteiro'));
+  const edicao = join(c, 'skills/edicao/SKILL.md');
+  put(edicao, skill('edicao'));
+  put(join(c, 'skills/corte/SKILL.md'), skill('corte'));
+  put(join(c, 'plugins/cache/cat/revisao/1/skills/pauta/SKILL.md'), skill('pauta'));
+  put(join(c, 'plugins/cache/cat/revisao/2/skills/revisar/SKILL.md'), skill('revisar'));
+  put(config, `[projects."${root}"]\ntrust_level = "untrusted"\n[plugins."revisao@cat"]\nenabled = true\n
+[[skills.config]]
+name = "roteiro"
+enabled = false
+[[skills.config]]
+path = ${JSON.stringify(comum)}
+enabled = true
+[[skills.config]]
+path = ${JSON.stringify(edicao)}
+enabled = false
+[[skills.config]]
+name = "corte"
+enabled = false
+`);
+  put(local, '[plugins."revisao@cat"]\nenabled = false\n');
+  const ler = () => ambiente(root, { CODEX_HOME: c }, home);
+  const res = ler();
+  assert.equal(res.plugins[0].configuracao.caminho, config);
+  assert.equal(res.plugins[0].configuracao.valorDeclarado, true);
+  const resultado = compararPedidos(res.skills, ['revisão de roteiro'])[0];
+  assert.equal(resultado.correspondencias.length, 5);
+  assert.equal(resultado.correspondencias.find(s => s.nome === 'edicao').gatilhoPorDescricao, 'bloqueado na configuração lida');
+  assert.equal(resultado.correspondencias.find(s => s.nome === 'corte').gatilhoPorDescricao, 'bloqueado na configuração lida');
+  assert.equal(res.skills.find(s => s.nome === 'roteiro').configuracao.seletor, comum);
+  assert.deepEqual(resultado.sobreposicoes[0].pares.map(p => p.map(s => s.nome).sort()).sort(),
+    [['pauta', 'roteiro'], ['revisar', 'roteiro']]);
+  assert.equal(resultado.sobreposicoes[0].ativacao, 'desconhecida');
+  put(config, readFileSync(config, 'utf8').replace('untrusted', 'trusted'));
+  const confiavel = ler();
+  assert.equal(confiavel.plugins[0].configuracao.caminho, local);
+  assert.deepEqual(compararPedidos(confiavel.skills, ['revisão de roteiro'])[0].sobreposicoes, []);
+  put(join(c, 'plugins/cache/cat/revisao/2/skills/editar/SKILL.md'), skill('editar'));
+  put(local, '[plugins."revisao@cat"]\nenabled = true\n');
+  const withCoexistence = compararPedidos(ler().skills.filter(s => s.plugin), ['revisão de roteiro'])[0];
+  assert.deepEqual(withCoexistence.sobreposicoes[0].nomes, ['revisao@cat:editar', 'revisao@cat:revisar']);
+  put(local, '[skills]\nconfig = []\n');
+  const limpo = ler().skills.find(s => s.nome === 'edicao');
+  assert.equal(limpo.configuracao.caminho, local);
+  assert.equal(limpo.configuracao.valorDeclarado, undefined);
+  assert.equal(limpo.gatilhoPorDescricao, 'a confirmar no cliente');
+  const sub = join(root, 'sub');
+  const configSub = join(sub, '.codex/config.toml');
+  put(configSub, '[skills]\nconfig = [ { name = "roteiro", enabled = false } ]\n');
+  put(local, '[[skills.config]]\nname = "edicao"\nenabled = false\n');
+  const inferior = ambiente(root, { CODEX_HOME: c }, home);
+  assert.equal(inferior.skills.find(s => s.nome === 'edicao').configuracao.valorDeclarado, false);
+  const inconclusivo = ambiente(sub, { CODEX_HOME: c }, home);
+  assert.ok(inconclusivo.limites.some(l => l.caminho === configSub && /skills.config/.test(l.erro)));
+  const edicaoSub = inconclusivo.skills.find(s => s.nome === 'edicao');
+  assert.equal(edicaoSub.configuracao.caminho, configSub);
+  assert.equal(edicaoSub.configuracao.valorDeclarado, undefined);
+  assert.equal(edicaoSub.gatilhoPorDescricao, 'a confirmar no cliente');
+});
+
+test('auditoria Claude identifica skills com o mesmo nome e respeita precedência e gatilhos explícitos', t => {
+  const home = temp(t), repo = join(home, 'repo'), root = join(repo, 'sub'), a = join(home, 'claude');
+  mkdirSync(repo); git(repo, 'init', '-b', 'main');
+  const pacote = join(home, 'plugin');
+  const config = join(repo, '.claude/settings.local.json');
+  put(join(a, 'plugins/installed_plugins.json'), JSON.stringify({ plugins: {
+    'kit@cat': [{ scope: 'project', projectPath: repo, installPath: pacote }],
+  } }));
+  put(join(pacote, 'hooks/hooks.json'), '{}');
+  put(join(pacote, '.mcp.json'), '{}');
+  const skill = (dir, nome, extra = '') => put(join(dir, nome, 'SKILL.md'),
+    `---\nname: ${nome}\ndescription: Revisão de roteiro.\n${extra}---\n`);
+  skill(join(a, 'skills'), 'pauta');
+  skill(join(pacote, 'skills'), 'pauta');
+  skill(join(root, '.claude/skills'), 'manual', 'disable-model-invocation: true\n');
+  skill(join(root, '.claude/skills'), 'usuario');
+  skill(join(root, '.claude/skills'), 'somente-nome');
+  skill(join(root, '.claude/skills'), 'desligada');
+  put(join(root, '.claude/settings.json'), '{"skillOverrides":{"desligada":"on","usuario":"user-invocable-only","somente-nome":"name-only"}}');
+  put(join(root, '.claude/settings.local.json'), '{"skillOverrides":{"desligada":"on"}}');
+  put(config, '{"skillOverrides":{"desligada":"off"}}');
+  const ler = () => ambiente(root, { CLAUDE_CONFIG_DIR: a }, home);
+  const res = ler();
+  const resultado = compararPedidos(res.skills, ['revisão de roteiro'])[0];
+  assert.equal(resultado.correspondencias.length, 6);
+  assert.deepEqual(resultado.sobreposicoes[0].nomes, ['kit@cat:pauta', 'pauta']);
+  assert.equal(resultado.sobreposicoes[0].ativacao, 'desconhecida');
+  assert.equal(res.skills.find(s => s.nome === 'desligada').configuracao.caminho, config);
+  assert.match(res.skills.find(s => s.nome === 'desligada').estado, /desabilitada/);
+  assert.equal(res.plugins[0].configuracao.caminho, join(root, '.claude/settings.json'));
+  put(join(repo, '.claude/settings.json'), '{"enabledPlugins":{"kit@cat":false}}');
+  assert.equal(ler().plugins[0].configuracao.valorDeclarado, undefined);
+  assert.equal(ambiente(repo, { CLAUDE_CONFIG_DIR: a }, home).plugins[0].configuracao.valorDeclarado, false);
+  put(join(root, '.claude/settings.json'), '{"enabledPlugins":{"kit@cat":true}}');
+  assert.equal(ler().plugins[0].configuracao.valorDeclarado, true);
+  assert.match(res.plugins[0].configuracao.reversao, /pacote inteiro/);
+  assert.deepEqual(res.plugins[0].componentes, ['skills', 'hooks', 'MCP']);
+  put(config, '{"skillOverrides":{"pauta":"off","desligada":"off"}}');
+  const candidatoPlugin = ler().skills.find(s => s.plugin === 'kit@cat');
+  assert.notEqual(candidatoPlugin.gatilhoPorDescricao, 'bloqueado na configuração lida');
 });
 
 test('Munin ausente ou sem escopo segue sem resultado e só pede contexto de leitura', () => {

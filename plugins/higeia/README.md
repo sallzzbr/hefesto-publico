@@ -6,7 +6,7 @@ Diagnóstico local de ambientes de IA, caches e simuladores. Node.js 22+; a revi
 
 | Skill | O que faz |
 |---|---|
-| `auditar-ambiente-ia` | Mostra a origem de skills, instalações e versões em cache e compara arquivos homônimos. |
+| `auditar-ambiente-ia` | Compara a origem, o escopo e os gatilhos de skills em dois projetos e indica onde corrigir ou reverter a configuração. |
 | `revisar-residuos-ia` | Revisa resíduos de IA e arquiva worktrees inativas com prova de merge ou de cópia remota. |
 | `limpar-computador` | Mede o espaço no Mac e limpa caches de Chrome, Claude e Slack com prévia e medição após reabertura. |
 | `limpar-desenvolvimento` | Mede caches e simuladores no macOS, limpa módulos recompiláveis do Clang e retira ambientes uv reconstruíveis e simuladores iOS selecionados com verificação do espaço livre. |

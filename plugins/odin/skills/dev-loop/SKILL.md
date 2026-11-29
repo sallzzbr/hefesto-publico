@@ -87,8 +87,8 @@ qualquer consulta pontual dentro do loop.
    confirmação. Cada hash viaja com uma conferência que o controlador recalcula (desde a
    2.4.12): cópia errada do agente é erro de transporte, recolhido uma vez, e nunca conta como
    teste alterado.
-7. **Operário executa, arquiteto pensa** — Sonnet implementa; decisão de arquitetura vira
-   consulta ao arquiteto (**Fable quando disponível, senão Opus**), com teto de 2 por unidade
+7. **O operário decide o desenho interno da unidade.** Mudança de contrato, interface pública
+   ou dependência exige consulta ao arquiteto (**Fable quando disponível, senão Opus**), com teto de 2 por unidade
    por iteração; consulta que revela furo na spec escala pro humano. Nunca 2 arquitetos em
    paralelo — o script tem **fila em código**: com operários paralelos, duas unidades bloqueadas
    ao mesmo tempo esperam a vez em vez de decidir arquitetura concorrentemente.
@@ -241,8 +241,11 @@ critério e a um motivo:
 `scripts/spec-ids.mjs` extrai junto com os IDs; coluna ausente ou célula vazia é reprodução, e o
 sufixo `(R)`/`(P)` no texto do critério não é lido. O operário classifica cada teste, mas não
 reclassifica o critério: critério de reprodução cujos testes não têm nenhuma reprodução, ou
-critério de preservação com teste de reprodução, bloqueia com `tipo-divergente` antes da
-execução. Mudar o `Tipo` é decisão do dono na SPEC (Step 4c da `entregar`), num run novo. Controle
+critério de preservação com teste de reprodução, exige conferir a declaração. Se a coluna permite
+identificar exatamente os testes cujo rótulo diverge, um revisor confere os testes existentes em leitura
+uma vez. Só o tipo desses testes pode ser corrigido. Divergência ambígua, persistente ou sem retorno
+bloqueia com `tipo-divergente` antes da medição. Após uma correção, o mecânico ainda executa cada
+comando original e confere os hashes. Mudar o `Tipo` é decisão do dono na SPEC (Step 4c da `entregar`), num run novo. Controle
 extra dentro de um critério de reprodução é aceito.
 
 Cada teste traz o **comando que roda só ele**: uma linha, sem crase, citando o próprio arquivo do
@@ -284,7 +287,9 @@ motivo é `sem-vermelho` (critério já atendido ou teste inútil). Sem `baseRef
 commitada na branch não aparece na lista. O `apoio` (array `apoio` no retorno do portão) são os
 helpers e fixtures que o portão criou ou editou fora da lista de testes da SPEC: não contam como
 implementação, mas o apoio do portão é protegido por hash como os testes (o hash entra na base medida e é conferido a cada validação). Apoio alterado depois do portão vira bloqueante automático (origem `apoio-intacto`, natureza `integridade-do-apoio`), sem chamar o confirmador. Apoio declarado com barra final (pasta) ou com hash `ausente` ou `nao-regular` bloqueia o portão, nomeando o caminho. Apoio declarado num arquivo de unidade de trabalho bloqueia
-antes da medição (o portão não implementa produção).
+antes da medição. Em retomada com `vermelhoNaBase` ou `rebaselineTdd`, o controlador oferece uma
+recoleta em leitura de `apoio`, preservando todos os helpers e fixtures fora das unidades. O revisor
+confere a atribuição na SPEC. Se a declaração continuar incompatível, o erro identifica os caminhos.
 
 **Exceção humana (`autorizacoesTdd`).** Só o dono autoriza continuar sem vermelho, e só para
 ausência de vermelho. Antes de pedir a decisão, explique ao dono a diferença entre reprodução e
@@ -325,7 +330,14 @@ descartável da base fora do workspace com
 com o mesmo `comando` dentro dela e remove a cópia (`copia-base.mjs remover <dir>`). A identidade
 da cópia é conferida antes de qualquer bloqueio do portão, e o que não confere é erro na fase TDD
 (run novo, worktree intacta): o vermelho, ou a falta dele, medido em outra cópia não vale como
-medido na base. Os hashes dos testes na cópia precisam ser iguais aos da worktree. `alteracoes`
+medido na base. Os hashes de todos os testes na cópia precisam ser iguais aos da worktree. Copie
+`copiaBase.dir` e `copiaBase.hashesDosTestes` da saída de `copia-base.mjs criar`, que contém os testes da SPEC.
+Guarde a saída original no registro da chamada. Se o mapa vier ilegível ou incompleto, o revisor
+pode transcrever uma vez os três campos `dir`, `sha` e `hashesDosTestes` daquela saída em leitura.
+Sem o registro da cópia que executou o vermelho, a retomada termina por falta de prova. SHA ou hash
+conferido divergente encerra o portão imediatamente.
+O campo externo `hashesDosTestes` vem de `hashes-testes.mjs` e inclui o apoio protegido. Se a
+transcrição da cópia repetir um hash desse apoio, ele precisa coincidir com a medição da worktree. `alteracoes`
 precisa ter medido a mesma base (`comparadoCom` igual à `baseRef`). O sha da cópia
 (`copiaBase.sha`) e o sha que `alteracoes` resolveu, quando ele existe, precisam ser iguais à
 `baseRef`, sem diferença de caixa: os helpers devolvem minúsculas, e os comandos levam a `baseRef`
@@ -410,6 +422,11 @@ para cache ou temporário graváveis, ponha a variável no próprio comando de `
 (o uv grava um `.gitignore` no próprio cache; um `.cache/pip` não ignorado muda a impressão e
 desliga o reuso). Mudar o comando muda `comandos`, e um `validacaoFinal` anterior deixa de ser
 reaproveitado (falha segura).
+
+Quando a validação declara vermelho e todas as medições estão verdes, o controlador pede
+uma única recoleta de `falhas` com comando e causa observada. Uma segunda resposta vazia
+encerra em `erro` na mesma iteração. Quando uma unidade ou consulta não retorna, o relatório
+indica a chamada interrompida. Confira o diff, os artefatos e os demais ramos antes da retomada.
 
 ## Inspeção do trabalho sem escrita
 
@@ -705,14 +722,18 @@ O protocolo não muda; só o paralelismo. Execute você mesmo, sequencial, na br
    a exceção humana (`autorizacoesTdd`) é arg do harness e não vale neste fallback, nem com as
    lentes do perfil uma por vez; sem o harness no perfil `maximo`, a entrega fica bloqueada no
    portão (regra canônica em `references/escada-ponytail.md`).
-2. Implementar unidade a unidade com as regras ponytail (P1–P18), sem tocar nos testes; decisão de
-   arquitetura que não é sua → apresentar ao humano como consulta (opções + trade-offs).
+2. Implementar unidade a unidade seguindo a seção Autoria de código de `references/quality-contract.md`
+   e as regras ponytail (P1–P18). Decidir o desenho local e preservar os testes. Levar ao humano
+   mudanças de contrato, dependência ou comportamento aprovado, com opções e trade-offs.
 3. Validações do projeto + testes da spec + comandos e inventário de qualidade, sem cache destes últimos.
-4. Revisão adversarial: as lentes do perfil, uma por vez, tentando refutar
+4. Autorrevisão: aplicar as lentes do perfil, uma por vez, tentando refutar
    (`references/protocolo-revisao-adversarial.md`); finding sem arquivo:linha + cenário é
    descartado; plausível é confirmado antes de retrabalho; afirmação mecânica (uso único, nenhum
    chamador) é recontada com a busca.
 5. Não fechou → próxima iteração (máx 3); estourou → escalar com diagnóstico.
+
+Registre **revisão independente pendente** depois da autorrevisão. Vincule ao Log a
+revisão humana no PR ou o parecer de outro contexto autorizado conforme `references/quality-contract.md`.
 
 ## NUNCA fazer
 

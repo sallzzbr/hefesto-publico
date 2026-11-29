@@ -124,7 +124,7 @@ const EFFORT_RANK = { low: 0, medium: 1, high: 2, xhigh: 3 }
 const LENTE_PROMPT = {
   'corretude': 'Lente R1 — corretude vs SPEC: cada critério de aceite é atendido de verdade? Há overfit ao teste (código que passa no teste sem atender o critério)?',
   'seguranca-bordas': 'Lente R2 — segurança & bordas: entradas hostis, estados-limite, erros engolidos, dados sensíveis expostos.',
-  'ponytail-arquitetura': 'Lente R3 — ponytail & arquitetura: código que não precisava existir, duplicação do codebase, abstração prematura, contrato entre unidades quebrado. Código demais tem peso de bug.',
+  'ponytail-arquitetura': 'Lente R3 — ponytail & arquitetura: confronte responsabilidades, representação de estado e fronteiras com o fluxo real. Para regressão de manutenção, cite o que o diff introduziu, o custo de uma mudança concreta e uma alternativa local que preserva o comportamento. Marque o bloqueante estrutural como plausivel para confirmação independente.',
 }
 
 // Revisores leem mudanças desde a base da entrega (baseRef) ou, sem ela, desde HEAD, e o índice
@@ -226,8 +226,10 @@ const ALTERACOES_SCHEMA = { type: 'object', required: ['alterados', 'adicionados
 // Cópia descartável da base (scripts/copia-base.mjs): hashes dos testes calculados quando a cópia
 // nasce, antes de rodar. Provam que ela partiu dos bytes congelados na worktree; uma edição do
 // teste dentro da cópia, depois disso, não é detectada.
-const COPIA_BASE_SCHEMA = { type: 'object', required: ['sha', 'hashesDosTestes', 'removida'], properties: {
-  sha: { type: 'string' }, hashesDosTestes: { type: 'object', additionalProperties: { type: 'string' } },
+const COPIA_BASE_SCHEMA = { type: 'object', required: ['sha', 'removida'], properties: {
+  sha: { type: 'string' }, dir: { type: 'string' },
+  // O controlador precisa receber uma transcrição incompleta para poder pedir a via original uma vez.
+  hashesDosTestes: { description: 'Mapa de caminho de teste para hash conferido, copiado do stdout da criação desta cópia.' },
   removida: { type: 'boolean' }, vinculados: { type: 'array', items: { type: 'string' } },
 } }
 const IMPRESSAO_SCHEMA = { type: 'object', additionalProperties: false, required: ['impressao'], properties: { impressao: { type: 'string' } } }
@@ -467,6 +469,11 @@ const textoCheio = v => typeof v === 'string' && v.trim().length > 0
 const listaDeIds = v => Array.isArray(v) && v.length > 0 && v.every(textoCheio)
 const objetoPlano = v => !!v && typeof v === 'object' && !Array.isArray(v)
 const dataIso = v => typeof v === 'string' && DATA_ISO.test(v)
+if (ARGS.validacoes !== undefined && !(Array.isArray(ARGS.validacoes) && ARGS.validacoes.every(textoCheio))) {
+  return { status: 'erro', fase: 'Args', detalhe: 'validacoes deve ser uma lista de comandos não vazios', acao: 'corrigir validacoes ou omitir para usar os comandos da SPEC' }
+}
+const diaDaExecucao = dataIso(ARGS.hoje) ? Date.parse(ARGS.hoje) : NaN
+if (!Number.isFinite(diaDaExecucao) || new Date(diaDaExecucao).toISOString().slice(0, 10) !== ARGS.hoje) return { status: 'erro', fase: 'Args', detalhe: 'hoje exige uma data no formato AAAA-MM-DD', acao: 'informar a data da execução antes de iniciar o run' }
 const chavesDesconhecidas = (obj, nome, permitidas) => Object.keys(obj).filter(k => !permitidas.includes(k)).map(k => `${nome}.${k}`)
 
 // Base da entrega, medição na base e arquivo de pendências (2.6.0). Ref malformada morria só na
@@ -631,21 +638,24 @@ function crc32(texto) {
 // Valores especiais do script de hashes (3.0.3): caminho inexistente (ENOENT/ENOTDIR) ou que não é
 // arquivo regular. Chegam como texto puro, sem conferência de transporte, e nunca como hash.
 const SENTINELAS_DE_HASH = ['ausente', 'nao-regular'];
+function lerHash(caminho, valor) {
+  const texto = typeof valor === 'string' ? valor.trim().toLowerCase() : '';
+  return SENTINELAS_DE_HASH.includes(texto) ? texto : conferido(caminho, valor);
+}
 // Cada valor chega como `<sha256>-<conferência>`, emitido pelo script de hashes. Quem transporta
 // é um modelo copiando 64 caracteres: em 2026-10-04 uma troca de dois deles ("c3d" por "d3c")
 // virou "teste alterado" num arquivo que nunca mudou. A conferência (CRC-32 de `path\nsha`) é
 // recalculada aqui; valor que não confere é erro de TRANSPORTE, nunca prova de alteração.
-function normalizarHashes(mapa, paths) {
+function normalizarHashes(mapa, paths, opcionais = []) {
   if (!mapa || typeof mapa !== 'object' || Array.isArray(mapa)) throw new Error('mapa de hashes ausente');
-  const esperado = new Map(paths.map(p => [pathCanonico(p), p]));
-  const out = {};
+  const esperado = new Map([...paths, ...opcionais].map(p => [pathCanonico(p), p]));
+  const out = Object.create(null);
   for (const [chave, valor] of Object.entries(mapa)) {
     const key = pathNoWorkspace(chave);
     if (key === null) throw new Error(`hash refere path fora da raiz ou inválido: ${chave}`);
     const original = esperado.get(key);
     if (!original) throw new Error(`hash refere arquivo fora da lista: ${chave}`);
-    const textoDoValor = typeof valor === 'string' ? valor.trim().toLowerCase() : '';
-    const c = SENTINELAS_DE_HASH.includes(textoDoValor) ? textoDoValor : conferido(original, valor);
+    const c = lerHash(original, valor);
     if (c === undefined) throw new Error(`hash fora do formato <sha256>-<conferência>: ${chave}`);
     if (c === null) throw new Error(`hash não confere com a própria conferência (erro de transcrição): ${chave}`);
     if (out[original] && out[original] !== c) throw new Error(`hashes conflitantes: ${original}`);
@@ -728,7 +738,9 @@ const REGRAS_DE_QUALITYREVIEW = `Preencha qualityReview exatamente uma vez por c
     Para texto intencionalmente vazio (text, lines=0 e bytes=0), cite a SPEC local medida com
     observação explícita do vazio, justificativa e inspeção realizada; não invente linha no alvo
     nem use essa alternativa para texto com conteúdo.
-    Issue exige finding.summary e finding.scenario; nos outros status finding é {}.`
+    Issue exige finding.summary e finding.scenario; nos outros status finding é {}.
+    Para regressão de manutenção, mostre o que o diff introduziu, a mudança concreta que ficou
+    mais custosa e a simplificação local que preserva o comportamento; testes verdes são compatíveis com esse achado.`
 // Segunda falha de evidência (3.0.4): erro nomeado com o campo, a chamada de origem e a recoleta. Sempre
 // run novo: resumeFromRunId devolveria as mesmas respostas do cache. O chamador acrescenta o que sabe da fase.
 const erroDeEvidencia = ({ fase, campo, chamada, recoleta, detalhe }) => ({
@@ -1003,10 +1015,12 @@ const instrucaoEscopo = escopoDosArgs.length ? `
 const ACAO_SEM_VERMELHO = `teste que nasce verde é suspeito: critério já atendido (cortar), teste inútil (reescrever) ou implementação anterior à retomada; neste último caso não reverta a worktree para fabricar vermelho: reinvoque em run novo com baseRef (SHA completo do merge-base com a branchBase) e vermelhoNaBase=true, que mede o vermelho numa cópia descartável da base, ou, se a base não puder ser medida, com rebaselineTdd explícito (critérios aprovados). Continuar sem vermelho só com autorização registrada do dono em autorizacoesTdd (escopo, evidência, citação literal, autor e data, em perfil maximo)${ARGS.baseRef ? '' : '. Sem baseRef, implementação já commitada na branch (checkpoint do Solo, run anterior) não aparece na detecção de implementação anterior nem na revisão'}`
 const comEnum = (schemaItem, campo) => ({ ...schemaItem, items: { ...schemaItem.items, properties: { ...schemaItem.items.properties, [campo]: { type: 'string', enum: idsCriteriosDaSpec } } } })
 
-const tdd = await chamarOperario('tdd',
+const declaracaoTdd = await chamarOperario('tdd',
   `Portão TDD do dev-loop (branch ${ARGS.branch}). SPEC: ${ARGS.specPath}.
   Escreva os testes executáveis que cobrem TODOS os critérios de aceite: ${spec.criterios.map(c => `${c.id} [${rotuloTipo(c.id)}]`).join(', ')},
-  seguindo os padrões de teste do projeto. NÃO implemente nada de produção.
+  seguindo os padrões de teste do projeto. Exercite a interface do chamador com um oráculo independente:
+  escolha o resultado esperado pelo contrato, preservando a liberdade de redesenhar a implementação interna.
+  NÃO implemente nada de produção.
   O Tipo de cada critério (entre colchetes) vem da coluna Tipo da SPEC aprovada; não o reclassifique.
   Critério de reprodução tem pelo menos um teste "reproducao" (controle extra no mesmo critério é
   permitido); critério de preservação só tem testes "preservacao". Classifique cada teste em testes[].tipo:
@@ -1044,7 +1058,10 @@ const tdd = await chamarOperario('tdd',
 
 // Agente que não retorna é falha de INFRA (`erro`, reinvocável), não spec ruim (`bloqueado`) —
 // mesmo tratamento que o agente de spec recebe acima.
-if (!tdd) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: 'agente do portão TDD não retornou', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+if (!declaracaoTdd) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: 'agente do portão TDD não retornou', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+// No replay, o bridge entrega a resposta persistida por referência. Paths e tipos
+// normalizados pertencem ao controlador; o registro do operário mantém os valores originais.
+const tdd = { ...declaracaoTdd, testes: declaracaoTdd.testes.map(teste => ({ ...teste })) }
 // O "não" do operário (2.6.0) só para o run ANTES da medição quando não há teste a medir. Com
 // testes, a execução independente roda primeiro e o desfecho diz a causa (evidência inválida,
 // controle vermelho, sem vermelho, implementação anterior); o veto volta depois, se nada medido o
@@ -1102,7 +1119,37 @@ if (criteriosDesconhecidos.length > 0) return bloqueioTdd({ detalhe: `testes ref
 const tiposDivergentes = [...new Set(tdd.testes.map(t => t.criterio))].filter(c => TIPOS[c] === 'reproducao'
   ? !tdd.testes.some(t => t.criterio === c && t.tipo === 'reproducao')
   : tdd.testes.some(t => t.criterio === c && t.tipo === 'reproducao'))
-if (tiposDivergentes.length > 0) return bloqueioTdd({ motivo: 'tipo-divergente', detalhe: `tipo dos testes diverge do Tipo da SPEC: ${tiposDivergentes.map(c => `${c} (SPEC: ${rotuloTipo(c)}; testes: ${[...new Set(tdd.testes.filter(t => t.criterio === c).map(t => t.tipo === 'reproducao' ? 'reprodução' : 'preservação'))].join(' e ')})`).join(', ')}`, acao: 'o Tipo de cada critério é o da coluna Tipo da SPEC aprovada; só ela conta (sufixo "(R)"/"(P)" no texto do critério não é lido; coluna ausente ou célula vazia vale reprodução). Critério de reprodução precisa de pelo menos um teste de reprodução; critério de preservação só tem controles. Teste com o tipo errado: reescrever no tipo da SPEC. Tipo errado na SPEC: mudar a coluna Tipo é decisão do dono (entregar, Step 4c) e vale em run novo; o operário não reclassifica' })
+if (tiposDivergentes.length > 0) {
+  const divergencia = `tipo dos testes diverge do Tipo da SPEC: ${tiposDivergentes.map(c => `${c} (SPEC: ${rotuloTipo(c)}; testes: ${[...new Set(tdd.testes.filter(t => t.criterio === c).map(t => t.tipo === 'reproducao' ? 'reprodução' : 'preservação'))].join(' e ')})`).join(', ')}`
+  const bloquear = detalhe => bloqueioTdd({ motivo: 'tipo-divergente', detalhe, acao: 'o Tipo de cada critério é o da coluna Tipo da SPEC aprovada; só ela conta (sufixo "(R)"/"(P)" no texto do critério não é lido; coluna ausente ou célula vazia vale reprodução). Critério de reprodução precisa de pelo menos um teste de reprodução; critério de preservação só tem controles. Teste com o tipo errado: reescrever no tipo da SPEC. Tipo errado na SPEC: mudar a coluna Tipo é decisão do dono (entregar, Step 4c) e vale em run novo; o operário não reclassifica' })
+  // Se faltou a reprodução e há vários controles, o controlador não sabe qual teste
+  // deveria reproduzir. Preservação, em contrapartida, admite apenas controles.
+  if (tiposDivergentes.some(c => TIPOS[c] === 'reproducao' && tdd.testes.filter(t => t.criterio === c).length > 1)) {
+    return bloquear(`${divergencia}. Mais de um controle para um critério de reprodução: conferir qual teste deve demonstrar a mudança.`)
+  }
+  const ajustes = tdd.testes.map((teste, i) => ({ id: `T${i + 1}`, teste }))
+    .filter(({ teste }) => tiposDivergentes.includes(teste.criterio) && teste.tipo !== TIPOS[teste.criterio])
+  const declarados = Object.fromEntries(ajustes.map(({ id, teste }) => [id, teste.tipo]))
+  try {
+    await evidenciaComRecoleta({
+      campo: 'tipos', valor: declarados, label: 'recoleta:tipos:tdd', fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
+      valida: tipos => {
+        if (!objetoPlano(tipos) || Object.keys(tipos).length !== ajustes.length || ajustes.some(({ id, teste }) => tipos[id] !== TIPOS[teste.criterio])) {
+          throw new Error(`tipos dos testes não conferem com a SPEC para ${ajustes.map(({ id }) => id).join(', ')}; recebido: ${JSON.stringify(tipos)}`)
+        }
+      },
+      pedir: () => ({
+        prompt: `Revise em leitura a declaração de tipo, conferindo a SPEC ${ARGS.specPath} e o que cada teste realmente exercita:
+${ajustes.map(({ id, teste }) => `${id}: critério ${teste.criterio} (${rotuloTipo(teste.criterio)} na SPEC), arquivo ${teste.path}, comando ${teste.comando}, declarado ${teste.tipo}.`).join('\n')}
+        Em tipos devolva somente os IDs de teste listados com reproducao ou preservacao. Corrija somente se o teste existente já tiver essa finalidade; se o teste ou a SPEC precisariam mudar, mantenha o tipo declarado. Não edite arquivos, não execute comandos nem altere critérios. O mecânico fará a medição independente.`,
+        schema: soCampo('tipos', { type: 'object', additionalProperties: { enum: ['reproducao', 'preservacao'] } }), extrair: r => r.tipos,
+      }),
+    })
+  } catch (e) {
+    return bloquear(`${divergencia}. A recoleta única não confirmou a emenda dos tipos: ${e.message}`)
+  }
+  for (const { teste } of ajustes) teste.tipo = TIPOS[teste.criterio]
+}
 const criteriosComTeste = new Set(tdd.testes.map(t => t.criterio))
 const semProva = spec.criterios.filter(c => !criteriosComTeste.has(c.id) && !idsManuais.has(c.id))
 if (semProva.length > 0) return bloqueioTdd({ detalhe: `critérios sem teste executável nem verificacaoComplementar explícita: ${semProva.map(c => c.id).join(', ')}`, acao: 'mapear cada critério funcional a um teste; validação genérica não substitui esse vínculo' })
@@ -1118,9 +1165,32 @@ const apoioDeclaradoComoPasta = (Array.isArray(tdd.apoio) ? tdd.apoio : []).filt
 if (apoioDeclaradoComoPasta.length > 0) return bloqueioTdd({ detalhe: `apoio declarado como pasta: ${apoioDeclaradoComoPasta.join(', ')}`, acao: 'apoio[] leva arquivos, um por item, porque cada um é protegido por hash como os testes; listar os arquivos do helper ou da fixture em vez da pasta e repetir o portão em run novo' })
 const apoioForaDoWorkspace = (Array.isArray(tdd.apoio) ? tdd.apoio : []).filter(p => typeof p !== 'string' || (p.trim() && pathNoWorkspace(p) === null))
 if (apoioForaDoWorkspace.length > 0) return bloqueioTdd({ detalhe: `apoio fora do workspace ou inválido: ${apoioForaDoWorkspace.map(String).join(', ')}`, acao: `apoio[] leva caminhos relativos à raiz do workspace (${ARGS.workspaceRoot}), sem "..", ":" ou "\\". Se o helper foi criado fora da worktree, movê-lo para dentro; repetir o portão em run novo` })
-const apoioDoTdd = [...new Set((Array.isArray(tdd.apoio) ? tdd.apoio : []).map(p => pathNoWorkspace(p)).filter(p => p && !testesDaSpec.includes(p)))]
+let apoioDoTdd = [...new Set((Array.isArray(tdd.apoio) ? tdd.apoio : []).map(p => pathNoWorkspace(p)).filter(p => p && !testesDaSpec.includes(p)))]
 const apoioEmUnidade = apoioDoTdd.filter(emArquivoDeUnidade)
-if (apoioEmUnidade.length > 0) return bloqueioTdd({ detalhe: `apoio do portão declarado em arquivo de unidade de trabalho: ${apoioEmUnidade.join(', ')}`, acao: 'o portão TDD não implementa produção: apoio é helper ou fixture de teste. Retirar o path de apoio (ou mover o helper para fora da unidade) e repetir o portão em run novo' })
+if (apoioEmUnidade.length > 0) {
+  const conflito = `apoio do portão declarado em arquivo de unidade de trabalho: ${apoioEmUnidade.join(', ')}`
+  if (!naBase && !REBASELINE) return bloqueioTdd({ detalhe: conflito, acao: 'o portão TDD não implementa produção: apoio é helper ou fixture de teste. Retirar o path de apoio (ou mover o helper para fora da unidade) e repetir o portão em run novo' })
+  // Na retomada a produção pode já estar na worktree. A única emenda admissível
+  // é retirar os conflitos da declaração, preservando o restante dos hashes.
+  const apoioSemConflito = apoioDoTdd.filter(p => !emArquivoDeUnidade(p))
+  const recoleta = 'recoleta:apoio:tdd'
+  try {
+    apoioDoTdd = await evidenciaComRecoleta({
+      campo: 'apoio', valor: apoioDoTdd, label: recoleta, fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
+      valida: caminhos => {
+        if (!Array.isArray(caminhos) || caminhos.length !== apoioSemConflito.length || !apoioSemConflito.every(p => caminhos.includes(p))) throw new Error(`${conflito}. A lista precisa conservar o apoio já declarado fora das unidades: ${JSON.stringify(apoioSemConflito)}; recebido: ${JSON.stringify(caminhos)}`)
+        return apoioSemConflito
+      },
+      pedir: () => ({
+        prompt: `Reconcilie somente a declaração de apoio do portão, em leitura. A SPEC ${ARGS.specPath} atribui estes caminhos a unidades: ${JSON.stringify(apoioEmUnidade)}. A declaração do portão foi ${JSON.stringify(apoioDoTdd)}. Confira se os caminhos conflitantes pertencem à implementação e devolva a lista completa dos helpers e fixtures restantes, com seus caminhos relativos literais. Se o teste realmente exigir um desses caminhos como apoio, mantenha o conflito na resposta para o controlador indicar a revisão da SPEC. Não edite arquivos, não rode os testes nem reescreva suas declarações.`,
+        schema: soCampo('apoio', TDD_SCHEMA.properties.apoio), extrair: r => r.apoio,
+      }),
+    })
+  } catch (e) {
+    return { ...erroDeEvidencia({ fase: 'TDD', campo: 'apoio', chamada: 'tdd:portao', recoleta, detalhe: e.message }),
+      acao: `conferir na SPEC a classificação de ${apoioEmUnidade.join(', ')} antes de um run novo: apoio precisa estar fora das unidades, e caminho de produção continua na detecção da implementação. Preserve a worktree.` }
+  }
+}
 
 // Identidade de cada teste no run: T1..Tn na ordem do portão. É ela que liga a execução
 // independente, a validação de cada iteração e o relatório ao critério e ao tipo do teste.
@@ -1135,6 +1205,7 @@ const listaDeTestes = testesNumerados.map(t => `  - ${t.id} (critério ${t.crite
 // Natureza de uma falha de validação (2.6.0). Só pode PARAR o run (tudo ambiente) ou informar o
 // operário e o humano; nunca aprova nada.
 const NATUREZAS_FALHA = ['funcional', 'ambiente', 'indeterminada']
+const FALHAS_SCHEMA = { type: 'array', items: { type: 'object', required: ['comando', 'resumo'], properties: { comando: { type: 'string' }, resumo: { type: 'string' }, natureza: { enum: NATUREZAS_FALHA }, evidencia: { type: 'string' } } } }
 const INSTRUCAO_TIPO_FALHA = `tipoFalha: "nenhuma" quando saiu 0; "assercao" SOMENTE para falha funcional (asserção sobre
   comportamento ausente ou quebrado); "infra" para sintaxe, import, módulo ausente, configuração,
   timeout ou ambiente. Erro de import, sintaxe ou infraestrutura nunca conta como vermelho.`
@@ -1245,7 +1316,7 @@ if (testesNumerados.length > 0) {
   const comandoCopiaBase = naBase ? `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/copia-base.mjs')} criar ${shellQuote(ARGS.baseRef)} ${shellQuote(JSON.stringify(testesDaSpec))}${apoioDoTdd.length ? ` --apoio ${shellQuote(JSON.stringify(apoioDoTdd))}` : ''}` : ''
   const passoDaBase = naBase ? `
     O vermelho desta rodada é medido na BASE ${ARGS.baseRef}, não na worktree: a implementação já existe nela e NÃO deve ser revertida, stashada nem editada.
-    A. Crie a cópia descartável da base com os testes atuais:
+    A. Crie a cópia descartável da base com os testes atuais. Preserve no registro da chamada o stdout original da criação da cópia em que rodar os testes. Copie dela o diretório literal em copiaBase.dir e somente os hashes emitidos em copiaBase.hashesDosTestes (testes da SPEC). O mapa separado hashesDosTestes vem da worktree e inclui também o apoio:
     \`\`\`bash
     ${comandoCopiaBase}
     \`\`\`
@@ -1339,11 +1410,42 @@ ${listaDeTestes}
     if (semHashNaBase.length) return bloqueioTdd({ detalhe: `arquivo protegido por hash que o script não pôde medir no portão: ${semHashNaBase.map(p => `${p} (${hashesBase[p] === 'ausente' ? 'ausente' : 'não é arquivo regular'})`).join(', ')}`, acao: 'teste e apoio do portão são arquivos regulares que existem na worktree: criar o arquivo que falta ou tirar da lista o que não é arquivo (pasta, link para fora) e repetir o portão em run novo', tdd: relatorioTdd() })
     if (!naBase) return null
     // A cópia precisa ter executado os MESMOS bytes de teste que ficam congelados na worktree.
-    let hashesDaCopia
-    try { hashesDaCopia = normalizarHashes(vermelho.copiaBase && vermelho.copiaBase.hashesDosTestes, testesDaSpec) }
-    catch (e) { return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: `evidência da cópia da base não conferiu: ${e.message}`, acao: 'iniciar run novo com os mesmos args; a worktree não foi alterada e nada foi implementado', tdd: relatorioTdd(), fallbacks: fallbacksModelo, modelos: relatorioModelos() } }
-    const divergentes = testesDaSpec.filter(p => hashesDaCopia[p] !== hashesBase[p])
-    if (divergentes.length) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: `a cópia da base não executou os testes atuais da worktree: ${divergentes.join(', ')}`, acao: 'iniciar run novo; o vermelho precisa ser medido com os mesmos bytes de teste que ficam congelados na worktree', tdd: relatorioTdd(), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+    const campo = 'copiaBase.hashesDosTestes', recoleta = 'recoleta:hashes-copia:tdd'
+    const copia = vermelho.copiaBase
+    let divergente
+    try {
+      divergente = await evidenciaComRecoleta({
+        campo, valor: copia.hashesDosTestes, label: recoleta, fase: 'TDD', step: 'validar', agente: agenteDoRevisor('confirmacao'),
+        valida: mapa => {
+          // Um valor conferido diferente continua sendo prova, mesmo se outra entrada estiver ilegível.
+          for (const [chave, valor] of Object.entries(objetoPlano(mapa) ? mapa : {})) {
+            const path = pathNoWorkspace(chave)
+            if (path === null || !Object.hasOwn(hashesBase, path)) continue
+            const hash = lerHash(path, valor)
+            if (hash && hash !== hashesBase[path]) return path
+          }
+          normalizarHashes(mapa, testesDaSpec, apoioProtegido)
+          return null
+        },
+        pedir: () => ({
+          prompt: 'Consulte somente o registro de ferramentas da chamada tdd:vermelho deste run, em leitura. Localize onde os testes foram executados e o stdout original de copia-base.mjs criar que devolveu aquele diretório. Transcreva apenas dir, sha e hashesDosTestes desse stdout. Se o registro estiver inacessível, a origem for ambígua ou a transcrição estiver incompleta, devolva {}. Não execute comandos, não crie outra cópia, não meça a worktree e não complete valores de memória.',
+          schema: { type: 'object', additionalProperties: false, properties: {
+            dir: { type: 'string' }, sha: { type: 'string' }, hashesDosTestes: HASHES_SCHEMA.properties.hashesDosTestes,
+          } },
+          extrair: r => {
+            if (!textoCheio(copia.dir) || r.dir !== copia.dir || r.sha !== copia.sha) throw new Error('saída original da cópia executada indisponível ou de outra origem')
+            if (!objetoPlano(r.hashesDosTestes) || Object.keys(r.hashesDosTestes).some(p => !testesDaSpec.includes(p))) throw new Error('a saída original do helper precisa conter somente os testes da SPEC')
+            return r.hashesDosTestes
+          },
+        }),
+      })
+    } catch (e) {
+      return { ...erroDeEvidencia({ fase: 'TDD', campo, chamada: 'tdd:vermelho', recoleta, detalhe: `evidência da cópia da base não conferiu: ${e.message}` }), tdd: relatorioTdd() }
+    }
+    if (divergente) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: testesDaSpec.includes(divergente)
+      ? `a cópia da base não executou os testes atuais da worktree: ${divergente}`
+      : `hash extra de apoio diverge do protegido na worktree: ${divergente}`,
+      acao: 'iniciar run novo; o vermelho precisa ser medido com os mesmos bytes de teste que ficam congelados na worktree', tdd: relatorioTdd(), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
     return null
   }
   // Origem da cópia conferida (2.6.0, decisão 13, furo 3): o schema exigia copiaBase.sha, mas nada
@@ -1608,6 +1710,17 @@ while (iteracao < MAX_ITERACOES && !verde) {
         ${qualityPrompt}
         Recorte desta unidade: ${u.arquivos}; aplique os checks pertinentes sem dispensar o piso global.
         Arquivos/área: ${u.arquivos}. Contrato com as outras unidades: ${u.contrato || 'n/a'}.
+        Antes de editar uma regra, busque consumidores de comportamento análogo. Se houver algum,
+        abra um caminho ativo e siga as chamadas até a implementação que toma a decisão. Distinga quem
+        lê um resultado histórico de quem calcula o resultado atual. Compare semântica, unidades,
+        momento e efeitos com a sua tarefa. Reuse a decisão quando o contrato coincidir. Se precisar
+        implementá-la separadamente, cite no resumo o chamador e a implementação examinados (arquivo:linha)
+        e a incompatibilidade concreta. Aplique Autoria de código à primeira implementação e às correções.
+        Você decide o desenho local. Use os recursos idiomáticos da linguagem, simplifique a estrutura
+        dentro da unidade e preserve as fronteiras úteis. Antes de devolver, releia o diff: onde seria
+        feita a próxima mudança da regra? Elimine duplicações e exceções evitáveis, inclusive nas correções.
+        Após a última edição, rode os testes e checks aprovados pertinentes à unidade e diga no resumo
+        quais executou e seus resultados ou limitações. A validação independente ocorre depois.
         Critérios cobertos: ${u.criterios.join(', ')}. Faça os testes desses critérios passarem SEM editá-los
         (teste de reprodução passa a verde; controle de preservação continua verde).
         Toque APENAS nos arquivos da sua unidade (P14: fora de escopo vira pendência, não diff).${orientacao}${correcoes}
@@ -1623,10 +1736,11 @@ while (iteracao < MAX_ITERACOES && !verde) {
         confronta o diff com a escada, inclusive em unidade que declarou semCriacao.
         Falha de validação com natureza "ambiente" nas correções (cache, temporário, permissão,
         ferramenta ausente) NÃO se corrige mudando código nem teste: reporte como pendência.
-        Decisão de arquitetura necessária → status "bloqueada" com a consulta preenchida.`,
+        Se a solução exigir outra interface pública, dependência, mudança de contrato entre unidades
+        ou revisão do comportamento aprovado, use status "bloqueada" com a consulta preenchida.`,
         { label: `impl:${u.id}`, phase: 'Implementar', schema: IMPL_SCHEMA }
       )
-      if (!r) return { unidade: u.id, status: 'erro' }
+      if (!r) return { unidade: u.id, status: 'erro', chamada: `impl:${u.id}`, motivo: 'o operário não retornou resultado' }
       if (r.status === 'concluida') return { unidade: u.id, ...r }
       if (consultasUsadas >= MAX_CONSULTAS_POR_UNIDADE_ITERACAO) {
         return { unidade: u.id, status: 'escalada', motivo: 'teto de consultas atingido', consulta: r.consulta }
@@ -1639,7 +1753,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
         nova sem justificativa escrita) sem ampliar o escopo da SPEC. Se a consulta revela furo na SPEC, marque furoNaSpec=true.`,
         { label: `consulta:${u.id}`, phase: 'Implementar', schema: CONSULTA_SCHEMA }
       )
-      if (!resposta) return { unidade: u.id, status: 'erro' }
+      if (!resposta) return { unidade: u.id, status: 'erro', chamada: `consulta:${u.id}`, motivo: 'a consulta ao arquiteto não retornou resultado' }
       consultasLog.push({ iteracao, unidade: u.id, pergunta: r.consulta?.decisaoNecessaria, decisao: resposta.decisao })
       if (resposta.furoNaSpec) return { unidade: u.id, status: 'escalada', motivo: `furo na SPEC: ${resposta.porque}` }
       orientacao = `\nDECISÃO DO ARQUITETO (siga): ${resposta.decisao}. Por quê: ${resposta.porque}. Restrições: ${(resposta.restricoes || []).join('; ')}`
@@ -1653,9 +1767,17 @@ while (iteracao < MAX_ITERACOES && !verde) {
     ? await emLotes(spec.unidades, implementarUnidade, (u) => ({ unidade: u.id, status: 'erro', motivo: 'a execução da unidade lançou exceção — nenhum resultado' }))
     : await emSequencia(spec.unidades, implementarUnidade)
 
-  const escaladas = resultados.filter(r => r.status === 'escalada' || r.status === 'erro')
+  const falhasDeUnidade = resultados.filter(r => r.status === 'erro')
+  const escaladas = resultados.filter(r => r.status === 'escalada')
+  if (falhasDeUnidade.length && !escaladas.length) {
+    return { quality: qualityReport, status: 'erro', fase: 'Implementar', iteracao, detalhe: falhasDeUnidade,
+      unidades: resultados, tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(),
+      acao: 'conferir o diff e os efeitos de cada unidade antes de retomar a chamada interrompida; no Workflow usar resumeFromRunId quando recuperável' }
+  }
   if (escaladas.length > 0) {
-    return { quality: qualityReport, status: 'escalado', fase: 'Implementar', iteracao, detalhe: escaladas, ...conferenciaRapida(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), tdd: relatorioTdd(), acao: 'decisão humana necessária — o harness não improvisa' }
+    return { quality: qualityReport, status: 'escalado', fase: 'Implementar', iteracao, detalhe: [...escaladas, ...falhasDeUnidade], unidades: resultados, ...conferenciaRapida(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), tdd: relatorioTdd(), acao: falhasDeUnidade.length
+      ? 'conferir o diff e reconciliar as unidades interrompidas; a escalada de SPEC ou teto de consultas requer decisão humana antes da retomada'
+      : 'decisão humana necessária — o harness não improvisa' }
   }
 
   // Caminhos relatados (3.0.2): arquivosTocados alimenta o inventário de qualidade e o diff dos
@@ -1785,13 +1907,13 @@ ${listaDeTestes}
       verde: { type: 'boolean' },
       // `natureza` (2.6.0) separa ambiente de regressão nas validações do projeto, que `tipoFalha`
       // (só dos testes da SPEC) não cobre. Opcional: ausente vira indeterminada no controlador.
-      falhas: { type: 'array', items: { type: 'object', required: ['comando', 'resumo'], properties: { comando: { type: 'string' }, resumo: { type: 'string' }, natureza: { enum: NATUREZAS_FALHA }, evidencia: { type: 'string' } } } },
+      falhas: FALHAS_SCHEMA,
       execucoes: execucoesSchema(idsTestes),
       hashesDosTestes: { type: 'object', additionalProperties: { type: 'string' } },
       impressaoWorktree: { type: 'string' },
     } } }
   )
-  if (!val) return { quality: qualityReport, status: 'erro', fase: 'Validar', iteracao, tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora() }
+  if (!val) return { quality: qualityReport, status: 'erro', fase: 'Validar', iteracao, chamada: `validar:i${iteracao}`, detalhe: 'a validação independente não retornou resultado', acao: 'conferir os efeitos dos comandos e retomar a validação interrompida; no Workflow usar resumeFromRunId quando recuperável', tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora() }
   const qualityIteration = { iteration: iteracao, executions: val.qualityExecutions, inventory: val.qualityInventory, review: [], confirmations: [], errors: [] }
   qualityHistory.push(qualityIteration)
   if (reaproveitar) validacoesReaproveitadas.push({ iteracao, impressao: impressaoAtual, comandos: [...validacoes] })
@@ -1852,6 +1974,35 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   const falhasDaValidacao = (Array.isArray(val.falhas) ? val.falhas : []).map(f => ({ ...f, natureza: NATUREZAS_FALHA.includes(f.natureza) ? f.natureza : 'indeterminada' }))
   for (const execution of executedQuality) {
     if (execution.exitCode !== 0 && !falhasDaValidacao.some(f => f.comando === execution.command)) falhasDaValidacao.push({ comando: execution.command, resumo: `${execution.id}: ${execution.output}`, natureza: 'indeterminada', evidencia: execution.paths.join(', ') })
+  }
+  // Falha já demonstrada pelo teste, por seu hash ou por um comando de qualidade
+  // segue o fluxo de correção existente. Recolha só o diagnóstico sem evidência.
+  if (val.verde === false && !falhasDaValidacao.some(f => textoCheio(f.comando) && textoCheio(f.resumo))
+      && !execucoesLidas.problemas.length && [...execucoesLidas.mapa.values()].every(r => r.exitZero && !semValor(r))
+      && Object.keys(hashesBase).every(path => hashesAgora[path] === hashesBase[path])) {
+    const chamada = `validar:i${iteracao}`
+    const label = `recoleta:falhas:i${iteracao}`
+    const comandosExecutados = new Set([...(reaproveitar ? [] : validacoes), ...testesNumerados.map(t => t.comando), ...executedQuality.map(e => e.command)])
+    try {
+      const falhas = await evidenciaComRecoleta({
+        campo: 'falhas', valor: val.falhas, label, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
+        valida: lista => {
+          if (!Array.isArray(lista) || !lista.length || !lista.every(f => textoCheio(f?.comando) && textoCheio(f?.resumo))) {
+            throw new Error('validação declarou verde=false sem identificar comando e causa da falha')
+          }
+          if (!lista.every(f => comandosExecutados.has(f.comando) && textoCheio(f.evidencia))) {
+            throw new Error('falha sem saída observada ou fora dos comandos executados nesta validação')
+          }
+          return lista
+        },
+        pedir: () => ({ prompt: `A validação ${chamada} declarou verde=false. Confira o log disponível. Sem acesso à saída anterior, execute novamente apenas os comandos aprovados da lista que puder repetir com segurança: ${JSON.stringify([...comandosExecutados])}. Devolva cada falha com o comando exato, resumo, natureza e a saída observada em evidencia. Sem causa verificável, devolva a lista vazia. Preserve a worktree.`,
+          schema: soCampo('falhas', FALHAS_SCHEMA), extrair: r => r.falhas }),
+      })
+      falhasDaValidacao.splice(0, falhasDaValidacao.length, ...falhas.map(f => ({ ...f, natureza: NATUREZAS_FALHA.includes(f.natureza) ? f.natureza : 'indeterminada' })))
+    } catch (e) {
+      return { ...erroDeEvidencia({ fase: 'Validar', campo: 'falhas', chamada, recoleta: label, detalhe: e.message }),
+        iteracao, tdd: relatorioTdd(), consultas: consultasLog, ponytail: ponytailAteAgora() }
+    }
   }
   // 2.6.0 (decisão 13, furo 2): verde=true com falha listada fechava o run verde. O prompt pede
   // verde=true só se tudo passou, mas `val.verde` era lido cru na saída por ambiente, no histórico
@@ -1943,7 +2094,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       else nomesCanonicos.set(a.requested, a.path)
     }
   }
-  if (errosDeAlias.length) return { status: 'erro', fase: 'Validar', iteracao, detalhe: [`qualityInventory.aliases: ${errosDeAlias.join('; ')}`], quality: qualityReport, tdd: relatorioTdd(), acao: 'o inventário devolveu aliases que o harness não aceita (pedido que ele não fez, nome canônico fora de files, nomes que diferem além da caixa ou alias de teste, apoio ou SPEC); conferir a saída literal de inspecionar-git.mjs quality e iniciar run novo (resumeFromRunId devolveria o mesmo inventário do cache)' }
+  if (errosDeAlias.length) return { status: 'erro', fase: 'Validar', iteracao, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), detalhe: [`qualityInventory.aliases: ${errosDeAlias.join('; ')}`], quality: qualityReport, tdd: relatorioTdd(), acao: 'o inventário devolveu aliases que o harness não aceita (pedido que ele não fez, nome canônico fora de files, nomes que diferem além da caixa ou alias de teste, apoio ou SPEC); conferir a saída literal de inspecionar-git.mjs quality e iniciar run novo (resumeFromRunId devolveria o mesmo inventário do cache)' }
   const nomeDoGit = p => nomesCanonicos.get(p) ?? p
   for (const [pedido, canonico] of nomesCanonicos) {
     arquivosParaRevisao.delete(pedido); arquivosParaRevisao.add(canonico)
@@ -2007,7 +2158,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     const omitidos = pedidosAoInventario.filter(p => !inventory.files.some(f => f.path === p))
     qualityErrors.push(diagnosticoDoInventario(inventory, omitidos))
   }
-  if (qualityErrors.length) return { status: 'erro', fase: 'Validar', iteracao, detalhe: qualityErrors, quality: qualityReport, tdd: relatorioTdd(), acao: 'Completar evidência de qualidade; não converter omissão em sucesso.' }
+  if (qualityErrors.length) return { status: 'erro', fase: 'Validar', iteracao, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), detalhe: qualityErrors, quality: qualityReport, tdd: relatorioTdd(), acao: 'Completar evidência de qualidade; não converter omissão em sucesso.' }
 
   // Arquivo de texto acima de 400 linhas sem decisão em decomposition (3.0.4). Antes era `erro` aqui, depois do
   // trabalho caro. SPEC, teste e apoio com o hash do portão não se editam no loop: a decisão é do dono e o
@@ -2326,10 +2477,13 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       Se o finding afirma uso, ausência de chamador ou impacto restrito, refaça a busca no workspace
       (ex.: git grep -n -w '<nome>' a partir da raiz física) e cite comando e resultado no porque;
       resultado que não bate → real=false.`}${daAuditoria ? `
-      Este é um sinal MECÂNICO da auditoria ponytail: a severidade ainda não foi julgada por ninguém.
+      ${f.origem === 'auditoria-quality' ? 'Este é um achado semântico do contrato de qualidade.' : 'Este é um sinal MECÂNICO da auditoria ponytail.'}
       Responda as duas perguntas em campos separados. real = o fato alegado existe.
       bloqueante = pela regra 4 do seu papel: true se viola critério de aceite, quebra em cenário
-      real ou toca segurança; false se é só peso de diff (melhoria, estilo, risco menor) — aí vira
+      real, toca segurança ou introduz uma regressão de manutenção comprovada. Para esta última,
+      confira no diff a mudança concreta que exigiria trabalho duplicado ou acoplamento evitável
+      e a alternativa local que preserva o comportamento. Cite a evidência em porque.
+      false se é só peso de diff (melhoria, estilo, risco menor) — aí vira
       pendência reportada, não retrabalho. Fato que existe e não bloqueia é real=true com
       bloqueante=false; nunca use real=false para dizer "não bloqueia".` : ''}${f.sinal === 'P11' ? `
       Avalie fronteira de responsabilidade, isolamento de I/O e testabilidade antes de julgar custo arquitetural.
@@ -2346,7 +2500,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     if (!v) return { quality: qualityReport, status: 'erro', fase: 'Revisar', iteracao, tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), acao: `o confirmador do finding "${f.resumo}" não retornou — sem veredito não há como decidir retrabalho nem verde; reinvocar com resumeFromRunId` }
     // Fail-closed: só `bloqueante === false` explícito, e só em sinal da auditoria, tira do retrabalho.
     if (f.origem === 'auditoria-quality') {
-      if (typeof v.real !== 'boolean' || typeof v.bloqueante !== 'boolean' || !textoCheio(v.porque)) return { status: 'erro', fase: 'Revisar', detalhe: 'quality: confirmação exige real, bloqueante e evidência independente em porque.', quality: qualityReport }
+      if (typeof v.real !== 'boolean' || typeof v.bloqueante !== 'boolean' || !textoCheio(v.porque)) return { status: 'erro', fase: 'Revisar', consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), detalhe: 'quality: confirmação exige real, bloqueante e evidência independente em porque.', quality: qualityReport }
       qualityIteration.confirmations.push({ finding: f, ...v })
     }
     const naoBloqueia = daAuditoria && v.bloqueante === false

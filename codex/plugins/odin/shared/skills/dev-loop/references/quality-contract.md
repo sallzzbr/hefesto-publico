@@ -6,6 +6,53 @@ Leia as instruções aplicáveis (AGENTS.md e CLAUDE.md), configuração e contr
 de escolher a solução. Registre fonte e decisão; legado sozinho não prova boa arquitetura.
 Conflito relevante exige decisão explícita, respeitando autorizações já dadas.
 
+## Autoria de código
+
+Este piso vale para qualquer linguagem, no primeiro diff e em cada correção. Use os
+recursos idiomáticos da linguagem, as regras explícitas do projeto e os contratos dos chamadores.
+
+1. **Antes de editar**, busque consumidores que já ofereçam comportamento análogo.
+   Se encontrar um, abra um caminho ativo a partir da entrada usada pelo chamador e
+   siga as chamadas até a implementação que toma a decisão. Um leitor pode só apresentar
+   um resultado histórico. Identifique quem calcula o resultado atual e onde ele produz
+   efeito. Compare o significado das entradas e saídas, unidades de medida, momento da
+   decisão, falhas e efeitos relevantes. Reuse a implementação responsável quando esses
+   contratos coincidirem. Se a nova mudança precisar de uma implementação separada de
+   uma regra existente, cite no resumo o chamador e a implementação que leu, com
+   arquivo:linha, e a diferença concreta que impede o reuso.
+2. **Ao implementar**, decida o desenho interno dos arquivos da unidade. Procure a
+   solução em que a regra muda em um lugar só. Represente estados válidos diretamente,
+   preserve contratos de tipos e erros, isole efeitos quando necessário e proteja atualizações
+   que precisam ocorrer juntas. Escolha uma abstração quando ela explica a responsabilidade
+   ou protege uma fronteira. Remova camadas que apenas repassam dados quando isso simplifica
+   a mudança. Preserve a ordem de efeitos e introduza concorrência só com independência comprovada.
+3. **Antes de devolver**, releia seu diff como a pessoa que fará a próxima mudança.
+   Localize onde ela alteraria a regra e que caminhos precisaria sincronizar. Havendo
+   uma alternativa local claramente mais simples, aplique-a e rode os testes pertinentes.
+   Exemplo: ao acrescentar uma condição de cancelamento, use a mesma decisão na tela e na
+   execução se ambas operam sobre a mesma regra. Preserve verificações com responsabilidades
+   próprias, como a autorização que o servidor precisa fazer independentemente da tela.
+
+Essa autonomia cobre decisões privadas da unidade que preservam comportamento aprovado,
+API, dependências, arquivos autorizados e contratos entre unidades. Se a solução exigir
+alterar uma dessas decisões da SPEC, use a consulta existente. Registre dívida fora do escopo
+como pendência. O agente pode escrever uma mudança idiomática junto de código legado.
+
+Na auditoria, uma regressão de manutenção pode ser demonstrada com os testes verdes.
+Identifique o que o diff introduziu, cite as linhas, descreva uma mudança concreta que
+ficou mais difícil e a simplificação local que preservaria o comportamento. No Loop,
+registre o achado semântico no check pertinente de `qualityReview` para confirmação
+independente; no Solo, declare a autorrevisão. Preferência de estilo sem regra do
+projeto ou custo demonstrado não justifica retrabalho.
+
+**Revisão independente no Solo.** Depois da autorrevisão, deixe o diff, a SPEC e as
+verificações disponíveis para revisão humana no PR ou para um revisor em outro contexto
+já autorizado pelo usuário. A escolha de Solo por si só não autoriza despachar agentes
+nem abrir um PR. Registre **revisão independente pendente** até obter evidência de quem
+examinou a versão entregue, de qual comportamento conferiu e de qual julgamento fez
+sobre manutenção. Vincule o parecer ao diff revisado. Se o código mudar, confira a
+mudança com o revisor antes de marcar a nova versão como revisada.
+
 ## Regras base
 
 | ID | Planejar e implementar | Conferir com evidência |
