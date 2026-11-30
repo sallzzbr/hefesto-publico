@@ -325,7 +325,12 @@ async function medir(baseRef, excluidosJson, comandosJson, resto) {
           let mortoPor = null;
           try {
             if (readFileSync(alvo).equals(original)) throw new Error(`mutante não alterou os bytes: ${m.id}`);
-            for (const c of comandos) if (await rodar(c, dir, opts.timeout) !== 0) { mortoPor = c; break; }
+            for (const c of comandos) {
+              const status = await rodar(c, dir, opts.timeout);
+              if (status === 85) throw new Error(`falha de carga antes de executar casos: ${c}`);
+              if (status === 86) throw new Error(`medição sem prova do arquivo executado: ${c}`);
+              if (status !== 0) { mortoPor = c; break; }
+            }
           } finally { writeFileSync(alvo, original); }
           if (!readFileSync(alvo).equals(original)) throw new Error(`restauração falhou: ${m.id}`);
           const { aplicar: _aplicar, ...publico } = m;

@@ -355,3 +355,15 @@ test('A1: o pedido de medição manda rodar em segundo plano e esperar o fim, se
   assert.match(prompt, /segundo plano/i, 'a medição leva minutos: o timeout padrão do Bash a mataria e ela viraria nao-medida');
   assert.match(prompt, /esper[ea]/i);
 });
+
+test('a confirmação de um sobrevivente só se encerra com prova da morte da mesma troca', async () => {
+  const { resultado, chamadas } = await rodarMutar({
+    mutar: c => c.evidencia({ mutantes: [SOBREVIVENTE] }),
+    confirmarMutante: c => c.iteracao === 1 ? { real: true, porque: 'a igualdade muda o retorno' } : { real: false, porque: 'talvez a igualdade seja equivalente' },
+  });
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.mutacao.mortos, 0);
+  assert.equal(resultado.mutacao.sobreviventes[0].porque, 'a igualdade muda o retorno');
+  assert.equal(resultado.mutacao.sobreviventes[0].reavaliacao, 'talvez a igualdade seja equivalente');
+  assert.match(implDaChamada(chamadas, 2).prompt, /a igualdade muda o retorno/);
+});

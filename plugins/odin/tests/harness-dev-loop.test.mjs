@@ -54,7 +54,7 @@ const repro = (criterio, path = TESTE, caso = criterio) => ({ criterio, path, ti
 const controle = (criterio, path = TESTE, caso = criterio) => ({ criterio, path, tipo: 'preservacao', comando: `node --test --test-name-pattern=${caso} ${path}`, motivoFalha: 'protege o comportamento atual' });
 // IDs que o controlador pôs no schema da execução (T1..Tn); chamada direta, sem schema, só T1.
 const idsDoSchema = (o) => o?.schema?.properties?.execucoes?.items?.properties?.teste?.enum ?? ['T1'];
-const execucao = (teste, exitZero, tipoFalha = exitZero ? 'nenhuma' : 'assercao', casos = 1) => ({ teste, exitZero, tipoFalha, casos, resumo: exitZero ? 'ok' : (tipoFalha === 'infra' ? 'Cannot find module' : 'AssertionError: falta implementação') });
+const execucao = (teste, exitZero, tipoFalha = exitZero ? 'nenhuma' : 'assercao', casos = 1) => ({ teste, exitZero, exitCode: exitZero ? 0 : 1, tipoFalha, casos, resumo: exitZero ? 'ok' : (tipoFalha === 'infra' ? 'Cannot find module' : 'AssertionError: falta implementação') });
 // Alterações antes da implementação no formato de `inspecionar-git.mjs alteracoes` (2.6.0): no run
 // normal só o teste da SPEC mudou, então não há implementação anterior detectada.
 const ALTERACOES = { comparadoCom: 'HEAD', alterados: [TESTE], adicionados: [TESTE] };
@@ -471,7 +471,7 @@ test('comandos transportados executam os helpers reais com espaços e aspas no c
   }
   const { resultado } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir: resolve(dirname(HARNESS), '../scripts'), specPath }, overrides: {
     'spec:ids': (_opts, _chamadas, prompt) => executar(prompt),
-    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1', path)] }),
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', path), comando: `node --test "${path}"` }] }),
     'tdd:vermelho': (o, _chamadas, prompt) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: executar(prompt) }),
     'validar:': (o, _chamadas, prompt) => ({ verde: true, falhas: [], execucoes: idsDoSchema(o).map((t) => execucao(t, true)), hashesDosTestes: executar(prompt) }),
   } });
@@ -1252,7 +1252,7 @@ test('95: subTest reproduz a falha e a mesma recusa de acesso na SPEC e no valid
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando: 'python -m unittest test_valor.Valor.test_soma' }] }),
     'recoleta:comandos:tdd': () => ({ comandos: { T1: comando } }),
     'tdd:vermelho': () => ({ ...DEFAULTS['tdd:vermelho'](), hashesDosTestes, execucoes: [vermelho] }),
-    'validar:': () => ({ verde: false, hashesDosTestes, execucoes: [recusa], falhas: [{ comando, resumo: 'cache inacessível', natureza: 'ambiente', evidencia }] }),
+    'validar:': (_o, _c, p) => ({ verde: false, hashesDosTestes, execucoes: [recusa], falhas: [{ comando: p.match(/- T1 \([^\n)]+\): `([^`\n]+)`/)[1], resumo: 'cache inacessível', natureza: 'ambiente', evidencia }] }),
   } });
   assert.equal(resultado.motivo, 'ambiente', JSON.stringify(resultado));
   assert.equal(resultado.tdd.execucoes[0].resultadoUnittest, vermelho.resultadoUnittest);
@@ -2368,6 +2368,17 @@ test('re9: na base, import de arquivo que a entrega cria é vermelho válido; ou
   const criado = await rodar({ args: BASE, overrides: { 'tdd:vermelho': comModulo('src/novo.js', [TESTE, 'src/novo.js']) } });
   assert.equal(criado.resultado.status, 'verde', JSON.stringify(criado.resultado));
   assert.equal(criado.resultado.tdd.execucoes[0].moduloCriadoPelaEntrega, true);
+  for (const [tipo, casos, esperado] of [['infra', 0, 'verde'], ['assercao', 1, 'bloqueado']]) {
+    const { resultado } = await rodar({ args: BASE, overrides: {
+      'tdd:portao': () => ({ ...DEFAULTS['tdd:portao'](), testes: [{ ...repro('C1', TESTE), comando: 'vitest run ' + TESTE }] }),
+      'tdd:vermelho': o => {
+        const medicao = comModulo('src/novo.js', [TESTE, 'src/novo.js'])(o);
+        Object.assign(medicao.execucoes[0], { exitCode: 85, tipoFalha: tipo, casos });
+        return medicao;
+      },
+    } });
+    assert.equal(resultado.status, esperado, JSON.stringify(resultado.detalhe));
+  }
   for (const [modulo, adicionados, args] of [
     ['src/novo.js', [TESTE], BASE],                                   // a base já tem o arquivo: não é da entrega
     ['node_modules/lib/x.js', [TESTE, 'src/novo.js'], BASE],          // dependência externa ausente
@@ -4859,12 +4870,13 @@ test('a SPEC com zero casos conserva as duas saídas ao decidir entre correção
     chmodSync(cache, 0o600);
   }
   for (const [resumo, mesmaRecusa, evidencia = recusaDoCache] of cenarios) {
-    const falha = { comando, resumo: 'o cache recusou escrita', natureza: 'ambiente', evidencia };
+    const medido = prompt => prompt.match(/- T1 \([^\n)]+\): `([^`\n]+)`/)[1];
+    const falha = { resumo: 'o cache recusou escrita', natureza: 'ambiente', evidencia };
     const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
       'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando }] }),
       'tdd:vermelho': o => ({ ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes }),
-      'validar:': o => o.label === 'validar:i1'
-        ? { ...DEFAULTS['validar:'](o), hashesDosTestes, verde: false, execucoes: [{ ...execucao('T1', false, 'infra', 0), resumo }], falhas: [falha] }
+      'validar:': (o, _c, p) => o.label === 'validar:i1'
+        ? { ...DEFAULTS['validar:'](o), hashesDosTestes, verde: false, execucoes: [{ ...execucao('T1', false, 'infra', 0), resumo }], falhas: [{ ...falha, comando: medido(p) }] }
         : { ...DEFAULTS['validar:'](o), hashesDosTestes },
     } });
     assert.ok(promptDe(chamadas, 'validar:i1').includes(comando));
@@ -4882,7 +4894,7 @@ test('a SPEC com zero casos conserva as duas saídas ao decidir entre correção
       assert.equal(resultado.status, 'verde', JSON.stringify({ resumo, recebido: resultado.motivo }));
       assert.equal(resultado.iteracoes, 2);
       const correcao = correcoesDoPrompt(promptDe(chamadas, 'impl:U1', 1));
-      assert.equal(correcao.validacoes[0].comando, comando);
+      assert.equal(correcao.validacoes[0].comando, medido(promptDe(chamadas, 'validar:i1')));
       assert.equal(correcao.validacoes[0].natureza, 'indeterminada');
       assert.equal(correcao.validacoes[0].evidencia, evidencia);
       assert.deepEqual(correcao.validacoes[0].execucaoDaSpec, { teste: 'T1', casos: 0, resumo });
@@ -4953,4 +4965,85 @@ test('escalada e interrupção simultâneas preservam os resultados de todos os 
   assert.equal(resultado.status, 'escalado');
   assert.deepEqual(resultado.unidades.map(u => u.status), ['concluida', 'erro', 'escalada']);
   assert.match(resultado.acao, /reconciliar.*decisão humana/);
+});
+
+test('o portão preserva scripts diretos e opções de runner sem usar o valor como arquivo', async () => {
+  for (const [path, comando, deveMedir] of [
+    ['test_widget.rb', 'ruby ./test_widget.rb', true],
+    ['widget.ts', 'npx tsx widget.ts', true],
+    ['test_widget.py', 'pytest -p no:cacheprovider test_widget.py::test_widget', true],
+    ['test_widget.py', 'pytest -p test_widget.py outro.py', false],
+    ['a.test.js', 'npx jest --runInBand a.test.js', true],
+    ['a.test.js', 'npx jest --config a.test.js pkg/a.test.js', false],
+    ['a.test.js', 'npx vitest run "a.test.js" -t widget', true],
+    ['a.test.js', 'npx vitest --run a.test.js', true],
+    ['a.test.js', 'npx vitest a.test.js', true],
+    ['a.test.js', 'npx vitest run --config a.test.js pkg/a.test.js', false],
+    ['a.test.js', 'uv run', false],
+    ['a.test.py', 'uv run --frozen pytest -o cache_dir=cache --no-cov a.test.py', true],
+    ['a.test.py', 'poetry run pytest -W ignore -n0 a.test.py', true],
+    ['a.test.py', 'pytest -o addopts=outro_test.py a.test.py', false],
+    ['a.test.js', 'node --experimental-vm-modules node_modules/.bin/jest --ci a.test.js', true],
+    ['a.test.js', 'NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false --forceExit a.test.js', true],
+    ['a.test.js', 'node --import tsx --test a.test.js', true],
+    ['a.test.js', 'node --import a.test.js --test pkg/a.test.js', false],
+    ['a.test.js', 'node --import ./pkg/a.test.js --test a.test.js', false],
+    ['a.test.js', 'node --test --require=./pkg/a.test.js a.test.js', false],
+    ['a.test.js', 'bun test a.test.js', true],
+    ['a.test.js', 'npx mocha --grep widget a.test.js', true],
+    ['a.test.js', 'npx mocha --grep a.test.js pkg/a.test.js', false],
+    ['a.test.rb', 'bundle exec rspec a.test.rb:4', true],
+    ['a.test.js', 'yarn jest a.test.js', true],
+    ['a.test.js', 'yarn exec -- jest a.test.js', true],
+    ['a.test.js', 'pnpm vitest a.test.js', true],
+  ]) {
+    const { chamadas } = await rodar({ args: ARGS, overrides: {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', path), comando }] }),
+    } });
+    const medicao = chamadas.find(c => c.label === 'tdd:vermelho');
+    assert.equal(!!medicao, deveMedir, comando);
+    if (deveMedir && comando.startsWith('yarn')) assert.match(medicao.prompt, /yarn exec -- jest --runTestsByPath a\.test\.js/);
+    if (deveMedir && comando.startsWith('npx jest')) assert.match(medicao.prompt, /npx --no-install jest --runTestsByPath --runInBand a\.test\.js/);
+    if (deveMedir && comando.startsWith('npx vitest')) {
+      const medido = medicao.prompt.match(/- T1 \([^\n)]+\): `([^`\n]+)`/)[1];
+      assert.match(medido, /recibo-runner\.mjs.*npx --no-install vitest/);
+      assert.equal(medido.match(/\b(?:run)\b/g).length, 1, medido);
+    }
+  }
+});
+
+test('pytest confere os arquivos executados mesmo quando o ini amplia a coleta', async t => {
+  const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-pytest-selecao-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const arquivo = 'a_test.py';
+  const comando = '"' + python + '" -m pytest -q -c pytest.ini ' + arquivo + '::test_raiz';
+  const args = { ...ARGS, workspaceRoot: root, scriptsDir: resolve(dirname(HARNESS), '../scripts') };
+  const hashesDosTestes = { [arquivo]: hashDeApoio(arquivo, 'a') };
+  mkdirSync(resolve(root, 'pkg'));
+  writeFileSync(resolve(root, 'pkg/__init__.py'), '');
+  writeFileSync(resolve(root, 'pkg/a_test.py'), "from pathlib import Path\ndef test_vizinho(): assert Path('valor').read_text() == '2'\n");
+  for (const ampliado of [true, false]) {
+    writeFileSync(resolve(root, 'pytest.ini'), ampliado ? '[pytest]\naddopts = pkg/a_test.py\n' : '[pytest]\n');
+    writeFileSync(resolve(root, arquivo), ampliado ? 'def test_raiz(): pass\n' : "from pathlib import Path\ndef test_raiz(): assert Path('valor').read_text() == '2'\n");
+    writeFileSync(resolve(root, 'valor'), '1');
+    const saidas = [];
+    const medir = p => {
+      const recebido = p.match(/- T1 \([^\n)]+\): `([^`\n]+)`/)[1];
+      const proc = spawnSync(recebido, { cwd: root, shell: true, encoding: 'utf8' });
+      assert.ifError(proc.error);
+      const saida = proc.stdout + proc.stderr;
+      saidas.push(proc.status);
+      return [{ ...execucao('T1', proc.status === 0, proc.status === 0 ? 'nenhuma' : 'assercao', 1), exitCode: proc.status, resumo: saida }];
+    };
+    const { resultado, chamadas } = await rodar({ args, overrides: {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando }] }),
+      'tdd:vermelho': (o, c, p) => ({ ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes, execucoes: medir(p) }),
+      'impl:': o => { writeFileSync(resolve(root, 'valor'), '2'); return DEFAULTS['impl:'](o); },
+      'validar:': (o, c, p) => ({ ...DEFAULTS['validar:'](o), hashesDosTestes, execucoes: medir(p) }),
+    } });
+    assert.deepEqual(saidas, ampliado ? [86] : [1, 0]);
+    assert.equal(resultado.status, ampliado ? 'bloqueado' : 'verde', JSON.stringify(resultado.detalhe));
+    assert.equal(chamadas.some(c => c.label.startsWith('impl:')), !ampliado);
+  }
 });

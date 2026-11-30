@@ -3,6 +3,12 @@
 > Histórico anterior à 2.4.6 vive nos commits do repositório privado; o espelho público nasce
 > com histórico fresco a cada release, e este arquivo é o que sobrevive à travessia.
 
+## 3.1.6
+
+- O portão TDD e a medição de reforço conferem qual arquivo o runner seleciona. A unidade dona do arquivo do mutante recebe o pedido de reforço. Área ambígua exige decisão com a implementação e a medição preservadas.
+- Comandos passam por conferência do alvo do runner. Um script genérico do gerenciador de pacotes ou uma opção desconhecida exige declarar a invocação direta do runner e o arquivo. Unittest, Vitest, Mocha e pytest informam o código de saída do medidor. O pytest confere os arquivos medidos mesmo quando a configuração do projeto acrescenta testes. Uma falha de ambiente é associada ao comando efetivamente executado.
+- A verificação manual conserva a mutação, os achados e o recibo de validação. A entrega registra a evidência por critério e revisão da árvore e pode seguir para o Step 8 na mesma árvore.
+
 ## 3.1.5
 
 - Quando a execução da SPEC e o validador atribuem causas diferentes à falha do mesmo comando, o operário recebe as duas saídas. Uma recusa de permissão confirmada nas duas medições orienta a correção do ambiente.

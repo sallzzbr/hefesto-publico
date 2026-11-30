@@ -545,6 +545,10 @@
       "target": "plugins/odin/shared/skills/dev-loop/references/spec-template.md"
     },
     {
+      "source": "plugins/odin/skills/dev-loop/scripts/continuar-manual.mjs",
+      "target": "plugins/odin/shared/skills/dev-loop/scripts/continuar-manual.mjs"
+    },
+    {
       "source": "plugins/odin/skills/dev-loop/scripts/copia-base.mjs",
       "target": "plugins/odin/shared/skills/dev-loop/scripts/copia-base.mjs"
     },
@@ -571,6 +575,18 @@
     {
       "source": "plugins/odin/skills/dev-loop/scripts/spec-ids.mjs",
       "target": "plugins/odin/shared/skills/dev-loop/scripts/spec-ids.mjs"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/scripts/unittest-arquivo.py",
+      "target": "plugins/odin/shared/skills/dev-loop/scripts/unittest-arquivo.py"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/scripts/recibo-runner.mjs",
+      "target": "plugins/odin/shared/skills/dev-loop/scripts/recibo-runner.mjs"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/scripts/odin_pytest_recibo.py",
+      "target": "plugins/odin/shared/skills/dev-loop/scripts/odin_pytest_recibo.py"
     },
     {
       "source": "plugins/odin/skills/entregar/SKILL.md",

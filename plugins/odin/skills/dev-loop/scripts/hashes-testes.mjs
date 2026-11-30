@@ -75,7 +75,9 @@ function excluidosValidos(lista) {
 // Variáveis que mudam a leitura de pathspec: com GIT_LITERAL_PATHSPECS=1 a magia
 // `:(exclude,literal)` vira path literal e a exclusão some (falha fechada, mas o reuso morre).
 const PATHSPEC_ENV = ['GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'];
-function impressaoWorktree(cwd, excluidosDoCwd = [], naoRastreadosDoCwd = []) {
+export function impressaoWorktree(cwd, excluirDoDiff = [], excluirNaoRastreados = []) {
+  const excluidosDoCwd = excluidosValidos(excluirDoDiff);
+  const naoRastreadosDoCwd = excluidosValidos(excluirNaoRastreados);
   const env = { ...process.env };
   for (const k of PATHSPEC_ENV) delete env[k];
   // fsmonitor do repositório não decide o que mudou (daemon que perde evento esconde arquivo).
@@ -165,7 +167,7 @@ if (principal) {
   try {
     if (process.argv[2] === '--impressao') {
       if (process.argv.length > 5) throw new Error('--impressao aceita só as listas JSON de excluídos do diff e de excluídos só dos não rastreados');
-      const lista = i => process.argv[i] === undefined ? [] : excluidosValidos(JSON.parse(process.argv[i]));
+      const lista = i => process.argv[i] === undefined ? [] : JSON.parse(process.argv[i]);
       console.log(JSON.stringify({ impressao: impressaoWorktree(realpathSync(process.cwd()), lista(3), lista(4)) }));
     } else {
       console.log(JSON.stringify(hashesDeTestes(JSON.parse(process.argv[2]), undefined, { sentinelas: true })));

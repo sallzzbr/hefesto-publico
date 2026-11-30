@@ -211,7 +211,7 @@ const CONSULTA_SCHEMA = { type: 'object', additionalProperties: false, required:
 // cuja ausência causou o erro de import. Ele só vale como vermelho se a entrega CRIA esse arquivo
 // (adicionado contra a base, medido por inspecionar-git); o controlador confere, o mecânico relata.
 const execucoesSchema = (ids, naBase = false) => ({ type: 'array', items: { type: 'object', additionalProperties: false, required: ['teste', 'exitZero', 'tipoFalha', 'casos', 'resumo'], properties: {
-  teste: ids.length ? { enum: ids } : { type: 'string' }, exitZero: { type: 'boolean' },
+  teste: ids.length ? { enum: ids } : { type: 'string' }, exitZero: { type: 'boolean' }, exitCode: { type: 'integer', minimum: 0 },
   tipoFalha: { enum: ['assercao', 'infra', 'nenhuma'] }, casos: { type: 'integer', minimum: 0 }, resumo: { type: 'string' },
   ...(ids.some(id => casosUnittestReconciliados.has(id)) ? { resultadoUnittest: { type: 'string' } } : {}),
   ...(naBase ? { moduloAusente: { type: 'string' } } : {}),
@@ -798,11 +798,13 @@ const perfil = PERFIS[PERFIL_ID]
 const validacoes = (ARGS.validacoes && ARGS.validacoes.length ? ARGS.validacoes : spec.validacoesDaSpec) || []
 const PENDENCIAS = ARGS.pendenciasPath == null ? null : pathNoWorkspace(ARGS.pendenciasPath)
 // Arquivos de cada unidade de trabalho, um token por path (diretório termina em '/').
-const arquivosDeUnidade = spec.unidades.flatMap(u => u.arquivos.split(/[\s,;]+/).map(x => x.replace(/^[`'"(]+|[`'")]+$/g, '')).filter(Boolean))
-const emArquivoDeUnidade = p => arquivosDeUnidade.some(a => {
-  const area = pathCanonico(a)
-  return a.endsWith('/') ? area === '' || p.startsWith(area + '/') : area === p
-})
+const areasDasUnidades = spec.unidades.flatMap(u => u.arquivos.split(/[\s,;]+/)
+  .map(x => x.replace(/^[`'"(]+|[`'")]+$/g, '')).filter(Boolean)
+  .map(a => ({ unidade: u.id, path: pathCanonico(a), diretorio: a.endsWith('/') })))
+const unidadesDoArquivo = p => [...new Set(areasDasUnidades.filter(a => a.diretorio
+  ? !a.path || p.startsWith(a.path + '/') : p === a.path).map(a => a.unidade))]
+const arquivoExplicitoDeUnidade = p => areasDasUnidades.some(a => !a.diretorio && a.path === p)
+const emArquivoDeUnidade = p => unidadesDoArquivo(p).length > 0
 // Impressão da worktree sem os arquivos que o fluxo grava DEPOIS da validação (2.6.0): o Log e o
 // relatório no arquivo da SPEC, e as pendências. Sem isso, gravar o relatório mudava a impressão e
 // o reuso de `validacaoAnterior` nunca conferia no fluxo documentado (falha fechada, suíte longa
@@ -813,7 +815,7 @@ const emArquivoDeUnidade = p => arquivosDeUnidade.some(a => {
 // Pendências iguais a um arquivo de unidade são erro antes do portão, porque é configuração errada
 // visível já aqui. Só igualdade exata: unidade cuja área é um diretório não pode barrar o arquivo
 // de pendências que mora nele (o default documentado pela skill fica num diretório de docs).
-if (PENDENCIAS !== null && arquivosDeUnidade.some(a => !a.endsWith('/') && pathCanonico(a) === PENDENCIAS)) return { quality: qualityReport, status: 'erro', fase: 'Spec', detalhe: `pendenciasPath aponta para arquivo de unidade de trabalho: ${PENDENCIAS}`, acao: 'pendenciasPath é o arquivo local de pendências que a skill resolveu (local_pendencias ou o default documentado), nunca código; corrigir e reinvocar em run novo', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+if (PENDENCIAS !== null && arquivoExplicitoDeUnidade(PENDENCIAS)) return { quality: qualityReport, status: 'erro', fase: 'Spec', detalhe: `pendenciasPath aponta para arquivo de unidade de trabalho: ${PENDENCIAS}`, acao: 'pendenciasPath é o arquivo local de pendências que a skill resolveu (local_pendencias ou o default documentado), nunca código; corrigir e reinvocar em run novo', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
 // Diretório de unidade pode conter pendências legítimas, mas também código novo. Sem
 // prova de separação não se reaproveita verde e o path conta na detecção de implementação.
 const pendenciasNaAreaDeTrabalho = PENDENCIAS !== null && emArquivoDeUnidade(PENDENCIAS)
@@ -1037,11 +1039,11 @@ const declaracaoTdd = await chamarOperario('tdd',
   Em testes[].comando dê o comando que roda SÓ aquele teste, a partir da raiz do workspace (ex.:
   filtro pelo nome do caso): a execução independente roda um teste por vez. Num arquivo com
   reprodução e controle, o comando precisa isolar o caso: rodar o arquivo inteiro mede os dois juntos.
-  O comando precisa citar o caminho relativo do arquivo do teste, escrito como em testes[].path:
+  O comando precisa citar o caminho relativo do arquivo do teste como alvo literal do runner:
   é esse arquivo que fica protegido por hash. No unittest, use o caminho do arquivo com -k.
   Para módulo pontilhado que corresponda exatamente ao arquivo, classe e método, o revisor
   pode confirmar uma emenda em leitura antes da medição; se o vínculo for ambíguo, o portão bloqueia.
-  Exemplos: node --test tests/x.test.js --test-name-pattern=caso; pytest tests/x.py::caso;
+  Exemplos: node --test --test-name-pattern=caso tests/x.test.js; pytest tests/x.py::caso;
   python -m unittest tests/x.py -k Classe.caso (caminho sem ./ na frente).
   Em testes[].motivoFalha: na reprodução, por que falha agora; no controle, que regressão ele pega.
   Verificação que não é teste (lint, revisão, preview) vai em complementares[] com critério e
@@ -1103,18 +1105,145 @@ if (testesMalformados.length > 0) return bloqueioTdd({ detalhe: `teste sem tipo 
 // fica fora da regra dos testes intactos. Comando repetido faria um exit decidir dois testes.
 const comandosInseguros = tdd.testes.filter(t => /[\r\n`]/.test(t.comando))
 if (comandosInseguros.length > 0) return bloqueioTdd({ detalhe: `comando com quebra de linha ou crase: ${comandosInseguros.map(t => t.path).join(', ')}`, acao: 'cada teste traz um comando de uma linha, sem crase' })
-const semVinculo = tdd.testes.filter(t => !t.comando.includes(t.path.trim()) && !t.comando.includes(pathCanonico(t.path)))
+// O Workflow não importa módulos. Leia somente invocações literais dos runners:
+// uma opção consome seu próprio valor e sobra exatamente um alvo de execução.
+function vincularTeste(comando, arquivo) {
+  const texto = comando.trim()
+  const token = /[ \t]*((?:'[^'\r\n]*'|"[^"$\x60\\\r\n]*"|[^\s'"\\$\x60;&|<>()#*?!{}[\]~])+)(?=[ \t]|$)/y
+  const literais = []
+  while (token.lastIndex < texto.length) {
+    const parte = token.exec(texto)
+    if (!parte) return null
+    literais.push(parte[1])
+  }
+  const argv = literais.map(s => s.replace(/'([^']*)'|"([^"]*)"/g, (_, simples, duplas) => simples ?? duplas))
+  let i = argv[0] === 'NODE_OPTIONS=--experimental-vm-modules' ? 1 : 0
+  let ajustado = false
+  const prefixo = argv[i]
+  if (['uv', 'poetry'].includes(prefixo) && argv[i + 1] === 'run') {
+    i += 2
+    if (prefixo === 'uv') while (['--frozen', '--locked', '--no-sync', '--offline'].includes(argv[i])) i++
+  } else if (prefixo === 'bundle' && argv[i + 1] === 'exec') i += 2
+  else if (['npx', 'pnpm', 'yarn'].includes(prefixo)) {
+    const modo = prefixo === 'npx' ? '--no-install' : 'exec'
+    i++
+    if (argv[i] !== modo) {
+      // Resolva o binário do projeto. Um script homônimo em package.json pode rodar outra suíte.
+      literais.splice(i, 0, modo); argv.splice(i, 0, modo); ajustado = true
+    }
+    i++
+    if (prefixo === 'yarn') {
+      // Yarn Classic consome as flags do runner sem o separador de argumentos.
+      if (argv[i] !== '--') { literais.splice(i, 0, '--'); argv.splice(i, 0, '--'); ajustado = true }
+      i++
+    }
+    if (!['jest', 'vitest', 'tsx', 'mocha'].includes(argv[i])) return null
+  }
+  const executavel = argv[i++]?.split('/').pop()
+  const opcoesDeCargaNode = ['--import', '--require', '-r']
+  const carregadoresNode = ['tsx', 'tsx/esm', 'tsx/cjs', 'ts-node/register', 'ts-node/esm']
+  let runner = executavel
+  let vitestEmModoRun = false
+  if (/^python(?:3(?:\.\d+)?)?$/.test(executavel)) {
+    while (['-B', '-u'].includes(argv[i])) i++
+    if (argv[i] === '-m') {
+      i++
+      runner = argv[i++]
+      if (runner !== 'unittest' && runner !== 'pytest') return null
+    } else runner = 'script'
+  } else if (executavel === 'node') {
+    runner = 'script'
+    while (['--experimental-vm-modules', '--enable-source-maps', ...opcoesDeCargaNode].includes(argv[i])) {
+      if (opcoesDeCargaNode.includes(argv[i++]) && !carregadoresNode.includes(argv[i++])) return null
+    }
+    if (argv[i] === '--test') { runner = 'node-test'; i++ }
+    else if (['node_modules/.bin/jest', 'node_modules/jest/bin/jest.js'].includes(argv[i]?.replace(/^\.\//, ''))) { runner = 'jest'; i++ }
+  } else if (['ruby', 'perl', 'php', 'sh', 'bash', 'tsx'].includes(executavel)) runner = 'script'
+  else if (runner === 'vitest' && argv[i] === 'run') { vitestEmModoRun = true; i++ }
+  else if (executavel === 'bun' && argv[i] === 'test') { runner = 'bun-test'; i++ }
+  else if (!['pytest', 'vitest', 'jest', 'mocha', 'rspec'].includes(runner)) return null
+
+  const inicioDasOpcoes = i
+  const opcoes = {
+    script: { simples: [], valores: [] },
+    'node-test': { simples: [], valores: ['--test-name-pattern', '--test-skip-pattern', '--test-timeout', '--test-concurrency', '--test-reporter', ...opcoesDeCargaNode] },
+    vitest: { simples: ['--run'], valores: ['-t', '--testNamePattern', '--project', '--config', '--exclude'] },
+    jest: { simples: ['--runInBand', '-i', '--runTestsByPath', '--ci', '--forceExit', '--watchAll=false', '--no-cache'], valores: ['-t', '--testNamePattern', '--config'] },
+    pytest: { simples: ['-q', '-v', '-vv', '-s', '-x', '--disable-warnings', '--no-cov', '-n0'], valores: ['-k', '-m', '-p', '-c', '-o', '-W', '-n', '--tb', '--maxfail', '--capture'] },
+    'bun-test': { simples: ['--bail'], valores: ['-t', '--test-name-pattern', '--timeout'] },
+    mocha: { simples: ['--bail', '--exit', '--no-config', '--no-package'], valores: ['--grep', '-g', '--require', '-r', '--timeout', '-t', '--config'] },
+    rspec: { simples: ['--fail-fast'], valores: ['--example', '-e', '--tag', '-t', '--format', '-f'] },
+    unittest: { simples: ['-v', '--verbose', '-q', '--quiet', '-f', '-b'], valores: ['-k'] },
+  }[runner]
+  if (!opcoes) return null
+  let alvo = null
+  let jestPorCaminho = false
+  for (; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--' && runner !== 'script' && alvo === null && i === argv.length - 2) continue
+    if (opcoes.simples.includes(arg)) {
+      if (arg === '--runTestsByPath') jestPorCaminho = true
+      if (arg === '--run') vitestEmModoRun = true
+      continue
+    }
+    const [opcao] = arg.split('=')
+    if (opcoes.valores.includes(opcao)) {
+      const valor = arg.includes('=') ? arg.slice(opcao.length + 1) : argv[++i]
+      if (runner === 'node-test' && opcoesDeCargaNode.includes(opcao) && !carregadoresNode.includes(valor)) return null
+      if (valor === undefined || (runner === 'pytest' && opcao === '-o' && /^addopts\s*=/.test(valor))) return null
+      continue
+    }
+    const path = runner === 'pytest' ? arg.split('::')[0] : ['rspec', 'vitest'].includes(runner) ? arg.replace(/:\d+(?::\d+)?$/, '') : arg
+    if (alvo !== null || !alvoLiteral(path)) return null
+    alvo = i
+  }
+  if (alvo === null) return null
+  argv[alvo] = argv[alvo].replace(/^(?:\.\/)+/, '')
+  const locais = [...literais]
+  const parametros = { comando: texto }
+  if (runner === 'bun-test') {
+    // Bun trata um nome solto como filtro parcial. ./ seleciona o arquivo.
+    locais[alvo] = shellQuote('./' + pathCanonico(arquivo))
+    ajustado = true
+  }
+  if (ajustado) parametros.comandoMedido = locais.join(' ')
+  if (runner === 'unittest') {
+    const invocacao = [...literais]
+    invocacao.splice(inicioDasOpcoes - 2, 2, shellQuote(ARGS.scriptsDir + '/unittest-arquivo.py'), shellQuote(pathCanonico(arquivo)))
+    parametros.comandoMedido = invocacao.join(' ')
+  }
+  if (runner === 'jest' && !jestPorCaminho) {
+    const exatos = [...locais]
+    const posicao = inicioDasOpcoes
+    exatos.splice(posicao, 0, '--runTestsByPath')
+    argv.splice(posicao, 0, '--runTestsByPath')
+    parametros.comandoMedido = exatos.join(' ')
+  }
+  if (['vitest', 'mocha', 'pytest'].includes(runner)) {
+    // O filtro parcial do Vitest e as configurações de Mocha e pytest podem incluir homônimos.
+    // O reporter JSON identifica os arquivos que de fato forneceram os casos.
+    const modo = runner === 'vitest' && !vitestEmModoRun ? ['run'] : []
+    parametros.comandoMedido = `node ${shellQuote(ARGS.scriptsDir + '/recibo-runner.mjs')} ${runner} ${shellQuote(pathCanonico(arquivo))} ${shellQuote([...locais.slice(0, inicioDasOpcoes), ...modo].join(' '))} ${shellQuote(locais.slice(inicioDasOpcoes).join(' '))}`
+  }
+  return { ...parametros, exigeExitCode: ['unittest', 'vitest', 'mocha', 'pytest'].includes(runner), chave: JSON.stringify(argv) }
+
+  function alvoLiteral(arg) {
+    return !!arg && !/^(?:[-/@])|[*?[\]{}]/.test(arg) && pathCanonico(arg) === pathCanonico(arquivo)
+  }
+}
+const comandosVinculados = new Map(tdd.testes.map(t => [t, vincularTeste(t.comando, t.path)]))
+const semVinculo = tdd.testes.filter(t => !comandosVinculados.get(t))
 const casosUnittestReconciliados = new Map()
 if (semVinculo.length > 0) {
   const detalhe = `comando que não roda o próprio arquivo protegido por hash: ${semVinculo.map(t => `${t.path} (comando: ${t.comando.trim()})`).join('; ')}`
-  const bloquear = motivo => bloqueioTdd({ detalhe: `${detalhe}. ${motivo}`, acao: 'conferir na SPEC o arquivo e o caso; o comando de cada teste cita o caminho protegido (python -m unittest <path> -k <caso>). Preserve a worktree e corrija a declaração pontilhada antes de repetir o portão.' })
+  const bloquear = motivo => bloqueioTdd({ detalhe: `${detalhe}. ${motivo}`, acao: 'Preserve a worktree e confira a declaração: use o arquivo protegido como único alvo do runner, por exemplo node --test <path>, pytest <path>::<caso> ou python -m unittest <path> -k <caso>. Para módulo pontilhado, confira também classe e método.' })
   // Só a invocação simples de um método no módulo correspondente ao arquivo tem
   // equivalente inequívoco. O glob tem fim exato: test_soma não inclui test_soma_extra.
   const ajustes = []
   for (const teste of semVinculo) {
     const path = pathCanonico(teste.path)
     const partes = /^((?:uv run )?python(?:3(?:\.\d+)?)?) -m unittest ([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/.exec(teste.comando.trim())
-    if (!partes || partes[2].replace(/\./g, '/') + '.py' !== path) return bloquear('Não foi possível vincular módulo, classe e método ao arquivo por uma única emenda.')
+    if (!partes || partes[2].replace(/\./g, '/') + '.py' !== path) return bloquear('O comando precisa selecionar o arquivo protegido. Um homônimo ou valor de opção não estabelece o vínculo; no unittest pontilhado, módulo, classe e método precisam admitir uma única emenda.')
     ajustes.push({ teste, id: `T${tdd.testes.indexOf(teste) + 1}`, classe: `${partes[2]}.${partes[3]}`, metodo: partes[4], comando: `${partes[1]} -m unittest -v ${path} -k '*.${partes[3]}.${partes[4]}'` })
   }
   try {
@@ -1132,6 +1261,7 @@ ${ajustes.map(({ teste, id, comando }) => `${id} (critério ${teste.criterio}, a
   } catch (e) { return bloquear(`Emenda única não confirmada: ${e.message}`) }
   for (const { id, teste, comando, classe, metodo } of ajustes) {
     teste.comando = comando
+    comandosVinculados.set(teste, vincularTeste(comando, teste.path))
     casosUnittestReconciliados.set(id, { classe, metodo })
   }
 }
@@ -1139,7 +1269,7 @@ ${ajustes.map(({ teste, id, comando }) => `${id} (critério ${teste.criterio}, a
 // Variantes triviais rodavam a mesma coisa e passavam como comandos distintos: duas reproduções
 // no mesmo arquivo eram decididas por um exit só. Heurística: não pega uma flag a mais nem filtro
 // que casa tudo (isso aparece na medição, como controle vermelho em arquivo dividido).
-const normalizarComando = t => t.comando.trim().split(/\s+/).map(x => x === `./${pathCanonico(t.path)}` ? pathCanonico(t.path) : x).join(' ')
+const normalizarComando = t => comandosVinculados.get(t).chave
 const vistosComandos = new Map()
 for (const t of tdd.testes) vistosComandos.set(normalizarComando(t), (vistosComandos.get(normalizarComando(t)) || 0) + 1)
 const comandosRepetidos = [...vistosComandos].filter(([, n]) => n > 1).map(([c]) => c)
@@ -1228,17 +1358,21 @@ if (apoioEmUnidade.length > 0) {
 
 // Identidade de cada teste no run: T1..Tn na ordem do portão. É ela que liga a execução
 // independente, a validação de cada iteração e o relatório ao critério e ao tipo do teste.
-const testesNumerados = tdd.testes.map((t, i) => ({ id: `T${i + 1}`, criterio: t.criterio, path: pathCanonico(t.path), tipo: t.tipo, comando: t.comando.trim(), motivoFalha: t.motivoFalha }))
+const comandoEfetivo = t => t.comandoMedido ?? t.comando
+const camposDeComando = ({ comando, comandoMedido }) => comandoMedido ? { comando, comandoMedido } : { comando }
+const testesNumerados = tdd.testes.map((t, i) => ({ id: `T${i + 1}`, criterio: t.criterio, path: pathCanonico(t.path), tipo: t.tipo, ...camposDeComando(comandosVinculados.get(t)), motivoFalha: t.motivoFalha }))
 const idsTestes = testesNumerados.map(t => t.id)
+const idsComRecibo = new Set(idsTestes.filter((id, i) => comandosVinculados.get(tdd.testes[i]).exigeExitCode))
 // Arquivos protegidos por hash (3.0.3): os testes da SPEC e o apoio do portão. Só há base de hashes
 // quando há teste a medir; o apoio é a prova de que o helper dos testes não mudou entre o portão e
 // cada validação, como os testes.
 const apoioProtegido = testesNumerados.length > 0 ? apoioDoTdd : []
 const pathsComHash = [...testesDaSpec, ...apoioProtegido]
 const descreverTeste = t => {
-  const pedido = `  - ${t.id} (critério ${t.criterio}, ${t.tipo}): \`${t.comando}\``
-  if (!casosUnittestReconciliados.has(t.id)) return pedido
-  return `${pedido}. Em resultadoUnittest copie a linha literal de resultado do unittest -v (método, classe e status). Para subTest copie as linhas indentadas de resultado com parâmetros, ou a linha FAIL:/ERROR: do subteste no runner antigo. Inclua a docstring quando o status vier na linha seguinte. Em resumo guarde o diagnóstico observado, com a mensagem de erro do sistema quando houver. Se zero métodos rodaram, omita resultadoUnittest.`
+  const pedido = `  - ${t.id} (critério ${t.criterio}, ${t.tipo}): \`${comandoEfetivo(t)}\`${t.comandoMedido ? ` (declaração: ${t.comando})` : ''}`
+  const comExit = idsComRecibo.has(t.id) ? `${pedido}. Copie o código de saída numérico do processo em exitCode. 85 significa falha de carga com arquivo identificado: casos=0, tipoFalha=infra, copie a mensagem em resumo. 86 significa vínculo inválido.` : pedido
+  if (!casosUnittestReconciliados.has(t.id)) return comExit
+  return `${comExit}. Em resultadoUnittest copie a linha literal de resultado do unittest -v (método, classe e status). Para subTest copie as linhas indentadas de resultado com parâmetros, ou a linha FAIL:/ERROR: do subteste no runner antigo. Inclua a docstring quando o status vier na linha seguinte. Em resumo guarde o diagnóstico observado, com a mensagem de erro do sistema quando houver. Se zero métodos rodaram, omita resultadoUnittest.`
 }
 const listaDeTestes = testesNumerados.map(descreverTeste).join('\n')
 // Natureza de uma falha de validação (2.6.0). Só pode PARAR o run (tudo ambiente) ou informar o
@@ -1303,6 +1437,11 @@ function erroDeIsolamentoUnittest(r) {
 }
 const FALHA_INFRA = 'erro de import, sintaxe ou infraestrutura'
 function semValor(r, moduloCriadoNaBase = false) {
+  if (idsComRecibo.has(r.teste)) {
+    if (!Number.isInteger(r.exitCode) || r.exitCode < 0 || r.exitZero !== (r.exitCode === 0)) return 'o código de saída do medidor está ausente ou incompatível'
+    if (r.exitCode === 85 && (r.casos !== 0 || r.tipoFalha !== 'infra')) return 'a falha de carga do arquivo não executou um caso de teste'
+    if (r.exitCode === 86) return 'o medidor saiu 86: o runner não comprovou a execução do arquivo protegido'
+  }
   const isolamento = erroDeIsolamentoUnittest(r)
   if (isolamento) return isolamento
   if (!['assercao', 'infra', 'nenhuma'].includes(r.tipoFalha) || typeof r.exitZero !== 'boolean' || !Number.isInteger(r.casos) || r.casos < 0) return 'resultado incoerente'
@@ -1455,7 +1594,7 @@ ${listaDeTestes}
       const copias = recebidas.filter(e => e.teste === t.id)
       if (!copias.length) continue
       const primeira = copias[0]
-      if (copias.some(e => e.exitZero !== primeira.exitZero || e.casos !== primeira.casos || e.tipoFalha !== primeira.tipoFalha || e.resumo !== primeira.resumo || e.resultadoUnittest !== primeira.resultadoUnittest)) return parar(`Resultados incompatíveis para ${t.id}; confira as saídas antes de tentar outra medição.`)
+      if (copias.some(e => e.exitZero !== primeira.exitZero || e.exitCode !== primeira.exitCode || e.casos !== primeira.casos || e.tipoFalha !== primeira.tipoFalha || e.resumo !== primeira.resumo || e.resultadoUnittest !== primeira.resultadoUnittest)) return parar(`Resultados incompatíveis para ${t.id}; confira as saídas antes de tentar outra medição.`)
       const isolamento = erroDeIsolamentoUnittest(primeira)
       if (isolamento) return parar(`${t.id}: ${isolamento}`)
       duplicadas.set(t.id, primeira)
@@ -1515,7 +1654,7 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   }
   execucoesDoPortao = testesNumerados.map(t => {
     const r = lidas.mapa.get(t.id)
-    return { teste: t.id, criterio: t.criterio, tipo: t.tipo, comando: t.comando, exitZero: r.exitZero, tipoFalha: r.tipoFalha, casos: r.casos, resumo: typeof r.resumo === 'string' ? r.resumo : '',
+    return { teste: t.id, criterio: t.criterio, tipo: t.tipo, ...camposDeComando(t), ...(r.exitCode != null ? { exitCode: r.exitCode } : {}), exitZero: r.exitZero, tipoFalha: r.tipoFalha, casos: r.casos, resumo: typeof r.resumo === 'string' ? r.resumo : '',
       ...(casosUnittestReconciliados.has(t.id) && textoCheio(r.resultadoUnittest) ? { resultadoUnittest: r.resultadoUnittest } : {}),
       ...(textoCheio(r.moduloAusente) ? { moduloAusente: r.moduloAusente, moduloCriadoPelaEntrega: moduloCriadoPelaEntrega(t, r) } : {}) }
   })
@@ -1778,26 +1917,31 @@ async function medirMutacao(n, base, excluidos, comandos, prioridade) {
 // 3.1.0: reforço declarado vira `excluidos` da próxima medição, então produção declarada como reforço some da
 // mutação e apaga o sobrevivente. Recusa arquivo de unidade citado por path, arquivo com linhas já medidas e o
 // arquivo do próprio mutante (o id é `path:linha:operador:n`).
-const arquivoDeProducao = (path, mutante) => arquivosDeUnidade.some(a => !a.endsWith('/') && pathCanonico(a) === path)
+const arquivoDeProducao = (path, mutante) => arquivoExplicitoDeUnidade(path)
   || Object.hasOwn(linhasAcrescentadasMedidas || {}, path) || String(mutante).trim().startsWith(path + ':')
-function analisarReforco(x) {
+const pedidoDoMutante = id => [...pendentesDeMutacao.values()].find(p => p.ids.has(id))
+function analisarReforco(x, unidade) {
   const path = objetoPlano(x) && typeof x.path === 'string' ? pathNoWorkspace(x.path.replace(/\\/g, '/')) : null
+  const comando = path && textoCheio(x.comando) ? vincularTeste(x.comando, path) : null
   const anterior = path ? reforcos.get(path) : undefined
   const motivo = !objetoPlano(x) ? 'a declaração não é um objeto { path, comando, mutante }'
     : !path ? 'path vazio, fora do workspace ou inválido'
     : [...testesDaSpec, ...apoioDoTdd, qualitySpecPath, PENDENCIAS].includes(path) ? 'é teste da SPEC, apoio do portão, SPEC ou arquivo de pendências, que ficam congelados'
     : !textoCheio(x.comando) || /[\r\n`]/.test(x.comando) ? 'comando vazio, com quebra de linha ou crase'
-    : !x.comando.includes(path) ? 'o comando não cita o path do reforço (precisa rodar só esse arquivo)'
+    : !comando ? 'o comando não cita o path do reforço (precisa rodar só esse arquivo)'
     : !textoCheio(x.mutante) ? 'mutante (id do sobrevivente) ausente'
     : !anterior && arquivoDeProducao(path, x.mutante) ? 'é arquivo de produção (arquivo de unidade, com linhas medidas ou onde o mutante sobreviveu): reforço é arquivo de teste novo, e declarar produção só o tiraria da mutação'
+    : unidadesDoArquivo(path).some(id => id !== unidade) ? 'o caminho do teste está na área de outra unidade'
+    : anterior && anterior.unidade !== unidade ? `arquivo de reforço já atribuído à unidade ${anterior.unidade}`
+    : !anterior?.aceito && pedidoDoMutante(x.mutante.trim())?.pedido.unidade !== unidade ? 'esta unidade não recebeu pedido para esse sobrevivente confirmado'
     : anterior?.aceito && (anterior.comando !== x.comando.trim() || anterior.mutante !== x.mutante.trim()) ? 'reforço já aceito e protegido por hash: não se redeclara'
     : null
-  return { path, motivo }
+  return { path, motivo, comando }
 }
 const bloqueanteDeReforco = (x, path, motivo) => ({
   arquivo: path || String(objetoPlano(x) ? x.path : x), severidade: 'bloqueante', confianca: 'confirmado', origem: 'reforco-recusado', natureza: 'mutacao',
   resumo: `Reforço recusado: ${path || String(objetoPlano(x) ? x.path : x)} — ${motivo}`,
-  cenario: 'Reforço é arquivo de teste NOVO e separado, com comando de uma linha que cita o próprio path e o id do mutante que ele deve matar. Teste da SPEC, apoio, SPEC e pendências nunca são reforço. Declare de novo em reforcos[] { path, comando, mutante } com um arquivo válido.',
+  cenario: 'Reforço é arquivo de teste NOVO e separado, com comando de uma linha que cita o próprio path e o id do mutante que ele deve matar. Teste da SPEC, apoio, SPEC e pendências nunca são reforço. Confira a atribuição nas correções desta unidade. Retire declarações sem pedido e corrija apenas seus próprios reforços.',
 })
 
 // Usada nos QUATRO desfechos (escalada por unidade, erro de validação, escalada por teto, verde).
@@ -1824,7 +1968,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
   phase('Implementar')
   log(`Iteração ${iteracao}/${MAX_ITERACOES} — ${spec.unidades.length} unidade(s), ${perfil.paralelo ? 'paralelo' : 'sequencial'}`)
 
-  const correcoes = iteracao === 1 ? '' : `\nCORREÇÕES DESTA ITERAÇÃO (obrigatórias): ${JSON.stringify(historicoFalhas[historicoFalhas.length - 1])}`
+  const ultimaFalha = historicoFalhas.at(-1)
 
   // agent() pode LANÇAR, não só devolver null. Sem esta rede, uma exceção no ramo sequencial
   // (perfil Econômico; perfil inválido é erro de args desde a 2.6.0) mata o workflow
@@ -1843,6 +1987,18 @@ while (iteracao < MAX_ITERACOES && !verde) {
   }
 
   const executarUnidade = async (u) => {
+    let correcoes = ''
+    if (ultimaFalha) {
+      const pedidos = [...pendentesDeMutacao.values()].map(p => p.pedido).filter(f => f.unidade === u.id)
+      const findings = ultimaFalha.findings.filter(f => {
+        if (f.origem === 'mutacao') return false // pedidos vivos vêm do mapa, inclusive após uma rodada sem Mutar
+        if (f.unidade) return f.unidade === u.id
+        const path = typeof f.arquivo === 'string' && pathNoWorkspace(f.arquivo)
+        const donas = path ? unidadesDoArquivo(path) : []
+        return donas.length !== 1 || donas[0] === u.id
+      })
+      correcoes = `\nCORREÇÕES DESTA ITERAÇÃO (obrigatórias): ${JSON.stringify({ ...ultimaFalha, findings: [...findings, ...pedidos] })}`
+    }
     let consultasUsadas = 0
     let orientacao = ''
     for (;;) {
@@ -1864,7 +2020,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
         quais executou e seus resultados ou limitações. A validação independente ocorre depois.
         Critérios cobertos: ${u.criterios.join(', ')}. Faça os testes desses critérios passarem SEM editá-los
         (teste de reprodução passa a verde; controle de preservação continua verde).
-        Toque APENAS nos arquivos da sua unidade (P14: fora de escopo vira pendência, não diff).${orientacao}${correcoes}
+        Trabalhe nos arquivos da sua unidade. Para cada sobrevivente atribuído a você nas correções, crie um arquivo de teste novo e separado e declare {path, comando, mutante} em reforcos[] e o path em arquivosTocados. Sem atribuição, conclua a unidade sem criar reforço. Teste da SPEC e apoio ficam congelados.${orientacao}${correcoes}
         Em arquivosTocados liste cada arquivo com o caminho relativo à raiz do workspace
         (ex.: src/modulo.py), sem o prefixo absoluto da worktree, sem :linha e sem "..".
         RELATO DE ESCADA (obrigatório, campo "escada"): para CADA função, arquivo ou dependência
@@ -1882,7 +2038,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
         { label: `impl:${u.id}`, phase: 'Implementar', schema: IMPL_SCHEMA }
       )
       if (!r) return { unidade: u.id, status: 'erro', chamada: `impl:${u.id}`, motivo: 'o operário não retornou resultado' }
-      if (r.status === 'concluida') return { unidade: u.id, ...r }
+      if (r.status === 'concluida') return { ...r, unidade: u.id }
       if (consultasUsadas >= MAX_CONSULTAS_POR_UNIDADE_ITERACAO) {
         return { unidade: u.id, status: 'escalada', motivo: 'teto de consultas atingido', consulta: r.consulta }
       }
@@ -1951,9 +2107,9 @@ while (iteracao < MAX_ITERACOES && !verde) {
   // recusado volta ao operário como correção, junto dos demais bloqueantes automáticos.
   const recusasDeReforco = []
   for (const r of resultados) for (const x of (Array.isArray(r.reforcos) ? r.reforcos : [])) {
-    const { path, motivo } = analisarReforco(x)
-    if (motivo) recusasDeReforco.push(bloqueanteDeReforco(x, path, motivo))
-    else if (!reforcos.get(path)?.aceito) reforcos.set(path, { path, comando: x.comando.trim(), mutante: x.mutante.trim(), aceito: false })
+    const { path, motivo, comando } = analisarReforco(x, r.unidade)
+    if (motivo) recusasDeReforco.push({ ...bloqueanteDeReforco(x, path, motivo), unidade: r.unidade })
+    else if (!reforcos.get(path)?.aceito) reforcos.set(path, { path, unidade: r.unidade, ...camposDeComando(comando), mutante: x.mutante.trim(), aceito: false })
   }
 
   for (const r of resultados) for (const p of (r.arquivosTocados || [])) arquivosParaRevisao.add(p)
@@ -2154,7 +2310,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     }
   }
   // Uma falha medida continua valendo mesmo se o relato adicional for incompleto.
-  const execucaoPorComando = new Map(testesNumerados.map(t => [t.comando.trim(), execucoesLidas.mapa.get(t.id)]))
+  const execucaoPorComando = new Map(testesNumerados.map(t => [comandoEfetivo(t).trim(), execucoesLidas.mapa.get(t.id)]))
   const relatosComEvidencia = falhasRelatadas.filter(relatoComEvidencia).map(f => {
     const mensagem = f.natureza === 'ambiente' && mensagemDoSistema(f.evidencia)
     if (mensagem) {
@@ -2211,7 +2367,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       const r = lidas.mapa.get(t.id)
       if (!r) return false
       const razao = semValor(r)
-      return r.exitZero === true ? razao === null : r.tipoFalha === 'infra' && razao === FALHA_INFRA && comandosDeAmbiente.has(t.comando.trim())
+      return r.exitZero === true ? razao === null : r.tipoFalha === 'infra' && razao === FALHA_INFRA && comandosDeAmbiente.has(comandoEfetivo(t).trim())
     })
     const protegidosAlterados = pathsComHash.filter(p => hashesAgora[p] !== hashesBase[p])
     if (!validacaoVerde && falhasDaValidacao.length > 0 && falhasDaValidacao.every(f => f.natureza === 'ambiente') && lidas.problemas.length === 0 && testesExplicados && protegidosAlterados.length === 0) {
@@ -2550,17 +2706,17 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       if (!r) {
         bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Teste da SPEC sem execução por teste na validação: ${t.id} (critério ${t.criterio}) — não há como provar que passa`, cenario: `A validação precisa reportar exatamente uma execução por teste da SPEC em execucoes (faltando ou repetida não vale).${recoletaDeExecucoesFalhou === null ? '' : ` A recoleta ${rotuloRecoletaExecucoes} também não trouxe execução válida: ${recoletaDeExecucoesFalhou}.`}` })
       } else if (razao === 'saiu 0 sem executar nenhum caso') {
-        bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Teste da SPEC saiu 0 sem executar nenhum caso: ${t.id} (critério ${t.criterio})`, cenario: `\`${t.comando}\` não executou caso nenhum (filtro que não casa?). Sem caso executado não há verde.` })
+        bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Teste da SPEC saiu 0 sem executar nenhum caso: ${t.id} (critério ${t.criterio})`, cenario: `\`${comandoEfetivo(t)}\` não executou caso nenhum (filtro que não casa?). Sem caso executado não há verde.` })
       } else if (razao === 'resultado incoerente') {
         bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Execução incoerente na validação: ${t.id} (critério ${t.criterio})`, cenario: `exitZero=${r.exitZero}, tipoFalha=${r.tipoFalha}, casos=${r.casos}: o resultado não fecha consigo mesmo e não serve de evidência.` })
       } else if (razao && razao !== FALHA_INFRA) {
         bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Medição inválida de ${t.id} na validação (critério ${t.criterio}): ${razao}`,
-          cenario: `Preserve o código e o teste. Na próxima validação, execute \`${t.comando}\` e confira a contagem e a linha literal do método. A medição informou ${r.casos} caso(s), resultado ${JSON.stringify(r.resultadoUnittest ?? '')} e resumo ${JSON.stringify(r.resumo ?? '')}.` })
+          cenario: `Preserve o código e o teste. Na próxima validação, execute \`${comandoEfetivo(t)}\`${t.comandoMedido ? ` (declarado: ${t.comando})` : ''} e confira a contagem e a linha literal do método. A medição informou ${r.casos} caso(s), resultado ${JSON.stringify(r.resultadoUnittest ?? '')} e resumo ${JSON.stringify(r.resumo ?? '')}.` })
       } else if (r.exitZero !== true) {
         const infra = r.tipoFalha === 'infra'
         const natureza = infra ? 'indeterminada' : 'funcional'
         bloqueantesAutomaticos.push(t.tipo === 'reproducao'
-          ? { ...comum, natureza, resumo: `Teste de reprodução vermelho após a implementação: ${t.id} (critério ${t.criterio}) — a regressão não está resolvida`, cenario: `\`${t.comando}\` saiu diferente de 0 (${r.tipoFalha}): ${r.resumo || 'sem resumo'}.${infra ? SE_INFRA : ' Faça o teste passar sem editá-lo.'}` }
+          ? { ...comum, natureza, resumo: `Teste de reprodução vermelho após a implementação: ${t.id} (critério ${t.criterio}) — a regressão não está resolvida`, cenario: `\`${comandoEfetivo(t)}\` saiu diferente de 0 (${r.tipoFalha}): ${r.resumo || 'sem resumo'}.${infra ? SE_INFRA : ' Faça o teste passar sem editá-lo.'}` }
           : { ...comum, natureza, resumo: `Controle de preservação ficou vermelho: ${t.id} (critério ${t.criterio})`, cenario: `O controle passava no portão TDD e agora falha (${r.tipoFalha}): ${r.resumo || 'sem resumo'}.${infra ? SE_INFRA : ' A implementação quebrou comportamento que devia preservar; corrija sem editar o teste.'}` })
       }
     }
@@ -2732,8 +2888,8 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
   // o caminho de sempre (historicoFalhas, correção ao operário); cada iteração que chega verde mede de novo.
   if (validacaoVerde && bloqueantes.length === 0 && perfil.mutacao) {
     phase('Mutar')
-    const comandosDaSpec = [...new Set(testesNumerados.map(t => t.comando))]
-    const comandos = [...new Set([...comandosDaSpec, ...[...reforcos.values()].map(x => x.comando)])]
+    const comandosDaSpec = [...new Set(testesNumerados.map(comandoEfetivo))]
+    const comandos = [...new Set([...comandosDaSpec, ...[...reforcos.values()].map(comandoEfetivo)])]
     const base = ARGS.baseRef || 'HEAD'
     const excluidos = [...new Set([...testesDaSpec, ...apoioDoTdd, ...reforcos.keys(), qualitySpecPath, PENDENCIAS].filter(Boolean))]
     const prioridade = [...pendentesDeMutacao.values()].map(({ path, trecho, operador, de, para }) => ({ path, trecho, operador, de, para }))
@@ -2750,13 +2906,13 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
     if (causaDaNaoMedicao) {
       mutacao = { status: 'nao-medida', iteracao, causa: causaDaNaoMedicao }
       // Sem medição não há prova de que o sobrevivente real pendente morreu: segue bloqueando (escala no teto).
-      for (const p of pendentesDeMutacao.values()) bloqueantes.push({ arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
+      for (const p of pendentesDeMutacao.values()) bloqueantes.push({ unidade: p.pedido.unidade, arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
         resumo: `Mutante real pendente em ${p.local} (\`${p.trecho}\`: \`${p.de}\` → \`${p.para}\`) ficou sem medição nesta iteração`,
         cenario: `A medição não valeu (${causaDaNaoMedicao}), então nada prova que um teste derruba essa troca. Ela continua pendente: resolva a causa da não medição; o run não fecha verde sem a prova.` })
       // Exceção: reforço declarado cujo comando falha no controle volta ao operário como correção, em vez de nao-medida.
       if (ev && !ev.controle.ok) for (const x of reforcos.values()) {
-        const e = ev.controle.execucoes.find(y => y.comando === x.comando && y.exitCode !== 0)
-        if (e) bloqueantes.push({ arquivo: x.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-controle', natureza: 'mutacao',
+        const e = ev.controle.execucoes.find(y => y.comando === comandoEfetivo(x) && y.exitCode !== 0)
+        if (e) bloqueantes.push({ unidade: x.unidade, arquivo: x.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-controle', natureza: 'mutacao',
           resumo: `Reforço ${x.path} falhou no controle: o comando saiu ${e.exitCode} na cópia sem mutante`,
           cenario: `\`${x.comando}\` não passa nem com o código real. O reforço nasce verde e só falha com o mutante ${x.mutante}: corrija o arquivo (sem editar teste da SPEC nem apoio) e declare-o de novo em reforcos[].` })
       }
@@ -2764,10 +2920,10 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
       const mortos = ev.mutantes.filter(m => m.resultado === 'morto')
       // Reforço aceito = o mutante citado apareceu morto com o comando dele; a partir daqui o arquivo é congelado por hash.
       const alvoDoReforco = x => {
-        const p = [...pendentesDeMutacao.values()].find(e => e.ids.has(x.mutante))
-        return p ? ev.mutantes.find(m => mesmaTroca(p, m)) : ev.mutantes.find(m => m.id === x.mutante)
+        const p = pedidoDoMutante(x.mutante)
+        return p && ev.mutantes.find(m => mesmaTroca(p, m))
       }
-      const aceitaveis = [...reforcos.values()].filter(x => { const alvo = alvoDoReforco(x); return !x.aceito && alvo?.resultado === 'morto' && alvo.mortoPor === x.comando })
+      const aceitaveis = [...reforcos.values()].filter(x => { const alvo = alvoDoReforco(x); return !x.aceito && alvo?.resultado === 'morto' && alvo.mortoPor === comandoEfetivo(x) })
       if (aceitaveis.length) {
         const caminhos = aceitaveis.map(x => x.path)
         const h = await chamarOperario('validar', pedidoDeHashes(caminhos), { label: `hashes:reforco:i${iteracao}`, phase: 'Mutar', schema: HASHES_SCHEMA })
@@ -2776,7 +2932,7 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
         catch (e) { return { ...erroDeEvidencia({ fase: 'Mutar', campo: 'hashes do reforço', chamada: `hashes:reforco:i${iteracao}`, recoleta: `recoleta:hashes-reforco:i${iteracao}`, detalhe: [e.message] }), iteracao, tdd: relatorioTdd(), consultas: consultasLog, ponytail: ponytailAteAgora() } }
         for (const x of aceitaveis) {
           if (SENTINELAS_DE_HASH.includes(hashes[x.path])) {
-            bloqueantes.push({ arquivo: x.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'reforco-recusado', natureza: 'mutacao', resumo: `Reforço ${x.path} não é arquivo regular na worktree (${hashes[x.path]})`, cenario: 'O reforço mata o mutante com o comando dele, mas o arquivo não existe ou não é arquivo regular, então não há como congelá-lo por hash. Crie o arquivo de teste e declare-o de novo em reforcos[].' })
+            bloqueantes.push({ unidade: x.unidade, arquivo: x.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'reforco-recusado', natureza: 'mutacao', resumo: `Reforço ${x.path} não é arquivo regular na worktree (${hashes[x.path]})`, cenario: 'O reforço mata o mutante com o comando dele, mas o arquivo não existe ou não é arquivo regular, então não há como congelá-lo por hash. Crie o arquivo de teste e declare-o de novo em reforcos[].' })
             continue
           }
           x.aceito = true; pathsComHash.push(x.path); hashesBase[x.path] = hashes[x.path]
@@ -2790,12 +2946,13 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
         if (atual?.resultado === 'morto') { pendentesDeMutacao.delete(id); continue }
         if (atual) continue
         naoReencontrados.push(p.local)
-        bloqueantes.push({ arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
+        bloqueantes.push({ unidade: p.pedido.unidade, arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
           resumo: `Mutante real pendente em ${p.local} (\`${p.trecho}\`: \`${p.de}\` → \`${p.para}\`) não reapareceu na medição`,
           cenario: `A medição recebeu essa troca em --prioridade e não a encontrou: a linha \`${p.trecho}\` mudou ou saiu de ${p.path}. Sem a medição dela não há prova de que um teste a derruba. Se a linha mudou só para escapar da medição, restaure-a e derrube a troca com o reforço; se o código mudou de propósito, isso é decisão do dono e o run escala no teto.` })
       }
       const sobreviventes = []
       const equivalentes = []
+      const semDonoUnico = []
       for (const m of ev.mutantes.filter(x => x.resultado === 'sobrevivente')) {
         const v = await chamarRevisor('confirmacao',
           `Confirme ou refute este mutante que sobreviveu à fase Mutar antes de virar retrabalho.
@@ -2806,16 +2963,30 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
         const registro = { id: m.id, local: `${m.path}:${m.linha}`, path: m.path, linha: m.linha, operador: m.operador, de: m.de, para: m.para, porque: v.porque, testes: comandos }
         const anterior = [...pendentesDeMutacao].find(([, p]) => mesmaTroca(p, m))
         if (anterior) pendentesDeMutacao.delete(anterior[0])
-        if (!v.real) { equivalentes.push(registro); continue }
+        if (!v.real && !anterior) { equivalentes.push(registro); continue }
+        if (!v.real) {
+          registro.reavaliacao = v.porque
+          registro.porque = anterior[1].porque // mesma troca ainda viva: conserve o cenário já confirmado
+        }
         sobreviventes.push(registro)
         const ids = new Set([...(anterior ? anterior[1].ids : []), m.id])
-        pendentesDeMutacao.set(m.id, { path: m.path, trecho: m.trecho, operador: m.operador, de: m.de, para: m.para, local: `${m.path}:${m.linha}`, ids })
+        const donas = unidadesDoArquivo(m.path)
+        if (donas.length !== 1) {
+          semDonoUnico.push({ ...registro, unidades: donas })
+          continue
+        }
         const pendente = [...reforcos.values()].find(x => !x.aceito && ids.has(x.mutante))
-        bloqueantes.push({ arquivo: m.path, linha: m.linha, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao', natureza: 'mutacao', mutante: m.id,
+        const pedido = { unidade: donas[0], arquivo: m.path, linha: m.linha, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao', natureza: 'mutacao', mutante: m.id,
           resumo: `Mutante sobrevivente real em ${m.path}:${m.linha} (${m.operador}): trocar \`${m.de}\` por \`${m.para}\` não derruba nenhum teste`,
-          cenario: `O revisor confirmou que a troca muda o comportamento: ${v.porque}. Os testes que rodaram (${comandos.join(' | ')}) seguem passando com ela, então nada protege essa linha. Escreva um caso novo em ARQUIVO DE REFORÇO (arquivo de teste novo; nunca o teste da SPEC nem o apoio do portão, que estão congelados) que passe com o código atual e falhe com a troca, e declare em reforcos[] { path, comando (de uma linha, roda só esse arquivo e cita o path), mutante: "${m.id}" }. O reforço só vale quando a próxima medição mostra esse mutante morto com o comando dele.${pendente ? ` O reforço ${pendente.path}, declarado para este mutante, não o derrubou.` : ''}` })
+          cenario: `O revisor confirmou que a troca muda o comportamento: ${registro.porque}. Os testes que rodaram (${comandos.join(' | ')}) seguem passando com ela, então nada protege essa linha. Escreva um caso novo em ARQUIVO DE REFORÇO (arquivo de teste novo; nunca o teste da SPEC nem o apoio do portão, que estão congelados) que passe com o código atual e falhe com a troca, e declare em reforcos[] { path, comando (de uma linha, roda só esse arquivo e cita o path), mutante: "${m.id}" }. O reforço só vale quando a próxima medição mostra esse mutante morto com o comando dele.${pendente ? ` O reforço ${pendente.path}, declarado para este mutante, não o derrubou.` : ''}` }
+        pendentesDeMutacao.set(m.id, { ...registro, trecho: m.trecho, ids, pedido })
+        bloqueantes.push(pedido)
       }
       mutacao = { status: 'medida', iteracao, base, candidatos: ev.candidatos, amostrados: ev.amostrados, mortos: mortos.length, sobreviventes, equivalentes, naoReencontrados }
+      if (semDonoUnico.length) return {
+        ...relatorioAutomatizado(), status: 'escalado', fase: 'Mutar', unidades: resultados, historico: historicoFalhas,
+        detalhe: semDonoUnico, acao: `Defina na SPEC a unidade responsável por cada reforço: ${semDonoUnico.map(m => `${m.local} (${m.unidades.join(', ') || 'nenhuma área declarada'})`).join('; ')}. Preserve a implementação e as medições na worktree.`,
+      }
     }
   }
 
@@ -2854,7 +3025,7 @@ function conferenciaRapida() {
   const [maior] = Object.entries(linhasAcrescentadasMedidas || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
   if (maior) linhas.push(`Arquivo de produção com mais linhas acrescentadas: ${maior[0]} (${maior[1]}); leia o diff com: node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} diff ${shellQuote(JSON.stringify([maior[0]]))}${ARGS.baseRef ? ` ${shellQuote(ARGS.baseRef)}` : ''}`)
   return {
-    mutacao: { ...mutacao, reforcos: [...reforcos.values()].map(({ path, comando, mutante, aceito }) => ({ path, comando, mutante, aceito })) },
+    mutacao: { ...mutacao, reforcos: [...reforcos.values()].map(x => ({ path: x.path, ...camposDeComando(x), mutante: x.mutante, aceito: x.aceito })) },
     paraConferir: linhas,
     numeros: { testes: testesNumerados.length, iteracoes: iteracao, mutantes: mutacao.status === 'medida' ? { mortos: mutacao.mortos, amostrados: mutacao.amostrados, candidatos: mutacao.candidatos } : null },
   }
@@ -2873,33 +3044,34 @@ if (!verde) {
   }
 }
 
+function relatorioAutomatizado() {
+  return {
+    quality: qualityReport,
+    data: ARGS.hoje,
+    iteracoes: iteracao,
+    tdd: relatorioTdd(),
+    ...conferenciaRapida(),
+    // Validação reutilizável por uma retomada futura (rebaselineTdd.validacaoAnterior). Sem
+    // impressão conferida, `impressao` é null e nenhuma retomada consegue reaproveitá-la.
+    // `excluidos` (a SPEC, fora do diff) e `excluidosNaoRastreados` (as pendências, fora só dos não
+    // rastreados) são as listas que a impressão deixou de fora: quem recalcula a impressão, na
+    // retomada ou no Step 8, usa as mesmas listas, nessa ordem, ou o valor não confere.
+    validacaoFinal: { impressao: ultimaValidacao.impressao, comandos: [...validacoes], verde: true, reaproveitada: ultimaValidacao.reaproveitada, excluidos: [...EXCLUIDOS_IMPRESSAO], excluidosNaoRastreados: [...EXCLUIDOS_NAO_RASTREADOS] },
+    validacoesReaproveitadas,
+    fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+    consultas: consultasLog,
+    ponytail: ponytailAteAgora(),
+    findingsNaoBloqueantes,
+  }
+}
+const automatizado = relatorioAutomatizado()
 if (criteriosManuais.length > 0) return {
-  status: 'bloqueado', fase: 'VerificacaoManual', quality: qualityReport,
+  ...automatizado, status: 'bloqueado', fase: 'VerificacaoManual',
   detalhe: 'validações automatizadas fecharam, mas há evidência manual ainda não coletada',
   verificacoesManuaisPendentes: criteriosManuais.map(c => ({ criterio: c.id, verificacao: c.verificacaoComplementar.trim() })),
-  data: ARGS.hoje, iteracoes: iteracao, tdd: relatorioTdd(), validacoesReaproveitadas,
-  validacaoFinal: { impressao: ultimaValidacao.impressao, comandos: [...validacoes], verde: true, reaproveitada: ultimaValidacao.reaproveitada, excluidos: [...EXCLUIDOS_IMPRESSAO], excluidosNaoRastreados: [...EXCLUIDOS_NAO_RASTREADOS] },
-  fallbacks: fallbacksModelo, modelos: relatorioModelos(), consultas: consultasLog, ponytail: ponytailAteAgora(),
-  acao: 'executar e registrar cada verificacaoComplementar; só então declarar todos os critérios verificados',
+  acao: 'Apresente as verificações pendentes. Registre no Log a observação humana por critério e confira o relatório com continuar-manual.mjs. Evidência ausente mantém o critério pendente; reprovação volta para correção. Com todos aprovados, entregar segue para o Step 8 com validacaoFinal, sem reinvocar o loop.',
 }
-
 return {
-  status: 'verde',
-  quality: qualityReport,
-  data: ARGS.hoje,
-  iteracoes: iteracao,
-  tdd: relatorioTdd(),
-  ...conferenciaRapida(),
-  // Validação reutilizável por uma retomada futura (rebaselineTdd.validacaoAnterior). Sem
-  // impressão conferida, `impressao` é null e nenhuma retomada consegue reaproveitá-la.
-  // `excluidos` (a SPEC, fora do diff) e `excluidosNaoRastreados` (as pendências, fora só dos não
-  // rastreados) são as listas que a impressão deixou de fora: quem recalcula a impressão, na
-  // retomada ou no Step 8, usa as mesmas listas, nessa ordem, ou o valor não confere.
-  validacaoFinal: { impressao: ultimaValidacao.impressao, comandos: [...validacoes], verde: true, reaproveitada: ultimaValidacao.reaproveitada, excluidos: [...EXCLUIDOS_IMPRESSAO], excluidosNaoRastreados: [...EXCLUIDOS_NAO_RASTREADOS] },
-  validacoesReaproveitadas,
-  fallbacks: fallbacksModelo, modelos: relatorioModelos(),
-  consultas: consultasLog,
-  ponytail: ponytailAteAgora(),
-  findingsNaoBloqueantes,
+  ...automatizado, status: 'verde',
   proximo: 'skill entregar retoma no Step 8 (validações finais) e grava este relatório no Log de execução da entrega',
 }

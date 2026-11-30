@@ -74,7 +74,7 @@ Regras inegociáveis:
    worktree. Caminho fora da raiz bloqueia o run, e `testes[].path` absoluto é recusado.
 5. **Escopo estrito (P14):** só toque nos arquivos da sua unidade de trabalho, e não reformate
    nem refatore o que está fora dela. Encontrou problema fora do escopo → reporte como pendência,
-   não conserte.
+   não conserte. Se a fase Mutar atribuir um sobrevivente à sua unidade, crie um teste novo e separado para a troca indicada. Declare o caminho em `arquivosTocados` e `{path, comando, mutante}` em `reforcos[]`. Sem pedido atribuído, conclua sua parte sem criar reforço. Preserve os testes da SPEC e o apoio.
 6. **Nunca**: `git commit`, `git push`, `gh pr create`, editar configuração de CI, afrouxar
    ou pular teste, hardcodar credenciais.
 

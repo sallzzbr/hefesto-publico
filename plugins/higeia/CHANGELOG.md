@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0 — 2026-11-29
+
+- Arquiva alterações selecionadas com as conversões internas do Git. A prévia mostra os commits ainda por confirmar no destino e os arquivos deixados de fora. Após conferir o commit remoto, copia o checkout e o índice para recuperação local. A remoção da worktree tem prévia e confirmação próprias.
+
 ## 0.16.0 — 2026-11-28
 
 - Compara a origem e o escopo de skills entre projetos, localiza a configuração lida e explica como reverter uma desativação. Usa exemplos para investigar gatilhos sobrepostos, indica as restrições encontradas na configuração e informa a janela de uso quando o cliente fornece evidência.

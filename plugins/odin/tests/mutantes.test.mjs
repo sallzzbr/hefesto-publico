@@ -295,3 +295,61 @@ test('312-R4: --pai inexistente sai com a mensagem de copia-base, com a origem, 
   assert.equal(p.stdout.trim(), '');
   assert.match(p.stderr, /diretório pai da cópia não existe: .*nao-existe \(--pai\)\. Crie-o ou passe --pai <dir gravável>\./);
 });
+
+test('uma falha de identidade apenas no mutante invalida a medição e preserva a árvore', t => {
+  const r = repo(t);
+  const original = 'module.exports = n => n >= 0;\n';
+  r.escrever('src/regra.js', original);
+  for (const [codigo, motivo] of [[85, /falha de carga/], [86, /sem prova do arquivo executado/]]) {
+    r.escrever('check/recibo.js', `process.exit(require('../src/regra')(0) ? 0 : ${codigo});\n`);
+    const p = medir(r.root, 'HEAD', ['check/recibo.js'], ['node check/recibo.js']);
+    assert.notEqual(p.status, 0);
+    assert.match(p.stderr, motivo);
+    assert.equal(p.stdout, '');
+  }
+  assert.equal(readFileSync(join(r.root, 'src/regra.js'), 'utf8'), original);
+});
+
+test('o recibo do Vitest vincula o resultado ao arquivo e aos casos que realmente executaram', t => {
+  const r = repo(t);
+  const protegido = 'tests/a.test.js';
+  const medidor = resolve(import.meta.dirname, '../skills/dev-loop/scripts/recibo-runner.mjs');
+  r.escrever('check/runner.js', [
+    "const fs = require('node:fs');",
+    "const saida = process.argv.find(a => a.startsWith('--outputFile=')).slice('--outputFile='.length);",
+    "fs.copyFileSync('recibo.json', saida);",
+    "fs.writeFileSync('destino.txt', saida);",
+    "console.log('JSON report written to ' + saida);",
+    "process.exit(Number(process.argv.at(-1)));",
+  ].join('\n'));
+  const suite = (path, status) => ({ name: join(r.root, path), assertionResults: [{ status }] });
+  for (const [suites, status, esperado] of [
+    [[suite(protegido, 'passed')], 0, 0], [[suite(protegido, 'failed')], 1, 1],
+    [[suite(protegido, 'passed'), suite('pkg/a.test.js', 'passed')], 0, 86],
+    [[suite('pkg/a.test.js', 'failed')], 1, 86], [[suite(protegido, 'skipped')], 0, 86],
+    [[suite(protegido, 'passed')], 1, 86], [[suite(protegido, 'failed')], 0, 86],
+    [[{ name: join(r.root, protegido), assertionResults: [], status: 'failed', message: 'Cannot find novo.js' }], 1, 85],
+  ]) {
+    r.escrever('recibo.json', JSON.stringify({ testResults: suites }));
+    const p = spawnSync(process.execPath, [medidor, 'vitest', protegido, 'node check/runner.js', String(status)], { cwd: r.root, encoding: 'utf8' });
+    assert.equal(p.status, esperado, p.stderr);
+    if (esperado === 85) assert.match(p.stderr, /Cannot find novo\.js/);
+    const criado = readFileSync(join(r.root, 'destino.txt'), 'utf8');
+    assert.ok(!criado.startsWith(r.root + '/') && !existsSync(dirname(criado)), 'o recibo externo e seu diretório devem ser removidos');
+  }
+});
+
+test('o Mocha só atribui falha a um caso encerrado no arquivo protegido', t => {
+  const r = repo(t), protegido = 'tests/a.test.js';
+  const medidor = resolve(import.meta.dirname, '../skills/dev-loop/scripts/recibo-runner.mjs');
+  r.escrever('check/mocha.js', "require('fs').copyFileSync('recibo.json', process.env.ODIN_RECIBO); process.exit(1);\n");
+  const caso = { fullTitle: 'suite caso', file: join(r.root, protegido) };
+  const hook = { ...caso, fullTitle: 'suite "before all" hook for "caso"' };
+  for (const [tests, passes, failures, exit] of [
+    [[caso], [], [caso], 1], [[], [], [hook], 86], [[caso], [caso], [hook], 86],
+  ]) {
+    r.escrever('recibo.json', JSON.stringify({ tests, passes, failures }));
+    const p = spawnSync(process.execPath, [medidor, 'mocha', protegido, 'node check/mocha.js', ''], { cwd: r.root, encoding: 'utf8' });
+    assert.equal(p.status, exit, p.stderr);
+  }
+});

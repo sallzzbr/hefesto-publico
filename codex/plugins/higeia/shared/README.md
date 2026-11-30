@@ -25,7 +25,9 @@ Peça “confira se este workflow terminou, onde ficou a entrega e como retomar�
 
 ## Arquivar uma worktree
 
-Peça “confira se a worktree desta branch já foi integrada e prepare o arquivamento”. Informe a base e o remoto quando houver mais de uma opção. A prévia consulta o servidor e mostra o commit, a ação e o identificador do plano. A aplicação exige uma worktree limpa e evidência de que a sessão encerrou. Para branches com pelo menos 14 dias sem atividade Git e sem merge comprovado, o Higeia envia os commits se necessário e confere a ponta da branch no destino. A branch local continua disponível. Para recriar o checkout, use `git worktree add <nova-pasta> <branch>`.
+Peça “confira se a worktree desta branch já foi integrada e prepare o arquivamento”. Informe a base e o remoto quando houver mais de uma opção. A prévia consulta o servidor e mostra o commit, a ação e o identificador do plano. A remoção direta exige uma worktree limpa e evidência de que a sessão encerrou. Para branches com pelo menos 14 dias sem atividade Git e sem merge comprovado, o Higeia envia os commits se necessário e confere a ponta da branch no destino. A branch local continua disponível. Para recriar o checkout, use `git worktree add <nova-pasta> <branch>`.
+
+Para arquivar alterações locais, escolha os arquivos, uma branch remota de arquivo e uma pasta de recuperação no mesmo volume. O arquivamento confere o commit no remoto e copia o checkout e o índice para recuperação local. A worktree continua no lugar. Se quiser removê-la, peça uma nova prévia e confirme o plano específico de remoção. Arquivos ignorados e fora da seleção ficam disponíveis na recuperação local.
 
 ## Potencial de limpeza
 

@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+
+import { residuos } from '../scripts/residuos.mjs';
 
 const script = fileURLToPath(new URL('../scripts/arquivar-worktree.mjs', import.meta.url));
 function fixture(t) {
@@ -41,7 +43,9 @@ function fixture(t) {
   }
   const prever = (...args) => chamada('prever', args);
   const aplicar = (p, ...args) => chamada('aplicar', ['--plano', p.id, '--inativa', ...args]);
-  return { repo, remote, wt, git, exclusivo, envelhecer, chamada, prever, aplicar, env, root };
+  const preverRemocao = destino => chamada('prever-remocao', ['--destino-local', destino]);
+  const remover = (p, destino) => chamada('remover', ['--plano', p.id, '--inativa', '--destino-local', destino]);
+  return { repo, remote, wt, git, exclusivo, envelhecer, chamada, prever, aplicar, preverRemocao, remover, env, root };
 }
 
 test('merge confirmado na base remota permite retirar só o checkout', t => {
@@ -179,4 +183,347 @@ test('base ausente localmente e histórico remoto divergente preservam o trabalh
   assert.match(f.aplicar(f.prever()).motivo, /Push recusado/);
   assert.equal(f.git(f.remote, 'rev-parse', 'topico'), outro);
   assert.ok(existsSync(f.wt));
+});
+
+test('arquiva somente a seleção e preserva índice e dados locais no destino de recuperação', t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  writeFileSync(join(f.wt, 'texto.txt'), 'versão preparada\n');
+  writeFileSync(join(f.wt, 'local.txt'), 'somente local');
+  f.git(f.wt, 'add', 'texto.txt', 'local.txt');
+  writeFileSync(join(f.wt, 'texto.txt'), 'versão selecionada\n');
+  writeFileSync(join(f.wt, 'privado'), 'dado ignorado');
+  writeFileSync(join(f.wt, '.env'), 'credencial fictícia');
+  writeFileSync(join(f.wt, 'dados.sqlite'), 'banco fictício');
+  const args = ['--selecionar', 'texto.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  const p = f.prever(...args);
+  assert.equal(p.acao, 'arquivar-selecao', p.motivo);
+  assert.deepEqual(p.selecao.map(item => item.caminho), ['texto.txt']);
+  assert.equal(existsSync(destino), false);
+  assert.equal(f.git(f.remote, 'branch', '--list', 'arquivo/teste'), '');
+  const out = f.aplicar(p, ...args);
+  assert.equal(out.resultado, 'seleção arquivada', out.motivo);
+  assert.equal(f.git(f.remote, 'rev-parse', 'arquivo/teste'), out.recuperacao.commit);
+  assert.ok(existsSync(f.wt));
+  assert.match(f.git(f.repo, 'worktree', 'list', '--porcelain'), /branch refs\/heads\/topico/);
+  assert.equal(readFileSync(join(out.recuperacao.dados, 'privado'), 'utf8'), 'dado ignorado');
+  const remocao = f.preverRemocao(destino);
+  assert.equal(remocao.acao, 'remover-worktree-arquivada', remocao.motivo);
+  assert.notEqual(remocao.id, p.id);
+  assert.ok(existsSync(f.wt));
+  assert.equal(f.remover(p, destino).resultado, 'preservar');
+  assert.equal(f.chamada('remover', ['--plano', remocao.id, '--destino-local', destino]).resultado, 'preservar');
+  assert.ok(existsSync(f.wt));
+  const removida = f.remover(remocao, destino);
+  assert.equal(removida.resultado, 'worktree removida', removida.motivo);
+  assert.equal(existsSync(f.wt), false);
+  assert.equal(f.git(f.remote, 'diff-tree', '--no-commit-id', '--name-only', '-r', out.recuperacao.commit), 'texto.txt');
+  const clone = join(f.root, 'clone');
+  f.git(f.root, 'clone', '-b', 'arquivo/teste', f.remote, clone);
+  assert.equal(readFileSync(join(clone, 'texto.txt'), 'utf8'), 'versão selecionada\n');
+  assert.equal(existsSync(join(clone, 'local.txt')), false);
+  const recuperada = out.recuperacao.dados;
+  assert.equal(existsSync(join(recuperada, '.git')), false);
+  assert.doesNotMatch(f.git(f.repo, 'worktree', 'list', '--porcelain'), /branch refs\/heads\/topico/);
+  f.git(f.repo, 'switch', 'topico');
+  f.git(f.repo, 'switch', 'main');
+  const restaurada = join(f.root, 'restaurada');
+  f.git(f.repo, 'worktree', 'add', '--no-checkout', restaurada, 'topico');
+  cpSync(recuperada, restaurada, { recursive: true });
+  cpSync(out.recuperacao.indice, f.git(restaurada, 'rev-parse', '--path-format=absolute', '--git-path', 'index'));
+  assert.equal(f.git(restaurada, 'show', ':texto.txt'), 'versão preparada');
+  assert.equal(f.git(f.repo, 'show', out.recuperacao.refIndice + ':texto.txt'), 'versão preparada');
+  const inventario = residuos(f.root);
+  assert.ok(inventario.artefatos.some(item => item.caminho === destino && item.origem === 'recuperação Higeia'));
+  assert.deepEqual(p.foraDaSelecao.map(item => item.caminho).sort(), ['.env', 'dados.sqlite', 'local.txt', 'privado']);
+  for (const [nome, conteudo] of Object.entries({
+    'local.txt': 'somente local', privado: 'dado ignorado', '.env': 'credencial fictícia',
+    'dados.sqlite': 'banco fictício',
+  })) {
+    assert.equal(readFileSync(join(recuperada, nome), 'utf8'), conteudo);
+    assert.equal(existsSync(join(clone, nome)), false);
+  }
+});
+
+test('seleção recusa ignorados, credenciais, bancos, diretórios e destinos existentes', t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  const args = ['--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  mkdirSync(join(f.wt, 'pasta'));
+  for (const nome of ['privado', '.env', 'dados.sqlite', 'pasta/item', 'entrega.txt']) {
+    writeFileSync(join(f.wt, nome), 'local');
+  }
+  for (const nome of ['privado', '.env', 'dados.sqlite', 'pasta', '../outro']) {
+    assert.match(f.prever(...args, '--selecionar', nome).motivo, /Seleção/);
+  }
+  mkdirSync(destino);
+  assert.match(f.prever(...args, '--selecionar', 'entrega.txt').motivo, /Destino local/);
+  assert.equal(f.git(f.remote, 'branch', '--list', 'arquivo/teste'), '');
+});
+
+test('mudança nos bytes selecionados invalida o plano antes de publicar', t => {
+  const f = fixture(t);
+  const arquivo = join(f.wt, 'entrega.txt');
+  writeFileSync(arquivo, 'antes');
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste',
+    '--destino-local', join(f.root, 'recuperacao')];
+  const p = f.prever(...args);
+  assert.ok(p.id, p.motivo);
+  writeFileSync(arquivo, 'depoi');
+  assert.match(f.aplicar(p, ...args).motivo, /plano atual/);
+  assert.equal(f.git(f.remote, 'branch', '--list', 'arquivo/teste'), '');
+  assert.equal(readFileSync(arquivo, 'utf8'), 'depoi');
+});
+
+test('push recusado e seleção alterada durante o push preservam a worktree', { skip: process.platform === 'win32' }, t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  const arquivo = join(f.wt, 'entrega.txt');
+  writeFileSync(arquivo, 'antes');
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  const p = f.prever(...args);
+  assert.ok(p.id, p.motivo);
+  const hook = join(f.remote, 'hooks', 'pre-receive');
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  assert.match(f.aplicar(p, ...args).motivo, /Push recusado/);
+  assert.equal(readFileSync(arquivo, 'utf8'), 'antes');
+  assert.equal(existsSync(destino), false);
+  rmSync(hook);
+  f.env.HIGEIA_FIXTURE_ARQUIVO = arquivo;
+  writeFileSync(join(f.remote, 'hooks', 'post-receive'),
+    '#!/bin/sh\nprintf %s mudou > "$HIGEIA_FIXTURE_ARQUIVO"\n', { mode: 0o700 });
+  assert.match(f.aplicar(p, ...args).motivo, /mudou/);
+  assert.equal(readFileSync(arquivo, 'utf8'), 'mudou');
+  assert.equal(existsSync(destino), false);
+  assert.equal(f.git(f.remote, 'show', 'arquivo/teste:entrega.txt'), 'antes');
+});
+
+test('recusa reutilizar uma branch de arquivo com outro commit', t => {
+  const f = fixture(t);
+  writeFileSync(join(f.wt, 'entrega.txt'), 'nova');
+  f.git(f.repo, 'push', 'origin', 'main:refs/heads/arquivo/teste');
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste',
+    '--destino-local', join(f.root, 'recuperacao')];
+  const p = f.prever(...args);
+  assert.ok(p.id, p.motivo);
+  assert.match(f.aplicar(p, ...args).motivo, /outro commit/);
+  assert.equal(f.git(f.remote, 'rev-parse', 'arquivo/teste'), f.git(f.repo, 'rev-parse', 'main'));
+  assert.ok(existsSync(f.wt));
+});
+
+test('recupera exclusões selecionadas, caminhos com espaços e arquivos executáveis', { skip: process.platform === 'win32' }, t => {
+  const f = fixture(t);
+  f.exclusivo();
+  f.git(f.repo, 'merge', '--ff-only', 'topico');
+  f.git(f.repo, 'push', 'origin', 'main');
+  rmSync(join(f.wt, 'entrega'));
+  mkdirSync(join(f.wt, 'scripts'));
+  writeFileSync(join(f.wt, 'scripts', 'a b'), 'echo teste\n', { mode: 0o755 });
+  const args = ['--selecionar', 'scripts/a b', '--selecionar', 'entrega', '--branch-arquivo', 'arquivo/teste',
+    '--destino-local', join(f.root, 'recuperacao')];
+  const p = f.prever(...args);
+  const out = f.aplicar(p, ...args);
+  assert.equal(out.resultado, 'seleção arquivada', out.motivo);
+  assert.equal(f.git(f.remote, 'ls-tree', 'arquivo/teste', 'entrega'), '');
+  assert.match(f.git(f.remote, 'ls-tree', 'arquivo/teste', 'scripts/a b'), /^100755 blob /);
+  assert.equal(f.git(f.remote, 'show', 'arquivo/teste:scripts/a b'), 'echo teste');
+});
+
+test('retoma com a cópia remota exata se o destino local ficou indisponível', { skip: process.platform === 'win32' }, t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  writeFileSync(join(f.wt, 'entrega.txt'), 'conteúdo');
+  f.env.HIGEIA_FIXTURE_DESTINO = destino;
+  const hook = join(f.remote, 'hooks', 'post-receive');
+  writeFileSync(hook, '#!/bin/sh\nmkdir "$HIGEIA_FIXTURE_DESTINO"\n', { mode: 0o700 });
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  const falha = f.aplicar(f.prever(...args), ...args);
+  assert.match(falha.motivo, /Destino local/);
+  assert.ok(existsSync(f.wt));
+  const salvo = f.git(f.remote, 'rev-parse', 'arquivo/teste');
+  assert.equal(falha.recuperacao.commit, salvo);
+  rmSync(destino, { recursive: true });
+  // Uma retomada válida não deve fazer outro push.
+  writeFileSync(join(f.remote, 'hooks', 'pre-receive'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  const p = f.prever(...args);
+  assert.equal(p.remotoOid, salvo);
+  const out = f.aplicar(p, ...args);
+  assert.equal(out.resultado, 'seleção arquivada', out.motivo);
+  assert.equal(out.recuperacao.commit, salvo);
+});
+
+test('seleção com eol=crlf usa o mesmo blob que git add e aceita o rastreado ignorado', t => {
+  const f = fixture(t);
+  writeFileSync(join(f.wt, '.gitattributes'), '*.txt text eol=crlf\n');
+  writeFileSync(join(f.wt, '.gitignore'), '*.txt\n');
+  writeFileSync(join(f.wt, 'texto.txt'), 'linha inicial\r\n');
+  f.git(f.wt, 'add', '.gitattributes', '.gitignore');
+  f.git(f.wt, 'add', '-f', 'texto.txt');
+  f.git(f.wt, 'commit', '-m', 'configura texto');
+  f.git(f.repo, 'merge', '--ff-only', 'topico');
+  f.git(f.repo, 'push', 'origin', 'main');
+  writeFileSync(join(f.wt, 'texto.txt'), 'linha inicial\r\nlinha nova\r\n');
+  f.git(f.wt, 'add', 'texto.txt');
+  const esperado = f.git(f.wt, 'rev-parse', ':texto.txt');
+  const args = ['--selecionar', 'texto.txt', '--branch-arquivo', 'arquivo/teste',
+    '--destino-local', join(f.root, 'recuperacao')];
+  const p = f.prever(...args);
+  assert.equal(p.selecao?.[0].oid, esperado, p.motivo);
+  assert.equal(f.aplicar(p, ...args).resultado, 'seleção arquivada');
+  assert.equal(f.git(f.remote, 'rev-parse', 'arquivo/teste:texto.txt'), esperado);
+});
+
+test('recusa filtro externo na seleção sem invocá-lo', t => {
+  const f = fixture(t);
+  const marcador = join(f.root, 'filtro-executado');
+  f.git(f.repo, 'config', 'filter.lfs.clean', 'touch "' + marcador + '"');
+  writeFileSync(join(f.wt, '.gitattributes'), '*.bin filter=lfs\n');
+  writeFileSync(join(f.wt, 'arquivo.bin'), 'local');
+  const p = f.prever('--selecionar', 'arquivo.bin', '--branch-arquivo', 'arquivo/teste',
+    '--destino-local', join(f.root, 'recuperacao'));
+  assert.match(p.motivo, /filtro externo/);
+  assert.equal(existsSync(marcador), false);
+});
+
+test('mantém modo rastreado com core.fileMode=false e mostra commits exclusivos', { skip: process.platform === 'win32' }, t => {
+  const f = fixture(t);
+  f.exclusivo();
+  const head = f.git(f.wt, 'rev-parse', 'HEAD');
+  f.git(f.repo, 'config', 'core.fileMode', 'false');
+  chmodSync(join(f.wt, 'entrega'), 0o755);
+  writeFileSync(join(f.wt, 'entrega'), 'nova versão');
+  f.envelhecer();
+  const args = ['--selecionar', 'entrega', '--branch-arquivo', 'arquivo/teste',
+    '--destino-local', join(f.root, 'recuperacao')];
+  const p = f.prever(...args);
+  assert.equal(p.selecao?.[0].modo, '100644', p.motivo);
+  assert.deepEqual(p.commitsNaoConfirmadosNoDestino, [{ oid: head, assunto: 'entrega' }]);
+  assert.equal(f.aplicar(p, ...args).resultado, 'seleção arquivada');
+  assert.match(f.git(f.remote, 'ls-tree', 'arquivo/teste', 'entrega'), /^100644 blob /);
+});
+
+test('guarda e permite restaurar o índice dividido', t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  writeFileSync(join(f.wt, 'arquivo.txt'), 'preparado');
+  f.git(f.wt, 'add', 'arquivo.txt');
+  f.git(f.wt, 'update-index', '--split-index');
+  writeFileSync(join(f.wt, 'arquivo.txt'), 'checkout');
+  const args = ['--selecionar', 'arquivo.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  const out = f.aplicar(f.prever(...args), ...args);
+  assert.equal(out.resultado, 'seleção arquivada', out.motivo);
+  assert.ok(existsSync(out.recuperacao.indiceCompartilhado));
+  const removida = f.remover(f.preverRemocao(destino), destino);
+  assert.equal(removida.resultado, 'worktree removida', removida.motivo);
+  const restaurada = join(f.root, 'restaurada');
+  f.git(f.repo, 'worktree', 'add', '--no-checkout', restaurada, 'topico');
+  const gitDir = f.git(restaurada, 'rev-parse', '--absolute-git-dir');
+  cpSync(out.recuperacao.dados, restaurada, { recursive: true });
+  cpSync(out.recuperacao.indice, join(gitDir, 'index'));
+  cpSync(out.recuperacao.indiceCompartilhado, join(gitDir, basename(out.recuperacao.indiceCompartilhado)));
+  assert.equal(f.git(restaurada, 'show', ':arquivo.txt'), 'preparado');
+  assert.equal(readFileSync(join(restaurada, 'arquivo.txt'), 'utf8'), 'checkout');
+});
+
+test('push e consulta usam o mesmo destino quando há regras pushInsteadOf encadeadas', t => {
+  const f = fixture(t);
+  const backup = join(f.root, 'backup.git');
+  const outro = join(f.root, 'outro.git');
+  f.git(f.repo, 'init', '--bare', backup);
+  f.git(f.repo, 'init', '--bare', outro);
+  f.git(f.repo, 'config', 'url.' + backup + '.pushInsteadOf', f.remote);
+  f.git(f.repo, 'config', 'url.' + outro + '.pushInsteadOf', backup);
+  assert.equal(f.git(f.repo, 'remote', 'get-url', '--push', 'origin'), backup);
+  writeFileSync(join(f.wt, 'entrega.txt'), 'cópia');
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste',
+    '--destino-local', join(f.root, 'recuperacao')];
+  const p = f.prever(...args);
+  assert.equal(p.destinoEnvio, backup, p.motivo);
+  const out = f.aplicar(p, ...args);
+  assert.equal(out.resultado, 'seleção arquivada', out.motivo);
+  assert.equal(f.git(backup, 'rev-parse', 'arquivo/teste'), out.recuperacao.commit);
+  assert.equal(f.git(outro, 'branch', '--list'), '');
+});
+
+test('remoção recusa mudanças no checkout ou na cópia após a prévia', t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  const original = join(f.wt, 'privado');
+  writeFileSync(join(f.wt, 'entrega.txt'), 'seleção');
+  writeFileSync(original, 'antes');
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  assert.equal(f.preverRemocao(destino).resultado, 'preservar');
+  const arquivo = f.aplicar(f.prever(...args), ...args);
+  assert.equal(arquivo.resultado, 'seleção arquivada', arquivo.motivo);
+  const remocao = f.preverRemocao(destino);
+  assert.ok(remocao.id, remocao.motivo);
+  const copia = join(arquivo.recuperacao.dados, 'privado');
+  writeFileSync(original, 'outro');
+  assert.match(f.remover(remocao, destino).motivo, /checkout mudou/);
+  assert.equal(readFileSync(copia, 'utf8'), 'antes');
+  writeFileSync(original, 'antes');
+  writeFileSync(copia, 'outro');
+  assert.match(f.remover(remocao, destino).motivo, /cópia local mudou/);
+  assert.equal(readFileSync(original, 'utf8'), 'antes');
+  writeFileSync(copia, 'antes');
+  f.git(f.wt, 'add', 'entrega.txt');
+  assert.match(f.remover(remocao, destino).motivo, /checkout mudou/);
+  f.git(f.wt, 'reset', '--', 'entrega.txt');
+  f.git(f.remote, 'update-ref', '-d', 'refs/heads/arquivo/teste');
+  assert.match(f.remover(remocao, destino).motivo, /commit remoto/);
+  assert.ok(existsSync(f.wt));
+});
+
+test('git status atualiza o cache do índice sem invalidar a remoção', t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  const indice = f.git(f.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
+  utimesSync(join(f.wt, '.gitignore'), new Date('2022-01-01'), new Date('2022-01-01'));
+  writeFileSync(join(f.wt, 'entrega.txt'), 'seleção');
+  const arquivo = f.aplicar(f.prever(...args), ...args);
+  assert.equal(arquivo.resultado, 'seleção arquivada', arquivo.motivo);
+  const p = f.preverRemocao(destino);
+  assert.ok(p.id, p.motivo);
+  const antes = readFileSync(indice);
+  f.env.GIT_OPTIONAL_LOCKS = '1';
+  f.git(f.wt, 'status');
+  assert.notDeepEqual(readFileSync(indice), antes, 'a fixture precisa provocar a atualização do cache');
+  assert.equal(f.preverRemocao(destino).id, p.id);
+  const out = f.remover(p, destino);
+  assert.equal(out.resultado, 'worktree removida', out.motivo);
+  assert.ok(existsSync(arquivo.recuperacao.indice));
+});
+
+test('remoção confere pai e árvore remotos mesmo quando a seleção no manifesto é alterada', t => {
+  const f = fixture(t);
+  const destino = join(f.root, 'recuperacao');
+  const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
+  writeFileSync(join(f.wt, 'entrega.txt'), 'seleção');
+  const arquivo = f.aplicar(f.prever(...args), ...args);
+  assert.equal(arquivo.resultado, 'seleção arquivada', arquivo.motivo);
+  const manifesto = join(destino, 'higeia-recuperacao.json');
+  const recibo = JSON.parse(readFileSync(manifesto, 'utf8'));
+  const outro = f.git(f.repo, 'commit-tree', recibo.head + '^{tree}', '-p', recibo.head, '-m', 'outra árvore');
+  f.git(f.repo, 'push', 'origin', outro + ':refs/heads/outra');
+  writeFileSync(manifesto, JSON.stringify({ ...recibo, commit: outro, branchRemota: 'refs/heads/outra' }));
+  assert.match(f.preverRemocao(destino).motivo, /diverge dos caminhos selecionados/);
+  const semPai = f.git(f.repo, 'commit-tree', recibo.commit + '^{tree}', '-m', 'mesma árvore sem o pai');
+  f.git(f.repo, 'push', 'origin', semPai + ':refs/heads/sem-pai');
+  writeFileSync(manifesto, JSON.stringify({ ...recibo, commit: semPai, branchRemota: 'refs/heads/sem-pai' }));
+  assert.match(f.preverRemocao(destino).motivo, /único pai/);
+
+  const checkoutAlternativo = join(f.root, 'alternativo');
+  f.git(f.repo, 'worktree', 'add', '--detach', checkoutAlternativo, recibo.head);
+  writeFileSync(join(checkoutAlternativo, 'entrega.txt'), 'outro conteúdo');
+  f.git(checkoutAlternativo, 'add', 'entrega.txt');
+  f.git(checkoutAlternativo, 'commit', '-m', 'exportação de outro conteúdo');
+  const divergente = f.git(checkoutAlternativo, 'rev-parse', 'HEAD');
+  const oid = f.git(checkoutAlternativo, 'rev-parse', 'HEAD:entrega.txt');
+  f.git(f.repo, 'push', 'origin', divergente + ':refs/heads/divergente');
+  writeFileSync(manifesto, JSON.stringify({ ...recibo, commit: divergente,
+    branchRemota: 'refs/heads/divergente', selecao: [{ ...recibo.selecao[0], oid }] }));
+  assert.match(f.preverRemocao(destino).motivo, /seleção arquivada diverge do checkout/);
+  assert.ok(existsSync(f.wt));
+  assert.equal(readFileSync(join(arquivo.recuperacao.dados, 'entrega.txt'), 'utf8'), 'seleção');
 });

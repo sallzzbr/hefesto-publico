@@ -640,8 +640,9 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
   const { DEFAULTS, repro, controle } = fixtures(args);
   const caminho = 'tests/test_valor.py';
   const modulo = 'tests.test_valor.Valor.test_controle';
-  const comandoControle = "python -m unittest -v tests/test_valor.py -k '*.Valor.test_controle'";
-  const comandoRepro = "python -m unittest tests/test_valor.py -k '*.Valor.test_novo'";
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  const comandoControle = `${python} -m unittest -v tests/test_valor.py -k '*.Valor.test_controle'`;
+  const comandoRepro = `${python} -m unittest tests/test_valor.py -k '*.Valor.test_novo'`;
   const opcoes = { cwd: workspace, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PYTHONDONTWRITEBYTECODE: '1' } };
   const git = (...params) => execFileSync('git', params, opcoes);
   const script = (nome, ...params) => JSON.parse(execFileSync(process.execPath, [join(scriptsDir, nome), ...params], opcoes));
@@ -650,10 +651,9 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
   const medidos = [];
   function medir(id, comando, pedido) {
     assert.ok(pedido.prompt.includes(comando), 'o comando executado precisa ser o que o mecânico recebeu');
-    const [invocacao, filtro] = comando.split(" -k '");
-    const argv = [...invocacao.split(' ').slice(1), '-k', filtro.slice(0, -1)];
-    const proc = spawnSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
-      argv, opcoes);
+    const recebido = pedido.prompt.split(`- ${id} (`)[1].match(/^[^\n`]*`([^`]+)`/)[1];
+    assert.ok(recebido.includes('unittest-arquivo.py'), recebido);
+    const proc = spawnSync(recebido, { ...opcoes, shell: true });
     assert.ifError(proc.error);
     const saida = proc.stdout + proc.stderr;
     assert.match(saida, /Ran 1 test\b/);
@@ -661,7 +661,7 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
     medidos.push([pedido.label, id, proc.status]);
     const linhas = saida.trim().split(/\r?\n/);
     const resumo = proc.status === 0 ? linhas.at(-1) : linhas.find(linha => linha.startsWith('AssertionError:'));
-    return { teste: id, exitZero: proc.status === 0, tipoFalha: proc.status === 0 ? 'nenhuma' : 'assercao', casos: 1, resumo,
+    return { teste: id, exitCode: proc.status, exitZero: proc.status === 0, tipoFalha: proc.status === 0 ? 'nenhuma' : 'assercao', casos: 1, resumo,
       ...(comando === comandoControle ? { resultadoUnittest: linhas[0] } : {}) };
   }
   git('init', '-q');
@@ -674,7 +674,7 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base');
   const testes = [
     { ...repro('C1', caminho), comando: comandoRepro },
-    { ...controle('C2', caminho), comando: 'python -m unittest ' + modulo },
+    { ...controle('C2', caminho), comando: python + ' -m unittest ' + modulo },
   ];
   const { resultado, chamadas, runDir } = await replay(t, args, {
     ...specCom(DEFAULTS, ['C1', 'C2'], ['C2']),
@@ -728,7 +728,7 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
   assert.deepEqual(chamadas.slice(0, 9).map(c => c.label), ['spec:ids', 'spec:validar', 'spec:inventario', 'tdd:portao',
     'recoleta:comandos:tdd', 'tdd:vermelho', 'recoleta:execucoes:tdd', 'tdd:inventario', 'impl:U1']);
   const { respostas } = JSON.parse(readFileSync(join(runDir, 'state.json')));
-  assert.equal(respostas[chamadas[3].id].resultado.testes[1].comando, 'python -m unittest ' + modulo);
+  assert.equal(respostas[chamadas[3].id].resultado.testes[1].comando, python + ' -m unittest ' + modulo);
   assert.deepEqual(respostas[chamadas[5].id].resultado.execucoes.map(e => e.teste), ['T1']);
   const [controleRecebido] = respostas[chamadas[6].id].resultado.execucoes;
   assert.match(controleRecebido.resultadoUnittest, /^test_controle .* \.\.\. ok$/);
@@ -737,3 +737,81 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
 
 test('bridge recupera a declaração por módulo e mede o caso ausente em outro processo', t => replayMedicaoParcial(t, false));
 test('bridge recusa combinar medições quando o primeiro teste altera a produção', t => replayMedicaoParcial(t, true));
+
+test('o mecânico mede somente o argumento de arquivo protegido e retoma o pedido em outro processo', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'odin-comando-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'pkg'));
+  const scripts = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  const arquivo = 'a.test.js';
+  const vizinho = 'pkg/a.test.js';
+  const teste = (nome, expressao) => `require('node:test')('${nome}', () => require('node:assert/strict').ok(${expressao}));\n`;
+  writeFileSync(join(root, arquivo), teste('a.test.js raiz', 'require("./valor")'));
+  writeFileSync(join(root, vizinho), teste('a.test.js vizinho', 'true'));
+  const args = { ...ARGS, workspaceRoot: root, scriptsDir: scripts };
+  const { DEFAULTS, execucao } = fixtures(args);
+  const comandos = [
+    ['node --test pkg/a.test.js', false],
+    ['node --test --test-name-pattern=a.test.js pkg/a.test.js', false],
+    ['node --test --test-name-pattern a.test.js pkg/a.test.js', false],
+    ['node --test --test-name-pattern=a.test.js "./a.test.js"', true],
+  ];
+  const hashes = () => JSON.parse(execFileSync(process.execPath, [join(scripts, 'hashes-testes.mjs'), JSON.stringify([arquivo])], { cwd: root }));
+  for (const [comando, pertence] of comandos) {
+    writeFileSync(join(root, 'valor.js'), 'module.exports = false;\n');
+    const opts = { cwd: root, shell: true, encoding: 'utf8', env: { ...process.env } };
+    delete opts.env.NODE_TEST_CONTEXT;
+    const medir = () => spawnSync(comando, opts);
+    const observado = medir();
+    assert.equal(observado.status, pertence ? 1 : 0, observado.stdout);
+    assert.match(observado.stdout, pertence ? /a.test.js raiz/ : /a.test.js vizinho/);
+    const executarPedido = pedido => {
+      const recebido = /- T1 \([^\n)]+\): `([^`\n]+)`/.exec(pedido.prompt)?.[1];
+      assert.equal(recebido, comando);
+      const saida = spawnSync(recebido, opts);
+      return [execucao('T1', saida.status === 0)];
+    };
+    const { resultado, chamadas } = await replay(t, args, {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ criterio: 'C1', tipo: 'reproducao', path: arquivo, comando, motivoFalha: 'o valor deveria ser verdadeiro' }] }),
+      'tdd:vermelho': p => ({ execucoes: executarPedido(p), hashesDosTestes: hashes(), alteracoes: { comparadoCom: 'HEAD', alterados: [arquivo], adicionados: [arquivo] } }),
+      'impl:': () => { writeFileSync(join(root, 'valor.js'), 'module.exports = true;\n'); return DEFAULTS['impl:'](); },
+      'validar:': p => ({ ...DEFAULTS['validar:'](p), hashesDosTestes: hashes(), execucoes: executarPedido(p), qualityInventory: DEFAULTS['spec:inventario'](p).qualityInventory }),
+    }, p => p.label === 'tdd:vermelho');
+    assert.deepEqual(chamadas.filter(c => c.label === 'tdd:vermelho').map(c => c.label), pertence ? ['tdd:vermelho'] : [], comando);
+    assert.equal(resultado.status, pertence ? 'verde' : 'bloqueado', resultado.detalhe);
+    if (!pertence) assert.match(resultado.detalhe, /próprio arquivo protegido/);
+  }
+});
+
+test('unittest só mede o arquivo protegido quando o import corresponde ao caminho selecionado', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'odin-origem-unittest-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const scriptsDir = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  const args = { ...ARGS, workspaceRoot: root, scriptsDir };
+  const { DEFAULTS, repro, execucao } = fixtures(args);
+  const arquivo = 'tests/test_widget.py';
+  const cmd = (process.platform === 'win32' ? 'python' : 'python3') + ' -B -m unittest ' + arquivo;
+  mkdirSync(join(root, 'tests/test_widget'), { recursive: true });
+  writeFileSync(join(root, 'tests/__init__.py'), '');
+  const fonte = valor => "import unittest\nclass Widget(unittest.TestCase):\n    def test_widget(self):\n        self.assertTrue(" + valor + ")\n";
+  writeFileSync(join(root, arquivo), fonte('False'));
+  writeFileSync(join(root, 'tests/test_widget/__init__.py'), fonte('True'));
+  const opcoes = { cwd: root, shell: true, encoding: 'utf8' };
+  assert.equal(spawnSync(cmd, opcoes).status, 0, 'o unittest sem conferência executa o pacote vizinho');
+  const hashesDosTestes = JSON.parse(execFileSync(process.execPath, [join(scriptsDir, 'hashes-testes.mjs'), JSON.stringify([arquivo])], { cwd: root }));
+  let medicao;
+  const { resultado, chamadas } = await replay(t, args, {
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando: cmd }] }),
+    'tdd:vermelho': p => {
+      const recebido = /- T1 \([^\n)]+\): `([^`\n]+)`/.exec(p.prompt)[1];
+      medicao = spawnSync(recebido, opcoes);
+      // Classificação errada do mecânico: só o código real do adaptador veta este falso vermelho.
+      const r = execucao('T1', false, 'assercao', 1);
+      return { ...DEFAULTS['tdd:vermelho'](p), execucoes: [{ ...r, exitCode: medicao.status, resumo: medicao.stderr.trim() }], hashesDosTestes, alteracoes: { comparadoCom: 'HEAD', alterados: [arquivo], adicionados: [arquivo] } };
+    },
+  }, p => p.label === 'tdd:vermelho');
+  assert.equal(medicao.status, 86);
+  assert.match(medicao.stderr, /Origem do unittest divergente.*test_widget.*__init__\.py/);
+  assert.equal(resultado.fase, 'TDD');
+  assert.ok(!chamadas.some(c => c.label.startsWith('impl:')));
+});

@@ -18,9 +18,16 @@ function pastas(path, limites) {
   try { return readdirSync(path, { withFileTypes: true }); }
   catch (e) { if (e.code !== 'ENOENT') limites.push({ caminho: path, erro: e.code }); return []; }
 }
-function descobrir(root, limites) {
+function descobrir(root, limites, recuperacoes) {
   const encontrados = [];
   function visitar(path, nivel) {
+    const marcador = join(path, 'higeia-recuperacao.json');
+    const dados = join(path, 'dados');
+    if (existsSync(marcador) && lstatSync(marcador).isFile() && existsSync(dados) && lstatSync(dados).isDirectory()) {
+      recuperacoes.push({ caminho: path, origem: 'recuperação Higeia',
+        situacao: 'preservar dados e índice da worktree arquivada' });
+      return;
+    }
     if (existsSync(join(path, '.git')) || (existsSync(join(path, 'HEAD')) && existsSync(join(path, 'objects')))) {
       encontrados.push(path); return;
     }
@@ -43,24 +50,30 @@ export function listarWorktrees(raw) {
     return fields;
   });
 }
-export function status(path, exigirCompleto = false) {
+export function configSemFiltros(path) {
   // Um filtro clean/process configurado pode executar um programa ao coletar git status.
   const filtros = git(path, ['config', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|process|smudge)$']);
-  if (!filtros.ok && filtros.erro !== 1) return { erro: 'configuração Git ilegível' };
+  if (!filtros.ok && filtros.erro !== 1) return null;
   const limparFiltros = [];
   for (const chave of new Set(filtros.text.trim().split('\n').filter(Boolean).map(s => s.slice(0, s.lastIndexOf('.'))))) {
     for (const sufixo of ['clean=', 'smudge=', 'process=', 'required=false']) limparFiltros.push('-c', chave + '.' + sufixo);
   }
-  const resp = git(path, [...limparFiltros, 'status', '--porcelain=v1', '-z', '--no-renames', '--ignored=matching', '--untracked-files=normal', '--ignore-submodules=all']);
+  return limparFiltros;
+}
+export function status(path, exigirCompleto = false, detalhar = false) {
+  const limparFiltros = configSemFiltros(path);
+  if (!limparFiltros) return { erro: 'configuração Git ilegível' };
+  const resp = git(path, [...limparFiltros, 'status', '--porcelain=v1', '-z', '--no-renames', '--ignored=matching', detalhar ? '--untracked-files=all' : '--untracked-files=normal', '--ignore-submodules=all']);
   if (!resp.ok) return { erro: 'status incompleto (' + resp.erro + ')' };
   if (exigirCompleto && resp.aviso) return { erro: 'Git emitiu aviso ao inspecionar os arquivos' };
   const contagem = { modificados: 0, novos: 0, ignorados: 0 };
-  for (const s of split0(resp.text)) {
+  const entradas = split0(resp.text);
+  for (const s of entradas) {
     if (s.startsWith('?? ')) contagem.novos++;
     else if (s.startsWith('!! ')) contagem.ignorados++;
     else contagem.modificados++;
   }
-  return { ...contagem, submodulosPossiveis: existsSync(join(path, '.gitmodules')), filtrosExternosNeutralizados: Boolean(limparFiltros.length) };
+  return { ...contagem, ...(detalhar ? { entradas } : {}), submodulosPossiveis: existsSync(join(path, '.gitmodules')), filtrosExternosNeutralizados: Boolean(limparFiltros.length) };
 }
 function repo(cwd, basePedida) {
   const lista = git(cwd, ['worktree', 'list', '--porcelain', '-z']);
@@ -119,7 +132,7 @@ function descreverExecucao(item, limites, raiz, pacote) {
 export function residuos(root, basePedida, { execucao, pacoteCodex } = {}) {
   const selecionada = execucao && resolve(root, execucao);
   const limites = [], repositorios = [], artefatosLocais = [], comuns = new Set(), checkouts = new Set();
-  for (const cwd of descobrir(root, limites)) {
+  for (const cwd of descobrir(root, limites, artefatosLocais)) {
     const comum = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
     if (!comum.ok) { limites.push({ caminho: cwd, erro: 'metadados Git inacessíveis' }); continue; }
     const key = comum.text.trimEnd();

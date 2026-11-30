@@ -128,7 +128,9 @@ Sem opt-in — é local e barato: o rastro da implementação vai direto para a 
 
 ```markdown
 📓 **FUP — dev-loop concluído**
-- ✅ Critérios: A1..An verificados (1 linha de evidência cada)
+- Critérios automatizados verificados: IDs e evidências. Em `VerificacaoManual`, liste cada ID pendente e sua verificação.
+- Conferência do operador: `paraConferir`, `numeros`, `mutacao` e `findingsNaoBloqueantes` do relatório.
+- [Step 7] Verificação humana: <ID> · <verificação> · <pendente, aprovado ou reprovado> · <observação humana ou referência> · <próximo passo>.
 - 🔴→🟢 TDD: <N> testes escritos no portão; <vermelho confirmado por execução independente | vermelho medido na base <baseRef> | sem vermelho, continuidade por <rebaseline | autorização de <autor> em <data>> (tdd.continuidade)> → verde final
 - Vermelho medido (tdd.execucoes): <teste · critério · tipo · exit/tipoFalha · resumo, 1 linha por teste>
 - Declaração do operário (tdd.declaracaoDoOperario, só quando disse não ou deixou ressalva): <problemas>
