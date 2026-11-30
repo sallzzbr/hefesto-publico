@@ -25,7 +25,7 @@ export const ARGS = { workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts'
 
 // Mutante no formato do script. `resultado` default: morto.
 export const mutante = (n, resultado = 'morto', extras = {}) => ({
-  id: `src/a.js:${n + 2}:comparacao:0`, path: 'src/a.js', linha: n + 2, trecho: `if (a${n} >= b) {`, operador: 'comparacao', de: '>=', para: '<', resultado, ...extras,
+  id: `src/a.js:${n + 2}:comparacao:0`, path: 'src/a.js', linha: n + 2, trechoUnico: true, trecho: `if (a${n} >= b) {`, operador: 'comparacao', de: '>=', para: '<', resultado, ...extras,
 });
 
 // Evidência completa e coerente; `comandos` são os que o pedido mandou rodar (todos com exit 0 no controle).
@@ -72,7 +72,7 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 //                           ctx = { iteracao, tentativa, base, excluidos, comandos, evidencia(parcial) }
 //   confirmarMutante(ctx)-> { real, porque } do sobrevivente (ctx.prompt, ctx.iteracao)
 //   hashDoReforco(iter)  -> letra do hash que a validação da iteração devolve para paths de reforço
-export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmarMutante, confirmarFinding, letraDoReforco = () => 'e' } = {}) {
+export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmarMutante, confirmarFinding, transporte, letraDoReforco = () => 'e' } = {}) {
   const defaults = legacyDefaults();
   const chamadas = [];
   const apoio = new Set();
@@ -116,13 +116,15 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
     if (resposta && typeof resposta === 'object' && resposta.hashesDosTestes) completarHashesDeApoio(prompt, resposta, apoio);
     return resposta;
   };
+  if (transporte) return { resultado: await transporte(args, agent), chamadas };
   const corpo = (() => {
     const linhas = readFileSync(new URL('../../skills/dev-loop/harness/loop.mjs', import.meta.url), 'utf8').split('\n');
     return linhas.slice(linhas.findIndex(l => l === '}') + 1).join('\n');
   })();
   const parallel = async thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null)));
-  const resultado = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpo)(args, agent, parallel, () => {}, () => {});
-  return { resultado, chamadas };
+  const fases = [];
+  const resultado = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpo)(args, agent, parallel, nome => fases.push(nome), () => {});
+  return { resultado, chamadas, fases };
 }
 
 // Valores numéricos de um objeto aninhado (para conferir `numeros` sem depender do nome das chaves).

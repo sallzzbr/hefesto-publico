@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- Atualiza a cópia compartilhada do bridge Codex que registra a rodada de reforço do Odin em uma interrupção operacional.
+
 ## 0.1.12
 
 - Atualiza a cópia do controlador compartilhado que acompanha a distribuição Codex do Mimyr. A alteração trata o relato de unidades paralelas do Odin.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- Atualiza a cópia compartilhada do bridge Codex que registra a rodada de reforço do Odin em uma interrupção operacional.
+
 ## 1.0.2
 
 - Atualiza a cópia do controlador compartilhado que acompanha a distribuição Codex do Hermes. A alteração trata o relato de unidades paralelas do Odin.

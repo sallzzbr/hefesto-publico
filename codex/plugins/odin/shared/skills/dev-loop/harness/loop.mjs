@@ -260,10 +260,10 @@ const VEREDITO_MUTANTE_SCHEMA = { type: 'object', additionalProperties: false, r
 // 3.1.0: o JSON de `mutantes.mjs medir`, copiado pelo mecânico nos campos de topo. A forma é conferida por
 // `mutacaoValida`; este schema só descreve o transporte.
 const MUTACAO_SCHEMA = { type: 'object', required: ['base', 'candidatos', 'amostrados', 'linhasAcrescentadas', 'controle', 'mutantes', 'removida', 'worktreeIntacta', 'conferencia'], properties: {
-  base: { type: 'string' }, candidatos: { type: 'integer', minimum: 0 }, amostrados: { type: 'integer', minimum: 0 },
+  arvore: { type: ['string', 'null'] }, arvoreComIndice: { type: ['string', 'null'] }, base: { type: 'string' }, candidatos: { type: 'integer', minimum: 0 }, amostrados: { type: 'integer', minimum: 0 },
   linhasAcrescentadas: { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } },
   controle: { type: 'object', required: ['ok', 'execucoes'], properties: { ok: { type: 'boolean' }, execucoes: { type: 'array', items: { type: 'object', required: ['comando', 'exitCode'], properties: { comando: { type: 'string' }, exitCode: { type: 'integer' } } } } } },
-  mutantes: { type: 'array', items: { type: 'object', required: ['id', 'path', 'linha', 'trecho', 'operador', 'de', 'para', 'resultado'], properties: { id: { type: 'string' }, path: { type: 'string' }, linha: { type: 'integer' }, trecho: { type: 'string' }, operador: { type: 'string' }, de: { type: 'string' }, para: { type: 'string' }, resultado: { enum: ['morto', 'sobrevivente'] }, mortoPor: { type: ['string', 'null'] } } } },
+  mutantes: { type: 'array', items: { type: 'object', required: ['id', 'path', 'linha', 'trecho', 'operador', 'de', 'para', 'resultado'], properties: { id: { type: 'string' }, path: { type: 'string' }, linha: { type: 'integer' }, trecho: { type: 'string' }, trechoUnico: { type: 'boolean' }, arquivoSha256: { type: 'string' }, operador: { type: 'string' }, de: { type: 'string' }, para: { type: 'string' }, resultado: { enum: ['morto', 'sobrevivente'] }, mortoPor: { type: ['string', 'null'] }, tambemMortoPor: { type: 'array', items: { type: 'string' } } } } },
   removida: { type: 'boolean' }, worktreeIntacta: { type: 'boolean' }, conferencia: { type: 'string' },
 } }
 
@@ -1860,12 +1860,16 @@ const duplicacoesEAbstracoesJulgadas = []
 // extra: ambiente e evidência ruim viram `nao-medida` com a causa e o run segue o desfecho que teria sem a
 // fase; o que nunca acontece é falha de ambiente virar mutante morto ou zero candidato virar "100% morto".
 const reforcos = new Map()          // path -> { path, comando, mutante, aceito } declarados pelo operário
-// Sobrevivente real ainda sem prova de morte (decisão do dono, 2026-11-16): id atual -> { path, trecho, operador,
+// Sobrevivente real ainda sem prova de morte (decisão do dono, 2026-11-16): { path, trecho, operador,
 // de, para, local, ids }. A identidade é a troca (path, trecho, operador, de, para), não o id, que é posicional
 // e muda quando o operário mexe acima da linha. Vai em --prioridade na medição seguinte; sumir dela não é prova.
-const pendentesDeMutacao = new Map()
+const pendentesDeMutacao = new Set()
 const mesmaTroca = (p, m) => m.path === p.path && m.trecho === p.trecho && m.operador === p.operador && m.de === p.de && m.para === p.para
 const refutadosPeloConfirmador = [] // findings bloqueantes que o confirmador refutou (real=false): vão ao paraConferir
+// A impressão cobre também os consumidores da troca. Um reforço novo pode mudar a
+// sobrevivência (sempre remedida) sem mudar o significado da troca que continua viva.
+let arvoreJulgada = null
+const vereditosDeMutacao = new Map()
 let linhasAcrescentadasMedidas = null
 let mutacao = { status: 'nao-medida', causa: perfil.mutacao ? 'nenhuma iteracao chegou a fase Mutar (validacao ou revisao ainda com bloqueante)' : 'perfil economico' }
 // Mesma serialização canônica e mesmo CRC-32 de `mutantes.mjs`: chaves em ordem alfabética, sem espaços.
@@ -1889,6 +1893,7 @@ function mutacaoValida(ev, base, comandos) {
   else if (new Set(ms.map(m => m.id)).size !== ms.length || ms.length > ev.amostrados) problemas.push('mutantes com id repetido ou mais numerosos que amostrados')
   // O reforço só vale se o comando DELE derrubou o mutante: morto exige mortoPor entre os comandos pedidos.
   else if (ms.some(m => m.resultado === 'morto' ? !comandos.includes(m.mortoPor) : m.mortoPor !== null)) problemas.push('mortoPor deve ser um dos comandos pedidos no mutante morto e null no sobrevivente')
+  else if (ms.some(m => m.tambemMortoPor !== undefined && (!Array.isArray(m.tambemMortoPor) || !m.mortoPor || m.tambemMortoPor.some(c => !comandos.includes(c))))) problemas.push('tambemMortoPor deve listar comandos pedidos que mataram o mutante')
   if (typeof ev.removida !== 'boolean' || typeof ev.worktreeIntacta !== 'boolean') problemas.push('removida e worktreeIntacta devem ser booleanos')
   if (problemas.length) throw new Error(`forma do JSON da medição: ${problemas.join('; ')}`)
   return ev
@@ -1896,10 +1901,10 @@ function mutacaoValida(ev, base, comandos) {
 // Pedido da medição (e da recoleta). Um único comando do script; os comandos e os excluídos vão como JSON entre aspas.
 const pedidoDeMutacao = (n, base, excluidos, comandos, prioridade, falha = null) => `Medição de mutação da branch ${ARGS.branch} (iteração ${n}). Execute somente este comando, da raiz física do workspace, sem editar nem corrigir nada:
     \`\`\`bash
-    cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/mutantes.mjs')} medir ${shellQuote(base)} ${shellQuote(JSON.stringify(excluidos))} ${shellQuote(JSON.stringify(comandos))}${prioridade.length ? ` --prioridade ${shellQuote(JSON.stringify(prioridade))}` : ''}
+    cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/mutantes.mjs')} medir ${shellQuote(base)} ${shellQuote(JSON.stringify(excluidos))} ${shellQuote(JSON.stringify(comandos))}${reforcos.size ? ` --reforcos ${shellQuote(JSON.stringify([...reforcos.keys()]))}` : ''}${prioridade.length ? ` --prioridade ${shellQuote(JSON.stringify(prioridade))}` : ''}
     \`\`\`
     A medição roda o controle e até 20 mutantes, cada um com todos os comandos: leva minutos, e o timeout padrão do Bash (2 minutos) a interromperia. Rode o comando em segundo plano (run_in_background) e espere a notificação de término antes de ler a saída; não repita o comando enquanto ele roda.
-    Copie o JSON literal do stdout nos campos de topo da resposta (base, candidatos, amostrados, linhasAcrescentadas, controle, mutantes, removida, worktreeIntacta, conferencia), caractere por caractere, sem reordenar, resumir nem acrescentar campo: o controlador recalcula a conferência (CRC-32) e recusa transcrição errada. Se o comando sair diferente de 0 ou não imprimir JSON, não invente valores.
+    Copie o JSON literal do stdout nos campos de topo da resposta (arvore, arvoreComIndice, base, candidatos, amostrados, linhasAcrescentadas, controle, mutantes, removida, worktreeIntacta, conferencia), caractere por caractere, sem reordenar, resumir nem acrescentar campo: o controlador recalcula a conferência (CRC-32) e recusa transcrição errada. Se o comando sair diferente de 0 ou não imprimir JSON, não invente valores.
     Se os comandos precisarem das dependências do projeto (node_modules, .venv), repita o comando acrescentando --vincular com a lista JSON desses diretórios entre aspas simples; diretório temporário sem escrita: acrescente --pai com um diretório gravável fora do workspace.${falha ? `
     A resposta anterior não serviu: ${falha}` : ''}`
 // Mede uma vez, com recoleta única se o JSON não servir. { evidencia } ou { causa } (a causa vai ao relatório).
@@ -1919,7 +1924,10 @@ async function medirMutacao(n, base, excluidos, comandos, prioridade) {
 // arquivo do próprio mutante (o id é `path:linha:operador:n`).
 const arquivoDeProducao = (path, mutante) => arquivoExplicitoDeUnidade(path)
   || Object.hasOwn(linhasAcrescentadasMedidas || {}, path) || String(mutante).trim().startsWith(path + ':')
-const pedidoDoMutante = id => [...pendentesDeMutacao.values()].find(p => p.ids.has(id))
+const pedidoDoMutante = id => {
+  const pedidos = [...pendentesDeMutacao].filter(p => p.ids.has(id))
+  return pedidos.length === 1 ? pedidos[0] : null
+}
 function analisarReforco(x, unidade) {
   const path = objetoPlano(x) && typeof x.path === 'string' ? pathNoWorkspace(x.path.replace(/\\/g, '/')) : null
   const comando = path && textoCheio(x.comando) ? vincularTeste(x.comando, path) : null
@@ -1963,10 +1971,40 @@ let verde = false
 let findingsNaoBloqueantes = []
 let houveTrabalhoNaBranch = false   // latch: alguma unidade já produziu diff? (guarda de auditoria cega)
 
-while (iteracao < MAX_ITERACOES && !verde) {
+let arvoreDaRodada = null
+let primeiraMutacao = null
+let continuacao = null
+function entrarNaFase(nome) {
+  phase(nome)
+  if (continuacao) {
+    continuacao.fases.push(nome)
+    if (typeof registrarContinuacao === 'function') registrarContinuacao(continuacao)
+  }
+}
+function escalarReforco(fase, detalhe) {
+  return { status: 'escalado', fase, iteracao, detalhe, ...conferenciaRapida(), tdd: relatorioTdd(),
+    quality: qualityReport, historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(),
+    acao: 'Confira a causa da parada e o diff da rodada de reforço. O relatório conserva os pedidos da medição original.' }
+}
+async function conferirArvoreDoReforco(etapa, fase, paths = []) {
+  const comando = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/hashes-testes.mjs')} --conferir-reforcos ${shellQuote(JSON.stringify(paths))}`
+  const schema = { ...IMPRESSAO_SCHEMA, required: ['impressao', 'semReforcos'], properties: { ...IMPRESSAO_SCHEMA.properties, semReforcos: { type: 'string' } } }
+  const r = await chamarOperario('validar', `Confira a árvore da rodada restrita. Execute o comando e copie o JSON literal. Se a impressão falhar, informe o erro.
+\`\`\`bash
+${comando}
+\`\`\``, { label: `reforco:arvore:${etapa}:i${iteracao}`, phase: fase, schema })
+  return { completa: impressaoConferida(r?.impressao), semReforcos: impressaoConferida(r?.semReforcos) }
+}
+
+async function executarRodada() {
   iteracao++
-  phase('Implementar')
-  log(`Iteração ${iteracao}/${MAX_ITERACOES} — ${spec.unidades.length} unidade(s), ${perfil.paralelo ? 'paralelo' : 'sequencial'}`)
+  entrarNaFase('Implementar')
+  const unidadesDaRodada = continuacao ? spec.unidades.filter(u => continuacao.pedidos.some(p => p.unidade === u.id)) : spec.unidades
+  if (continuacao) {
+    const medida = await conferirArvoreDoReforco('entrada', 'Implementar')
+    if (!medida.completa || medida.completa !== continuacao.arvoreOriginal) return escalarReforco('Implementar', 'A árvore atual não confere com a da primeira medição. Reforço interrompido antes de chamar a unidade.')
+  }
+  log(`Iteração ${iteracao}/${continuacao ? MAX_ITERACOES + 1 : MAX_ITERACOES} — ${unidadesDaRodada.length} unidade(s), ${perfil.paralelo ? 'paralelo' : 'sequencial'}`)
 
   const ultimaFalha = historicoFalhas.at(-1)
 
@@ -1989,7 +2027,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
   const executarUnidade = async (u) => {
     let correcoes = ''
     if (ultimaFalha) {
-      const pedidos = [...pendentesDeMutacao.values()].map(p => p.pedido).filter(f => f.unidade === u.id)
+      const pedidos = [...pendentesDeMutacao].map(p => p.pedido).filter(f => f.unidade === u.id)
       const findings = ultimaFalha.findings.filter(f => {
         if (f.origem === 'mutacao') return false // pedidos vivos vêm do mapa, inclusive após uma rodada sem Mutar
         if (f.unidade) return f.unidade === u.id
@@ -2003,7 +2041,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
     let orientacao = ''
     for (;;) {
       const r = await chamarOperario('impl',
-        `Implemente a unidade ${u.id} — "${u.titulo}" da SPEC ${ARGS.specPath} (branch ${ARGS.branch}).
+        `${continuacao ? 'RODADA RESTRITA DE REFORÇO. A implementação de produção já passou. Crie somente arquivos novos de teste para os pedidos desta unidade. Declare cada arquivo tanto em reforcos[] quanto em arquivosTocados. Preserve o índice de produção. Qualquer outra alteração interrompe a rodada. Unidade' : 'Implemente a unidade'} ${u.id} — "${u.titulo}" da SPEC ${ARGS.specPath} (branch ${ARGS.branch}).
         ${qualityPrompt}
         Recorte desta unidade: ${u.arquivos}; aplique os checks pertinentes sem dispensar o piso global.
         Arquivos/área: ${u.arquivos}. Contrato com as outras unidades: ${u.contrato || 'n/a'}.
@@ -2039,6 +2077,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
       )
       if (!r) return { unidade: u.id, status: 'erro', chamada: `impl:${u.id}`, motivo: 'o operário não retornou resultado' }
       if (r.status === 'concluida') return { ...r, unidade: u.id }
+      if (continuacao) return { unidade: u.id, status: 'escalada', motivo: 'a unidade precisa de trabalho além do reforço atribuído', consulta: r.consulta }
       if (consultasUsadas >= MAX_CONSULTAS_POR_UNIDADE_ITERACAO) {
         return { unidade: u.id, status: 'escalada', motivo: 'teto de consultas atingido', consulta: r.consulta }
       }
@@ -2062,8 +2101,8 @@ while (iteracao < MAX_ITERACOES && !verde) {
   // não entrava em `escaladas`, o loop seguia com menos unidades do que a SPEC tem e podia
   // fechar verde com uma unidade nunca implementada. Null vira erro nomeado, não silêncio.
   const resultados = perfil.paralelo
-    ? await emLotes(spec.unidades, implementarUnidade, (u) => ({ unidade: u.id, status: 'erro', motivo: 'a execução da unidade lançou exceção — nenhum resultado' }))
-    : await emSequencia(spec.unidades, implementarUnidade)
+    ? await emLotes(unidadesDaRodada, implementarUnidade, (u) => ({ unidade: u.id, status: 'erro', motivo: 'a execução da unidade lançou exceção — nenhum resultado' }))
+    : await emSequencia(unidadesDaRodada, implementarUnidade)
 
   const falhasDeUnidade = resultados.filter(r => r.status === 'erro')
   const escaladas = resultados.filter(r => r.status === 'escalada')
@@ -2121,7 +2160,18 @@ while (iteracao < MAX_ITERACOES && !verde) {
   const qualityInventoryPaths = [...new Set([...qualityTargets, ...testesDaSpec, ...apoioDoTdd, ...(qualitySpecPath === null ? [] : [qualitySpecPath])])]
   const qualityPendingPath = PENDENCIAS !== null && !pendenciasNaAreaDeTrabalho && !qualityInventoryPaths.includes(PENDENCIAS) ? PENDENCIAS : null
 
-  phase('Validar')
+  entrarNaFase('Validar')
+  if (continuacao) {
+    const fora = resultados.flatMap(r => (r.arquivosTocados || []).filter(p => reforcos.get(p)?.unidade !== r.unidade))
+    const omitidos = [...reforcos.values()].filter(x => !resultados.some(r => r.unidade === x.unidade && r.arquivosTocados?.includes(x.path)))
+    const semTeste = continuacao.pedidos.filter(p => ![...reforcos.values()].some(x => x.unidade === p.unidade && x.mutante === p.mutante))
+    if (recusasDeReforco.length || fora.length || omitidos.length || semTeste.length) return escalarReforco('Validar', {
+      motivo: 'A rodada aceita somente os novos testes declarados para os pedidos atribuídos.', recusasDeReforco, fora, omitidos: omitidos.map(x => x.path), semTeste,
+    })
+    const medida = await conferirArvoreDoReforco('autoria', 'Validar', [...reforcos.keys()])
+    if (!medida.completa || medida.semReforcos !== continuacao.arvoreOriginal) return escalarReforco('Validar', 'O diff da rodada não se limita aos novos arquivos de reforço ou a impressão está indisponível. Confira a produção, a SPEC e seus arquivos protegidos.')
+    continuacao.arvoreComReforcos = medida.completa
+  }
   // Reuso da validação longa (retomada tardia): só com `rebaselineTdd.validacaoAnterior` verde,
   // os mesmos comandos e a impressão da worktree IGUAL e conferida, medida por script nesta
   // iteração. Sem mudança na árvore, repetir a suíte longa não informa nada; com qualquer dúvida
@@ -2129,7 +2179,7 @@ while (iteracao < MAX_ITERACOES && !verde) {
   let reaproveitar = false
   let impressaoAtual = null
   const anterior = REBASELINE && REBASELINE.validacaoAnterior
-  if (!pendenciasNaAreaDeTrabalho && anterior && anterior.impressao !== null && validacoes.length > 0) {
+  if (!continuacao && !pendenciasNaAreaDeTrabalho && anterior && anterior.impressao !== null && validacoes.length > 0) {
     const r = await chamarOperario('validar',
       `Execute somente este comando, sem editar nada:
       \`\`\`bash
@@ -2540,7 +2590,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   if (correcoesDeRelato.some(c => c.tipo === 'alvo-ausente')) {
     historicoFalhas.push({ iteracao, validacaoVerde, ...(verdeDeclaradoComFalhas ? { verdeDeclaradoComFalhas: true } : {}), validacoes: falhasDaValidacao, findings: [...correcoesDeRelato.map(bloqueanteDeRelato), ...bloqueantesDeTamanho, ...recusasDeReforco] })
     log(`Iteração ${iteracao} não fechou: alvo do contrato ausente (${correcoesDeRelato.filter(c => c.tipo === 'alvo-ausente').map(c => c.path).join(', ')}); auditoria e lentes só rodam com o alvo presente`)
-    continue
+    return
   }
 
   // ── REGRA DURA: TESTES DA SPEC INTACTOS — decidida em código ─────────────────
@@ -2581,13 +2631,13 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   if (protegidos.some(({ p }) => SENTINELAS_DE_HASH.includes(hashesAgora[p]))) {
     historicoFalhas.push({ iteracao, validacaoVerde, ...(verdeDeclaradoComFalhas ? { verdeDeclaradoComFalhas: true } : {}), validacoes: falhasDaValidacao, findings: bloqueantesAutomaticos })
     log(`Iteração ${iteracao} não fechou: arquivo protegido pelo portão ausente ou não regular (${protegidos.filter(({ p }) => SENTINELAS_DE_HASH.includes(hashesAgora[p])).map(({ p }) => p).join(', ')}); auditoria e lentes só rodam com o arquivo restaurado`)
-    continue
+    return
   }
 
   // ── Auditoria ponytail (todos os perfis, 1 agente) ───────────────────────────
   // Checagem MECÂNICA de sinais no diff — barata, roda sempre. Não confundir com a lente R3
   // (perfil Máximo), que é julgamento adversarial de arquitetura sobre o mesmo diff.
-  phase('Auditar')
+  entrarNaFase('Auditar')
   const escadaDaIteracao = resultados.flatMap(r => (r.escada || []).map(e => ({ iteracao, unidade: r.unidade, ...e })))
   escadaReportada.push(...escadaDaIteracao)
   // Rastro do semCriacao (2.6.0): a declaração entra na escada do relatório e no confronto da auditoria.
@@ -2792,7 +2842,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     return julgado.confirmado && julgado.severidade === 'bloqueante' ? [{ ...f, confianca: 'confirmado' }] : []
   })
 
-  phase('Revisar')
+  entrarNaFase('Revisar')
   const findingsAbertos = [...findingsDaAuditoria, ...qualityReview.filter(r => r.status === 'issue').map(r => ({ arquivo: r.evidence[0].path, linha: r.evidence[0].line, resumo: `${r.id}: ${r.finding.summary}`, cenario: r.finding.scenario, severidade: 'bloqueante', confianca: 'plausivel', origem: 'auditoria-quality', natureza: 'qualidade' }))]
   // Lente que não retorna ABORTA o run, igual à auditoria — antes era `if (rev)` e a revisão
   // falhava ABERTA: no perfil econômico (1 lente), um null aqui fechava verde sem NENHUMA
@@ -2887,14 +2937,16 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
   // com `mutacao`. Sobrevivente real confirmado entra em `bloqueantes` com natureza `mutacao` e a iteração segue
   // o caminho de sempre (historicoFalhas, correção ao operário); cada iteração que chega verde mede de novo.
   if (validacaoVerde && bloqueantes.length === 0 && perfil.mutacao) {
-    phase('Mutar')
+    entrarNaFase('Mutar')
+    if (primeiraMutacao === null) primeiraMutacao = iteracao
     const comandosDaSpec = [...new Set(testesNumerados.map(comandoEfetivo))]
     const comandos = [...new Set([...comandosDaSpec, ...[...reforcos.values()].map(comandoEfetivo)])]
     const base = ARGS.baseRef || 'HEAD'
     const excluidos = [...new Set([...testesDaSpec, ...apoioDoTdd, ...reforcos.keys(), qualitySpecPath, PENDENCIAS].filter(Boolean))]
-    const prioridade = [...pendentesDeMutacao.values()].map(({ path, trecho, operador, de, para }) => ({ path, trecho, operador, de, para }))
+    const prioridade = [...pendentesDeMutacao].map(({ id, path, trecho, operador, de, para }) => ({ id, path, trecho, operador, de, para }))
     const medida = comandosDaSpec.length ? await medirMutacao(iteracao, base, excluidos, comandos, prioridade) : { causa: 'nenhum teste da SPEC para rodar contra os mutantes' }
     const ev = medida.evidencia
+    if (continuacao && ev && (!ev.worktreeIntacta || impressaoConferida(ev.arvoreComIndice) !== continuacao.arvoreOriginal)) return escalarReforco('Mutar', 'A árvore da nova medição divergiu da rodada autorizada ou não pôde ser conferida.')
     if (ev) linhasAcrescentadasMedidas = ev.linhasAcrescentadas
     const causaDaNaoMedicao = !ev ? medida.causa
       : ev.candidatos === 0 ? 'nenhum candidato a mutante nas linhas acrescentadas'
@@ -2906,7 +2958,7 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
     if (causaDaNaoMedicao) {
       mutacao = { status: 'nao-medida', iteracao, causa: causaDaNaoMedicao }
       // Sem medição não há prova de que o sobrevivente real pendente morreu: segue bloqueando (escala no teto).
-      for (const p of pendentesDeMutacao.values()) bloqueantes.push({ unidade: p.pedido.unidade, arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
+      for (const p of pendentesDeMutacao) bloqueantes.push({ unidade: p.pedido.unidade, arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
         resumo: `Mutante real pendente em ${p.local} (\`${p.trecho}\`: \`${p.de}\` → \`${p.para}\`) ficou sem medição nesta iteração`,
         cenario: `A medição não valeu (${causaDaNaoMedicao}), então nada prova que um teste derruba essa troca. Ela continua pendente: resolva a causa da não medição; o run não fecha verde sem a prova.` })
       // Exceção: reforço declarado cujo comando falha no controle volta ao operário como correção, em vez de nao-medida.
@@ -2918,12 +2970,26 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
       }
     } else {
       const mortos = ev.mutantes.filter(m => m.resultado === 'morto')
+      const arvore = impressaoConferida(ev.arvore)
+      // No mesmo arquivo vale o id da ocorrência. Entre versões do arquivo, a linha
+      // precisa ser única nas duas versões, inclusive fora da amostra.
+      const reencontrados = new Map()
+      for (const p of pendentesDeMutacao) {
+        const atual = ev.mutantes.find(m => mesmaTroca(p, m) && (
+          /^[0-9a-f]{64}$/.test(p.arquivoSha256) && m.arquivoSha256 === p.arquivoSha256 && m.id === p.id ||
+          p.trechoUnico === true && m.trechoUnico === true && m.id.split(':').at(-1) === p.id.split(':').at(-1)
+        ))
+        if (atual) reencontrados.set(p, atual)
+      }
       // Reforço aceito = o mutante citado apareceu morto com o comando dele; a partir daqui o arquivo é congelado por hash.
       const alvoDoReforco = x => {
         const p = pedidoDoMutante(x.mutante)
-        return p && ev.mutantes.find(m => mesmaTroca(p, m))
+        return reencontrados.get(p)
       }
-      const aceitaveis = [...reforcos.values()].filter(x => { const alvo = alvoDoReforco(x); return !x.aceito && alvo?.resultado === 'morto' && alvo.mortoPor === comandoEfetivo(x) })
+      const aceitaveis = [...reforcos.values()].filter(x => {
+        const alvo = alvoDoReforco(x)
+        return !x.aceito && alvo?.resultado === 'morto' && [alvo.mortoPor, ...(alvo.tambemMortoPor || [])].includes(comandoEfetivo(x))
+      })
       if (aceitaveis.length) {
         const caminhos = aceitaveis.map(x => x.path)
         const h = await chamarOperario('validar', pedidoDeHashes(caminhos), { label: `hashes:reforco:i${iteracao}`, phase: 'Mutar', schema: HASHES_SCHEMA })
@@ -2938,12 +3004,11 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
           x.aceito = true; pathsComHash.push(x.path); hashesBase[x.path] = hashes[x.path]
         }
       }
-      // Pendente morto sai; pendente que não reapareceu continua bloqueando; o que sobreviveu passa de novo
-      // pelo confirmador logo abaixo.
+      // Só a morte medida encerra um pedido.
       const naoReencontrados = []
-      for (const [id, p] of [...pendentesDeMutacao]) {
-        const atual = ev.mutantes.find(m => mesmaTroca(p, m))
-        if (atual?.resultado === 'morto') { pendentesDeMutacao.delete(id); continue }
+      for (const p of pendentesDeMutacao) {
+        const atual = reencontrados.get(p)
+        if (atual?.resultado === 'morto') { pendentesDeMutacao.delete(p); continue }
         if (atual) continue
         naoReencontrados.push(p.local)
         bloqueantes.push({ unidade: p.pedido.unidade, arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
@@ -2953,23 +3018,33 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
       const sobreviventes = []
       const equivalentes = []
       const semDonoUnico = []
+      if (!arvore || arvore !== arvoreJulgada) vereditosDeMutacao.clear()
+      arvoreJulgada = arvore
+      arvoreDaRodada = impressaoConferida(ev.arvoreComIndice)
       for (const m of ev.mutantes.filter(x => x.resultado === 'sobrevivente')) {
-        const v = await chamarRevisor('confirmacao',
+        // Na mesma árvore o id posicional distingue ocorrências textualmente idênticas.
+        const previo = vereditosDeMutacao.get(m.id)
+        const reutilizado = previo && mesmaTroca(previo, m)
+        const v = reutilizado ? previo.veredito : await chamarRevisor('confirmacao',
           `Confirme ou refute este mutante que sobreviveu à fase Mutar antes de virar retrabalho.
           Mutante ${m.id}: ${m.path}:${m.linha} (operador ${m.operador}); a troca foi de \`${m.de}\` para \`${m.para}\`, numa cópia descartável, e os testes que rodaram continuaram passando: ${JSON.stringify(comandos)}.
           Leia o código em ${m.path}:${m.linha}. real=true SOMENTE com um cenário concreto (entrada e saída esperada) em que a troca muda o comportamento observável; real=false quando a troca não muda comportamento (equivalente: só log ou mensagem, código morto, comparação com o mesmo resultado em todo o domínio, e semelhantes). porque é obrigatório: cite o cenário, ou a razão da equivalência.`,
           { label: `confirmar:mutante:i${iteracao}`, phase: 'Mutar', schema: VEREDITO_MUTANTE_SCHEMA })
         if (!v || typeof v.real !== 'boolean' || !textoCheio(v.porque)) return { quality: qualityReport, status: 'erro', fase: 'Mutar', iteracao, tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), acao: `o confirmador do mutante ${m.id} (${m.path}:${m.linha}) não devolveu veredito com real e porque — sem ele não há como separar sobrevivente real de equivalente; reinvocar com resumeFromRunId` }
-        const registro = { id: m.id, local: `${m.path}:${m.linha}`, path: m.path, linha: m.linha, operador: m.operador, de: m.de, para: m.para, porque: v.porque, testes: comandos }
-        const anterior = [...pendentesDeMutacao].find(([, p]) => mesmaTroca(p, m))
-        if (anterior) pendentesDeMutacao.delete(anterior[0])
+        const julgadaEm = reutilizado ? previo.iteracao : iteracao
+        if (arvore && !reutilizado) vereditosDeMutacao.set(m.id, { ...m, veredito: v, iteracao })
+        const registro = { julgadaEm, id: m.id, local: `${m.path}:${m.linha}`, path: m.path, linha: m.linha, operador: m.operador, de: m.de, para: m.para, porque: v.porque, testes: comandos }
+        const anterior = [...reencontrados].find(([, atual]) => atual === m)?.[0]
+        if (anterior) pendentesDeMutacao.delete(anterior)
         if (!v.real && !anterior) { equivalentes.push(registro); continue }
         if (!v.real) {
+          registro.reavaliadaEm = julgadaEm
+          registro.julgadaEm = anterior.julgadaEm
           registro.reavaliacao = v.porque
-          registro.porque = anterior[1].porque // mesma troca ainda viva: conserve o cenário já confirmado
+          registro.porque = anterior.porque // mesma troca ainda viva: conserve o cenário já confirmado
         }
         sobreviventes.push(registro)
-        const ids = new Set([...(anterior ? anterior[1].ids : []), m.id])
+        const ids = new Set([...(anterior?.ids || []), m.id])
         const donas = unidadesDoArquivo(m.path)
         if (donas.length !== 1) {
           semDonoUnico.push({ ...registro, unidades: donas })
@@ -2979,7 +3054,7 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
         const pedido = { unidade: donas[0], arquivo: m.path, linha: m.linha, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao', natureza: 'mutacao', mutante: m.id,
           resumo: `Mutante sobrevivente real em ${m.path}:${m.linha} (${m.operador}): trocar \`${m.de}\` por \`${m.para}\` não derruba nenhum teste`,
           cenario: `O revisor confirmou que a troca muda o comportamento: ${registro.porque}. Os testes que rodaram (${comandos.join(' | ')}) seguem passando com ela, então nada protege essa linha. Escreva um caso novo em ARQUIVO DE REFORÇO (arquivo de teste novo; nunca o teste da SPEC nem o apoio do portão, que estão congelados) que passe com o código atual e falhe com a troca, e declare em reforcos[] { path, comando (de uma linha, roda só esse arquivo e cita o path), mutante: "${m.id}" }. O reforço só vale quando a próxima medição mostra esse mutante morto com o comando dele.${pendente ? ` O reforço ${pendente.path}, declarado para este mutante, não o derrubou.` : ''}` }
-        pendentesDeMutacao.set(m.id, { ...registro, trecho: m.trecho, ids, pedido })
+        pendentesDeMutacao.add({ ...registro, arquivoSha256: m.arquivoSha256, trecho: m.trecho, trechoUnico: m.trechoUnico, ids, pedido })
         bloqueantes.push(pedido)
       }
       mutacao = { status: 'medida', iteracao, base, candidatos: ev.candidatos, amostrados: ev.amostrados, mortos: mortos.length, sobreviventes, equivalentes, naoReencontrados }
@@ -2990,9 +3065,33 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
     }
   }
 
-  if (validacaoVerde && bloqueantes.length === 0) { verde = true; break }
+  if (validacaoVerde && bloqueantes.length === 0) {
+    if (continuacao) {
+      const semProva = [...reforcos.values()].filter(x => !x.aceito).map(x => ({ unidade: x.unidade, mutante: x.mutante, path: x.path }))
+      if (semProva.length) return escalarReforco('Mutar', { motivo: 'Faltou morte medida pelo comando do próprio reforço.', semProva })
+      const fim = await conferirArvoreDoReforco('fim', 'Mutar')
+      if (fim.completa !== continuacao.arvoreComReforcos) {
+        for (const x of reforcos.values()) x.aceito = false
+        return escalarReforco('Mutar', 'A árvore mudou depois da autoria do reforço. A medição e os hashes não fecham esta entrega.')
+      }
+    }
+    verde = true
+    return
+  }
   historicoFalhas.push({ iteracao, validacaoVerde, ...(verdeDeclaradoComFalhas ? { verdeDeclaradoComFalhas: true } : {}), validacoes: falhasDaValidacao, findings: bloqueantes })
   log(`Iteração ${iteracao} não fechou: ${falhasDaValidacao.length} falha(s) de validação, ${bloqueantes.length} finding(s) bloqueante(s) confirmados`)
+}
+
+while (!verde && iteracao < MAX_ITERACOES + (continuacao ? 1 : 0)) {
+  const parada = await executarRodada()
+  if (parada) return continuacao ? { ...parada, continuacao } : parada
+  const ultima = historicoFalhas.at(-1)
+  if (iteracao === MAX_ITERACOES && primeiraMutacao === iteracao && ultima?.iteracao === iteracao &&
+      ultima.validacaoVerde && !ultima.validacoes.length && ultima.findings.length && ultima.findings.every(f => f.origem === 'mutacao')) {
+    if (!arvoreDaRodada) return escalarReforco('Mutar', 'A primeira medição tardia encontrou sobreviventes, mas falta uma impressão válida para restringir a correção. Confira as entradas externas da medição.')
+    continuacao = { motivo: 'Primeira medição no teto encontrou somente sobreviventes reais.', iteracaoOrigem: iteracao, iteracao: iteracao + 1,
+      arvoreOriginal: arvoreDaRodada, pedidos: [...pendentesDeMutacao].map(p => ({ unidade: p.pedido.unidade, mutante: p.id, local: p.local, porque: p.porque })), fases: [] }
+  }
 }
 
 // ── relatório final ──────────────────────────────────────────────────────────
@@ -3025,6 +3124,7 @@ function conferenciaRapida() {
   const [maior] = Object.entries(linhasAcrescentadasMedidas || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
   if (maior) linhas.push(`Arquivo de produção com mais linhas acrescentadas: ${maior[0]} (${maior[1]}); leia o diff com: node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} diff ${shellQuote(JSON.stringify([maior[0]]))}${ARGS.baseRef ? ` ${shellQuote(ARGS.baseRef)}` : ''}`)
   return {
+    ...(continuacao ? { continuacao } : {}),
     mutacao: { ...mutacao, reforcos: [...reforcos.values()].map(x => ({ path: x.path, ...camposDeComando(x), mutante: x.mutante, aceito: x.aceito })) },
     paraConferir: linhas,
     numeros: { testes: testesNumerados.length, iteracoes: iteracao, mutantes: mutacao.status === 'medida' ? { mortos: mutacao.mortos, amostrados: mutacao.amostrados, candidatos: mutacao.candidatos } : null },
@@ -3034,7 +3134,7 @@ function conferenciaRapida() {
 const sobreviventesAbertos = mutacao.status === 'medida' && mutacao.iteracao === iteracao ? mutacao.sobreviventes : []
 if (!verde) {
   return {
-    status: 'escalado', fase: 'Loop', quality: qualityReport, detalhe: `${MAX_ITERACOES} iterações sem fechar`,
+    status: 'escalado', fase: 'Loop', quality: qualityReport, detalhe: `${iteracao} iterações sem fechar${continuacao ? ': tentativa de reforço esgotada' : ''}`,
     resumoDaEscalada, ...conferenciaRapida(),
     historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(),
     ponytail: ponytailAteAgora(), tdd: relatorioTdd(), validacoesReaproveitadas,

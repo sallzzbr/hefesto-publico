@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { entrega } from '../../plugins/odin/tests/support/entrega-mutacao.mjs';
 import { iniciar, proximo, responder } from '../runtime/bridge.mjs';
 
 const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -814,4 +815,49 @@ test('unittest só mede o arquivo protegido quando o import corresponde ao camin
   assert.match(medicao.stderr, /Origem do unittest divergente.*test_widget.*__init__\.py/);
   assert.equal(resultado.fase, 'TDD');
   assert.ok(!chamadas.some(c => c.label.startsWith('impl:')));
+});
+
+for (const interromper of [false, true]) test('retomada em outro processo preserva o reforço tardio com ' + (interromper ? 'erro operacional' : 'morte medida'), async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'odin-bridge-reforco-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = join(dir, 'run');
+  const cli = (...args) => JSON.parse(execFileSync(process.execPath, [join(PACOTE, 'runtime/bridge.mjs'), ...args], { encoding: 'utf8' }));
+  const retomadas = [];
+  async function transporte(args, agente) {
+    let saida = await iniciar(PACOTE, run, args);
+    while (saida.status === 'aguardando') {
+      const pedido = saida.solicitacoes[0];
+      if (pedido.label === 'reforco:arvore:entrada:i4' || retomadas.length) {
+        assert.deepEqual(cli('proximo', run), saida);
+        retomadas.push(pedido.label);
+        const envelope = interromper && pedido.label === 'ponytail:i4'
+          ? { erro: 'executor interrompido' }
+          : { resultado: await agente(pedido.prompt, pedido), modeloEfetivo: 'fixture-controlada' };
+        const resposta = join(dir, 'resposta.json');
+        writeFileSync(resposta, JSON.stringify(envelope));
+        saida = cli('responder', run, pedido.id, resposta);
+      } else {
+        const resultado = await agente(pedido.prompt, pedido);
+        saida = await responder(PACOTE, run, pedido.id, { resultado, modeloEfetivo: 'fixture-controlada' });
+      }
+    }
+    assert.deepEqual(cli('proximo', run), saida);
+    return saida.resultado;
+  }
+  const diretorioScripts = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  const { resultado, medidas } = await entrega(t, { tardia: true, transporte, diretorioScripts });
+  if (interromper) {
+    assert.equal(resultado.status, 'erro');
+    assert.equal(resultado.fase, 'Auditar');
+    assert.deepEqual(resultado.continuacao.fases, ['Implementar', 'Validar', 'Auditar']);
+    assert.equal(resultado.continuacao.pedidos[0].unidade, 'U1');
+    assert.equal(resultado.falhasOperacionais[0].label, 'ponytail:i4');
+    assert.equal(medidas.length, 1);
+    return;
+  }
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.deepEqual(retomadas, ['reforco:arvore:entrada:i4', 'impl:U1', 'reforco:arvore:autoria:i4', 'validar:i4', 'ponytail:i4',
+    'rev:corretude:i4', 'rev:seguranca-bordas:i4', 'mutar:medir:i4', 'hashes:reforco:i4', 'reforco:arvore:fim:i4']);
+  assert.equal(medidas[1].mutantes[0].mortoPor, 'node --test a.test.js');
+  assert.deepEqual(resultado.continuacao.fases, ['Implementar', 'Validar', 'Auditar', 'Revisar', 'Mutar']);
 });

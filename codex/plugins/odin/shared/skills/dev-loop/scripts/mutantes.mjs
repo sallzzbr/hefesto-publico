@@ -6,10 +6,11 @@
 //
 //   medir <baseRef|HEAD> '<excluidos-json>' '<comandos-json>'
 //         [--vincular '<json>'] [--pai <dir>] [--max <n, até 20>] [--timeout <segundos por comando>]
-//         [--prioridade '<json [{path, trecho, operador, de, para}]>']
+//         [--prioridade '<json [{id?, path, trecho, operador, de, para}]>'] [--reforcos '<json>']
 //
 // Cada mutante traz `mortoPor`: o primeiro comando que o derrubou (null se sobreviveu), para o harness
-// só aceitar reforço cujo comando dele matou o mutante; e `trecho`, a linha original sem espaços nas
+// só aceitar reforço cujo comando matou o mutante. Com reforços todos os comandos rodam e
+// `tambemMortoPor` registra as mortes adicionais. O campo `trecho` traz a linha original sem espaços nas
 // pontas, que com path, operador, de e para identifica a mesma troca quando a linha muda de número.
 // A amostra: o rodízio por arquivo decide a cota de cada um; dentro dele, um mutante por linha, com
 // passo uniforme do começo ao fim (decisão do dono, 2026-11-16: antes saíam só as primeiras linhas);
@@ -26,8 +27,9 @@
 // dois lados, para não tocar em seta, genérico e anotação de tipo.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative, resolve } from 'node:path';
+import { impressoesDaMutacao } from './hashes-testes.mjs';
 import { crc32 } from './crc32.mjs';
 import { dentro, git, gitEnv as env, lstatExiste, parseOptionPairs, relativoSeguro, resolveCopyParent, writeGitBlocker } from './copia-descartavel.mjs';
 
@@ -52,7 +54,7 @@ const ordenado = v => Array.isArray(v) ? v.map(ordenado)
   : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenado(v[k])])) : v;
 
 function opcoes(resto) {
-  const o = parseOptionPairs(resto, ['--vincular', '--pai', '--max', '--timeout', '--prioridade']);
+  const o = parseOptionPairs(resto, ['--vincular', '--pai', '--max', '--timeout', '--prioridade', '--reforcos']);
   const inteiro = (nome, padrao) => {
     if (o[nome] === undefined) return padrao;
     if (!/^[1-9]\d*$/.test(o[nome])) throw new Error(`--${nome}: inteiro positivo esperado`);
@@ -63,7 +65,8 @@ function opcoes(resto) {
     vincular: o.vincular === undefined ? [] : listaJson(o.vincular, '--vincular', { vazio: true, item: relativoSeguro }),
     max: Math.min(inteiro('max', LIMITE), LIMITE),
     timeout: inteiro('timeout', TIMEOUT_PADRAO),
-    prioridade: o.prioridade === undefined ? [] : listaJson(o.prioridade, '--prioridade', { vazio: true, item: x => x && typeof x === 'object' && relativoSeguro(x.path) && ['trecho', 'operador', 'de', 'para'].every(k => typeof x[k] === 'string' && x[k]), descricao: 'objetos { path, trecho, operador, de, para }' }),
+    reforcos: o.reforcos === undefined ? [] : listaJson(o.reforcos, '--reforcos', { vazio: true, item: relativoSeguro }),
+    prioridade: o.prioridade === undefined ? [] : listaJson(o.prioridade, '--prioridade', { vazio: true, item: x => x && typeof x === 'object' && relativoSeguro(x.path) && (x.id === undefined || typeof x.id === 'string') && ['trecho', 'operador', 'de', 'para'].every(k => typeof x[k] === 'string' && x[k]), descricao: 'objetos { path, trecho, operador, de, para }' }),
   };
 }
 
@@ -158,11 +161,18 @@ function candidatosDe(porArquivo) {
   const porPath = new Map();
   for (const [path, info] of porArquivo) {
     // `linhasAcrescentadas` já deixou de fora link simbólico e binário (`textoRegular`).
-    const texto = readFileSync(path, 'utf8');
+    const bytes = readFileSync(path);
+    const arquivoSha256 = createHash('sha256').update(bytes).digest('hex');
+    const texto = bytes.toString('utf8');
     const py = path.endsWith('.py');
     const codigo = mascaraDeCodigo(texto, py);
     const linhas = texto.split('\n');
     const lista = [];
+    const contagens = new Map();
+    for (const linha of linhas) {
+      const trecho = linha.trim();
+      contagens.set(trecho, (contagens.get(trecho) ?? 0) + 1);
+    }
     let offset = 0;
     linhas.forEach((linha, idx) => {
       const numero = idx + 1;
@@ -171,7 +181,7 @@ function candidatosDe(porArquivo) {
         let soCodigo = '';
         for (let k = 0; k < linha.length; k++) soCodigo += codigo[offset + k] ? linha[k] : '\u0001';
         for (const m of mutantesDaLinha(linha, soCodigo, py)) {
-          lista.push({ id: `${path}:${numero}:${m.operador}:${m.ocorrencia}`, path, linha: numero, trecho: linha.trim(), operador: m.operador, de: m.de, para: m.para, aplicar: linha.slice(0, m.inicio) + m.para + linha.slice(m.fim) });
+          lista.push({ id: `${path}:${numero}:${m.operador}:${m.ocorrencia}`, path, arquivoSha256, linha: numero, trecho: linha.trim(), trechoUnico: contagens.get(linha.trim()) === 1, operador: m.operador, de: m.de, para: m.para, aplicar: linha.slice(0, m.inicio) + m.para + linha.slice(m.fim) });
         }
       }
       offset += linha.length + 1;
@@ -186,7 +196,8 @@ function amostra(porPath, max, prioridade) {
   const todos = [...porPath.values()].flat();
   const saida = [];
   for (const p of prioridade) {
-    const c = todos.find(x => !saida.includes(x) && mesmaTroca(p, x));
+    const iguais = todos.filter(x => !saida.includes(x) && mesmaTroca(p, x));
+    const c = iguais.find(x => x.id === p.id) ?? iguais.find(x => !p.id || x.id.split(':').at(-1) === p.id.split(':').at(-1));
     if (c && saida.length < max) saida.push(c);
   }
   const paths = [...porPath.keys()].sort();
@@ -229,7 +240,7 @@ function arquivosDaWorktree() {
 function criarCopia(root, arquivos, opts) {
   const pai = resolveCopyParent(root, opts.pai);
   const dir = realpathSync(mkdtempSync(join(pai, 'odin-mutar-')));
-  copiaAtual = dir;
+  copiasAtuais.add(dir);
   try {
     for (const p of arquivos) {
       const destino = join(dir, p);
@@ -256,7 +267,7 @@ function criarCopia(root, arquivos, opts) {
     return dir;
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
-    copiaAtual = null;
+    copiasAtuais.delete(dir);
     throw e;
   }
 }
@@ -267,10 +278,10 @@ function criarCopia(root, arquivos, opts) {
 // Sinal (o Bash que estoura o próprio timeout, Ctrl-C) pula o `finally`: sem isto a cópia ficava no
 // diretório temporário e o comando em andamento seguia órfão. Limpa, sai com 128+n e nada em stdout.
 let pararComando = null;
-let copiaAtual = null;
+const copiasAtuais = new Set();
 for (const [sinal, n] of [['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]]) process.on(sinal, () => {
   pararComando?.();
-  if (copiaAtual) rmSync(copiaAtual, { recursive: true, force: true });
+  for (const dir of copiasAtuais) rmSync(dir, { recursive: true, force: true });
   process.stderr.write(`mutantes.mjs interrompido por ${sinal}; cópia removida, nada medido\n`);
   process.exit(128 + n);
 });
@@ -287,6 +298,21 @@ const rodar = (comando, cwd, timeout) => new Promise((ok, falha) => {
   filho.on('close', status => { clearTimeout(relogio); matar(); pararComando = null; ok(estourou ? -1 : status ?? -1); });
 });
 
+// Um comando que falhou pode criar arquivos ou alterar a produção na cópia. Quando
+// há reforço, controle e mutante partem do mesmo snapshot para CADA comando.
+async function executarTeste(comando, dir, opts) {
+  if (!opts.reforcos.length) return rodar(comando, dir, opts.timeout);
+  const teste = mkdtempSync(join(dirname(dir), 'odin-teste-'));
+  copiasAtuais.add(teste);
+  try {
+    cpSync(dir, teste, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+    return await rodar(comando, teste, opts.timeout);
+  } finally {
+    rmSync(teste, { recursive: true, force: true });
+    copiasAtuais.delete(teste);
+  }
+}
+
 async function medir(baseRef, excluidosJson, comandosJson, resto) {
   const root = realpathSync(git(['rev-parse', '--show-toplevel']).trim());
   if (root !== realpathSync(process.cwd())) throw new Error('execute da raiz física do workspace');
@@ -298,6 +324,8 @@ async function medir(baseRef, excluidosJson, comandosJson, resto) {
   try { sha = git(['rev-parse', '--verify', '--quiet', `${baseRef}^{commit}`]).trim(); } catch { sha = ''; }
   if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`base não resolve para commit: ${baseRef}`);
 
+  // Uma medição continua útil sem impressão (ex.: submódulo), mas não autoriza reuso.
+  let impressoes = { arvore: null, arvoreComIndice: null };
   const arquivos = arquivosDaWorktree();
   const antes = digestDaWorktree(arquivos);
   const porArquivo = linhasAcrescentadas(sha, excluidos, arquivos);
@@ -312,7 +340,17 @@ async function medir(baseRef, excluidosJson, comandosJson, resto) {
   if (sorteados.length) {
     const dir = criarCopia(root, arquivos, opts);
     try {
-      for (const comando of comandos) controle.execucoes.push({ comando, exitCode: await rodar(comando, dir, opts.timeout) });
+      // Os bytes de dependências vinculadas e alvos fora da cópia não estão na impressão.
+      if (!opts.vincular.length) {
+        try {
+          const linksInternos = [...arquivos].every(p => {
+            const copia = join(dir, p);
+            return !lstatSync(copia).isSymbolicLink() || dentro(dir, realpathSync(copia));
+          });
+          if (linksInternos) impressoes = impressoesDaMutacao(root, opts.reforcos);
+        } catch { /* sem impressão: julgar novamente */ }
+      }
+      for (const comando of comandos) controle.execucoes.push({ comando, exitCode: await executarTeste(comando, dir, opts) });
       controle.ok = controle.execucoes.every(e => e.exitCode === 0);
       if (controle.ok) {
         for (const m of sorteados) {
@@ -322,29 +360,33 @@ async function medir(baseRef, excluidosJson, comandosJson, resto) {
           const linhas = original.toString('utf8').split('\n');
           linhas[m.linha - 1] = m.aplicar;
           writeFileSync(alvo, linhas.join('\n'));
-          let mortoPor = null;
+          const comandosQueMataram = [];
           try {
             if (readFileSync(alvo).equals(original)) throw new Error(`mutante não alterou os bytes: ${m.id}`);
             for (const c of comandos) {
-              const status = await rodar(c, dir, opts.timeout);
+              const status = await executarTeste(c, dir, opts);
               if (status === 85) throw new Error(`falha de carga antes de executar casos: ${c}`);
               if (status === 86) throw new Error(`medição sem prova do arquivo executado: ${c}`);
-              if (status !== 0) { mortoPor = c; break; }
+              if (status !== 0) {
+                comandosQueMataram.push(c);
+                if (!opts.reforcos.length) break;
+              }
             }
           } finally { writeFileSync(alvo, original); }
           if (!readFileSync(alvo).equals(original)) throw new Error(`restauração falhou: ${m.id}`);
           const { aplicar: _aplicar, ...publico } = m;
-          mutantes.push({ ...publico, resultado: mortoPor === null ? 'sobrevivente' : 'morto', mortoPor });
+          const [mortoPor = null, ...tambemMortoPor] = comandosQueMataram;
+          mutantes.push({ ...publico, resultado: mortoPor === null ? 'sobrevivente' : 'morto', mortoPor, ...(tambemMortoPor.length ? { tambemMortoPor } : {}) });
         }
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      copiaAtual = null;
+      copiasAtuais.delete(dir);
       removida = !existsSync(dir);
     }
   }
   const resultado = {
-    base: baseRef, candidatos, amostrados: mutantes.length, linhasAcrescentadas: acrescentadas, controle, mutantes, removida,
+    ...impressoes, base: baseRef, candidatos, amostrados: mutantes.length, linhasAcrescentadas: acrescentadas, controle, mutantes, removida,
     worktreeIntacta: digestDaWorktree(arquivos) === antes && [...arquivosDaWorktree()].sort().join('\0') === [...arquivos].sort().join('\0'),
   };
   return { ...resultado, conferencia: crc32(JSON.stringify(ordenado(resultado))) };
@@ -352,7 +394,7 @@ async function medir(baseRef, excluidosJson, comandosJson, resto) {
 
 try {
   const [modo, a, b, c, ...resto] = process.argv.slice(2);
-  if (modo !== 'medir' || a === undefined || b === undefined || c === undefined) throw new Error("uso: mutantes.mjs medir <baseRef|HEAD> '<excluidos-json>' '<comandos-json>' [--vincular '<json>'] [--pai <dir>] [--max <n>] [--timeout <s>] [--prioridade '<json>']");
+  if (modo !== 'medir' || a === undefined || b === undefined || c === undefined) throw new Error("uso: mutantes.mjs medir <baseRef|HEAD> '<excluidos-json>' '<comandos-json>' [--vincular '<json>'] [--pai <dir>] [--max <n>] [--timeout <s>] [--prioridade '<json>'] [--reforcos '<json>']");
   console.log(JSON.stringify(await medir(a, b, c, resto)));
 } catch (e) {
   console.error(`ERRO: ${e.message}`);

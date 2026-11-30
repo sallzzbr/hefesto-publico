@@ -282,6 +282,10 @@ test('A3: --prioridade põe o mutante pendente (mesmo path, trecho e troca) na a
   const [primeiro] = com.mutantes;
   assert.deepEqual([primeiro.path, primeiro.linha, primeiro.trecho, primeiro.de, primeiro.para], ['src/b1.js', 30, pendente.trecho, '>=', '<']);
   assert.ok(!com.mutantes.some(m => m.trecho === fantasma.trecho), 'pendente sem candidato não é inventado');
+  r.escrever('src/b1.js', '\n' + SEQUENCIA('x'));
+  const deslocada = saida(medir(r.root, 'HEAD', [], ['node -v'], '--max', '1', '--prioridade', JSON.stringify([{ ...pendente, id: primeiro.id }])));
+  assert.equal(deslocada.mutantes[0].linha, 31);
+  assert.equal(deslocada.mutantes[0].trecho, pendente.trecho);
   const invalida = medir(r.root, 'HEAD', [], ['node -e "0"'], '--prioridade', '[{"path":"src/b1.js"}]');
   assert.notEqual(invalida.status, 0, '--prioridade sem trecho e troca é argumento inválido');
   assert.equal(invalida.stdout.trim(), '');
@@ -352,4 +356,30 @@ test('o Mocha só atribui falha a um caso encerrado no arquivo protegido', t => 
     const p = spawnSync(process.execPath, [medidor, 'mocha', protegido, 'node check/mocha.js', ''], { cwd: r.root, encoding: 'utf8' });
     assert.equal(p.status, exit, p.stderr);
   }
+});
+
+test('unicidade da linha considera também o código preexistente fora da amostra', t => {
+  const r = repo(t);
+  const linha = '  n => n >= 0,\n';
+  r.escrever('src/a.js', 'module.exports = [\n' + linha + '];\n');
+  r.git('add', 'src/a.js'); r.commit('uma função');
+  r.escrever('src/a.js', 'module.exports = [\n' + linha.repeat(2) + '];\n');
+  const medida = saida(medir(r.root, 'HEAD', [], ['node -v'], '--max', '1'));
+  assert.equal(medida.amostrados, 1);
+  assert.equal(medida.mutantes[0].trechoUnico, false);
+});
+
+test('um vínculo ou um link externo permite medir, mas deixa a árvore sem impressão de reuso', t => {
+  const r = repo(t);
+  r.escrever('src/a.js', 'module.exports = n => n >= 0;\n');
+  const medirArvore = (...opcoes) => {
+    const m = saida(medir(r.root, 'HEAD', [], ['node -v'], ...opcoes));
+    assert.equal(m.mutantes[0].resultado, 'sobrevivente');
+    return m.arvore;
+  };
+  assert.ok(medirArvore());
+  mkdirSync(join(r.root, 'node_modules'));
+  assert.equal(medirArvore('--vincular', '["node_modules"]'), null);
+  symlinkSync(join(r.root, 'src/a.js'), join(r.root, 'src/link.js'));
+  assert.equal(medirArvore(), null, 'o link absoluto na cópia lê os bytes da worktree');
 });

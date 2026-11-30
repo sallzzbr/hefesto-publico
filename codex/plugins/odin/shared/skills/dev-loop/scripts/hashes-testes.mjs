@@ -76,6 +76,12 @@ function excluidosValidos(lista) {
 // `:(exclude,literal)` vira path literal e a exclusão some (falha fechada, mas o reuso morre).
 const PATHSPEC_ENV = ['GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'];
 export function impressaoWorktree(cwd, excluirDoDiff = [], excluirNaoRastreados = []) {
+  return medirImpressoes(cwd, excluirDoDiff, excluirNaoRastreados).arvore;
+}
+export function impressoesDaMutacao(cwd, reforcos) {
+  return medirImpressoes(cwd, [], [], reforcos);
+}
+function medirImpressoes(cwd, excluirDoDiff, excluirNaoRastreados, reforcosNovos) {
   const excluidosDoCwd = excluidosValidos(excluirDoDiff);
   const naoRastreadosDoCwd = excluidosValidos(excluirNaoRastreados);
   const env = { ...process.env };
@@ -94,6 +100,9 @@ export function impressaoWorktree(cwd, excluirDoDiff = [], excluirNaoRastreados 
   const git = gitEm(root);
   const fora = excluidosDoCwd.map(p => posix.join(prefixo, p)).sort();
   const foraNovos = naoRastreadosDoCwd.map(p => posix.join(prefixo, p)).sort();
+  // A mutação compara com a árvore anterior à criação destes arquivos. Os nomes dos
+  // reforços não entram no hash: na medição anterior esses arquivos ainda não existiam.
+  const reforcos = excluidosValidos(reforcosNovos ?? []).map(p => posix.join(prefixo, p));
   const nasDuas = foraNovos.filter(p => fora.includes(p));
   if (nasDuas.length) throw new Error(`o mesmo path nas duas listas de excluídos: ${nasDuas.join(', ')}`);
   for (const p of foraNovos) {
@@ -127,9 +136,35 @@ export function impressaoWorktree(cwd, excluirDoDiff = [], excluirNaoRastreados 
   // Assinar os bytes reais, sem diff: clean/process podem executar código e normalizar
   // conteúdos distintos. A união HEAD/índice inclui também deleções staged; staging sem
   // mudança de bytes não altera a impressão.
-  const excluidos = new Set([...fora, ...foraNovos]);
+  const excluidos = new Set([...fora, ...foraNovos, ...reforcos]);
   const rastreados = git('ls-files', '--cached', '--with-tree=HEAD', '-z').toString('utf8').split('\0').filter(Boolean);
   const novos = git('ls-files', '--others', '--exclude-standard', '-z').toString('utf8').split('\0').filter(Boolean);
+  if (reforcos.length) {
+    const adicionados = git('diff', '--cached', '--no-ext-diff', '--no-renames', '--diff-filter=A', '--name-only', '-z', 'HEAD').toString('utf8').split('\0');
+    const novosVisiveis = new Set([...novos, ...adicionados]);
+    for (const p of reforcos) {
+      if (!novosVisiveis.has(p) || !lstatSync(resolve(root, p)).isFile()) throw new Error(`reforço precisa ser arquivo regular novo e visível ao Git: ${p}`);
+    }
+  }
+  // A rodada de mutação também protege o conteúdo que um commit levaria. A validação
+  // longa continua usando a impressão da worktree, independentemente de staging.
+  const indiceDaRodada = reforcosNovos === undefined ? null : createHash('sha256');
+  if (indiceDaRodada) {
+    const novosTestes = new Set(reforcos);
+    for (const entrada of indice) {
+      const tab = entrada.indexOf('\t');
+      const path = entrada.slice(tab + 1);
+      if (!novosTestes.has(path)) {
+        indiceDaRodada.update(`\0indice ${entrada}\n`);
+        continue;
+      }
+      const [, modo, oid, estagio] = entrada.slice(0, tab).split(' ');
+      const modoNoDisco = lstatSync(resolve(root, path)).mode & 0o111 ? '100755' : '100644';
+      if (estagio !== '0' || modo !== modoNoDisco || oid !== git('hash-object', '--no-filters', '--', path).toString('utf8').trim()) {
+        throw new Error(`o reforço indexado diverge do teste da worktree: ${path}`);
+      }
+    }
+  }
   for (const p of [...new Set([...rastreados, ...novos])].filter(p => !excluidos.has(p)).sort()) {
     if (p.endsWith('/')) throw new Error(`repositório git aninhado não rastreado: ${p}`);
     const abs = resolve(root, p);
@@ -154,7 +189,8 @@ export function impressaoWorktree(cwd, excluirDoDiff = [], excluirNaoRastreados 
     h.update(`\0arquivo ${p}\0${tipo}\0${createHash('sha256').update(conteudo).digest('hex')}\n`);
   }
   const sha = h.digest('hex');
-  return `${sha}-${crc32(`worktree\n${sha}`)}`;
+  const conferir = valor => `${valor}-${crc32(`worktree\n${valor}`)}`;
+  return { arvore: conferir(sha), arvoreComIndice: indiceDaRodada ? conferir(indiceDaRodada.update(sha).digest('hex')) : null };
 }
 // CLI só quando executado diretamente. Importado pela `copia-base.mjs`, o argv é o dela e rodar o
 // CLI aqui imprimia erro e setava exitCode 1. realpath dos DOIS lados: com
@@ -165,7 +201,14 @@ const principal = (() => {
 })();
 if (principal) {
   try {
-    if (process.argv[2] === '--impressao') {
+    if (process.argv[2] === '--conferir-reforcos') {
+      if (process.argv.length !== 4) throw new Error('--conferir-reforcos exige a lista JSON dos testes novos');
+      const root = realpathSync(process.cwd());
+      const paths = JSON.parse(process.argv[3]);
+      const semReforcos = impressoesDaMutacao(root, paths).arvoreComIndice;
+      const impressao = paths.length ? impressoesDaMutacao(root, []).arvoreComIndice : semReforcos;
+      console.log(JSON.stringify({ semReforcos, impressao }));
+    } else if (process.argv[2] === '--impressao') {
       if (process.argv.length > 5) throw new Error('--impressao aceita só as listas JSON de excluídos do diff e de excluídos só dos não rastreados');
       const lista = i => process.argv[i] === undefined ? [] : JSON.parse(process.argv[i]);
       console.log(JSON.stringify({ impressao: impressaoWorktree(realpathSync(process.cwd()), lista(3), lista(4)) }));

@@ -61,6 +61,27 @@ test('merge confirmado na base remota permite retirar só o checkout', t => {
   assert.equal(f.git(f.repo, 'ls-remote', 'origin', 'refs/heads/topico'), '');
 });
 
+test('uma aprovação de arquivamento vale somente no repositório que emitiu o plano', t => {
+  const a = fixture(t), b = fixture(t);
+  b.git(b.repo, 'remote', 'set-url', 'origin', a.remote);
+  const planoA = a.prever(), planoB = b.prever();
+  assert.equal(planoA.acao, 'remover-integrada');
+  assert.equal(planoB.acao, planoA.acao);
+  assert.equal(planoA.head, planoB.head);
+  assert.equal(planoA.branch, planoB.branch);
+  assert.equal(planoA.remoto, planoB.remoto);
+  assert.notEqual(planoA.id, planoB.id);
+  const refsAntes = b.git(b.repo, 'ls-remote', '--refs', 'origin');
+  const recusa = b.aplicar(planoA);
+  assert.equal(recusa.resultado, 'preservar');
+  assert.match(recusa.motivo, /plano atual/);
+  assert.equal(a.aplicar(planoA).resultado, 'worktree removida');
+  assert.equal(existsSync(a.wt), false);
+  assert.equal(b.git(b.wt, 'rev-parse', 'HEAD'), planoB.head);
+  assert.equal(readFileSync(join(b.wt, '.gitignore'), 'utf8'), 'privado\n');
+  assert.equal(b.git(b.repo, 'ls-remote', '--refs', 'origin'), refsAntes);
+});
+
 test('atividade recente no checkout de commit antigo impede arquivamento sem merge', t => {
   const f = fixture(t); f.exclusivo();
   f.git(f.repo, 'merge', '--ff-only', 'topico'); // base local à frente do servidor

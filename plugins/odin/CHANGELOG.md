@@ -3,6 +3,11 @@
 > Histórico anterior à 2.4.6 vive nos commits do repositório privado; o espelho público nasce
 > com histórico fresco a cada release, e este arquivo é o que sobrevive à travessia.
 
+## 3.1.7
+
+- Se a primeira medição de mutação ocorrer na terceira rodada, o controlador encaminha os sobreviventes reais às unidades responsáveis em uma tentativa restrita à criação dos testes. O run volta às fases normais de verificação e registra os pedidos e as fases. Uma mudança da árvore ou uma falha de reforço encerra a tentativa com diagnóstico.
+- A fase Mutar mede novamente os sobreviventes e preserva o parecer da mesma troca enquanto a impressão da árvore confere. O relatório registra em qual iteração o revisor julgou a troca. Alterações de produção exigem novo julgamento. O pedido de reforço de um sobrevivente real permanece até a morte medida.
+
 ## 3.1.6
 
 - O portão TDD e a medição de reforço conferem qual arquivo o runner seleciona. A unidade dona do arquivo do mutante recebe o pedido de reforço. Área ambígua exige decisão com a implementação e a medição preservadas.

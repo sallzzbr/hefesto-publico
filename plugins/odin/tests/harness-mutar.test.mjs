@@ -313,7 +313,7 @@ test('A4: o sobrevivente real pendente vai em --prioridade na medição seguinte
   assert.equal(resultado.status, 'verde', textoDe(resultado));
   assert.deepEqual(argumentosDoComandoMutar(medicoes(chamadas, 1)[0].prompt).prioridade, []);
   const [pendente] = argumentosDoComandoMutar(medicoes(chamadas, 2)[0].prompt).prioridade;
-  assert.deepEqual(pendente, { path: SOBREVIVENTE.path, trecho: SOBREVIVENTE.trecho, operador: SOBREVIVENTE.operador, de: SOBREVIVENTE.de, para: SOBREVIVENTE.para });
+  assert.deepEqual(pendente, { id: SOBREVIVENTE.id, path: SOBREVIVENTE.path, trecho: SOBREVIVENTE.trecho, operador: SOBREVIVENTE.operador, de: SOBREVIVENTE.de, para: SOBREVIVENTE.para });
 });
 
 test('A4: sobrevivente real que some da medição seguinte (linha mudou ou saiu da amostra) bloqueia até o teto', async () => {
@@ -365,5 +365,53 @@ test('a confirmação de um sobrevivente só se encerra com prova da morte da me
   assert.equal(resultado.mutacao.mortos, 0);
   assert.equal(resultado.mutacao.sobreviventes[0].porque, 'a igualdade muda o retorno');
   assert.equal(resultado.mutacao.sobreviventes[0].reavaliacao, 'talvez a igualdade seja equivalente');
+  assert.equal(resultado.mutacao.sobreviventes[0].julgadaEm, 1);
+  assert.equal(resultado.mutacao.sobreviventes[0].reavaliadaEm, 3);
   assert.match(implDaChamada(chamadas, 2).prompt, /a igualdade muda o retorno/);
+});
+
+test('a morte de uma troca nova no mesmo id posicional conserva o pedido original', async () => {
+  const nova = { ...SOBREVIVENTE, trecho: 'if (outraEntrada >= b) {' };
+  const { resultado } = await rodarMutar({
+    mutar: c => c.evidencia({ mutantes: [c.iteracao === 1 ? SOBREVIVENTE : c.iteracao === 2 ? nova : { ...nova, resultado: 'morto' }] }),
+    confirmarMutante: () => ({ real: true, porque: 'muda o retorno na igualdade' }),
+  });
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.mutacao.mortos, 1);
+  assert.deepEqual(resultado.mutacao.naoReencontrados, ['src/a.js:4']);
+});
+
+test('a morte de uma linha idêntica não encerra o pedido da ocorrência removida', async () => {
+  const irma = { ...SOBREVIVENTE, trechoUnico: false, resultado: 'morto' };
+  const viva = { ...irma, id: 'src/a.js:5:comparacao:0', linha: 5, resultado: 'sobrevivente' };
+  const { resultado } = await rodarMutar({
+    mutar: c => c.evidencia({ mutantes: c.iteracao === 1 ? [irma, viva] : [{ ...irma, trechoUnico: true }] }),
+    confirmarMutante: () => ({ real: true, porque: 'a segunda função rejeita a igualdade' }),
+  });
+  assert.equal(resultado.status, 'escalado');
+  assert.deepEqual(resultado.mutacao.naoReencontrados, ['src/a.js:5']);
+});
+
+test('arquivo intacto identifica a morte da ocorrência repetida mesmo sem impressão global', async () => {
+  const a = { ...SOBREVIVENTE, trechoUnico: false, arquivoSha256: 'f'.repeat(64), resultado: 'morto' };
+  const b = { ...a, id: 'src/a.js:5:comparacao:0', linha: 5, resultado: 'sobrevivente' };
+  const { resultado } = await rodarMutar({
+    mutar: c => c.evidencia({ mutantes: [a, c.iteracao === 1 ? b : { ...b, resultado: 'morto' }] }),
+    confirmarMutante: () => ({ real: true, porque: 'a segunda ocorrência muda o retorno' }),
+  });
+  assert.equal(resultado.status, 'verde');
+  assert.deepEqual(resultado.mutacao.naoReencontrados, []);
+});
+
+test('id posicional idêntico em linha repetida exige os mesmos bytes do arquivo', async () => {
+  for (const assinaturaAtual of ['e'.repeat(64), undefined]) {
+    const viva = { ...SOBREVIVENTE, trechoUnico: false, arquivoSha256: 'f'.repeat(64) };
+    const outra = { ...viva, resultado: 'morto', arquivoSha256: assinaturaAtual };
+    const { resultado } = await rodarMutar({
+      mutar: c => c.evidencia({ mutantes: [c.iteracao === 1 ? viva : outra] }),
+      confirmarMutante: () => ({ real: true, porque: 'a igualdade muda o retorno' }),
+    });
+    assert.equal(resultado.status, 'escalado');
+    assert.deepEqual(resultado.mutacao.naoReencontrados, ['src/a.js:4']);
+  }
 });

@@ -92,7 +92,7 @@ async function avaliar(state, bundle) {
   if (fimMeta < 0 || !linhas[0].startsWith('export const meta')) throw new Error('formato de controlador não suportado');
   const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
   const pendentes = [], execucoes = [], falhasOperacionais = [], ocorrencias = new Map();
-  let fase = '', concluido = false, resultado, falha;
+  let fase = '', concluido = false, resultado, falha, continuacao;
   const agent = (prompt, opts) => {
     validarDefinicao(opts.schema || {});
     // A ordem global muda quando ramos paralelos retomam em momentos distintos.
@@ -120,9 +120,9 @@ async function avaliar(state, bundle) {
   const unidadesDaFase = [];
   const mudarFase = p => { fase = p; unidadesDaFase.length = 0; };
   const registrarUnidade = (indice, desfecho) => { unidadesDaFase[indice] = desfecho; };
-  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'registrarUnidade', linhas.slice(fimMeta + 1).join('\n'));
+  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'registrarUnidade', 'registrarContinuacao', linhas.slice(fimMeta + 1).join('\n'));
   const { execucaoCodex: _config, ...argsDominio } = state.args;
-  fn(argsDominio, agent, parallel, mudarFase, () => {}, registrarUnidade).then(r => { resultado = r; concluido = true; }, e => { falha = e; concluido = true; });
+  fn(argsDominio, agent, parallel, mudarFase, () => {}, registrarUnidade, registro => { continuacao = registro; }).then(r => { resultado = r; concluido = true; }, e => { falha = e; concluido = true; });
   // Flush do trabalho síncrono e das microtasks: agent pendente não mantém processo vivo.
   await new Promise(setImmediate);
   if (falhasOperacionais.length) {
@@ -133,7 +133,9 @@ async function avaliar(state, bundle) {
       motivo: escalado
         ? 'Decisão humana pendente em unidade escalada; reconciliar a falha operacional e as solicitações interrompidas antes de novo run.'
         : 'Falha operacional; reconciliar efeitos e solicitações interrompidas antes de novo run.',
-      ...(unidades.length ? { fase, unidades } : {}),
+      ...(unidades.length || continuacao ? { fase } : {}),
+      ...(unidades.length ? { unidades } : {}),
+      ...(continuacao ? { continuacao } : {}),
       falhasOperacionais, solicitacoesInterrompidas: pendentes, modelos: { runtime: 'codex', execucoes },
     } };
   }

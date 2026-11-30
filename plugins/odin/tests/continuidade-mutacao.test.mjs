@@ -1,96 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
-import { legacyDefaults, pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
-import { ARGS, rodarMutar, TESTE } from './support/mutar-fixtures.mjs';
-
-const scripts = resolve(import.meta.dirname, '../skills/dev-loop/scripts');
-const defaults = legacyDefaults();
-const apoio = 'tests/apoio.js';
-const raiz = 'a.test.js';
-const vizinho = 'pkg/a.test.js';
-const specPath = 'docs/plans/spec.md';
-const validar = 'node --test ' + TESTE;
-const teste = (nome, expressao) => `require('node:test')('${nome}', () => { ${expressao} });\n`;
-const forte = (nome, prefixo) => teste(nome, `require('node:assert/strict').equal(require('${prefixo}src/a.js')(0), true)`);
-const confirmacao = 'A entrada zero deve ser aceita e a troca passa a recusá-la.';
-
-async function entrega(t, { comando = 'node --test a.test.js', autor = 'U1', area1 = './src/a.js', area2 = 'src/b.js', manual = false, correcaoExtra = false } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'odin-entrega-')));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const escrever = (path, valor) => writeFileSync(join(root, path), valor);
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-  delete env.NODE_TEST_CONTEXT;
-  const exec = (bin, argv) => execFileSync(bin, argv, { cwd: root, env, encoding: 'utf8' });
-  const helper = (nome, ...argv) => JSON.parse(exec(process.execPath, [join(scripts, nome + '.mjs'), ...argv]));
-  const hashes = paths => ({ hashesDosTestes: helper('hashes-testes', JSON.stringify(paths)) });
-  const impressao = (excluidos, novos) => helper('hashes-testes', '--impressao', JSON.stringify(excluidos), JSON.stringify(novos)).impressao;
-  for (const dir of ['src', 'pkg', 'tests', 'docs/plans']) mkdirSync(join(root, dir), { recursive: true });
-  exec('git', ['init', '-q']);
-  escrever('src/a.js', 'module.exports = () => null;\n');
-  escrever('src/b.js', 'module.exports = 0;\n');
-  escrever(vizinho, forte('a.test.js vizinho', '../'));
-  escrever(specPath, 'Critério C2: conferir contraste no preview.\n');
-  exec('git', ['add', '.']);
-  exec('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base']);
-  const args = { ...ARGS, workspaceRoot: root, scriptsDir: scripts, validacoes: [validar] };
-  const medidas = [];
-  const execucoes = [];
-  const executarTeste = (p, opts) => {
-    const comandoRecebido = /- T1 \([^\n)]+\): `([^`\n]+)`/.exec(p)[1];
-    const r = spawnSync(comandoRecebido, { cwd: root, env, shell: true, encoding: 'utf8' });
-    assert.match(r.stdout, /C1/);
-    execucoes.push([opts.label, r.status]);
-    return [{ teste: 'T1', exitZero: r.status === 0, casos: 1, tipoFalha: r.status ? 'assercao' : 'nenhuma', resumo: r.status ? 'AssertionError: tipo esperado boolean' : 'C1 passou' }];
-  };
-  const { resultado, chamadas } = await rodarMutar({ args, overrides: {
-    'spec:ids': () => ({ ...defaults['spec:ids'](), ...(manual && { ids: ['C1', 'C2'], tipos: { C1: 'reproducao', C2: 'reproducao' }, verificacoesComplementares: { C2: 'conferir contraste no preview' } }) }),
-    'spec:validar': () => {
-      const spec = defaults['spec:validar']();
-      if (manual) spec.criterios.push({ id: 'C2', texto: 'contraste legível' });
-      spec.unidades = [{ ...spec.unidades[0], arquivos: area1, criterios: spec.criterios.map(c => c.id) }, { id: 'U2', titulo: 'segunda', arquivos: area2, criterios: ['C1'] }];
-      return spec;
-    },
-    'tdd:portao': () => {
-      escrever(apoio, 'exports.tipo = "boolean";\n');
-      escrever(TESTE, teste('C1', "require('node:assert/strict').equal(typeof require('../src/a.js')(1), require('./apoio').tipo)"));
-      return { ...defaults['tdd:portao'](), apoio: [apoio] };
-    },
-    'tdd:vermelho': (o, c, p) => ({ ...defaults['tdd:vermelho'](o), execucoes: executarTeste(p, o), ...hashes([TESTE, apoio]), alteracoes: { comparadoCom: 'HEAD', alterados: [TESTE, apoio], adicionados: [TESTE, apoio] } }),
-    'impl:': (o, c) => {
-      const id = o.label.split(':')[1];
-      const rodada = c.filter(p => p.label === o.label).length;
-      if (rodada === 1) escrever(id === 'U1' ? 'src/a.js' : 'src/b.js', id === 'U1' ? 'module.exports = n => n >= 0;\n' : 'module.exports = 1;\n');
-      const arquivosTocados = rodada === 1 ? [id === 'U1' ? 'src/a.js' : 'src/b.js'] : [];
-      const reforcos = [];
-      if (correcaoExtra && rodada === 3 && id === 'U2') { escrever('src/b.js', 'module.exports = 2;\n'); arquivosTocados.push('src/b.js'); }
-      if (rodada >= 2 && id === autor) {
-        escrever(raiz, comando.includes(vizinho) ? teste('a.test.js raiz', '') : forte('a.test.js raiz', './'));
-        arquivosTocados.push(raiz);
-        reforcos.push({ path: raiz, comando, mutante: medidas[0].mutantes[0].id });
-      }
-      return { ...defaults['impl:'](), arquivosTocados, reforcos };
-    },
-    'validar:': (o, c, p) => {
-      exec(process.execPath, ['--test', TESTE]);
-      return { ...defaults['validar:'](o), execucoes: executarTeste(p, o), ...hashes(pathsDoComandoDeHashes(p)), qualityInventory: defaults['spec:inventario'](o, c, p).qualityInventory, impressaoWorktree: impressao([specPath], []) };
-    },
-    'hashes:reforco:': (o, c, p) => hashes(pathsDoComandoDeHashes(p)),
-    'rev:': o => {
-      if (correcaoExtra && o.label === 'rev:corretude:i2') return { findings: [{ arquivo: 'src/b.js', linha: 1, resumo: 'corrigir o valor de U2', cenario: 'U2 deveria retornar 2', severidade: 'bloqueante', confianca: 'confirmado' }] };
-      return { findings: o.label.startsWith('rev:corretude:') ? [{ arquivo: 'src/b.js', linha: 1, resumo: 'observação da segunda unidade', cenario: 'leitura', severidade: 'nao-bloqueante', confianca: 'confirmado' }] : [] };
-    },
-  }, mutar: c => {
-    const medicao = JSON.parse(execFileSync(c.prompt.match(/\x60\x60\x60bash\n\s*(.*?)\n/)[1], { cwd: root, env, shell: true, encoding: 'utf8' }));
-    medidas.push(medicao);
-    return medicao;
-  }, confirmarMutante: () => ({ real: true, porque: confirmacao }) });
-  assert.ok(medidas.length, JSON.stringify([resultado.fase, resultado.detalhe, resultado.acao]));
-  return { resultado, chamadas, medidas, execucoes, root, impressao, escrever };
-}
+import { confirmacao, entrega, scripts, specPath, validar } from './support/entrega-mutacao.mjs';
 
 test('reforço medido pertence a uma unidade e só seu comando congela o arquivo', async t => {
   const { resultado, chamadas, medidas, execucoes } = await entrega(t);
@@ -196,4 +110,128 @@ test('verificação manual conserva a medição e decide a continuidade pelo res
   assert.match(conflito.stderr, /verificação literal/);
   assert.deepEqual(chamadas.filter(c => ['spec:ids', 'tdd:portao', 'tdd:vermelho'].includes(c.label)).map(c => c.label), ['spec:ids', 'tdd:portao', 'tdd:vermelho']);
   assert.equal(medidas.length, 2);
+});
+
+for (const equivalencia of ['intacta', 'indexada', 'producao-indexada', 'mudou']) test('dois sobreviventes com a evidência da equivalência ' + equivalencia, async t => {
+  const { resultado, medidas, julgamentos } = await entrega(t, { equivalencia });
+  assert.deepEqual(medidas[0].mutantes.map(m => m.resultado), ['sobrevivente', 'sobrevivente']);
+  const [real, equivalente] = medidas[1].mutantes;
+  assert.equal(real.mortoPor, 'node --test a.test.js');
+  const { arquivoSha256: antes, ...original } = medidas[0].mutantes[1];
+  const { arquivoSha256: depois, ...remedida } = equivalente;
+  assert.deepEqual(remedida, original, 'a troca permanece na mesma linha');
+  const mudou = equivalencia === 'mudou';
+  assert.equal(antes !== depois, mudou);
+  assert.equal(medidas[0].arvore !== medidas[1].arvore, mudou);
+  if (equivalencia === 'producao-indexada') assert.notEqual(medidas[0].arvoreComIndice, medidas[1].arvoreComIndice);
+  assert.deepEqual(julgamentos, mudou ? [[1, 'U1'], [1, 'U2'], [2, 'U2']] : [[1, 'U1'], [1, 'U2']]);
+  assert.equal(resultado.status, mudou ? 'escalado' : 'verde');
+  const [veredito] = mudou ? resultado.mutacao.sobreviventes : resultado.mutacao.equivalentes;
+  assert.equal(veredito.julgadaEm, mudou ? 2 : 1);
+});
+
+test('o parecer real reaproveitado bloqueia até que uma medição prove a morte', async t => {
+  const { resultado, medidas, julgamentos } = await entrega(t, { reforcar: false });
+  assert.deepEqual(julgamentos, [[1, 'U1']]);
+  assert.deepEqual(medidas.map(m => m.mutantes[0].resultado), Array(3).fill('sobrevivente'));
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.mutacao.sobreviventes[0].porque, confirmacao);
+});
+
+test('primeira mutação no teto envia o pedido a U1 e volta às fases normais uma vez', async t => {
+  const { resultado, medidas, chamadas, execucoes, julgamentos } = await entrega(t, { tardia: true });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.deepEqual(julgamentos, [[3, 'U1']]);
+  assert.deepEqual(resultado.continuacao.fases, ['Implementar', 'Validar', 'Auditar', 'Revisar', 'Mutar']);
+  assert.deepEqual(resultado.continuacao.pedidos.map(p => p.unidade), ['U1']);
+  assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, 4);
+  assert.equal(chamadas.filter(c => c.label === 'impl:U2').length, 3);
+  assert.ok(chamadas.filter(c => c.label === 'impl:U1').at(-1).prompt.includes(confirmacao));
+  assert.deepEqual(medidas.map(m => m.mutantes[0].mortoPor), [null, 'node --test a.test.js']);
+  assert.equal(resultado.mutacao.reforcos[0].aceito, true);
+  assert.deepEqual(execucoes, [['tdd:vermelho', 1], ['validar:i1', 0], ['validar:i2', 0], ['validar:i3', 0], ['validar:i4', 0]]);
+});
+
+test('dois reforços com cobertura sobreposta provam a morte dos dois alvos atribuídos', async t => {
+  const intervir = { autoria: ({ escrever, arquivosTocados, reforcos }) => {
+    const forte = "require('node:test')('borda', () => require('node:assert/strict').deepEqual(require('./src/a.js')(0), [true, true]));\n";
+    escrever('a.test.js', forte);
+    escrever('b.test.js', forte);
+    arquivosTocados.push('b.test.js');
+    reforcos.push({ path: 'b.test.js', comando: 'node --test b.test.js', mutante: 'src/a.js:1:comparacao:1' });
+  } };
+  const { resultado, medidas } = await entrega(t, { tardia: true, duasTrocas: true, intervir });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe));
+  assert.deepEqual(resultado.mutacao.reforcos.map(r => r.aceito), [true, true]);
+  assert.deepEqual(medidas[1].mutantes.map(m => [m.mortoPor, ...m.tambemMortoPor]), Array(2).fill(['node --test a.test.js', 'node --test b.test.js']));
+});
+
+test('resíduo de outro comando não comprova a morte pelo reforço atribuído', async t => {
+  const intervir = { autoria: ({ escrever, arquivosTocados, reforcos }) => {
+    escrever('a.test.js', "require('node:test')('borda', () => { const r = require('./src/a.js')(0); if (r.includes(false)) require('node:fs').writeFileSync('falha.log', 'erro'); require('node:assert/strict').deepEqual(r, [true, true]); });\n");
+    escrever('b.test.js', "require('node:test')('sem resíduo', () => require('node:assert/strict').equal(require('node:fs').existsSync('falha.log'), false));\n");
+    arquivosTocados.push('b.test.js');
+    reforcos.push({ path: 'b.test.js', comando: 'node --test b.test.js', mutante: 'src/a.js:1:comparacao:1' });
+  } };
+  const { resultado, medidas } = await entrega(t, { tardia: true, duasTrocas: true, intervir });
+  assert.equal(resultado.status, 'escalado');
+  assert.deepEqual(resultado.detalhe.semProva.map(r => r.path), ['b.test.js']);
+  assert.equal(medidas[1].controle.ok, true);
+  for (const m of medidas[1].mutantes) {
+    assert.equal(m.mortoPor, 'node --test a.test.js');
+    assert.equal(m.tambemMortoPor, undefined);
+  }
+});
+
+const achadoFuncional = { arquivo: 'src/b.js', linha: 1, resumo: 'cálculo incorreto', cenario: 'entrada sem valor', severidade: 'bloqueante', confianca: 'confirmado' };
+
+for (const [nome, intervir, ultimaFase] of [
+  ['teste fraco', { autoria: ({ escrever }) => escrever('a.test.js', "require('node:test')('sem borda', () => {});\n") }, 'Mutar'],
+  ['segundo reforço sem prova própria', { autoria: ({ escrever, arquivosTocados, reforcos }) => {
+    escrever('extra.test.js', "require('node:test')('extra', () => {});\n");
+    arquivosTocados.push('extra.test.js');
+    reforcos.push({ path: 'extra.test.js', comando: 'node --test extra.test.js', mutante: reforcos[0].mutante });
+  } }, 'Mutar'],
+  ['controle vermelho', { autoria: ({ escrever }) => escrever('a.test.js', "require('node:test')('controle falha', () => { throw Error('controle'); });\n") }, 'Mutar'],
+  ['bloqueante funcional na revisão', { revisao: label => label === 'rev:corretude:i4' && achadoFuncional }, 'Revisar'],
+  ['alteração de produção só no índice', { autoria: ({ escrever, exec }) => {
+    escrever('src/b.js', 'module.exports = [9, 9];\n');
+    exec('git', ['add', 'src/b.js']);
+    escrever('src/b.js', 'module.exports = [2, 3];\n');
+  } }, 'Validar'],
+  ['outro reforço no índice', { autoria: ({ escrever, exec }) => {
+    const bom = exec('git', ['hash-object', '-w', 'a.test.js']).trim();
+    escrever('a.test.js', '// sem teste no índice\n');
+    exec('git', ['add', 'a.test.js']);
+    escrever('a.test.js', exec('git', ['cat-file', 'blob', bom]));
+  } }, 'Validar'],
+  ['produção não relatada', { autoria: ({ escrever }) => escrever('src/b.js', 'module.exports = 99;\n') }, 'Validar'],
+  ['teste congelado', { autoria: ({ escrever }) => escrever('tests/a.test.js', '// removeu a asserção\n') }, 'Validar'],
+  ['apoio congelado', { autoria: ({ escrever }) => escrever('tests/apoio.js', 'exports.tipo = "string";\n') }, 'Validar'],
+  ['árvore alterada antes do pedido', { conferencia: (label, escrever) => { if (label.includes(':entrada:')) escrever('src/b.js', 'module.exports = 9;\n'); } }, 'Implementar'],
+  ['árvore alterada depois da medição', { conferencia: (label, escrever) => { if (label.includes(':fim:')) escrever('a.test.js', '// editado depois da medição\n'); } }, 'Mutar'],
+]) test('rodada de reforço encerra com ' + nome, async t => {
+  const { resultado, medidas, chamadas } = await entrega(t, { tardia: true, intervir });
+  assert.equal(resultado.status, 'escalado', JSON.stringify(resultado));
+  assert.equal(resultado.continuacao.fases.at(-1), ultimaFase);
+  assert.equal(resultado.numeros.iteracoes, 4);
+  assert.ok(!chamadas.some(c => c.label.includes(':i5')));
+  assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, ultimaFase === 'Implementar' ? 3 : 4);
+  assert.equal(medidas.length, ultimaFase === 'Mutar' ? 2 : 1);
+  if (nome === 'segundo reforço sem prova própria') assert.equal(resultado.detalhe.semProva[0].path, 'extra.test.js');
+  if (nome === 'árvore alterada depois da medição') assert.equal(resultado.mutacao.reforcos[0].aceito, false);
+  if (nome === 'controle vermelho') assert.deepEqual(medidas[1].controle.execucoes.map(e => e.exitCode), [0, 1]);
+  if (nome === 'teste fraco') assert.equal(medidas[1].mutantes[0].resultado, 'sobrevivente');
+  if (nome === 'bloqueante funcional na revisão') assert.equal(resultado.historico.at(-1).findings[0].resumo, achadoFuncional.resumo);
+});
+
+test('um pedido de mutação e um bloqueante funcional no teto não abrem a rodada extra', async t => {
+  const intervir = { revisao: label => /^rev:corretude:i[23]$/.test(label) && achadoFuncional };
+  const { resultado, medidas, chamadas } = await entrega(t, { reforcar: false, intervir });
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.continuacao, undefined);
+  assert.equal(medidas.length, 1);
+  assert.equal(resultado.mutacao.sobreviventes.length, 1);
+  assert.equal(resultado.historico.at(-1).findings[0].resumo, achadoFuncional.resumo);
+  assert.ok(!chamadas.some(c => c.label.includes(':i4')));
 });
