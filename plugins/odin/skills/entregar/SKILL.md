@@ -69,6 +69,12 @@ qual (1 pergunta com a lista). Nenhum → é entrega nova, siga o fluxo normal.
 
 **Rede de segurança contra falso-positivo:** frase ambígua, pedido sem intenção de produzir a entrega ("resume/status/lê/análise"), ou objeto que não é uma entrega (reunião, workshop, apresentação, conversa SOBRE o desafio) → **não assuma o fluxo**; confirme em 1 pergunta curta antes de tomar conta da conversa.
 
+## Sinal de continuidade do agente principal
+
+No Step 5, registre no Log da entrega a instrução aprovada que restringe a próxima ação, seu alcance e a fonte (mensagem do dono ou seção da SPEC). Escolha uma decisão concreta deste trabalho. Se mudar por decisão explícita posterior, acrescente a nova origem e o que ela substitui. Para SPEC avulsa, use o relatório da própria SPEC.
+
+Ao retomar, após compactação e antes de mudar de fase em entrega longa, **antes de ler o Log**, enuncie qual ação pretende executar e qual instrução lembra para ela. Leia a entrada aplicável e compare significado e alcance. Uma paráfrase equivalente permite prosseguir. Se omitiu a restrição, releia a fonte, reconstrua a instrução e confira a ação. Se houver conflito, releia a decisão e as alterações posteriores com origem, registre o que prevalece e ajuste a ação antes de executá-la. Se a origem não sustenta nenhuma versão, suspenda a ação dependente e consulte o dono. Em entrega antiga, recupere a decisão da fonte antes de criar a entrada. Registre a recuperação uma vez. Esta conferência não renova permissões de outra sessão.
+
 ## 🔄 Retomada e idempotência (OBRIGATÓRIO ao re-entrar)
 
 Re-invocar `/entregar` após falha, interrupção ou compactação de contexto **nunca refaz o que
@@ -182,7 +188,7 @@ Iterar até a **spec ser aprovada**. Se o pedido for apenas `/spec` ou "não imp
 
 ### Step 5 — Plano aprovado → log
 
-Registrar no `## Log de execução` do arquivo da entrega, como entrada `[Step 5]`: data, resumo do plano aprovado, hipótese que testa (ou o registro de execução sem desafio, por decisão do dono), modo escolhido (Solo/Loop + perfil) e o **contrato de sessão** — `branchBase`, comandos de validação detectados, scope de commitlint e idioma. É esse registro que sobrevive à compactação e permite a retomada não re-perguntar nem chutar.
+Registrar no `## Log de execução` do arquivo da entrega, como entrada `[Step 5]`: data, resumo do plano aprovado, hipótese que testa (ou o registro de execução sem desafio, por decisão do dono), modo escolhido (Solo/Loop + perfil) e o **contrato de sessão** — `branchBase`, comandos de validação detectados, scope de commitlint e idioma. Inclua a restrição aprovada que governa o próximo ato, seu alcance e a referência à fonte conforme o sinal de continuidade. É esse registro que sobrevive à compactação e permite a retomada não re-perguntar nem chutar.
 
 ### Step 6 — Criar a branch
 
@@ -271,9 +277,24 @@ Registrar a entrada `[Step 9]` no Log **com o hash curto** do commit — é o qu
 
 Não incluir `docs/pendencias.md`. Hook falhou → NOVO commit (não `--amend`).
 
+### Step 9b — Revisão cruzada antes do PR
+
+Resolva primeiro o destino da entrega com `abrir_pr_padrao` nos defaults existentes. O pedido explícito da rodada prevalece. Com `commit-local`, registre o destino no Log e siga ao Step 11 sem despachar revisor nem fazer push. Com `perguntar` (default), pergunte se a entrega termina no commit ou segue para PR quando o dono ainda não informou o destino. Com `pr`, prepare a entrega para PR. Confirme a branch e o repositório alvo quando ainda não estiverem definidos. O push e a abertura seguem a autorização do Step 10.
+
+Quando o destino inclui PR, resolva `revisao_cruzada_pre_pr` pelos defaults e pelo pedido da rodada.
+
+- **Desligada** (default). Registre `[Step 9b] desligada | SHA da entrega | revisão independente pendente` e siga ao Step 10. Preserve qualquer parecer independente já registrado com seu próprio escopo.
+- **Ligada**. Confirme o repositório e a branch **alvo do PR** antes de pedir ou reutilizar parecer. Resolva o intervalo conforme a regra abaixo. Despache um revisor em contexto limpo, com a SPEC, as convenções, o alvo e os dois SHAs do diff. Use outro modelo quando solicitado e disponível, ou uma sessão nova autorizada. No Claude, o conector Codex é uma opção quando disponível. Peça a leitura do diff desse intervalo, com acesso somente de leitura, e um parecer com alvo, base, cabeça, achados com localização e cenário, bloqueantes e limitações. O revisor não recebe a conversa do autor nem conclusões das lentes.
+- **Indisponível**. Se o mecanismo autorizado não estiver acessível, a chamada falhar ou o parecer vier sem veredito ou com outro alvo ou intervalo, registre `[Step 9b] indisponível | alvo e SHAs conhecidos | tentativa e causa | revisão independente pendente`. Informe a pendência antes do push. Se o dono exigiu a revisão, aguarde parecer válido ou decisão explícita de prosseguir com a pendência. Quando a escolha veio só do default, declare a pendência também no PR autorizado.
+- **Executada**. Registre `[Step 9b] executada | repo e branch alvo | SHA do alvo consultado | base do diff | cabeça | revisor e contexto | parecer ou link | bloqueantes e limitações`. Bloqueante volta à correção e validação. Reuse um parecer completo somente para o mesmo alvo, intervalo, escopo e revisor solicitado. As lentes do dev-loop não preenchem esta entrada.
+
+**Como conferir o intervalo do PR.** Na worktree da entrega, leia o SHA completo de `git rev-parse --verify 'HEAD^{commit}'`. Consulte a branch no remoto que corresponde ao **repositório base** do PR, inclusive em forks. Use `git fetch --no-tags <remotoBase> refs/heads/<branchAlvo>` e, após sucesso, capture o SHA completo de `git rev-parse --verify 'FETCH_HEAD^{commit}'`. Execute `git merge-base --all <SHA-do-alvo> <SHA-da-cabeça>` e exija uma única base. O revisor lê `git diff <base-do-diff> <SHA-da-cabeça>`. O `baseRef` histórico do dev-loop continua no Log para o trabalho do loop. Falha de consulta, base ausente ou ambígua deixa o intervalo da revisão pendente.
+
 ### Step 10 — Push + abrir PR (PEDIR OK)
 
-Confirmar a **branch alvo** ("Posso abrir a PR pra `<branchBase>`? Ou outra?"). Após OK: `git push -u origin feat/<entrega-slug>`, preencher o **template de PR do repositório** (senão gerar inline no idioma detectado) e `gh pr create --base <alvo> --head feat/<entrega-slug> --title "<type>(<scope>): <subject> [<entrega-slug>]" --body-file <arquivo>`. Capturar a URL. Defaults com `abrir_pr_padrao=commit-local` → pular o PR com registro no Log.
+Com destino `commit-local` resolvido no Step 9b, encerre localmente conforme o Log. Para PR, confira autorização e alvo. Antes do push registre o remoto e a branch da entrega, o SHA a enviar e o repo e branch alvo no Log. Com parecer válido do Step 9b, repita a conferência do intervalo antes do push e da abertura. Mudança de repositório alvo, branch alvo, base efetiva ou cabeça reabre o Step 9b. Se apenas a ponta do alvo avançou e o intervalo efetivo continua igual, registre a nova ponta. O parecer cobre o diff examinado. A integração com os novos commits do alvo depende das verificações sobre a base atual. Envie o commit examinado (`git push <remotoDaEntrega> <SHA-da-cabeça>:refs/heads/<branchDaEntrega>`) e confira no remoto da entrega o SHA da branch enviada. Nos demais casos autorizados use o push normal com upstream. Em todos os casos, confira e registre no Log o SHA efetivamente recebido pela branch remota. Falha de consulta ou divergência exige reconciliação.
+
+Preencha o **template de PR do repositório** (senão gere no idioma detectado). Abra com `gh pr create --repo <repoBase> --base <branchAlvo> --head <headDaEntrega> --title "<type>(<scope>): <subject> [<entrega-slug>]" --body-file <arquivo>`, usando o head qualificado quando houver fork. Registre a URL. Com revisão executada, confira o repositório, `baseRefName`, `baseRefOid` e `headRefOid` que o PR realmente recebeu. Recalcule a base efetiva com esses SHAs. Se o alvo ou o intervalo divergir, registre o parecer anterior no escopo original e reabra a revisão antes de comunicar o PR como revisado.
 
 ### Step 11 — Fechar a entrega
 

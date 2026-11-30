@@ -18,7 +18,7 @@ Escolha as lentes conforme risco e perfil — **uma lente por passada, um reviso
 | Revisor | Lente | Instrução |
 |---------|-------|-----------|
 | R1 | **Corretude vs spec** | "Tente REFUTAR que esta implementação satisfaz os critérios A1..An. Procure o caso de entrada/estado que quebra cada critério. Verifique também se a implementação OVERFITOU nos testes (passa no teste mas não satisfaz o critério — ex.: hardcode do valor esperado) e se os testes realmente cobrem os critérios. Cite arquivo:linha." |
-| R2 | **Segurança & bordas** | "Tente quebrar: fronteiras de confiança, null/undefined, race conditions, estados de erro, perda de dados, a11y. Cite arquivo:linha." |
+| R2 | **Segurança & bordas** | "Investigue entradas hostis, estados-limite, erros engolidos e exposição de dados sensíveis. Siga o caminho real até o efeito. Se um caminho mudar entre a conferência e o uso, a operação ainda usa o objeto conferido? Como erro de enumeração, lista vazia legítima e timeout se distinguem do sucesso? O recibo de sucesso confere o estado remoto atual? Quem tem acesso ao arquivo sensível e quem é seu dono? O parser e a ferramenta que consome o mesmo dado concordam? Um campo inesperado pode levar conteúdo sensível ao Log ou à resposta? Cite a linha e o efeito observável. Confira as garantias do chamador e da ferramenta antes de apontar defeito. Investigue também os limites de entrada e acessibilidade aplicáveis." |
 | R3 | **Ponytail & arquitetura** | "Procure código que não deveria existir: reuso ignorado (prove com o grep), abstração desnecessária, dependência nova injustificada, responsabilidades misturadas, decomposição inadequada, violação dos padrões do projeto. Cite arquivo:linha." |
 
 ## Regras

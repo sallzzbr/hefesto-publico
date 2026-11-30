@@ -111,6 +111,8 @@ async function avaliar(state, bundle) {
         // Não devolver null nem lançar: wrappers legados convertem ambos em fallback.
         return new Promise(() => {});
       }
+      // Identidade criada pelo bridge na abertura, independente da transcrição do executor.
+      if (bundle.name === 'odin' && opts.label === 'spec:ids') return Promise.resolve({ ...resposta.resultado, idEvidencia: state.runId });
       return Promise.resolve(resposta.resultado);
     }
     pendentes.push(solicitacao);
@@ -122,6 +124,10 @@ async function avaliar(state, bundle) {
   const registrarUnidade = (indice, desfecho) => { unidadesDaFase[indice] = desfecho; };
   const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'registrarUnidade', 'registrarContinuacao', linhas.slice(fimMeta + 1).join('\n'));
   const { execucaoCodex: _config, ...argsDominio } = state.args;
+  if (bundle.name === 'odin') {
+    argsDominio.vinculoExecucaoTdd = state.vinculoExecucaoTdd;
+    delete argsDominio.recuperacaoInventarioSpec;
+  }
   fn(argsDominio, agent, parallel, mudarFase, () => {}, registrarUnidade, registro => { continuacao = registro; }).then(r => { resultado = r; concluido = true; }, e => { falha = e; concluido = true; });
   // Flush do trabalho síncrono e das microtasks: agent pendente não mantém processo vivo.
   await new Promise(setImmediate);
@@ -189,11 +195,16 @@ export async function responder(root, dir, id, resposta) {
     const { state, bundle } = estado(root, dir), atual = await avaliar(state, bundle);
     const pedido = atual.solicitacoes?.find(s => s.id === id);
     if (!pedido) throw new Error('solicitação não está pendente neste run');
-    if (!resposta || typeof resposta !== 'object' || Array.isArray(resposta) || Object.keys(resposta).some(k => !['resultado','erro','modeloEfetivo'].includes(k))) throw new Error('envelope de resposta inválido');
+    if (!resposta || typeof resposta !== 'object' || Array.isArray(resposta) || Object.keys(resposta).some(k => !['resultado','erro','modeloEfetivo','execucaoDaCopia'].includes(k))) throw new Error('envelope de resposta inválido');
     if (Object.hasOwn(resposta, 'resultado') === Object.hasOwn(resposta, 'erro')) throw new Error('forneça resultado ou erro, exclusivamente');
     if (resposta.modeloEfetivo !== undefined && (typeof resposta.modeloEfetivo !== 'string' || !resposta.modeloEfetivo.trim())) throw new Error('modeloEfetivo deve ser texto não vazio');
     if (Object.hasOwn(resposta, 'erro')) { if (typeof resposta.erro !== 'string' || !resposta.erro.trim()) throw new Error('erro deve ser texto não vazio'); }
     else validarSchema(resposta.resultado, pedido.schema);
+    if (resposta.execucaoDaCopia !== undefined) {
+      const v = resposta.execucaoDaCopia;
+      if (bundle.name !== 'odin' || pedido.label !== 'tdd:vermelho' || !resposta.resultado || !v || ![v.dir, v.sha, v.origem].every(x => typeof x === 'string' && x.trim())) throw new Error('execucaoDaCopia exige observação do executor no pedido tdd:vermelho');
+      state.vinculoExecucaoTdd = { idEvidencia: state.runId, dir: v.dir, sha: v.sha, origem: v.origem, ...(v.hashesDosTestes !== undefined ? { hashesDosTestes: v.hashesDosTestes } : {}) };
+    }
     state.respostas[id] = resposta;
     const out = await avaliar(state, bundle);
     gravar(dir, state);

@@ -4,6 +4,7 @@
 // ficam intactos, e nenhuma falha deixa cópia órfã ou escreve fora dela. `alteracoes` e `diff`
 // com base ficam em `inspecionar-git.test.mjs`; a impressão, em `impressao-worktree.test.mjs`.
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, statSync, writeFileSync, chmodSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -210,4 +211,38 @@ test('marca reservada na base é recusada sem sobrescrever metadata nem deixar c
   t.after(() => rmSync(pai, { recursive: true, force: true }));
   const p = node(root, 'copia-base.mjs', 'criar', 'HEAD', '["tests/soma.test.js"]', '--pai', pai);
   assert.equal(p.status, 1); assert.deepEqual(readdirSync(pai), []);
+});
+
+test('recibo original permanece após remoção e nova medição recebe outro diretório', t => {
+  const { root, base } = repo(t);
+  const pai = realpathSync(mkdtempSync(join(tmpdir(), 'odin-recibos-')));
+  t.after(() => rmSync(pai, { recursive: true, force: true }));
+  const medir = () => node(root, 'copia-base.mjs', 'criar', base, '["tests/soma.test.js"]', '--pai', pai, '--recibo', 'original');
+  const primeira = medir();
+  assert.equal(primeira.status, 0, primeira.stderr);
+  const { dir } = JSON.parse(primeira.stdout);
+  assert.equal(node(root, 'copia-base.mjs', 'remover', dir).status, 0);
+  const segunda = medir();
+  assert.equal(segunda.status, 0, segunda.stderr);
+  assert.notEqual(JSON.parse(segunda.stdout).dir, dir);
+  assert.ok(!existsSync(dir));
+  assert.equal(readFileSync(dir + '.recibo.json', 'utf8'), primeira.stdout);
+});
+
+test('tentativa adicional lê o resultado reservado mesmo depois de a árvore mudar; interrupção consome a tentativa', t => {
+  const { root } = repo(t);
+  const id = randomUUID(), reserva = join(tmpdir(), 'odin-inventario-' + id + '.json');
+  t.after(() => rmSync(reserva, { force: true }));
+  const medir = (paths = '["src/soma.js"]') => node(root, 'recuperar-inventario.mjs', paths, '--pedido', id);
+  const primeira = medir();
+  assert.equal(primeira.status, 0, primeira.stderr);
+  const inv = JSON.parse(primeira.stdout);
+  assert.match(inv.conferencia, /^[0-9a-f]{8}$/);
+  writeFileSync(join(root, 'src/soma.js'), '\n'.repeat(50));
+  const segunda = medir();
+  assert.equal(segunda.status, 0);
+  assert.equal(segunda.stdout, primeira.stdout);
+  assert.equal(medir('["outro.js"]').status, 2, 'outra chave não reinicia a reserva do mesmo pedido');
+  writeFileSync(reserva, '');
+  assert.equal(medir().status, 2);
 });

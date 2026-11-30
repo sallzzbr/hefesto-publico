@@ -167,8 +167,15 @@ Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entr
    **o Log ganha** — é cronológico; o `Estado` pode não ter sido atualizado). Ler a capa do
    desafio (tier, fase) e imprimir o bloco 📍. Cruzar com o estado real do repo:
    `git branch --show-current`, `git log --oneline <branch> -20`, `git status --short`,
-   `git rev-parse @{u}` (a branch já foi pushed?) e — sempre que houver branch de trabalho,
-   não só quando o Log cita PR — `gh pr view <branch>`.
+   e, quando o destino inclui PR, consulte o remoto de entrega e a branch que constam no Log
+   com `git ls-remote --exit-code --heads <remotoDaEntrega> refs/heads/<branchDaEntrega>`.
+   Exit 0 com SHA esperado confirma a presença do commit na ponta remota, inclusive num push
+   por SHA sem upstream local. Exit 2 indica ref ausente. Outro erro deixa o estado desconhecido;
+   SHA diferente exige reconciliação. Consulte também o PR no repositório alvo pelo head
+   da entrega, mesmo quando o Log ainda não traz a URL. Antes de reutilizar revisão, aplique
+   a conferência de alvo e intervalo do Step 9b. Em Log antigo sem destino de push, confira o
+   head de um PR existente ou o upstream configurado da branch de trabalho. Se nenhum deles
+   identificar o destino, confirme remoto e branch com o dono antes de enviar.
 3. **Não reabrir o que foi aprovado:** descrição (Step 2) e SPEC (Step 4c) aprovadas não se
    recriam nem se reescrevem em retomada — reabrir só com pedido explícito do dono (e aí é
    revisão registrada, não retomada). Steps 0.5 e 1 não se repetem quando registrados: classificação,

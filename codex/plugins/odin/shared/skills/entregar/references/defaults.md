@@ -27,6 +27,7 @@ paths literais são ilustrativos do default, não hardcode. O contrato completo 
 - `local_pendencias`: arquivo local de desvios/débitos, nunca commitado
   (default: `docs/pendencias.md`).
 - `abrir_pr_padrao`: `pr` | `commit-local` | `perguntar` (default: perguntar).
+- `revisao_cruzada_pre_pr`: `ligada` | `desligada` (default: desligada). Orienta o Step 9b de entregar quando o destino inclui PR. O pedido explícito da rodada prevalece.
 
 ### Tiering do dev-loop (v2.3)
 

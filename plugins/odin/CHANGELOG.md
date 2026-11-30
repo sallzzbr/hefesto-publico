@@ -3,6 +3,20 @@
 > Histórico anterior à 2.4.6 vive nos commits do repositório privado; o espelho público nasce
 > com histórico fresco a cada release, e este arquivo é o que sobrevive à travessia.
 
+## 3.2.1
+
+- Informe em `workspaceRoot` a raiz física do projeto (`pwd -P` em shell POSIX). Um caminho diferente da raiz medida fecha a Spec. Se o stdout de `spec:inventario` não conferir, a fase encerra. O principal consulta o histórico do pedido. Com o stdout original recuperado ou com uma única leitura após comprovar ausência de tentativa, pode retomar o mesmo run.
+- No Workflow Claude, a primeira passagem do TDD com `vermelhoNaBase` para após a medição na cópia. Confira os eventos originais e retome o mesmo run com `resumeFromRunId` e `vinculoExecucaoTdd`.
+
+- Toda conferência do inventário identifica o run. No TDD em cópia da base, o executor identifica a cópia usada nos testes mesmo com hashes íntegros. O controlador confere os hashes contra o stdout de criação observado pelo executor ou contra o recibo original. O relatório registra a origem da execução e a dos hashes. Sem vínculo verificável o portão encerra antes da implementação.
+
+- O principal confere a instrução da próxima fase com a decisão registrada. O inventário inicial exige o stdout conferido e o revisor do TDD pode ler o recibo emitido pela cópia mesmo depois da remoção.
+
+## 3.2.0
+
+- A lente R2 pede que o revisor siga o caminho até o efeito, confira o estado observado, interprete falhas de enumeração e confronte permissões, parsers e dados de saída com o consumidor real.
+- Entregas com PR podem solicitar revisão cruzada em contexto limpo pelo default `revisao_cruzada_pre_pr`. O Log registra a base, o commit e o parecer ou a causa de indisponibilidade. As lentes do loop têm registro próprio.
+
 ## 3.1.7
 
 - Se a primeira medição de mutação ocorrer na terceira rodada, o controlador encaminha os sobreviventes reais às unidades responsáveis em uma tentativa restrita à criação dos testes. O run volta às fases normais de verificação e registra os pedidos e as fases. Uma mudança da árvore ou uma falha de reforço encerra a tentativa com diagnóstico.

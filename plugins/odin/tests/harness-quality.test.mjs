@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { contract, executions, inventory, review, responses, runHarness, assertQualityReport } from './support/quality-fixtures.mjs';
 const profiles = ['economico', 'balanceado', 'maximo'];
-function blocked(result, context) {
-  assert.notEqual(result.status, 'verde', context);
-  assert.ok(['erro', 'bloqueado', 'escalado'].includes(result.status), JSON.stringify(result));
-  assert.match(JSON.stringify(result), /quality|qualidade|Q-|invent|evid|cobertura|decompos/i);
+function blocked(result, status, phase, cause, detail) {
+  assert.equal(result.status, status);
+  assert.equal(result.fase, phase);
+  if (cause) assert.equal(result.campo ?? result.motivo, cause);
+  assert.match(String(result.detalhe), detail);
 }
 test('A3 complete independent evidence reaches green in every cost profile and survives reporting', async () => {
   const quality = contract(['base', 'typescript', 'frontend', 'backend']);
@@ -22,7 +23,7 @@ test('A3 malformed or missing preflight quality blocks before TDD', async () => 
   for (const mutate of [q => undefined, q => ({ ...q, checks: q.checks.slice(1) }), q => ({ ...q, profiles: ['unknown'] })]) {
     const table = responses(); const quality = mutate(contract());
     const { result, calls } = await runHarness({ overrides: { 'spec:ids': () => { const value = table['spec:ids'](); if (quality === undefined) delete value.quality; else value.quality = quality; return value; } } });
-    blocked(result, JSON.stringify(quality));
+    blocked(result, 'bloqueado', 'Spec', null, /Contrato de qualidade ausente ou inválido/);
     assert.ok(!calls.some(c => c.label === 'tdd:portao'));
   }
 });
@@ -30,52 +31,55 @@ test('A3 malformed or missing preflight quality blocks before TDD', async () => 
 test('A3 missing duplicate swapped failed and fabricated command evidence never closes green', async () => {
   const quality = contract(); const table = responses(quality);
   const mutations = [
-    value => { delete value.qualityExecutions; }, value => { value.qualityExecutions = []; },
-    value => { value.qualityExecutions.push({ ...value.qualityExecutions[0] }); },
-    value => { value.qualityExecutions[0].id = 'Q-NAMES'; },
-    value => { value.qualityExecutions[0].command = 'echo green'; },
-    value => { value.qualityExecutions[0].paths = ['src/other.js']; },
-    value => { value.qualityExecutions[0].exitCode = 1; }, value => { value.qualityExecutions[0].exitCode = '0'; },
-    value => { value.qualityExecutions[0].output = ' '; },
+    [value => { delete value.qualityExecutions; }, /ausente ou não é lista/],
+    [value => { value.qualityExecutions = []; }, /sem execução/],
+    [value => { value.qualityExecutions.push({ ...value.qualityExecutions[0] }); }, /execução repetida/],
+    [value => { value.qualityExecutions[0].id = 'Q-NAMES'; }, /execução fora do contrato/],
+    [value => { value.qualityExecutions[0].command = 'echo green'; }, /command difere/],
+    [value => { value.qualityExecutions[0].paths = ['src/other.js']; }, /paths diferem/],
+    [value => { value.qualityExecutions[0].exitCode = '0'; }, /exige exitCode inteiro/],
+    [value => { value.qualityExecutions[0].output = ' '; }, /output não vazio/],
   ];
-  for (const perfil of profiles) for (const mutate of mutations) {
+  for (const perfil of profiles) for (const [mutate, reason] of mutations) {
     const { result } = await runHarness({ quality, options: { perfil }, overrides: { 'validar:': opts => { const value = table['validar:'](opts); mutate(value); return value; } } });
-    blocked(result, `${perfil}: ${mutate}`);
+    blocked(result, 'erro', 'Validar', 'qualityExecutions', reason);
   }
 });
 // 3.0.4: revisão inválida passa primeiro por uma recoleta no revisor (sem resposta no agente falso); o run continua não verde pela segunda falha, `erro` nomeado na fase Auditar.
 test('A3 missing duplicate fabricated or unauthorized review evidence never closes green', async () => {
   const table = responses();
   const mutations = [
-    value => { delete value.qualityReview; }, value => { value.qualityReview.pop(); },
-    value => { value.qualityReview.push({ ...value.qualityReview[0] }); },
-    value => { value.qualityReview[0].status = 'not-applicable'; },
-    value => { value.qualityReview[0].evidence = []; },
-    value => { value.qualityReview[0].evidence[0].path = 'src/not-inspected.js'; },
-    value => { value.qualityReview[0].evidence[0].line = 0; },
-    value => { value.qualityReview[0].evidence[0].line = 999; },
-    value => { value.qualityReview[0].evidence[0].observation = ''; },
-    value => { value.qualityReview[0].status = 'issue'; value.qualityReview[0].finding = {}; },
+    [value => { delete value.qualityReview; }, /ausente ou não é lista/],
+    [value => { value.qualityReview.pop(); }, /sem entrada/],
+    [value => { value.qualityReview.push({ ...value.qualityReview[0] }); }, /ID repetido/],
+    [value => { value.qualityReview[0].status = 'not-applicable'; }, /check required/],
+    [value => { value.qualityReview[0].evidence = []; }, /evidence vazia/],
+    [value => { value.qualityReview[0].evidence[0].path = 'src/not-inspected.js'; }, /não consta como texto/],
+    [value => { value.qualityReview[0].evidence[0].line = 0; }, /line que não é inteiro/],
+    [value => { value.qualityReview[0].evidence[0].line = 999; }, /linha 999/],
+    [value => { value.qualityReview[0].evidence[0].observation = ''; }, /sem observation/],
+    [value => { value.qualityReview[0].status = 'issue'; value.qualityReview[0].finding = {}; }, /finding inválido/],
   ];
-  for (const perfil of profiles) for (const mutate of mutations) {
+  for (const perfil of profiles) for (const [mutate, reason] of mutations) {
     const { result } = await runHarness({ options: { perfil }, overrides: { 'ponytail:': () => { const value = table['ponytail:'](); mutate(value); return value; } } });
-    blocked(result, `${perfil}: ${mutate}`);
+    blocked(result, 'erro', 'Auditar', 'qualityReview', reason);
   }
 });
 // 3.0.4: inventário não utilizável passa primeiro por uma recoleta (sem resposta no agente falso); o run continua não verde pela segunda falha, `erro` nomeado na fase Validar.
 test('A3 incomplete inventory and invented textual evidence cannot approve quality', async () => {
   const table = responses();
-  const mutations = [
-    value => { delete value.qualityInventory; }, value => { value.qualityInventory.files = []; },
-    value => { value.qualityInventory.uninspected = ['src/new.js']; },
-    value => { value.qualityInventory.errors = ['permission denied']; },
-    value => { value.qualityInventory.files[0].status = 'binary'; value.qualityInventory.files[0].lines = 0; },
-    value => { value.qualityInventory.files[0].status = 'deleted'; value.qualityInventory.files[0].lines = 0; value.qualityInventory.files[0].bytes = 0; },
-    value => { value.qualityInventory.files[0].path = '../secret.js'; },
+  const cases = [
+    [value => { delete value.qualityInventory; }, 'erro', 'Validar', 'qualityInventory', /ausentes do inventário/],
+    [value => { value.qualityInventory.files = []; }, 'erro', 'Validar', 'qualityInventory', /ausentes do inventário/],
+    [value => { value.qualityInventory.uninspected = ['src/new.js']; }, 'bloqueado', 'Validar', 'artefato-nao-rastreado', /src\/new.js/],
+    [value => { value.qualityInventory.errors = ['permission denied']; }, 'erro', 'Validar', 'qualityInventory', /permission denied/],
+    [value => { value.qualityInventory.files[0].status = 'binary'; value.qualityInventory.files[0].lines = 0; }, 'erro', 'Auditar', 'qualityReview', /não consta como texto/],
+    [value => { Object.assign(value.qualityInventory.files[0], { status: 'deleted', lines: 0, bytes: 0 }); }, 'erro', 'Auditar', 'qualityReview', /não consta como texto/],
+    [value => { value.qualityInventory.files[0].path = '../secret.js'; }, 'erro', 'Validar', 'qualityInventory', /mal formados/],
   ];
-  for (const mutate of mutations) {
+  for (const [mutate, ...expected] of cases) {
     const { result } = await runHarness({ overrides: { 'validar:': opts => { const value = table['validar:'](opts); mutate(value); return value; } } });
-    blocked(result, String(mutate));
+    blocked(result, ...expected);
   }
 });
 // 3.0.4: arquivo de produção acima de 400 linhas sem decisão deixa de ser `erro` na validação: vira correção de natureza qualidade e o ramo sem decisão sai `escalado` no teto.
@@ -83,7 +87,8 @@ test('A3 large cohesive files need an explicit decomposition decision rather tha
   const quality = contract(); const table = responses(quality);
   const large = opts => { const value = table['validar:'](opts); value.qualityInventory.files[0].lines = 401; value.qualityInventory.files[0].bytes = 9000; return value; };
   const missing = await runHarness({ quality, overrides: { 'validar:': large } });
-  blocked(missing.result, '401 lines without a decision');
+  blocked(missing.result, 'escalado', 'Loop', null, /iterações sem fechar/);
+  assert.match(missing.result.historico.at(-1).findings[0].resumo, /src\/a.js tem 401 linhas/);
   quality.decomposition = [{ path: 'src/a.js', trigger: '401 lines of one cohesive protocol state machine.', decision: 'Keep the state machine together; extracting its transitions would obscure the single invariant. Parsing is already outside this file.', verification: 'Independent review traces transitions and checks separate parsing boundary.' }];
   const justified = await runHarness({ quality, overrides: { 'validar:': large } });
   assertQualityReport(justified.result, quality);
@@ -218,5 +223,55 @@ test('A3 approved dispensations and nontext limitations use explicit SPEC eviden
       'ponytail:': () => { const value = table['ponytail:'](); for (const item of value.qualityReview) item.evidence = [{ path: 'docs/plans/spec.md', line: 1, observation: status === 'deleted' ? 'The SPEC records deletion; inspected base behavior and remaining callers, with no textual worktree file to cite.' : 'The SPEC records binary classification; inspected format metadata and its consumer, without inventing source lines.' }]; return value; },
     } });
     assertQualityReport(result, quality);
+  }
+});
+
+test('A3 failed approved command returns its measured exit to correction', async () => {
+  const table = responses();
+  for (const perfil of profiles) {
+    const { result, calls } = await runHarness({ options: { perfil }, overrides: {
+      'validar:': opts => {
+        const v = table['validar:'](opts);
+        v.qualityExecutions[0].exitCode = 1;
+        return v;
+      },
+    } });
+    blocked(result, 'escalado', 'Loop', null, /iterações sem fechar/);
+    assert.match(calls.filter(c => c.label === 'impl:U1')[1].prompt, /Q-TESTABILITY/);
+    assert.equal(result.quality.iterations.at(-1).executions[0].exitCode, 1);
+  }
+});
+
+test('R2 leva as perguntas ao revisor e o cenário confirmado à correção da unidade', async () => {
+  const exemplos = [
+    ['operação ainda usa o objeto conferido', 'o nome passou a identificar outra ficha'],
+    ['erro de enumeração, lista vazia legítima e timeout', 'a listagem esgotou o prazo e o resumo informou zero'],
+    ['recibo de sucesso confere o estado remoto atual', 'o recibo anterior ainda diz aceito'],
+    ['quem é seu dono', 'outro grupo consegue ler a ficha'],
+    ['parser e a ferramenta que consome o mesmo dado concordam', 'a ferramenta escolhe a última declaração do grupo'],
+    ['campo inesperado pode levar conteúdo sensível', 'a anotação da ficha aparece no evento público'],
+  ];
+  for (const [pergunta, cenario] of exemplos) {
+    const { result, calls } = await runHarness({ options: { perfil: 'balanceado' }, overrides: {
+      'rev:': o => ({ findings: o.label === 'rev:seguranca-bordas:i1' ? [{
+        arquivo: 'src/a.js', linha: 2, resumo: 'resultado incorreto', cenario, confianca: 'plausivel', severidade: 'bloqueante',
+      }] : [] }),
+      'confirmar:': () => ({ real: true, porque: cenario }),
+    } });
+    assert.equal(result.status, 'verde');
+    assert.ok(calls.find(c => c.label === 'rev:seguranca-bordas:i1').prompt.split('\n')[0].includes(pergunta));
+    assert.ok(calls.find(c => c.label === 'confirmar:i1').prompt.includes(cenario));
+    const impl = calls.filter(c => c.label === 'impl:U1');
+    assert.equal(impl.length, 2);
+    assert.ok(impl[1].prompt.includes(cenario));
+    assert.match(result.quality.limitations.join(' '), /passadas internas/);
+  }
+});
+
+test('erro do agente falso reprova o replay mesmo quando o controlador trata a ausência', async () => {
+  for (const erro of [new Error('resposta sintética inválida'), null, undefined]) {
+    await assert.rejects(runHarness({ overrides: {
+      'rev:': () => Promise.reject(erro),
+    } }), new RegExp(`rev:corretude:i1.*${erro?.message ?? erro}`));
   }
 });

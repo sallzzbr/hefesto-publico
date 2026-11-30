@@ -119,8 +119,7 @@ Um consumidor pode justificar interface por fronteira e testabilidade. P10 exige
 e contexto do porquê; booleano com nome de manifesto não prova justificativa.
 
 O [corpus sintético](evals/quality/README.md) separa defeitos e controles. Testes de contrato medem
-completude e controle do fluxo; avaliação com agentes tem evidências próprias. Canary, memória e
-decision model continuam no roadmap. Esta versão está preparada, sem release ou instalação.
+completude e controle do fluxo; avaliação com agentes tem evidências próprias. O sinal de continuidade do agente principal confronta a instrução lembrada com o Log antes de agir. Memória e decision model continuam no roadmap. Esta versão está preparada, sem release ou instalação.
 
 ## Instalação
 

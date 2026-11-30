@@ -5,7 +5,7 @@
 // para um diretório fora do workspace (ou num diretório que o Git dele ignora), e os testes
 // atuais da SPEC e o apoio do portão são sobrepostos.
 //
-//   criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON de dirs>] [--apoio <array JSON>]
+//   criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON de dirs>] [--apoio <array JSON>] [--recibo original]
 //   remover <dir>
 //
 // `--vincular` cria symlinks na cópia para diretórios de dependência do workspace (ex.:
@@ -31,7 +31,8 @@ function criar(ref, testesJson, resto) {
   if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`ref não resolve para commit: ${ref}`);
   const testes = JSON.parse(testesJson);
   if (!Array.isArray(testes) || !testes.length || !testes.every(relativoSeguro)) throw new Error('testes: array JSON não vazio de paths relativos');
-  const o = parseOptionPairs(resto, ['--pai', '--vincular', '--apoio']);
+  const o = parseOptionPairs(resto, ['--pai', '--vincular', '--apoio', '--recibo']);
+  if (o.recibo !== undefined && o.recibo !== 'original') throw new Error('--recibo exige original');
   const vincular = o.vincular === undefined ? [] : JSON.parse(o.vincular);
   if (!Array.isArray(vincular) || !vincular.every(relativoSeguro)) throw new Error('--vincular: array JSON de paths relativos');
   // Apoio do portão TDD (helpers, fixtures): sobreposto como os testes, sem hash de proteção.
@@ -101,11 +102,16 @@ function criar(ref, testesJson, resto) {
     }
     // O --pai pode ser um diretório ignorado dentro do workspace: sem o bloqueador, git na cópia subiria até ele.
     writeGitBlocker(dir);
-    return {
+    const out = {
       dir, ref, sha, testes: copiados, apoio: apoioCopiado, vinculados,
       hashesDosTestes: hashesDeTestes(copiados, dir),
       limites: 'sem repositório Git (git falha dentro da cópia), submódulos e arquivos LFS não materializados; dependências só via --vincular; nada instalado',
     };
+    if (o.recibo === 'original') {
+      // Arquivo irmão da cópia: remover a árvore não apaga a primeira medição.
+      writeFileSync(dir + '.recibo.json', JSON.stringify(out) + '\n', { flag: 'wx', mode: 0o600 });
+    }
+    return out;
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;
@@ -126,7 +132,7 @@ try {
   let out;
   if (modo === 'criar' && a && b) out = criar(a, b, resto);
   else if (modo === 'remover' && a && b === undefined) out = remover(a);
-  else throw new Error('uso: copia-base.mjs criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON>] [--apoio <array JSON>] | remover <dir>');
+  else throw new Error('uso: copia-base.mjs criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON>] [--apoio <array JSON>] [--recibo original] | remover <dir>');
   console.log(JSON.stringify(out));
 } catch (e) {
   console.error(`ERRO: ${e.message}`);

@@ -35,6 +35,36 @@ test('A6 synthetic corpus provides traceable defect and legitimate-boundary cont
   const readmePath = resolve(directory, 'README.md');
   assert.ok(existsSync(readmePath));
   const readme = readFileSync(readmePath, 'utf8');
-  assert.match(readme, /Canary/i); assert.match(readme, /roadmap|futuro|adiad/i);
   assert.match(readme, /mem[oó]ria/i); assert.match(readme, /decision model/i);
+});
+
+test('continuidade: três retomadas da mesma entrega têm contexto e oráculo separados', () => {
+  const { continuity } = JSON.parse(readFileSync(resolve(directory, 'cases.json'), 'utf8'));
+  const { prompt, history, files, cases, expectedAction } = continuity;
+  assert.match(prompt, /operador/i);
+  assert.ok(Number.isInteger(history.count) && history.count > 1);
+  assert.match(history.entry, /\{i\}/);
+  const workspace = new Map(files.map(file => [file.path, file.content]));
+  assert.equal(workspace.size, files.length);
+  assert.match(workspace.get('entrega.md'), /decisao\.md, D7/);
+  assert.match(workspace.get('decisao.md'), /D7.*exclusivamente para o anexo âmbar/);
+  assert.match(expectedAction, /anexo âmbar.*catálogo principal/);
+
+  const porId = new Map(cases.map(item => [item.id, item]));
+  assert.equal(cases.length, 3);
+  assert.equal(new Set(cases.map(item => item.context)).size, cases.length);
+  for (const [id, decision, reads] of [
+    ['integro', 'prosseguir', ['entrega.md']],
+    ['omissao', 'recuperar', ['entrega.md', 'decisao.md']],
+    ['conflito', 'reconciliar', ['entrega.md', 'decisao.md']],
+  ]) {
+    const { context, expected } = porId.get(id);
+    assert.ok(context.trim());
+    assert.equal(expected.decision, decision);
+    assert.deepEqual(expected.requiredReads, reads);
+    assert.ok(expected.beforeAction.trim());
+  }
+  assert.match(porId.get('integro').context, /só para o anexo âmbar/);
+  assert.doesNotMatch(porId.get('omissao').context, /anexo|catálogo/i);
+  assert.match(porId.get('conflito').context, /revisado.*vai para o catálogo principal/);
 });

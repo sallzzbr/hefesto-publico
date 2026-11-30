@@ -9,7 +9,8 @@
 //   - o mecânico devolve ao harness o JSON do script nos campos de topo da resposta.
 // O teste do script real (`mutantes.test.mjs`) confere a mesma definição contra a saída do script, então
 // o harness e o script não podem divergir sem um dos dois reprovar.
-import { hashDeApoio, legacyDefaults, pathsDoComandoDeHashes, completarHashesDeApoio } from './quality-fixtures.mjs';
+import { agenteDoReplay, chaveDaResposta, hashDeApoio, legacyDefaults, pathsDoComandoDeHashes, completarHashesDeApoio } from './quality-fixtures.mjs';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crc32 } from '../../skills/dev-loop/scripts/crc32.mjs';
 
@@ -57,7 +58,7 @@ export function argumentosDoComandoMutar(prompt) {
 }
 
 // Chamadas que medem mutação, na primeira tentativa ou na recoleta (o nome da recoleta é do harness).
-export const ehMedicaoDeMutacao = label => /^mutar:medir:i\d+$/.test(label) || /^recoleta:[^:]*mutac[^:]*:i\d+$/i.test(label);
+export const ehMedicaoDeMutacao = label => /^mutar:medir:i\d+$/.test(label) || /^recoleta:mutacao:i\d+$/.test(label);
 export const medicoes = (chamadas, iteracao) => chamadas.filter(c => ehMedicaoDeMutacao(c.label) && (iteracao == null || c.label.endsWith(`:i${iteracao}`)));
 
 const inventarioDoPedido = prompt => {
@@ -77,6 +78,7 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
   const chamadas = [];
   const apoio = new Set();
   const tentativas = new Map();
+  const inesperadas = [];
   const tabela = {
     ...defaults,
     'validar:': (o, c, prompt) => {
@@ -94,7 +96,7 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
     },
     ...overrides,
   };
-  const agent = async (prompt, opts) => {
+  const agent = agenteDoReplay(async (prompt, opts) => {
     chamadas.push({ label: opts.label, opts, prompt });
     if (ehMedicaoDeMutacao(opts.label) && !Object.hasOwn(overrides, opts.label)) {
       const iteracao = Number(/:i(\d+)$/.exec(opts.label)[1]);
@@ -104,19 +106,26 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
       const ctx = { iteracao, tentativa, ...a, prompt, evidencia: parcial => evidenciaDeMutacao({ base: a.base ?? 'HEAD', comandos: a.comandos, ...parcial }) };
       return (mutar ?? (c => c.evidencia({})))(ctx);
     }
-    const chave = Object.keys(tabela).find(k => opts.label === k || (k.endsWith(':') && opts.label.startsWith(k)));
+    const chave = chaveDaResposta(opts.label, tabela, overrides);
     let resposta;
     if (chave) resposta = tabela[chave](opts, chamadas, prompt);
     else {
       const pedidos = pathsDoComandoDeHashes(prompt);
-      if (!pedidos) throw new Error(`label sem resposta no teste: ${opts.label}`);
+      if (!/^hashes:reforco:i\d+$/.test(opts.label) || !pedidos) {
+        inesperadas.push(opts.label);
+        return null;
+      }
       resposta = { hashesDosTestes: Object.fromEntries(pedidos.map(p => [p, p === TESTE ? HASH_TESTE : hashDeApoio(p, 'e')])) };
     }
     if (opts.label === 'tdd:portao') for (const p of resposta?.apoio || []) apoio.add(p);
     if (resposta && typeof resposta === 'object' && resposta.hashesDosTestes) completarHashesDeApoio(prompt, resposta, apoio);
     return resposta;
-  };
-  if (transporte) return { resultado: await transporte(args, agent), chamadas };
+  }, inesperadas);
+  if (transporte) {
+    const resultado = await transporte(args, agent);
+    assert.deepEqual(inesperadas, [], 'chamadas sem resposta declarada');
+    return { resultado, chamadas };
+  }
   const corpo = (() => {
     const linhas = readFileSync(new URL('../../skills/dev-loop/harness/loop.mjs', import.meta.url), 'utf8').split('\n');
     return linhas.slice(linhas.findIndex(l => l === '}') + 1).join('\n');
@@ -124,6 +133,7 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
   const parallel = async thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null)));
   const fases = [];
   const resultado = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpo)(args, agent, parallel, nome => fases.push(nome), () => {});
+  assert.deepEqual(inesperadas, [], 'chamadas sem resposta declarada');
   return { resultado, chamadas, fases };
 }
 

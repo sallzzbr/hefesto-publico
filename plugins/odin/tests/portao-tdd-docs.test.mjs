@@ -690,3 +690,24 @@ test('A1/A8: as docs do dev-loop nas duas distribuições descrevem a fase Mutar
     assert.ok(frases.some((f) => /equivalente/i.test(f) && /n[aã]o bloque/i.test(f)), `${nome}: sem a frase de que equivalente não bloqueia`);
   }
 });
+
+
+test('a entrega liga o default das duas distribuições ao Log e ao intervalo do PR', () => {
+  const contrato = ler('skills/entregar/SKILL.md');
+  const revisao = recorte(contrato, '### Step 9b', '### Step 10');
+  const destino = recorte(revisao, 'abrir_pr_padrao', 'Quando o destino inclui PR');
+  assert.match(destino, /commit-local.*sem despachar revisor nem fazer push/);
+  assert.match(destino, /perguntar.*pergunte/);
+  assert.match(destino, /pedido explícito da rodada prevalece/);
+  for (const estado of ['desligada', 'executada', 'indisponível']) {
+    assert.ok(revisao.includes(`[Step 9b] ${estado}`), estado);
+  }
+  assert.match(revisao, /git merge-base --all/);
+  assert.match(revisao, /contexto limpo/);
+  const push = recorte(contrato, '### Step 10', '### Step 11');
+  assert.match(push, /baseRefOid.*headRefOid/);
+  assert.match(ler('skills/entregar/references/steps-detalhados.md'), /git ls-remote --exit-code --heads/);
+  assert.match(ler('skills/entregar/references/defaults.md'), /revisao_cruzada_pre_pr.*default: desligada/);
+  assert.match(lerCodex('skills/defaults/SKILL.md'), /revisao_cruzada_pre_pr.*default desligada/);
+  assert.match(lerCodex('skills/entregar/SKILL.md'), /Step 9b.*shared\/skills\/entregar\/CONTRATO.md.*revisao_cruzada_pre_pr/);
+});

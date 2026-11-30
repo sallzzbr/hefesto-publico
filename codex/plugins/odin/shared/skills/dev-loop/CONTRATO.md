@@ -16,6 +16,8 @@ description: >-
 > `../descobrir/references/capa-template.md`; os literais nesta skill são ilustrativos do
 > default, não hardcode.
 
+O agente principal aplica o [sinal de continuidade](../entregar/SKILL.md#sinal-de-continuidade-do-agente-principal) na retomada, após compactação e nas mudanças de fase de entregas longas. Na SPEC avulsa, plante o registro no relatório ao iniciar.
+
 ## ⚡ Confirmação de ativação (OBRIGATÓRIO)
 
 Primeira linha, antes de qualquer outra coisa:
@@ -130,11 +132,11 @@ Não confunda schema completo com qualidade provada.
 Preserve contrato, inventário, execuções, cobertura e limitações no relatório final.
 
 Evidência com falha de formato não mata o run na primeira falha (3.0.4). A recoleta é única por campo e por chamada de origem, em chamada própria com o prefixo `recoleta:` e o que falhou no prompt, registrada em `fallbacks`.
-O revisor recolhe `qualityReview` (`recoleta:quality-review:i<N>`), porque é evidência de julgamento; o operário recolhe `qualityExecutions`, `qualityInventory` e `execucoes` (`recoleta:quality-executions:i<N>`, `recoleta:quality-inventory:<spec, tdd ou i<N>>`, `recoleta:execucoes:i<N>`), nunca o mecânico, com "só execute e copie, não edite nada".
+O revisor recolhe `qualityReview` (`recoleta:quality-review:i<N>`), porque é evidência de julgamento; o operário recolhe `qualityExecutions`, `qualityInventory` e `execucoes` (`recoleta:quality-executions:i<N>`, `recoleta:quality-inventory:<tdd ou i<N>>`, `recoleta:execucoes:i<N>`), nunca o mecânico, com "só execute e copie, não edite nada".
 Na segunda falha o desfecho é `erro` com `campo`, `chamada` e `recoleta` (o label), as duas mensagens em `detalhe` e `acao` que manda iniciar run novo, porque `resumeFromRunId` devolveria a mesma resposta do cache. A exceção é `execucoes`: na segunda falha a iteração leva o bloqueante de hoje (origem `portao-tdd`, natureza `evidencia`), cujo cenário cita a recoleta, e a iteração seguinte recolhe de novo.
 Recoleta válida não dispensa a prova: execução com `exitCode` diferente de 0, alvo `required` ausente, reprodução vermelha e dependência nova sem justificativa seguem como antes. Erro que o próprio script do inventário reporta (recusa global, ou erro de caminho que não é do relato nem do contrato) não dispara recoleta e continua `erro` na fase Validar com o diagnóstico do script. Nota do agente no inventário dispara a recoleta (3.1.1): entrada de `uninspected` que não é caminho, ou erro que não começa por `<caminho>: ` de um caminho de `uninspected` fora da recusa global; o pedido manda copiar as duas listas como o script as emite e deixa os checks `review` fora do inventário.
 
-O inventário também é medido cedo, com o mesmo comando da validação: `spec:inventario` roda depois de `spec:validar` e antes de `tdd:portao`, com os alvos `required` e a SPEC; `tdd:inventario` roda depois de `tdd:vermelho` e antes de qualquer implementação, com testes e apoio, e não roda quando a SPEC não tem teste executável.
+Na Spec, uma transcrição inicial inválida mantém o portão fechado e a recuperação do stdout cabe ao executor principal. Essa fase usa o UUID do pedido no comando de inventário. O inventário também é medido cedo: `spec:inventario` roda depois de `spec:validar` e antes de `tdd:portao`, com os alvos `required` e a SPEC; `tdd:inventario` roda depois de `tdd:vermelho` e antes de qualquer implementação, com testes e apoio, e não roda quando a SPEC não tem teste executável.
 Filtro ativo sobre arquivo rastreado (driver `clean` ou `process`, como os dois que o Git LFS configura; a ação manda achar o nome com `git check-attr filter` e desligar os dois), flag `skip-worktree` ou `assume-unchanged`, índice unmerged e SPEC ausente ou ignorada bloqueiam antes da implementação, na fase Spec ou TDD, com o diagnóstico do script e ação que manda corrigir o clone e iniciar run novo.
 SPEC, alvo ou arquivo alterado contra a base com mais de 400 linhas e sem entrada em `decomposition` também bloqueia nessas fases (na Spec vale para todo arquivo do inventário; depois do portão, para testes e apoio), com o arquivo e a contagem no `detalhe`. Um alvo que ainda será criado pode estar ausente. Um rascunho não rastreado pode ficar na worktree se o inventário conseguir medi-lo. Se a leitura for recusada ou o arquivo mudar durante a medição, a saída identifica o caminho e o erro. Preserve o arquivo, combine com o dono o acesso de leitura ou um momento estável para a medição e siga a ação do terminal.
 O controlador compara as impressões de `untrackedHashes` dos extras presentes na Spec que reaparecem na validação. Duas impressões iguais dispensam apenas o extra fora do pedido e sem erro. Se os bytes mudaram, o operário recebe o caminho para reconciliar autoria e escopo. Arquivo novo omitido continua exigindo declaração. Uma impressão atual ausente tem recoleta única. Se faltar a impressão inicial de um recibo antigo, preserve a worktree e confira o arquivo com o dono.
@@ -339,7 +341,7 @@ da cópia é conferida antes de qualquer bloqueio do portão, e o que não confe
 (run novo, worktree intacta): o vermelho, ou a falta dele, medido em outra cópia não vale como
 medido na base. Os hashes de todos os testes na cópia precisam ser iguais aos da worktree. Copie
 `copiaBase.dir` e `copiaBase.hashesDosTestes` da saída de `copia-base.mjs criar`, que contém os testes da SPEC.
-Guarde a saída original no registro da chamada. Se o mapa vier ilegível ou incompleto, o revisor
+O argumento `--recibo original` grava o mesmo stdout em `<dir>.recibo.json` antes dos testes. O arquivo fica ao lado da cópia e sobrevive à remoção. Conserve-o até encerrar o run; depois pode ser descartado com os temporários da entrega. Se o mapa vier ilegível ou incompleto, o revisor
 pode transcrever uma vez os três campos `dir`, `sha` e `hashesDosTestes` daquela saída em leitura.
 Sem o registro da cópia que executou o vermelho, a retomada termina por falta de prova. SHA ou hash
 conferido divergente encerra o portão imediatamente.
@@ -528,8 +530,7 @@ e opt-in multi-agente são pedidos e registrados no Log como em qualquer Loop; s
 harness multi-agente (sem a tool Workflow), ela fica bloqueada no portão, e sem harness o opt-in
 nem se pede.
 
-Invariantes que NENHUM perfil remove (estão no script, não são negociáveis por perfil, e cada um
-tem um caso em `tests/harness-dev-loop.test.mjs` que roda o script com agentes falsos): portão
+Invariantes que NENHUM perfil remove (o controlador decide essas regras. Os testes em `tests/harness-dev-loop.test.mjs`, `tests/harness-quality.test.mjs` e `tests/harness-mutar.test.mjs` exercitam as decisões com respostas controladas): portão
 TDD com reprodução vermelha **confirmada por execução independente, teste a teste** (step
 `tdd:vermelho`, no mecânico),
 implementador não edita teste (**hash dos testes da SPEC comparado a cada iteração**), teto de
@@ -559,6 +560,22 @@ re-invocação do operário), cada duplicação/abstração achada pela auditori
 que não confere, e cada campo de evidência com falha de formato (`recoleta:`), custa 1 de recoleta.
 Estime o piso, diga que é piso e a pergunta de **opt-in explícito**: *"posso orquestrar
 com multi-agentes? (~N agentes)"*. Sem opt-in → fallback sequencial (abaixo).
+
+## Recuperar o inventário inicial
+
+O decisor é o principal que opera o runtime. O sandbox de Workflow recebe somente o objeto de `agent()` ou ausência de resposta. O checksum vincula os dados transportados ao comando e à raiz física; não autentica autores. A prova de execução é o evento da ferramenta e seu stdout. Nunca complete a conferência, nem invente um evento a partir de uma frase do mecânico.
+
+Se o controlador parar em `spec:inventario`, use o **Transcript dir devolvido pela invocação deste Workflow**. No `journal.jsonl`, ligue o único `started` desse label ao `result` pela chave e pelo agentId. Leia o `agent-<agentId>.jsonl` completo dessa chamada, do pedido à resposta final, e confira o comando, o cwd, o tool_use e o tool_result correspondente. Sequência truncada, outro run, comando ambíguo, resultado interrompido ou falta de acesso deixam a causa indeterminada. O contador de usos da fase inclui outras ferramentas.
+
+- Com histórico completo e **nenhuma chamada** ao comando, registre no Log o run, o pedido, zero chamadas e a reserva da única tentativa adicional **antes** de executar o comando literal do terminal em leitura. Se a reserva já existe, só recupere o stdout daquela tentativa. Sem resultado preservado, encerre.
+  Execute a tentativa com `node <scriptsDir>/recuperar-inventario.mjs <paths-json> [base] --pedido <UUID-do-pedido>` da mesma raiz física. O UUID do preflight fixa a reserva no temporário do mesmo usuário e da mesma máquina. Mantenha esse temporário nas retomadas. O helper reserva o pedido antes da medição e devolve o stdout preservado em chamadas posteriores.
+- Com uma **recusa observada**, registre o erro literal da ferramenta, a contagem e portão fechado. Corrigir a permissão exige uma decisão fora dessa tentativa.
+- Com **stdout original** já medido, transcreva esse resultado diretamente. Uma transcrição ilegível pode ser corrigida lendo o mesmo stdout. A contagem de chamadas não muda.
+- Com **histórico inacessível**, registre contagem desconhecida e portão fechado.
+
+Apenas para o mesmo run, com a mesma worktree, base, SPEC e argumentos conferidos e sem alteração interveniente, use `resumeFromRunId` da invocação original e acrescente aos args `recuperacaoInventarioSpec: {idEvidencia, origem, causa, qualityInventory}`. A origem identifica run, pedido e evento de medição. A causa é `sem-tentativa` ou `stdout-original`. Consulte o Log antes de retomar. O controlador confere de novo o stdout para os mesmos caminhos, base e workspace antes de considerar a fase TDD. Se a retomada oficial ou a identidade do estado não puder ser confirmada, conserve a parada. Registre separadamente os despachos de agente e as chamadas do comando.
+
+Em todo vermelho medido na cópia da base, inclusive com hashes íntegros, o principal usa o Transcript dir do Workflow interrompido. No journal e no transcript integral de tdd:vermelho, confira o stdout de criação, **o cwd real e o resultado de cada comando de teste** e a remoção do mesmo diretório. Havendo duas cópias, identifique em qual todos os testes foram efetivamente executados. Uma resposta do mecânico, a existência de um recibo e um comando de criação isolado não demonstram execução. Com os eventos inequívocos, retome com resumeFromRunId e acrescente `vinculoExecucaoTdd: {idEvidencia, origem, dir, sha, hashesDosTestes}` aos mesmos argumentos. Copie o UUID do terminal. Extraia diretório, SHA e mapa de hashes do stdout de criação identificado no histórico original do executor. Nunca preencha esse mapa com a resposta do mecânico ou com uma leitura atual da worktree. Em origem registre run, agente e eventos de criação, teste e remoção. A troca do localizador, o histórico incompleto ou um estado de worktree diferente mantêm o TDD fechado. Se o stdout observado, a transcrição e os hashes congelados concordarem, o controlador prossegue diretamente. Quando a transcrição falha ou um vínculo legado traz apenas diretório e SHA, o novo revisor recebe o localizador conferido e lê exclusivamente o stdout preservado. Conserve o recibo até encerrar a entrega.
 
 ## ▶️ Invocar o harness (caminho principal)
 
@@ -605,6 +622,8 @@ Workflow({
       efforts: { "lente": "xhigh" }
     },
     autorizacoesTdd: [ /* OPCIONAL: autorização registrada do dono, com `autorizacao` literal; perfil maximo */ ],
+    vinculoExecucaoTdd: { /* Na retomada do TDD em cópia: observação do executor obtida do transcript original */ },
+    recuperacaoInventarioSpec: { /* OPCIONAL: somente na retomada do inventário com stdout original conferido */ },
     rebaselineTdd: { /* OPCIONAL: retomada com a implementação na worktree e a base sem medição */ }
   }
 })

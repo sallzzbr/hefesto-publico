@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
+import { legacyDefaults, pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
 import {
   ARGS, SHA_BASE, TESTE, argumentosDoComandoMutar, medicoes, mutante, numerosDe, qtd, rodarMutar,
 } from './support/mutar-fixtures.mjs';
@@ -62,9 +62,12 @@ test('A1: sem baseRef o comando usa HEAD', async () => {
 
 test('A1-controle: iteração que não fecharia verde não mede mutação', async () => {
   const { resultado, chamadas } = await rodarMutar({ overrides: {
-    'validar:': (o) => ({ qualityExecutions: [], verde: false, falhas: [{ comando: 'npm test', resumo: 'falhou' }], execucoes: [], hashesDosTestes: {} }),
+    'validar:': o => ({ ...legacyDefaults()['validar:'](o), verde: false, falhas: [{
+      comando: 'npm test', resumo: 'total incorreto', natureza: 'funcional', evidencia: 'AssertionError: 2 !== 3',
+    }] }),
   } });
-  assert.notEqual(resultado.status, 'verde');
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.historico[0].validacoes[0].natureza, 'funcional');
   assert.equal(medicoes(chamadas).length, 0, 'sem validação verde não há o que mutar');
 });
 
@@ -81,11 +84,12 @@ test('A4: sobrevivente real volta ao operário com path:linha, a troca e o pedid
   let impls = 0;
   const { resultado, chamadas } = await rodarMutar({
     overrides: { 'impl:': () => (++impls === 1 ? IMPL_OK : { ...IMPL_OK, arquivosTocados: ['src/a.js', REFORCO], reforcos: [{ path: REFORCO, comando: COMANDO_REFORCO, mutante: SOBREVIVENTE.id }] }) },
-    mutar: c => c.evidencia({ candidatos: 5, amostrados: 2, mutantes: [mutante(1), c.iteracao === 1 ? SOBREVIVENTE : MORTO_2] }),
+    mutar: c => c.evidencia({ candidatos: 5, amostrados: 2, mutantes: [mutante(1), c.iteracao === 1 ? SOBREVIVENTE : MORTO_2_PELO_REFORCO] }),
     confirmarMutante: () => ({ real: true, porque: 'com a igual a b a saída muda' }),
   });
   assert.equal(resultado.status, 'verde', textoDe(resultado));
   assert.equal(resultado.iteracoes, 2);
+  assert.equal(resultado.mutacao.reforcos.find(r => r.path === REFORCO).aceito, true);
   const correcao = implDaChamada(chamadas, 1).prompt;
   assert.ok(correcao.includes('src/a.js:4'), 'path:linha do sobrevivente');
   assert.ok(correcao.includes('a >= b') && correcao.includes('a < b'), 'a troca feita');
@@ -414,4 +418,20 @@ test('id posicional idêntico em linha repetida exige os mesmos bytes do arquivo
     assert.equal(resultado.status, 'escalado');
     assert.deepEqual(resultado.mutacao.naoReencontrados, ['src/a.js:4']);
   }
+});
+
+test('o dono não pode declarar seu próprio arquivo de produção como reforço', async () => {
+  const path = 'src/a.js';
+  const comando = 'node --test ' + path;
+  let chamadasImpl = 0;
+  const { resultado, chamadas } = await rodarMutar({
+    overrides: { 'impl:': () => ++chamadasImpl === 1 ? IMPL_OK : {
+      ...IMPL_OK, reforcos: [{ path, comando, mutante: SOBREVIVENTE.id }],
+    } },
+    mutar: c => c.evidencia({ mutantes: [SOBREVIVENTE], candidatos: 1, amostrados: 1 }),
+    confirmarMutante: () => ({ real: true, porque: 'a igualdade muda o resultado' }),
+  });
+  assert.ok(resultado.historico.flatMap(i => i.findings).some(f =>
+    f.origem === 'reforco-recusado' && f.arquivo === path && /arquivo de produção/.test(f.resumo)));
+  for (const c of medicoes(chamadas)) assert.ok(!argumentosDoComandoMutar(c.prompt).comandos.includes(comando));
 });

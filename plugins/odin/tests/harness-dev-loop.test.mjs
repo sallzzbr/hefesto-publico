@@ -18,11 +18,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync, realpathSync, mkdirSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { completarHashesDeApoio, hashDeApoio, pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
+import { agenteDoReplay, chaveDaResposta, completarHashesDeApoio, hashDeApoio, pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'dev-loop', 'harness', 'loop.mjs');
 const FONTE = readFileSync(HARNESS, 'utf8');
@@ -70,10 +70,19 @@ const LEGACY_REVIEW = LEGACY_QUALITY.checks.map(c => ({ id: c.id, status: 'satis
 // que o comando do pedido leva, 12 linhas cada e sem erros. O prompt chega como terceiro parâmetro
 // (agente falso do Claude) ou em `pedido.prompt` (replays do Codex). Fica neste bloco, sem import,
 // porque `codex/tests` e `support/quality-fixtures.mjs` avaliam só o trecho entre `TESTE` e `responder`.
+// Somente fixtures que representam stdout medido recebem a conferência.
+const ID_EVIDENCIA = 'aaaaaaaa-bbbb-4ccc-addd-eeeeeeeeeeee';
+const reciboSimulado = (prompt, inv) => {
+  const m = /cd '([^\n]+?)' && node '[^\n]+?inspecionar-git\.mjs' quality --recibo '(\[[^'\n]*\])'(?: '([^'\n]+)')?/.exec(prompt);
+  if (!m) return inv;
+  const ordenar = v => Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])])) : v;
+  const { conferencia: anterior, ...conteudo } = inv;
+  return { ...conteudo, conferencia: crc32Local(JSON.stringify([/ --pedido '([^']+)'/.exec(prompt)?.[1], m[1].replaceAll("'\"'\"'", "'").replace(/\\/g, '/').replace(/\/+$/, ''), [JSON.parse(m[2]), ...(m[3] ? [m[3]] : [])], ordenar(conteudo)])) };
+};
 const inventarioDoPedido = prompt => {
-  const achado = /inspecionar-git\.mjs' quality '(\[[^'\n]*\])'/.exec(String(prompt ?? ''));
+  const achado = /inspecionar-git\.mjs' quality(?: --recibo)? '(\[[^'\n]*\])'/.exec(String(prompt ?? ''));
   const paths = achado ? JSON.parse(achado[1]) : [];
-  return { files: paths.map(path => ({ path, lines: 12, bytes: 240, status: 'text' })), uninspected: [], errors: [] };
+  return reciboSimulado(prompt, { files: paths.map(path => ({ path, lines: 12, bytes: 240, status: 'text' })), uninspected: [], errors: [] });
 };
 // 3.1.0: a fase Mutar (balanceado e máximo) pede `mutar:medir`. O default devolve a medição sem candidato
 // (nao-medida, o run segue o desfecho que teria sem a fase), no formato do script e com a conferência
@@ -85,7 +94,7 @@ const medicaoSemCandidato = (prompt) => {
   return { ...e, conferencia: crc32Local(JSON.stringify(e)) };
 };
 const DEFAULTS = {
-  'spec:ids': () => ({quality:structuredClone(LEGACY_QUALITY),ok:true,ids:['C1'],erros:[],verificacoesComplementares:{},tipos:{C1:'reproducao'}}),
+  'spec:ids': () => ({idEvidencia:ID_EVIDENCIA,quality:structuredClone(LEGACY_QUALITY),ok:true,ids:['C1'],erros:[],verificacoesComplementares:{},tipos:{C1:'reproducao'}}),
   'spec:validar': () => ({
     ok: true, pendenciasBloqueadoras: [], validacoesDaSpec: ['npm test'],
     criterios: [{ id: 'C1', texto: 'faz X' }],
@@ -109,8 +118,8 @@ const DEFAULTS = {
 
 function responder(label, overrides) {
   const tabela = { ...DEFAULTS, ...overrides };
-  const chave = Object.keys(tabela).find((k) => label === k || (k.endsWith(':') && label.startsWith(k)));
-  if (!chave) return null;
+  const chave = chaveDaResposta(label, tabela, overrides);
+  if (typeof tabela[chave] !== 'function') return null;
   // Legacy cases exercise unrelated guards; only their fixture gains complete quality evidence.
   return (...parameters) => {
     const value = tabela[chave](...parameters);
@@ -130,8 +139,9 @@ const inventarioLiteral = inv => { INVENTARIO_LITERAL.add(inv); return inv; };
 const HASHES_LITERAIS = new WeakSet();
 const hashesLiterais = mapa => { HASHES_LITERAIS.add(mapa); return mapa; };
 
-async function rodar({ args, overrides = {}, atraso = 0 }) {
+async function rodar({ args, overrides = {}, atraso = 0, semResposta = [] }) {
   const chamadas = [];
+  const inesperadas = [];
   const logs = [];
   let ativos = 0;
   let maxAtivos = 0;
@@ -149,14 +159,18 @@ async function rodar({ args, overrides = {}, atraso = 0 }) {
     return null;
   };
   addQualityPath(args?.specPath);
-  const agent = async (prompt, opts) => {
+  const agent = agenteDoReplay(async (prompt, opts) => {
     chamadas.push({ label: opts.label, opts, prompt });
     const fn = responder(opts.label, overrides);
-    if (!fn) throw new Error(`label sem resposta no teste: ${opts.label}`);
+    if (!fn) {
+      if (!semResposta.includes(opts.label)) inesperadas.push(opts.label);
+      return null;
+    }
     ativos++; maxAtivos = Math.max(maxAtivos, ativos);
     if (atraso) await new Promise((r) => setTimeout(r, atraso));
     ativos--;
     const response = fn(opts, chamadas, prompt);
+    if (opts.label === 'spec:ids' && response && !response.idEvidencia) response.idEvidencia = DEFAULTS['spec:ids']().idEvidencia;
     if (opts.label === 'tdd:portao') {
       for (const item of response?.testes || []) addQualityPath(item.path);
       for (const path of response?.apoio || []) { const canonico = addQualityPath(path); if (canonico) apoioDoRun.add(canonico); }
@@ -169,10 +183,11 @@ async function rodar({ args, overrides = {}, atraso = 0 }) {
       response.qualityInventory = { ...response.qualityInventory, files: [...qualityPaths].map(path => ({ path, lines: 12, bytes: 240, status: 'text' })) };
     }
     return response;
-  };
+  }, inesperadas);
   const parallel = async (thunks) => Promise.all(thunks.map((t) => Promise.resolve().then(t).catch(() => null)));
   const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpoDoScript(FONTE));
   const resultado = await fn(args, agent, parallel, () => {}, (m) => logs.push(m));
+  assert.deepEqual(inesperadas, [], 'chamadas sem resposta declarada');
   return { resultado, chamadas, maxAtivos, logs };
 }
 
@@ -393,11 +408,11 @@ for (const chave of ['/workspace/tests/a.test.js', './tests/a.test.js:8', '/work
   });
 }
 test('dois hashes conflitantes para o mesmo arquivo reprovam como erro de evidência', async () => {
- const {resultado}=await rodar({args:ARGS,overrides:{'tdd:vermelho':(o)=>({...DEFAULTS['tdd:vermelho'](o),hashesDosTestes:{[TESTE]:HASH_A,['/workspace/'+TESTE]:HASH_B}})}});
+ const {resultado}=await rodar({ semResposta: ['tdd:hashes'],args:ARGS,overrides:{'tdd:vermelho':(o)=>({...DEFAULTS['tdd:vermelho'](o),hashesDosTestes:{[TESTE]:HASH_A,['/workspace/'+TESTE]:HASH_B}})}});
  assert.equal(resultado.status,'erro'); assert.equal(resultado.fase,'TDD');
 });
 test('arquivo externo com mesmo sufixo não equivale ao teste do workspace', async () => {
- const {resultado}=await rodar({args:ARGS,overrides:{'validar:':(o)=>({...DEFAULTS['validar:'](o),hashesDosTestes:{['/outro/'+TESTE]:HASH_A}})}});
+ const {resultado}=await rodar({ semResposta: ['hashes:i1'],args:ARGS,overrides:{'validar:':(o)=>({...DEFAULTS['validar:'](o),hashesDosTestes:{['/outro/'+TESTE]:HASH_A}})}});
  assert.notEqual(resultado.status,'verde');
 });
 
@@ -460,6 +475,11 @@ test('comandos transportados executam os helpers reais com espaços e aspas no c
   const path = "teste ' somá ✓.js";
   writeFileSync(resolve(root, specPath), '# SPEC\n## Critérios de aceite\n| # | Critério | Teste |\n|---|---|---|\n| C1 | soma | teste |\n' + '\n## Contrato de qualidade\n```json\n' + JSON.stringify(LEGACY_QUALITY) + '\n```\n');
   writeFileSync(resolve(root, path), 'abc');
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, 'src/a.js'), 'export const a = 1;');
+  execFileSync('git', ['add', '--', specPath, 'src/a.js'], { cwd: root });
+  execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base'], { cwd: root });
   let comandos = 0;
   function executar(prompt) {
     const command = /```bash\s*\n([\s\S]*?)```/.exec(prompt)?.[1].trim();
@@ -471,11 +491,12 @@ test('comandos transportados executam os helpers reais com espaços e aspas no c
   }
   const { resultado } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir: resolve(dirname(HARNESS), '../scripts'), specPath }, overrides: {
     'spec:ids': (_opts, _chamadas, prompt) => executar(prompt),
+    'spec:inventario': (_opts, _chamadas, prompt) => ({ qualityInventory: executar(prompt) }),
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', path), comando: `node --test "${path}"` }] }),
     'tdd:vermelho': (o, _chamadas, prompt) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: executar(prompt) }),
     'validar:': (o, _chamadas, prompt) => ({ verde: true, falhas: [], execucoes: idsDoSchema(o).map((t) => execucao(t, true)), hashesDosTestes: executar(prompt) }),
   } });
-  assert.equal(comandos, 3);
+  assert.equal(comandos, 4);
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
 });
 
@@ -914,7 +935,7 @@ test('C1e: controle de preservação que fica vermelho após a implementação b
 
 // 3.0.4: execução faltando passa antes por uma recoleta por iteração (sem resposta no agente falso) e continua `escalado` no teto.
 test('C1e: validação que declara verde sem execução por teste não fecha', async () => {
-  const { resultado } = await rodar({ args: ARGS, overrides: { 'validar:': () => ({ verde: true, falhas: [], hashesDosTestes: { [TESTE]: HASH_A } }) } });
+  const { resultado } = await rodar({ semResposta: ['recoleta:execucoes:i1', 'recoleta:execucoes:i2', 'recoleta:execucoes:i3'], args: ARGS, overrides: { 'validar:': () => ({ verde: true, falhas: [], hashesDosTestes: { [TESTE]: HASH_A } }) } });
   assert.equal(resultado.status, 'escalado');
   const findings = resultado.historico.flatMap((h) => h.findings);
   assert.ok(findings.some((f) => f.origem === 'portao-tdd' && /sem execução/i.test(f.resumo)), JSON.stringify(findings));
@@ -1150,7 +1171,7 @@ const TESTE_PY = 'tests/unidades/test_mod.py';
 const PONTILHADO = 'python -m unittest tests.unidades.test_mod.Classe.test_caso';
 
 test('R1b: o pedido do portão declara a exigência que a conferência cobra, com exemplo de unittest', async () => {
-  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+  const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:comandos:tdd'], args: ARGS, overrides: {
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', TESTE_PY), comando: PONTILHADO }] }),
   } });
   assert.equal(resultado.status, 'bloqueado');
@@ -1168,7 +1189,7 @@ test('R1b: o pedido do portão declara a exigência que a conferência cobra, co
 
 test('R1c: unittest por caminho de arquivo com -k passa pela conferência e chega à medição', async () => {
   const comando = `python -m unittest ${TESTE_PY} -k Classe.test_caso`;
-  const { chamadas } = await rodar({ args: ARGS, overrides: {
+  const { chamadas } = await rodar({ semResposta: ['tdd:hashes'], args: ARGS, overrides: {
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', TESTE_PY), comando }] }),
     'tdd:vermelho': (o) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: { [TESTE_PY]: HASH_A }, alteracoes: { comparadoCom: 'HEAD', alterados: [TESTE_PY], adicionados: [TESTE_PY] } }),
   } });
@@ -1449,12 +1470,12 @@ test('95: o import de módulo novo na base exige que o comando emendado continue
       [1, `Nota: test_caso (tests.unidades.test_mod.Classe) ... ERROR\n${trocado.stderr}`, /identidade do método/],
       [0, "No module named 'novo'", null],
     ]) {
-      const { resultado, chamadas } = await rodar({ args: BASE, overrides: {
+      const { resultado, chamadas } = await rodar({ args: { ...BASE, vinculoExecucaoTdd: { ...VINCULO, hashesDosTestes: hashes } }, overrides: {
         'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando: PONTILHADO }] }),
         'recoleta:comandos:tdd': () => ({ comandos: { T1: comando } }),
         'tdd:vermelho': () => ({
           execucoes: [{ ...execucao('T1', false, 'infra', casos), moduloAusente: 'novo.py', resumo, resultadoUnittest: casos ? resumo.split('\n')[0] : undefined }],
-          hashesDosTestes: hashes, copiaBase: { sha: SHA_BASE, removida: true, hashesDosTestes: hashes },
+          hashesDosTestes: hashes, copiaBase: { dir: DIR_COPIA, sha: SHA_BASE, removida: true, hashesDosTestes: hashes },
           alteracoes: { comparadoCom: SHA_BASE, sha: SHA_BASE, alterados: [arquivo, 'novo.py'], adicionados: [arquivo, 'novo.py'] },
         }),
         'validar:': o => ({ ...DEFAULTS['validar:'](o), hashesDosTestes: hashes, execucoes: [{ ...execucao('T1', true), resultadoUnittest: 'test_caso (tests.unidades.test_mod.Classe)\nVerifica o valor retornado. ... ok' }] }),
@@ -1540,7 +1561,7 @@ test('R5: execução incoerente na validação (exit 0 com falha de asserção) 
 
 // 3.0.4: execução repetida passa antes por uma recoleta por iteração (sem resposta no agente falso) e continua `escalado` no teto.
 test('R6: execução repetida do mesmo teste na validação não fecha verde', async () => {
-  const { resultado } = await rodar({ args: ARGS, overrides: { 'validar:': (o) => ({ ...DEFAULTS['validar:'](o), execucoes: [execucao('T1', true), execucao('T1', false)] }) } });
+  const { resultado } = await rodar({ semResposta: ['recoleta:execucoes:i1', 'recoleta:execucoes:i2', 'recoleta:execucoes:i3'], args: ARGS, overrides: { 'validar:': (o) => ({ ...DEFAULTS['validar:'](o), execucoes: [execucao('T1', true), execucao('T1', false)] }) } });
   assert.equal(resultado.status, 'escalado');
 });
 
@@ -1706,7 +1727,7 @@ test('ar5: a nota de modelo pedido acompanha também o desfecho de erro', async 
 
 // portao-tdd-1: o tipo do critério vem da coluna Tipo da SPEC, não do operário.
 test('pt1: controle verde num critério que a SPEC diz ser de reprodução bloqueia como tipo divergente, antes de medir', async () => {
-  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+  const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:tipos:tdd'], args: ARGS, overrides: {
     ...specCom(['C1', 'C2']),
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C2')] }),
     'tdd:vermelho': vermelhoCom([false], [true]),
@@ -2115,12 +2136,14 @@ test('re8: pendenciasPath fora do workspace ou que não é arquivo é erro de ar
 });
 
 // retomada-excecao-9: vermelho medido numa cópia descartável da base, sem reverter a worktree.
-const BASE = { ...ARGS, baseRef: SHA_BASE, vermelhoNaBase: true };
+const DIR_COPIA = '/tmp/odin-base-Ab123c';
+const VINCULO = { idEvidencia: ID_EVIDENCIA, origem: 'evento do runner T1', dir: DIR_COPIA, sha: SHA_BASE, hashesDosTestes: { [TESTE]: HASH_A } };
+const BASE = { ...ARGS, baseRef: SHA_BASE, vermelhoNaBase: true, vinculoExecucaoTdd: VINCULO };
 // Na base, a cópia e `alteracoes` devolvem o sha da baseRef (SHA_BASE, acima): o controlador
 // confere os dois contra ela (decisão 13, furo 3; igualdade exata desde a decisão 24).
 const naCopia = (resultados, { hashes = HASH_A, sha = SHA_BASE, alteracoes = { comparadoCom: SHA_BASE, sha: SHA_BASE, alterados: [TESTE, 'src/a.js'], adicionados: [TESTE] }, removida = true } = {}) => (o) => ({
   ...vermelhoCom(...resultados)(o), alteracoes,
-  copiaBase: { sha, hashesDosTestes: { [TESTE]: hashes }, removida, vinculados: [] },
+  copiaBase: { dir: DIR_COPIA, sha, hashesDosTestes: { [TESTE]: hashes }, removida, vinculados: [] },
 });
 
 test('re9: retomada com vermelho na base mede numa cópia, fecha verde sem continuidade e sem pedir reversão', async () => {
@@ -2133,13 +2156,33 @@ test('re9: retomada com vermelho na base mede numa cópia, fecha verde sem conti
   assert.equal(resultado.tdd.continuidade, null, 'vermelho medido na base é vermelho válido, não exceção');
   assert.equal(resultado.tdd.modo, 'base');
   assert.equal(resultado.tdd.baseRef, SHA_BASE);
-  assert.deepEqual(resultado.tdd.copia, { sha: SHA_BASE, vinculados: [], removida: true });
+  assert.deepEqual(resultado.tdd.copia, { dir: DIR_COPIA, sha: SHA_BASE, vinculados: [], removida: true, origemDaExecucao: VINCULO.origem, origemDosHashes: 'stdout de criação conferido pelo executor em ' + VINCULO.origem });
   assert.match(prompts.portao, /NÃO deve ser revertida/);
   assert.match(prompts.vermelho, new RegExp(`copia-base\\.mjs' criar '${SHA_BASE}' '\\["tests\\/a\\.test\\.js"\\]'`));
   assert.match(prompts.vermelho, /remover <dir>/);
   const v = chamadas.find((c) => c.label === 'tdd:vermelho');
   assert.ok(v.opts.schema.required.includes('copiaBase'));
   assert.ok(v.opts.schema.properties.execucoes.items.properties.moduloAusente, 'o mecânico pode relatar o módulo ausente na base');
+  assert.ok(!chamadas.some(c => c.label === 'recoleta:hashes-copia:tdd'));
+  // Mesmo com hashes íntegros, somente os eventos do pedido original identificam a cópia.
+  for (const [vinculo, dir] of [
+    [undefined, DIR_COPIA],
+    [{ ...VINCULO, idEvidencia: 'bbbbbbbb-bbbb-4ccc-addd-eeeeeeeeeeee' }, DIR_COPIA],
+    [{ ...VINCULO, origem: '' }, DIR_COPIA],
+    [{ ...VINCULO, dir: '../odin-base-Ab123c' }, '../odin-base-Ab123c'],
+  ]) {
+    const tentativa = await rodar({ args: { ...BASE, vinculoExecucaoTdd: vinculo }, overrides: {
+      'tdd:vermelho': o => {
+        const medicao = naCopia([[false]])(o);
+        medicao.copiaBase.dir = dir;
+        return medicao;
+      },
+    } });
+    assert.equal(tentativa.resultado.status, 'erro');
+    assert.equal(tentativa.resultado.fase, 'TDD');
+    assert.equal(tentativa.resultado.tdd.copia, null);
+    assert.ok(!tentativa.chamadas.some(c => c.label.startsWith('impl:') || c.label === 'recoleta:hashes-copia:tdd'));
+  }
 });
 
 // Revisão adversarial do porte: na base o prompt definia vermelhoConfirmado duas vezes (a regra
@@ -2221,7 +2264,7 @@ test('d13: na base, copiaBase.sha diferente do sha que alteracoes mediu para a m
   for (const [nome, resultados] of [['vermelho medido na cópia de outro commit', [[false]]], ['reprodução verde na cópia de outro commit', [[true]]]]) {
     const { resultado, chamadas } = await rodar({ args: BASE, overrides: { 'tdd:vermelho': naCopia(resultados, { sha: SHA_OUTRO }) } });
     erroDeCopia(resultado, chamadas, nome);
-    assert.equal(resultado.tdd.copia.sha, SHA_OUTRO, nome);
+    assert.equal(resultado.tdd.copia, null, nome);
     assert.match(resultado.detalhe, new RegExp(`${SHA_OUTRO}.*${SHA_BASE}`), nome);
   }
 });
@@ -2249,7 +2292,7 @@ test('d24: na base, alteracoes com sha diferente da baseRef completa é erro TDD
   for (const [nome, sha, texto] of [['outro commit com o mesmo prefixo', SHA_OUTRO, SHA_OUTRO], ['sha vazio', '', '\\(vazio\\)'], ['sha em maiúsculas', SHA_BASE.toUpperCase(), SHA_BASE.toUpperCase()]]) {
     const { resultado, chamadas } = await rodar({ args: BASE, overrides: { 'tdd:vermelho': naCopia([[false]], { alteracoes: altNaBase({ sha }) }) } });
     erroDeCopia(resultado, chamadas, nome);
-    assert.equal(resultado.tdd.copia.sha, SHA_BASE, nome);
+    assert.equal(resultado.tdd.copia, null, nome);
     assert.match(resultado.detalhe, new RegExp(`alteracoes resolveu a base para ${texto}, não para a baseRef ${SHA_BASE}`), nome);
     assert.doesNotMatch(resultado.detalhe, /copiaBase\.sha/, `${nome}: a cópia confere; a razão é só a de alteracoes`);
   }
@@ -2304,7 +2347,7 @@ test('d13: na base, cópia com o sha certo que executou outros bytes de teste é
     ['falha de infraestrutura (seria evidência inválida)', { 'tdd:vermelho': naCopia([[false, 'infra', 0]], { hashes: HASH_B }) }, divergiu],
     ['cópia sem hashes e reprodução verde', { 'tdd:vermelho': semHashes([[true]]) }, /evidência da cópia da base não conferiu/],
   ]) {
-    const { resultado, chamadas } = await rodar({ args: BASE, overrides });
+    const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:hashes-copia:tdd'], args: BASE, overrides });
     assert.equal(resultado.status, 'erro', `${nome}: ${JSON.stringify(resultado)}`);
     assert.equal(resultado.fase, 'TDD', nome);
     assert.equal(resultado.motivo, undefined, `${nome}: não é bloqueio`);
@@ -2342,7 +2385,7 @@ test('d24: controle: na base, cópia e alteracoes iguais à baseRef completa fec
     ['alteracoes sem sha: a cópia confere pela igualdade com a baseRef', BASE, { alteracoes: altNaBase() }],
     ['alteracoes com erro: a cópia confere pela igualdade com a baseRef', BASE, { alteracoes: { alterados: [], adicionados: [], erro: 'timeout' } }],
     ['baseRef em maiúsculas: vale a forma minúscula', { ...BASE, baseRef: maiusculo }, {}],
-    ['repositório SHA-256 com a baseRef completa', { ...BASE, baseRef: sha256 }, { sha: sha256, alteracoes: altNaBase({ comparadoCom: sha256, sha: sha256 }) }],
+    ['repositório SHA-256 com a baseRef completa', { ...BASE, baseRef: sha256, vinculoExecucaoTdd: { ...VINCULO, sha: sha256 } }, { sha: sha256, alteracoes: altNaBase({ comparadoCom: sha256, sha: sha256 }) }],
   ]) {
     const { resultado } = await rodar({ args, overrides: { 'tdd:vermelho': naCopia([[false]], opcoes) } });
     assert.equal(resultado.status, 'verde', `${nome}: ${JSON.stringify(resultado)}`);
@@ -2403,7 +2446,7 @@ test('re9: apoio do portão vai para a cópia da base', async () => {
 test('retomada com apoio confere testes obrigatórios e cada hash extra da cópia contra o apoio protegido', async () => {
   const helper = 'tests/helpers/f.js', fixture = 'tests/fixtures/entrada.json';
   const portao = () => ({ vermelhoConfirmado: true, testes: [repro('C1')], apoio: [helper, fixture] });
-  const dir = 'copia-do-vermelho';
+  const dir = resolve(tmpdir(), 'odin-base-Ab123c');
   const original = { dir, sha: SHA_BASE, hashesDosTestes: { [TESTE]: HASH_A } };
   const recoleta = 'recoleta:hashes-copia:tdd';
   for (const [nome, mapa, esperado, registro, dirExecutado = dir] of [
@@ -2417,6 +2460,8 @@ test('retomada com apoio confere testes obrigatórios e cada hash extra da cópi
     ['erro de transcrição no teste', { [TESTE]: HASH_A.slice(0, -1) }, 'verde', original],
     ['registro inacessível', undefined, /saída original da cópia executada indisponível/, {}],
     ['resposta antiga sem diretório para ligar à origem', {}, /saída original da cópia executada indisponível/, original, ''],
+    ['localizador relativo não autoriza leitura', {}, /outra origem/, original, '../odin-base-Ab123c'],
+    ['trocados localizador e recibo, só A rodou', {}, /outra origem/, { ...original, dir: dir.replace('Ab123c', 'De456f') }, dir.replace('Ab123c', 'De456f')],
     ['outra cópia do mesmo commit', {}, /outra origem/, { ...original, dir: 'outra-copia' }],
     ['outro SHA no registro', {}, /outra origem/, { ...original, sha: 'a'.repeat(40) }],
     ['registro ainda incompleto', {}, /sem hash para tests\/a\.test\.js/, { ...original, hashesDosTestes: {} }],
@@ -2426,13 +2471,13 @@ test('retomada com apoio confere testes obrigatórios e cada hash extra da cópi
     ['extra ilegível seguido de teste diferente', { lixo: '?', [TESTE]: HASH_B }, /não executou os testes atuais/],
     ['teste ilegível seguido de apoio divergente', { [TESTE]: '?', [helper]: hashDeApoio(helper, 'a') }, /apoio.*diverge/],
   ]) {
-    const { resultado, chamadas } = await rodar({ args: BASE, overrides: {
+    const { resultado, chamadas } = await rodar({ args: { ...BASE, vinculoExecucaoTdd: { idEvidencia: ID_EVIDENCIA, origem: 'transcript de T1', dir, sha: SHA_BASE, hashesDosTestes: original.hashesDosTestes } }, overrides: {
       'tdd:portao': portao,
       'tdd:vermelho': o => { const r = naCopia([[false]])(o); r.copiaBase = { ...r.copiaBase, dir: dirExecutado, hashesDosTestes: mapa }; return r; },
       [recoleta]: () => registro,
     } });
     const pedidos = chamadas.filter(c => c.label === recoleta);
-    assert.equal(pedidos.length, registro ? 1 : 0, nome);
+    assert.equal(pedidos.length, registro && dirExecutado === dir ? 1 : 0, nome);
     if (pedidos.length) {
       assert.equal(pedidos[0].opts.agentType, 'odin:revisor');
       assert.match(pedidos[0].prompt, /stdout original/);
@@ -2449,7 +2494,7 @@ test('retomada com apoio confere testes obrigatórios e cada hash extra da cópi
       if (registro && nome !== 'registro original atesta outros bytes') {
         assert.equal(resultado.campo, 'copiaBase.hashesDosTestes', nome);
         assert.equal(resultado.chamada, 'tdd:vermelho', nome);
-        assert.equal(resultado.recoleta, recoleta, nome);
+        assert.equal(resultado.recoleta, pedidos.length ? recoleta : null, nome);
       }
       assert.ok(!chamadas.some(c => c.label.startsWith('impl:')), nome);
     }
@@ -2724,7 +2769,7 @@ for (const [caso, extra] of [
   ['com teste que saiu 0 sem executar caso', { execucoes: [execucao('T1', true, 'nenhuma', 0)] }],
 ]) {
   test(`vr2: ambiente ${caso} não para e nunca fecha verde`, async () => {
-    const { resultado } = await rodar({ args: ARGS_COM_UV, overrides: { 'validar:': validarAmbiente(extra) } });
+    const { resultado } = await rodar({ semResposta: ['recoleta:execucoes:i1', 'recoleta:execucoes:i2', 'recoleta:execucoes:i3'], args: ARGS_COM_UV, overrides: { 'validar:': validarAmbiente(extra) } });
     assert.notEqual(resultado.motivo, 'ambiente', JSON.stringify(resultado));
     assert.equal(resultado.status, 'escalado');
   });
@@ -2733,7 +2778,7 @@ for (const [caso, extra] of [
 // validacao-reuso-3: hashes conferidos antes; a parada leva o histórico.
 test('vr3: teste da SPEC alterado não se esconde atrás de falha só de ambiente: segue para o bloqueante', async () => {
   let vez = 0;
-  const { resultado } = await rodar({ args: ARGS, overrides: {
+  const { resultado } = await rodar({ args: ARGS_COM_UV, overrides: {
     'validar:': (o) => vez++ === 0
       ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_FUNCIONAL] }
       : validarAmbiente({ hashesDosTestes: { [TESTE]: HASH_B } })(o),
@@ -3059,7 +3104,7 @@ for (const [natureza, overrides] of [
   ['revisao', { 'rev:': () => ({ findings: [{ arquivo: 'src/a.js', linha: 2, resumo: 'erro engolido', cenario: 'catch vazio', severidade: 'bloqueante', confianca: 'confirmado', natureza: 'procedimento' }] }) }],
 ]) {
   test(`er3: bloqueante de natureza ${natureza} entra no resumo da escalada e nunca como só procedimento`, async () => {
-    const { resultado } = await rodar({ args: ARGS, overrides });
+    const { resultado } = await rodar({ semResposta: ['recoleta:execucoes:i1', 'recoleta:execucoes:i2', 'recoleta:execucoes:i3'], args: ARGS, overrides });
     assert.equal(resultado.status, 'escalado', JSON.stringify(resultado));
     assert.deepEqual(resultado.resumoDaEscalada.bloqueantesPorNatureza, { [natureza]: 1 });
     assert.equal(resultado.resumoDaEscalada.somenteProcedimento, false);
@@ -3385,7 +3430,7 @@ test('evidência de qualityReview com caminho absoluto dentro do workspace conta
 
 // 3.0.4: o caminho fora do workspace passa pela recoleta (sem resposta no agente falso) e segue `erro` na fase Auditar, com o caminho nomeado.
 test('evidência de qualityReview fora do workspace é recusada nomeando o caminho', async () => {
-  const { resultado } = await rodar({ args: ARGS, overrides: {
+  const { resultado } = await rodar({ semResposta: ['recoleta:quality-review:i1'], args: ARGS, overrides: {
     'ponytail:': () => ({ ...DEFAULTS['ponytail:'](), qualityReview: LEGACY_REVIEW.map(r => ({ ...r, evidence: r.evidence.map(e => ({ ...e, path: '/outro/src/a.js' })) })) }),
   } });
   assert.equal(resultado.status, 'erro');
@@ -3713,7 +3758,7 @@ test('A14: erro alheio ao relato e ao contrato segue erro na fase Validar; arqui
     ['SPEC ausente', { files: ['src/a.js', TESTE], uninspected: ['docs/plans/spec.md'], errors: ['docs/plans/spec.md: arquivo ausente ou ignorado: docs/plans/spec.md'] }, {}],
   ];
   for (const [nome, inv, extra] of erros) {
-    const { resultado } = await rodar({ args: ARGS, overrides: { ...extra, 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ ...inv, files: inv.files.map(linhaInventario) }) }) } });
+    const { resultado } = await rodar({ semResposta: ['recoleta:quality-inventory:i1'], args: ARGS, overrides: { ...extra, 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ ...inv, files: inv.files.map(linhaInventario) }) }) } });
     assert.equal(resultado.status, 'erro', nome);
     assert.equal(resultado.fase, 'Validar', nome);
     assert.ok(resultado.detalhe.join(' ').includes(inv.errors[0]), `${nome}: o diagnóstico do script segue no detalhe: ${resultado.detalhe.join(' ')}`);
@@ -3929,10 +3974,13 @@ const chamadaUnica = (chamadas, rotulo) => {
   assert.equal(achadas.length, 1, `esperava uma chamada ${rotulo}; houve: ${rotulosDe(chamadas).join(', ')}`);
   return achadas[0];
 };
+const medicaoSintetica = resposta => (opts, calls, prompt) => ({
+  qualityInventory: reciboSimulado(prompt, resposta(opts, calls, prompt).qualityInventory),
+});
 const SPEC_PATH = 'docs/plans/spec.md';
 const comandoDeInventario = prompt => (comandoQuality(prompt) ?? '').trim();
 const pathsDoPedidoDeInventario = prompt => {
-  const achado = /inspecionar-git\.mjs' quality '(\[[^'\n]*\])'/.exec(prompt);
+  const achado = /inspecionar-git\.mjs' quality(?: --recibo)? '(\[[^'\n]*\])'/.exec(prompt);
   return achado ? JSON.parse(achado[1]) : null;
 };
 const semOComando = prompt => prompt.split('\n').filter(l => !l.includes('inspecionar-git.mjs')).join('\n');
@@ -4020,7 +4068,7 @@ test('304-A2: qualityReview inválido também na recoleta (ou sem recoleta) é e
     ['recoleta que não retorna', {}, /a recoleta não retornou/],
   ];
   for (const [nome, extra, padrao] of casos) {
-    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'ponytail:': () => ({ ...DEFAULTS['ponytail:'](), qualityReview: invalida() }), ...extra } });
+    const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:quality-review:i1'], args: ARGS, overrides: { 'ponytail:': () => ({ ...DEFAULTS['ponytail:'](), qualityReview: invalida() }), ...extra } });
     assertSegundaFalha(resultado, chamadas, { fase: 'Auditar', campo: 'qualityReview', chamada: 'ponytail:i1', recoleta: 'recoleta:quality-review:i1' }, nome);
     assert.match(JSON.stringify(resultado.detalhe), padrao, `${nome}: o detalhe leva as duas mensagens`);
     for (const bloco of ['fallbacks', 'modelos', 'tdd', 'ponytail']) assert.ok(resultado[bloco] !== undefined, `${nome}: o desfecho traz o bloco ${bloco}`);
@@ -4060,7 +4108,7 @@ test('304-A4: qualityExecutions inválido também na recoleta (ou sem recoleta) 
     ['recoleta que não retorna', {}, /a recoleta não retornou/],
   ];
   for (const [nome, extra, padrao] of casos) {
-    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: comContrato(q, { 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityExecutions: [] }), ...extra }) });
+    const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:quality-executions:i1'], args: ARGS, overrides: comContrato(q, { 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityExecutions: [] }), ...extra }) });
     assertSegundaFalha(resultado, chamadas, { fase: 'Validar', campo: 'qualityExecutions', chamada: 'validar:i1', recoleta: 'recoleta:quality-executions:i1', lista: true }, nome);
     assert.match(resultado.detalhe.join(' | '), padrao, `${nome}: o detalhe leva as duas mensagens`);
   }
@@ -4101,7 +4149,7 @@ test('304-A6: qualityInventory não utilizável também na recoleta (ou sem reco
     ['recoleta que não retorna', {}, /a recoleta não retornou/],
   ];
   for (const [nome, extra, padrao] of casos) {
-    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: INVENTARIO_SEM_O_ALVO() }), ...extra } });
+    const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:quality-inventory:i1'], args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: INVENTARIO_SEM_O_ALVO() }), ...extra } });
     assertSegundaFalha(resultado, chamadas, { fase: 'Validar', campo: 'qualityInventory', chamada: 'validar:i1', recoleta: 'recoleta:quality-inventory:i1', lista: true }, nome);
     assert.match(resultado.detalhe.join(' | '), padrao, `${nome}: o detalhe leva as duas mensagens`);
   }
@@ -4167,7 +4215,7 @@ test('304-A8: execucoes incompletas são recolhidas uma vez no operário e o run
 
 test('304-A9: execucoes que continuam incompletas viram o bloqueante de evidência de hoje, citam a recoleta e a iteração seguinte recolhe de novo', async () => {
   for (const [nome, extra] of [['recoleta que não retorna', {}], ['recoleta também incompleta', { 'recoleta:execucoes:': () => ({ execucoes: [] }) }]]) {
-    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), execucoes: [] }), ...extra } });
+    const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:execucoes:i1', 'recoleta:execucoes:i2', 'recoleta:execucoes:i3'], args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), execucoes: [] }), ...extra } });
     assert.equal(resultado.status, 'escalado', `${nome}: ${JSON.stringify(resultado.detalhe ?? resultado)}`);
     assert.equal(resultado.historico.length, 3, nome);
     const f = resultado.historico[0].findings.find(x => x.origem === 'portao-tdd' && x.natureza === 'evidencia');
@@ -4310,7 +4358,7 @@ test('304-A14: a fase Spec mede o inventário depois de spec:validar e antes de 
   assert.ok(comandoDeInventario(chamadaUnica(comBase.chamadas, 'spec:inventario').prompt).includes(SHA_BASE), 'com baseRef o comando leva a base');
   const comPendencias = await rodar({ args: { ...ARGS, pendenciasPath: 'docs/pendencias.md' } });
   assert.ok(!comandoDeInventario(chamadaUnica(comPendencias.chamadas, 'spec:inventario').prompt).includes('pendencias'), 'o comando da medição cedo não leva o pendenciasPath');
-  const filtro = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => refusaGlobal(MSG_FILTRO) } });
+  const filtro = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica(() => refusaGlobal(MSG_FILTRO)) } });
   assert.equal(filtro.resultado.status, 'bloqueado', JSON.stringify(filtro.resultado));
   assert.equal(filtro.resultado.fase, 'Spec');
   assert.ok(String(filtro.resultado.detalhe).includes('src/a.js') && /clean/.test(String(filtro.resultado.detalhe)), `o detalhe leva o arquivo e o tipo de driver: ${filtro.resultado.detalhe}`);
@@ -4326,7 +4374,7 @@ test('304-A15: recusa da fase Spec por flag, índice unmerged ou SPEC ausente ou
     ['SPEC ausente ou ignorada', { qualityInventory: { files: [linhaInventario('src/a.js')], uninspected: [SPEC_PATH], errors: [`${SPEC_PATH}: arquivo ausente ou ignorado: ${SPEC_PATH}`] } }, `${SPEC_PATH}: arquivo ausente ou ignorado: ${SPEC_PATH}`, null],
   ];
   for (const [nome, resposta, literal, acao] of casos) {
-    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => resposta } });
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica(() => resposta) } });
     assert.equal(resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(resultado)}`);
     assert.equal(resultado.fase, 'Spec', nome);
     assert.ok(String(resultado.detalhe).includes(literal), `${nome}: o detalhe leva o diagnóstico literal: ${resultado.detalhe}`);
@@ -4337,8 +4385,8 @@ test('304-A15: recusa da fase Spec por flag, índice unmerged ou SPEC ausente ou
 });
 
 test('304-A16: alvo do contrato que ainda não existe e não rastreado alheio na fase Spec não bloqueiam', async () => {
-  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => ({ qualityInventory: {
-    files: [linhaInventario(SPEC_PATH)], uninspected: ['notas.md', 'src/a.js'], errors: ['src/a.js: arquivo ausente ou ignorado: src/a.js'] } }) } });
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica(() => ({ qualityInventory: {
+    files: [linhaInventario(SPEC_PATH)], uninspected: ['notas.md', 'src/a.js'], errors: ['src/a.js: arquivo ausente ou ignorado: src/a.js'] } })) } });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
   assert.ok(chamadas.some(c => c.label === 'tdd:portao'));
   assert.equal(recoletasDe(chamadas).length, 0, 'inventário bem formado com alvo futuro não é falha de transporte');
@@ -4372,7 +4420,7 @@ for (const cenario of ['preserva o rascunho do dono durante a correção funcion
     const inventario = prompt => {
       const paths = pathsDoPedidoDeInventario(prompt);
       assert.ok(paths, 'o agente recebeu o comando de inventário');
-      return inventarioLiteral(JSON.parse(executar(process.execPath, [resolve(scriptsDir, 'inspecionar-git.mjs'), 'quality', JSON.stringify(paths)])));
+      return inventarioLiteral(JSON.parse(executar(process.execPath, [resolve(scriptsDir, 'inspecionar-git.mjs'), 'quality', ...(prompt.includes(' --recibo') ? ['--recibo', JSON.stringify(paths), '--pedido', / --pedido '([^']+)'/.exec(prompt)[1]] : [JSON.stringify(paths)])])));
     };
     let implementacoes = 0;
     const { resultado, chamadas } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir }, overrides: {
@@ -4415,7 +4463,7 @@ test('extra reapresentado com inventário legado conserva a incerteza; falta do 
   const extra = semHash => ({ uninspected: [path], ...(semHash ? {} : { untrackedHashes: { [path]: hashDeApoio(path) } }) });
   for (const legado of [true, false]) {
     const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
-      'spec:inventario': (_o, _c, p) => ({ qualityInventory: { ...inventarioDoPedido(p), ...extra(legado) } }),
+      'spec:inventario': medicaoSintetica((_o, _c, p) => ({ qualityInventory: { ...inventarioDoPedido(p), ...extra(legado) } })),
       'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: { ...LEGACY_INVENTORY, ...extra(!legado) } }),
       'recoleta:quality-inventory:': () => ({ qualityInventory: { ...LEGACY_INVENTORY, ...extra(false) } }),
     } });
@@ -4435,19 +4483,19 @@ test('extra reapresentado com inventário legado conserva a incerteza; falta do 
   }
 });
 
-test('304-A17: inventário da fase Spec não utilizável é recolhido uma vez; segunda falha ou ausência de retorno é erro na fase Spec, sem TDD', async () => {
-  const inutil = () => ({ qualityInventory: { files: [linhaInventario('src/a.js')], uninspected: [], errors: [] } });
-  const valida = await rodar({ args: ARGS, overrides: { 'spec:inventario': inutil, 'recoleta:quality-inventory:': () => ({ qualityInventory: INVENTARIO_COM('src/a.js', SPEC_PATH) }) } });
-  assert.equal(valida.resultado.status, 'verde', JSON.stringify(valida.resultado.detalhe ?? valida.resultado));
-  const recoleta = chamadaUnica(valida.chamadas, 'recoleta:quality-inventory:spec');
-  assert.equal(recoleta.opts.agentType, 'odin:operario');
-  const comando = comandoDeInventario(recoleta.prompt);
-  assert.ok(comando && comando === comandoDeInventario(promptDe(valida.chamadas, 'spec:inventario')), 'a recoleta leva o mesmo comando da medição');
-  const persistente = await rodar({ args: ARGS, overrides: { 'spec:inventario': inutil, 'recoleta:quality-inventory:': inutil } });
-  assertSegundaFalha(persistente.resultado, persistente.chamadas, { fase: 'Spec', campo: 'qualityInventory', chamada: 'spec:inventario', recoleta: 'recoleta:quality-inventory:spec' }, 'recoleta também não utilizável');
-  assert.ok(!persistente.chamadas.some(c => c.label === 'tdd:portao'));
+test('304-A17: inventário incompleto para na Spec e só o stdout original retransmitido pelo executor abre TDD', async () => {
+  const inutil = medicaoSintetica(() => ({ qualityInventory: { files: [linhaInventario('src/a.js')], uninspected: [], errors: [] } }));
+  const parada = await rodar({ args: ARGS, overrides: { 'spec:inventario': inutil } });
+  assert.equal(parada.resultado.causa, 'historico-inacessivel');
+  assert.ok(!parada.chamadas.some(c => c.label.startsWith('recoleta:') || c.label === 'tdd:portao'));
+  const prompt = chamadaUnica(parada.chamadas, 'spec:inventario').prompt;
+  const qualityInventory = DEFAULTS['spec:inventario'](null, null, prompt).qualityInventory;
+  const rec = { idEvidencia: ID_EVIDENCIA, origem: 'evento controlado deste pedido', causa: 'stdout-original', qualityInventory };
+  const valida = await rodar({ args: { ...ARGS, recuperacaoInventarioSpec: rec }, overrides: { 'spec:inventario': inutil } });
+  assert.equal(valida.resultado.status, 'verde');
   const semRetorno = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => null } });
-  assert.equal(semRetorno.resultado.status, 'erro', JSON.stringify(semRetorno.resultado));
+  assert.equal(semRetorno.resultado.causa, 'historico-inacessivel');
+  assert.equal(semRetorno.resultado.status, 'bloqueado');
   assert.equal(semRetorno.resultado.fase, 'Spec');
   assert.ok(!semRetorno.chamadas.some(c => c.label === 'tdd:portao'), 'sem a medição não há TDD');
 });
@@ -4459,7 +4507,7 @@ test('304-A18: SPEC ou arquivo existente acima de 400 linhas sem decisão bloque
     ['os dois e um arquivo alterado contra a base', { [SPEC_PATH]: 401, 'src/a.js': 450, 'src/legado.js': 500 }, ['src/legado.js']],
   ];
   for (const [nome, linhas, extras] of casos) {
-    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': (o, _c, prompt) => ({ qualityInventory: inventarioComLinhas(prompt, linhas, extras) }) } });
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica((o, _c, prompt) => ({ qualityInventory: inventarioComLinhas(prompt, linhas, extras) })) } });
     assert.equal(resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(resultado)}`);
     assert.equal(resultado.fase, 'Spec', nome);
     for (const [path, n] of Object.entries(linhas)) assert.ok(String(resultado.detalhe).includes(path) && String(resultado.detalhe).includes(String(n)), `${nome}: o detalhe nomeia ${path} com ${n}: ${resultado.detalhe}`);
@@ -4551,7 +4599,7 @@ test('304-A23: arquivo acima de 400 linhas com decisão em decomposition não bl
   const medir = (o, _c, prompt) => ({ qualityInventory: inventarioLiteral(inventarioComLinhas(prompt, grande)) });
   const { resultado } = await rodar({ args: ARGS, overrides: {
     'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), quality: structuredClone(q) }),
-    'spec:inventario': medir, 'tdd:inventario': medir,
+    'spec:inventario': medicaoSintetica(medir), 'tdd:inventario': medir,
     'validar:': (o, c, prompt) => ({ ...DEFAULTS['validar:'](o), ...medir(o, c, prompt) }),
   } });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
@@ -4562,7 +4610,7 @@ test('304-A23: arquivo acima de 400 linhas com decisão em decomposition não bl
 // Prefixo `304-F`: não são critérios da SPEC, são defeitos que a revisão confirmou no que a entrega criou.
 test('304-F1: a ação da recusa por filtro manda desligar os dois drivers (clean e process) e diz como achar o nome do filtro', async () => {
   for (const mensagem of [MSG_FILTRO, 'filtro Git process ativo em src/a.js: inspeção recusada sem executar conversores']) {
-    const { resultado } = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => refusaGlobal(mensagem) } });
+    const { resultado } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica(() => refusaGlobal(mensagem)) } });
     assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
     assert.match(resultado.acao, /filter\.<nome>\.clean/, `${mensagem}: ${resultado.acao}`);
     assert.match(resultado.acao, /filter\.<nome>\.process/, `${mensagem}: ${resultado.acao}`);
@@ -4572,21 +4620,21 @@ test('304-F1: a ação da recusa por filtro manda desligar os dois drivers (clea
 
 test('304-F2: a ação da recusa por flag preserva caminho com dois-pontos ou ponto e vírgula e tira o sufixo do diagnóstico', async () => {
   for (const [caminho, sufixo] of [['src/a:b.js', ': bytes alterados'], ['src/a;b.js', ''], ['src/c.js', ': ausência dentro das regras sparse']]) {
-    const { resultado } = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => refusaGlobal(`flag Git skip-worktree ou assume-unchanged no índice: ${caminho}${sufixo}`) } });
+    const { resultado } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica(() => refusaGlobal(`flag Git skip-worktree ou assume-unchanged no índice: ${caminho}${sufixo}`)) } });
     assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
     assert.ok(resultado.acao.includes(`git update-index --no-skip-worktree -- '${caminho}'`), `${caminho}: ${resultado.acao}`);
   }
 });
 
-test('304-F3: na fase Spec, inventário só com erros por caminho pedido (sem o caminho em uninspected) não passa como recusa global e é recolhido', async () => {
+test('304-F3: na fase Spec, inventário só com erros por caminho pedido (sem o caminho em uninspected) não passa como recusa global e para sem repetir a leitura', async () => {
   const transcricao = { qualityInventory: { files: [], uninspected: [], errors: [`src/a.js: arquivo ausente ou ignorado: src/a.js`, `${SPEC_PATH}: arquivo ausente ou ignorado: ${SPEC_PATH}`] } };
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
-    'spec:inventario': () => transcricao,
+    'spec:inventario': medicaoSintetica(() => transcricao),
     'recoleta:quality-inventory:': (o, c, prompt) => ({ qualityInventory: inventarioComLinhas(prompt) }),
   } });
-  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
-  chamadaUnica(chamadas, 'recoleta:quality-inventory:spec');
-  const filtro = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => refusaGlobal(MSG_FILTRO) } });
+  assert.equal(resultado.causa, 'historico-inacessivel');
+  assert.ok(!chamadas.some(c => c.label.startsWith('recoleta:') || c.label === 'tdd:portao'));
+  const filtro = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica(() => refusaGlobal(MSG_FILTRO)) } });
   assert.equal(recoletasDe(filtro.chamadas).length, 0, 'a recusa global literal do script continua sem recoleta');
 });
 
@@ -4644,7 +4692,7 @@ test('311-R2: texto livre em uninspected também na recoleta é erro nomeado (ca
     ['recoleta que não retorna', {}, /a recoleta não retornou/],
   ];
   for (const [nome, extra, padrao] of casos) {
-    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: INVENTARIO_COM_NOTA() }), ...extra } });
+    const { resultado, chamadas } = await rodar({ semResposta: ['recoleta:quality-inventory:i1'], args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: INVENTARIO_COM_NOTA() }), ...extra } });
     assertSegundaFalha(resultado, chamadas, { fase: 'Validar', campo: 'qualityInventory', chamada: 'validar:i1', recoleta: 'recoleta:quality-inventory:i1', lista: true }, nome);
     assert.match(resultado.detalhe.join(' | '), padrao, nome);
     assert.match(resultado.detalhe.join(' | '), /uninspected/, `${nome}: o detalhe nomeia a lista`);
@@ -4670,14 +4718,12 @@ test('311-R3: nota em errors sem caminho correspondente em uninspected, ou entra
   }
 });
 
-test('311-R4: nota em uninspected na fase Spec é recolhida; segunda falha é erro nomeado na fase Spec, sem TDD', async () => {
-  const comNota = () => ({ qualityInventory: inventarioLiteral({ files: ['src/a.js', SPEC_PATH].map(linhaInventario), uninspected: [NOTA_EM_UNINSPECTED], errors: [] }) });
-  const valida = await rodar({ args: ARGS, overrides: { 'spec:inventario': comNota, 'recoleta:quality-inventory:': () => ({ qualityInventory: INVENTARIO_COM('src/a.js', SPEC_PATH) }) } });
-  assert.equal(valida.resultado.status, 'verde', JSON.stringify(valida.resultado.detalhe ?? valida.resultado));
-  assert.ok(semOComando(chamadaUnica(valida.chamadas, 'recoleta:quality-inventory:spec').prompt).includes('Q-NAMES, Q-COMMENTS'));
-  const persistente = await rodar({ args: ARGS, overrides: { 'spec:inventario': comNota, 'recoleta:quality-inventory:': comNota } });
-  assertSegundaFalha(persistente.resultado, persistente.chamadas, { fase: 'Spec', campo: 'qualityInventory', chamada: 'spec:inventario', recoleta: 'recoleta:quality-inventory:spec' }, 'nota também na recoleta');
-  assert.ok(!persistente.chamadas.some(c => c.label === 'tdd:portao'));
+test('311-R4: uma nota livre no inventário inicial fica no diagnóstico; só o executor pode recuperar o stdout', async () => {
+  const inv = medicaoSintetica(() => ({ qualityInventory: { files: ['src/a.js', SPEC_PATH].map(linhaInventario), uninspected: [NOTA_EM_UNINSPECTED], errors: [] } }));
+  const r = await rodar({ args: ARGS, overrides: { 'spec:inventario': inv } });
+  assert.equal(r.resultado.causa, 'historico-inacessivel');
+  assert.match(r.resultado.detalhe, /Q-NAMES, Q-COMMENTS/);
+  assert.ok(!r.chamadas.some(c => c.label.startsWith('recoleta:') || c.label === 'tdd:portao'));
 });
 
 test('311-R5: o pedido da Validar e as docs mandam copiar o inventário como o script emite, sem reconciliar, e deixam os checks review fora', async () => {
@@ -4997,7 +5043,7 @@ test('o portão preserva scripts diretos e opções de runner sem usar o valor c
     ['a.test.js', 'yarn exec -- jest a.test.js', true],
     ['a.test.js', 'pnpm vitest a.test.js', true],
   ]) {
-    const { chamadas } = await rodar({ args: ARGS, overrides: {
+    const { chamadas } = await rodar({ semResposta: ['tdd:hashes'], args: ARGS, overrides: {
       'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', path), comando }] }),
     } });
     const medicao = chamadas.find(c => c.label === 'tdd:vermelho');
@@ -5045,5 +5091,155 @@ test('pytest confere os arquivos executados mesmo quando o ini amplia a coleta',
     assert.deepEqual(saidas, ampliado ? [86] : [1, 0]);
     assert.equal(resultado.status, ampliado ? 'bloqueado' : 'verde', JSON.stringify(resultado.detalhe));
     assert.equal(chamadas.some(c => c.label.startsWith('impl:')), !ampliado);
+  }
+});
+
+test('o agente falso acusa uma chamada sem resposta mesmo quando tentar absorve falhas', async () => {
+  await assert.rejects(rodar({ args: ARGS, overrides: { 'rev:': undefined } }),
+    error => error.code === 'ERR_ASSERTION' && error.actual.includes('rev:corretude:i1'));
+});
+
+test('gate de prontidão e SPEC lite param antes do portão TDD pela causa declarada', async () => {
+  for (const [campos, motivo] of [
+    [{ specLite: true }, /variante lite/],
+    [{ pendenciasBloqueadoras: ['definir formato'] }, /pendências bloqueadoras: definir formato/],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), ...campos }),
+    } });
+    assert.equal(resultado.status, 'bloqueado');
+    assert.equal(resultado.fase, 'Spec');
+    assert.match(resultado.detalhe, motivo);
+    assert.ok(!chamadas.some(c => c.label === 'tdd:portao'));
+  }
+});
+
+const pedirDecisao = () => ({ status: 'bloqueada', consulta: { decisaoNecessaria: 'qual formato?', opcoes: ['A', 'B'] } });
+
+test('a terceira consulta escala a unidade e a segunda usa direto o fallback da primeira', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+    'impl:': pedirDecisao,
+    'consulta:': o => o.model === 'fable' ? null : DEFAULTS['consulta:'](),
+  } });
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.detalhe[0].motivo, 'teto de consultas atingido');
+  assert.equal(resultado.consultas.length, 2);
+  assert.deepEqual(chamadas.filter(c => c.label === 'consulta:U1').map(c => c.opts.model),
+    ['fable', undefined, undefined]);
+});
+
+test('unidades em paralelo esperam o arquiteto e devolvem a lacuna da SPEC', async () => {
+  const unidades = ['U1', 'U2'].map(id => ({ id, titulo: id, criterios: ['C1'], arquivos: id + '.js' }));
+  let ativos = 0;
+  let pico = 0;
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, perfil: 'balanceado' }, overrides: {
+    'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), unidades }),
+    'impl:': pedirDecisao,
+    'consulta:': async () => {
+      ativos++;
+      pico = Math.max(pico, ativos);
+      await new Promise(resolve => setImmediate(resolve));
+      ativos--;
+      return { decisao: '', porque: 'formato indefinido', furoNaSpec: true };
+    },
+  } });
+  assert.equal(pico, 1);
+  assert.equal(resultado.status, 'escalado');
+  assert.deepEqual(resultado.detalhe.map(x => [x.unidade, x.motivo]),
+    unidades.map(u => [u.id, 'furo na SPEC: formato indefinido']));
+  assert.equal(chamadas.filter(c => c.label.startsWith('impl:')).length, 2);
+});
+
+test('piso de julgamento e whitelist conservam o despacho solicitado do revisor', async () => {
+  const tiering = { modelos: { impl: 'haiku', lente: 'haiku' }, efforts: { lente: 'low' } };
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, tiering } });
+  assert.equal(resultado.status, 'verde');
+  assert.equal(chamadas.find(c => c.label === 'impl:U1').opts.agentType, 'odin:operario');
+  const [lente] = chamadas.filter(c => c.label.startsWith('rev:'));
+  assert.equal(lente.opts.agentType, 'odin:revisor');
+  assert.equal(lente.opts.effort, 'high');
+  assert.deepEqual(resultado.modelos.recusados.map(r => [r.step, r.pedido, r.mantido]),
+    [['impl', 'haiku', 'sonnet'], ['lente', 'haiku', 'opus'], ['lente', 'low', 'high']]);
+});
+
+test('após falhar no mecânico, outra validação parte direto do operário', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+    'validar:': o => o.agentType === 'odin:mecanico' ? null : DEFAULTS['validar:'](o),
+    'rev:': o => ({ findings: o.label.endsWith(':i1') ? [{
+      arquivo: 'src/a.js', linha: 2, resumo: 'cálculo incompleto', cenario: 'total errado',
+      severidade: 'bloqueante', confianca: 'confirmado',
+    }] : [] }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.deepEqual(chamadas.filter(c => c.label.startsWith('validar:')).map(c => c.opts.agentType),
+    ['odin:mecanico', 'odin:operario', 'odin:operario']);
+});
+
+test('lente R2 ausente e confirmação ausente devolvem erro com a chamada de revisão identificada', async () => {
+  for (const faltaLente of [true, false]) {
+    const finding = { arquivo: 'src/a.js', linha: 1, resumo: 'resultado obsoleto', cenario: 'recibo antigo',
+      severidade: 'bloqueante', confianca: 'plausivel' };
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, perfil: 'balanceado' }, overrides: {
+      'rev:': o => o.label.startsWith('rev:seguranca-bordas:') ? (faltaLente ? null : { findings: [finding] }) : { findings: [] },
+      'confirmar:': () => null,
+    } });
+    assert.deepEqual(chamadas.filter(c => c.label.startsWith('rev:')).map(label), ['rev:corretude:i1', 'rev:seguranca-bordas:i1']);
+    assert.equal(resultado.status, 'erro');
+    assert.equal(resultado.fase, 'Revisar');
+    assert.match(resultado.acao, faltaLente ? /lente seguranca-bordas não retornou/ : /confirmador.*resultado obsoleto.*não retornou/);
+    assert.ok(!chamadas.some(c => c.label.startsWith('mutar:')));
+  }
+});
+
+test('erro interno da unidade sequencial conserva unidade e motivo no relatório', async () => {
+  const { resultado } = await rodar({ args: ARGS, overrides: {
+    'impl:': () => ({ status: 'bloqueada', consulta: { opcoes: {} } }),
+  } });
+  assert.equal(resultado.status, 'erro');
+  assert.equal(resultado.fase, 'Implementar');
+  assert.equal(resultado.detalhe[0].unidade, 'U1');
+  assert.match(resultado.detalhe[0].motivo, /exceção durante a execução da unidade.*join/);
+});
+
+test('o Log avisa quando a cópia usada para medir a base permanece no disco', async () => {
+  const { resultado, logs } = await rodar({ args: BASE, overrides: {
+    'tdd:vermelho': naCopia([[false]], { removida: false }),
+  } });
+  assert.equal(resultado.tdd.copia.removida, false);
+  assert.ok(logs.some(m => m.includes('Cópia da base não foi removida')));
+});
+
+
+test('inventário inicial exige stdout do pedido mesmo se o agente declara medição, permissão ou zero chamadas', async () => {
+  for (const dito of [null, {}, { qualityInventory: INVENTARIO_COM('src/a.js', SPEC_PATH) }, { chamadas: 0 }, { erro: 'Permission denied' }]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': () => dito } });
+    assert.equal(resultado.causa, 'historico-inacessivel');
+    assert.equal(resultado.chamadasDoComando, null);
+    assert.equal(chamadas.filter(c => c.label === 'spec:inventario').length, 1);
+    assert.ok(!chamadas.some(c => c.label === 'tdd:portao' || c.label.startsWith('recoleta:')));
+  }
+});
+
+test('retomada do inventário só abre TDD com stdout conferido do mesmo pedido', async () => {
+  const controle = await rodar({ args: ARGS });
+  const prompt = chamadaUnica(controle.chamadas, 'spec:inventario').prompt;
+  const qualityInventory = DEFAULTS['spec:inventario'](null, null, prompt).qualityInventory;
+  for (const [inv, aberto] of [[qualityInventory, true], [{ ...qualityInventory, files: [] }, false], [{}, false]]) {
+    const recuperacaoInventarioSpec = { idEvidencia: ID_EVIDENCIA, origem: 'run sintético, evento de leitura 1', causa: 'sem-tentativa', qualityInventory: inv };
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, recuperacaoInventarioSpec }, overrides: { 'spec:inventario': () => ({}) } });
+    assert.equal(chamadas.some(c => c.label === 'tdd:portao'), aberto);
+    if (aberto) assert.equal(resultado.quality.inventarioSpec.causa, 'sem-tentativa');
+    else assert.equal(resultado.causa, 'recuperacao-invalida');
+  }
+  const recuperacao = { idEvidencia: ID_EVIDENCIA, origem: 'transcrição do pedido original', causa: 'stdout-original', qualityInventory };
+  for (const conferencia of ['danificada', qualityInventory.conferencia]) {
+    const r = await rodar({ args: { ...ARGS, recuperacaoInventarioSpec: recuperacao }, overrides: { 'spec:inventario': () => ({ qualityInventory: { ...qualityInventory, conferencia } }) } });
+    assert.ok(r.chamadas.some(c => c.label === 'tdd:portao'));
+    assert.equal(r.resultado.quality.inventarioSpec.causa, conferencia === 'danificada' ? 'stdout-original' : 'stdout-conferido');
+  }
+  const outro = 'bbbbbbbb-aaaa-4ddd-afff-eeeeeeeeeeee';
+  for (const a of [{}, { recuperacaoInventarioSpec: recuperacao }]) {
+    const r = await rodar({ args: { ...ARGS, ...a }, overrides: { 'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), idEvidencia: outro }), 'spec:inventario': () => ({ qualityInventory }) } });
+    assert.ok(!r.chamadas.some(c => c.label === 'tdd:portao'));
   }
 });

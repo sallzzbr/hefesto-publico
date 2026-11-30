@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Lê a tabela canônica original, antes de o modelo extrair/interpretar a SPEC.
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { realpathSync, readFileSync } from 'node:fs';
 import { parseQualityContract } from './quality-contract.mjs';
 
 const ids = [], erros = [];
@@ -69,5 +70,5 @@ try {
   if (!ids.length) erros.push('tabela de critérios vazia ou ausente');
   for (const id of new Set(ids)) if (ids.filter(x => x === id).length > 1) erros.push(`ID repetido: ${id}`);
 } catch (e) { erros.push(e.message); }
-console.log(JSON.stringify({ ok: erros.length === 0, ids, erros, verificacoesComplementares, tipos, ...(includeQuality && quality ? { quality } : {}) }));
+console.log(JSON.stringify({ ok: erros.length === 0, ids, erros, verificacoesComplementares, tipos, ...(includeQuality && quality ? { quality, idEvidencia: randomUUID(), raizMedida: realpathSync(process.cwd()) } : {}) }));
 if (erros.length) process.exitCode = 1;

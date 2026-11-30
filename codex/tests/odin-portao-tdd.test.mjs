@@ -42,7 +42,7 @@ async function recusa(t, args, overrides, label) {
   assert.fail(`o run terminou sem pedir ${label}`);
 }
 
-async function replay(t, args, overrides = {}, retomar = () => false) {
+async function replay(t, args, overrides = {}, retomar = () => false, observacao = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), 'codex-odin-portao-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { DEFAULTS } = fixtures(args);
@@ -65,7 +65,7 @@ async function replay(t, args, overrides = {}, retomar = () => false) {
       continue;
     }
     // Recusa do bridge (schema) é desfecho do controlador sob teste: vira asserção, não exceção solta.
-    try { saida = await responder(PACOTE, join(dir, 'run'), pedido.id, { resultado: tabela[chave](pedido) }); }
+    try { const resultado = tabela[chave](pedido); saida = await responder(PACOTE, join(dir, 'run'), pedido.id, { resultado, ...observacao(pedido) }); }
     catch (e) { assert.fail(`bridge recusou a resposta de ${pedido.label}: ${e.message}`); }
   }
   assert.equal(saida.status, 'concluido');
@@ -288,39 +288,75 @@ test('replay Codex: declaração recolhida uma vez e hashes dos helpers reais pe
   const hashes = () => script('hashes-testes.mjs', JSON.stringify([TESTE, apoio]));
   const hashesIniciais = hashes();
   const medir = cwd => spawnSync(process.execPath, ['--test', '--test-name-pattern=C1', TESTE], { ...opts, cwd });
-  let registroDaCopia;
-  const { resultado, chamadas } = await replay(t, args, {
-    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')], apoio: [apoio, producao] }),
-    'recoleta:apoio:tdd': () => ({ apoio: [apoio] }),
-    'tdd:vermelho': o => {
-      const copia = script('copia-base.mjs', 'criar', sha, JSON.stringify([TESTE]), '--apoio', JSON.stringify([apoio]), '--pai', pai);
-      registroDaCopia = { dir: copia.dir, sha: copia.sha, hashesDosTestes: copia.hashesDosTestes };
-      assert.deepEqual(Object.keys(copia.hashesDosTestes), [TESTE]);
-      const vermelho = medir(copia.dir);
-      assert.equal(vermelho.status, 1, vermelho.stdout + vermelho.stderr);
-      assert.match(vermelho.stdout, /ERR_ASSERTION/);
-      script('copia-base.mjs', 'remover', copia.dir);
-      const hashesDosTestes = hashes();
-      return { ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes, alteracoes: script('inspecionar-git.mjs', 'alteracoes', sha),
-        copiaBase: { dir: copia.dir, sha: copia.sha, removida: true, vinculados: [], hashesDosTestes: { [TESTE]: null, [apoio]: hashesDosTestes[apoio] } } };
-    },
-    'recoleta:hashes-copia:tdd': () => registroDaCopia,
-    'validar:': o => {
-      assert.equal(medir(workspace).status, 0);
-      const r = DEFAULTS['validar:'](o);
-      r.qualityInventory.files.push({ path: apoio, status: 'text', lines: 1, bytes: 2 });
-      return { ...r, hashesDosTestes: hashes() };
-    },
-  });
-  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
-  assert.deepEqual(resultado.tdd.apoio, [apoio]);
-  assert.deepEqual(resultado.tdd.implementacaoPreexistente.arquivos, [producao]);
-  assert.equal(chamadas.filter(c => c.label === 'recoleta:apoio:tdd').length, 1);
-  assert.equal(chamadas.filter(c => c.label === 'tdd:vermelho').length, 1);
-  assert.equal(chamadas.filter(c => c.label === 'recoleta:hashes-copia:tdd').length, 1);
-  assert.deepEqual(hashes(), hashesIniciais);
-  assert.equal(git('diff', sha), diffInicial);
-  assert.equal(git('status', '--porcelain=v1'), statusInicial);
+  const bytesIniciais = readFileSync(join(workspace, TESTE));
+  for (const caso of [
+    { local: 'A', mapa: 'ilegivel', vinculo: 'completo', leituras: 1 },
+    { local: 'A', mapa: 'A', vinculo: 'completo', leituras: 0 },
+    { local: 'A', mapa: 'A', vinculo: 'legado', leituras: 1 },
+    { local: 'B', mapa: 'ilegivel', vinculo: 'completo', erro: /outra origem/ },
+    { local: 'B', mapa: 'B', vinculo: 'completo', erro: /outra origem/ },
+    { local: 'B', mapa: 'B', vinculo: 'ausente', erro: /executor precisa conferir/ },
+    { local: 'B', mapa: 'B', vinculo: 'ausente', removerTeste: true, erro: /ausente/ },
+    { local: 'A', mapa: 'B', vinculo: 'completo', erro: /não executou os testes atuais/ },
+    { local: 'A', mapa: 'B', vinculo: 'legado', leituras: 1, erro: /não executou os testes atuais/ },
+  ]) {
+    writeFileSync(join(workspace, TESTE), bytesIniciais);
+    const soMapaTrocado = caso.local === 'A' && caso.mapa === 'B';
+    let registroDaCopia, execucaoDaCopia;
+    const { resultado, chamadas } = await replay(t, args, {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')], apoio: [apoio, producao] }),
+      'recoleta:apoio:tdd': () => ({ apoio: [apoio] }),
+      'tdd:vermelho': o => {
+        const copia = script('copia-base.mjs', 'criar', sha, JSON.stringify([TESTE]), '--apoio', JSON.stringify([apoio]), '--pai', pai, '--recibo', 'original');
+        registroDaCopia = copia.dir + '.recibo.json';
+        assert.deepEqual(Object.keys(copia.hashesDosTestes), [TESTE]);
+        const vermelho = medir(copia.dir);
+        assert.equal(vermelho.status, 1, vermelho.stdout + vermelho.stderr);
+        assert.match(vermelho.stdout, /ERR_ASSERTION/);
+        execucaoDaCopia = { dir: copia.dir, sha, origem: 'cwd do spawn de T1 e stdout de criação e remoção' };
+        if (caso.vinculo === 'completo') execucaoDaCopia.hashesDosTestes = copia.hashesDosTestes;
+        if (soMapaTrocado) writeFileSync(join(workspace, TESTE), "require('node:test')('C1', () => {});\n");
+        const outra = caso.local === 'B' || caso.mapa === 'B' ? script('copia-base.mjs', 'criar', sha, JSON.stringify([TESTE]), '--apoio', JSON.stringify([apoio]), '--pai', pai, '--recibo', 'original') : null;
+        if (soMapaTrocado) assert.notDeepEqual(copia.hashesDosTestes, outra.hashesDosTestes);
+        if (caso.removerTeste) rmSync(join(workspace, TESTE));
+        script('copia-base.mjs', 'remover', copia.dir);
+        if (outra) script('copia-base.mjs', 'remover', outra.dir);
+        const hashesDosTestes = hashes();
+        const mapas = { A: copia.hashesDosTestes, B: outra?.hashesDosTestes, ilegivel: { [TESTE]: null, [apoio]: hashesDosTestes[apoio] } };
+        return { ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes, alteracoes: script('inspecionar-git.mjs', 'alteracoes', sha),
+          copiaBase: { dir: caso.local === 'B' ? outra.dir : copia.dir, sha: copia.sha, removida: true, vinculados: [], hashesDosTestes: mapas[caso.mapa] } };
+      },
+      'recoleta:hashes-copia:tdd': pedido => {
+        assert.ok(pedido.prompt.includes(JSON.stringify(registroDaCopia)));
+        const { dir, sha, hashesDosTestes } = JSON.parse(readFileSync(registroDaCopia, 'utf8'));
+        return { dir, sha, hashesDosTestes };
+      },
+      'validar:': o => {
+        assert.equal(medir(workspace).status, 0);
+        const r = DEFAULTS['validar:'](o);
+        r.qualityInventory.files.push({ path: apoio, status: 'text', lines: 1, bytes: 2 });
+        return { ...r, hashesDosTestes: hashes() };
+      },
+    }, undefined, p => p.label === 'tdd:vermelho' && caso.vinculo !== 'ausente' ? { execucaoDaCopia } : {});
+    assert.equal(chamadas.filter(c => c.label === 'recoleta:hashes-copia:tdd').length, caso.leituras ?? 0);
+    if (caso.erro) {
+      assert.match(resultado.detalhe, caso.erro);
+      assert.equal(resultado.fase, 'TDD');
+      assert.ok(!chamadas.some(p => p.label.startsWith('impl:')));
+      assert.equal(resultado.tdd.vermelhoConfirmado, false);
+      if (caso.local === 'B') assert.equal(resultado.tdd.copia, null);
+      continue;
+    }
+    assert.match(resultado.tdd.copia.origemDosHashes, /cwd do spawn de T1/);
+    assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+    assert.deepEqual(resultado.tdd.apoio, [apoio]);
+    assert.deepEqual(resultado.tdd.implementacaoPreexistente.arquivos, [producao]);
+    assert.equal(chamadas.filter(c => c.label === 'recoleta:apoio:tdd').length, 1);
+    assert.equal(chamadas.filter(c => c.label === 'tdd:vermelho').length, 1);
+    assert.deepEqual(hashes(), hashesIniciais);
+    assert.equal(git('diff', sha), diffInicial);
+    assert.equal(git('status', '--porcelain=v1'), statusInicial);
+  }
 });
 
 test('replay Codex: retomada com vermelho na base mede na cópia e fecha verde sem continuidade', async (t) => {
@@ -330,19 +366,21 @@ test('replay Codex: retomada com vermelho na base mede na cópia e fecha verde s
   // Desde a decisão 24 a baseRef é o SHA completo, e os dois shas são iguais a ela.
   const shaBase = `abc1234${'f'.repeat(33)}`;
   const base = { ...ARGS, baseRef: shaBase, vermelhoNaBase: true };
+  const dir = '/tmp/odin-base-Ab123c';
+  const observacao = p => p.label === 'tdd:vermelho' ? { execucaoDaCopia: { dir, sha: shaBase, origem: 'evento T1 do executor', hashesDosTestes: { [TESTE]: HASH_A } } } : {};
   const naCopia = (hash) => (o) => ({ ...DEFAULTS['tdd:vermelho'](o), execucoes: idsDoSchema(o).map((x) => execucao(x, false)),
     alteracoes: { comparadoCom: shaBase, sha: shaBase, alterados: [TESTE, 'src/a.js'], adicionados: [TESTE] },
-    copiaBase: { sha: shaBase, hashesDosTestes: { [TESTE]: hash }, removida: true, vinculados: [] } });
-  const ok = await replay(t, base, { 'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }), 'tdd:vermelho': naCopia(HASH_A) });
+    copiaBase: { dir, sha: shaBase, hashesDosTestes: { [TESTE]: hash }, removida: true, vinculados: [] } });
+  const ok = await replay(t, base, { 'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }), 'tdd:vermelho': naCopia(HASH_A) }, undefined, observacao);
   assert.equal(ok.resultado.status, 'verde', JSON.stringify(ok.resultado));
   assert.equal(ok.resultado.tdd.modo, 'base');
   assert.equal(ok.resultado.tdd.continuidade, null);
   assert.ok(ok.chamadas.find((c) => c.label === 'tdd:vermelho').prompt.includes(`copia-base.mjs' criar '${shaBase}'`));
-  const divergente = await replay(t, base, { 'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }), 'tdd:vermelho': naCopia(HASH_B) });
+  const divergente = await replay(t, base, { 'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }), 'tdd:vermelho': naCopia(HASH_B) }, undefined, observacao);
   assert.equal(divergente.resultado.status, 'erro');
   assert.equal(divergente.resultado.fase, 'TDD');
   // Na base o "não" do operário diz que os testes não estão prontos ou não cobrem o critério: bloqueia.
-  const nao = await replay(t, base, { 'tdd:portao': () => ({ vermelhoConfirmado: false, testes: [repro('C1')], problemas: ['o teste de C1 não cobre o caso de borda'] }), 'tdd:vermelho': naCopia(HASH_A) });
+  const nao = await replay(t, base, { 'tdd:portao': () => ({ vermelhoConfirmado: false, testes: [repro('C1')], problemas: ['o teste de C1 não cobre o caso de borda'] }), 'tdd:vermelho': naCopia(HASH_A) }, undefined, observacao);
   assert.equal(nao.resultado.status, 'bloqueado', JSON.stringify(nao.resultado));
   assert.equal(nao.resultado.motivo, 'nao-confirmado');
   assert.ok(!nao.chamadas.some((c) => c.label.startsWith('impl:')));
@@ -589,8 +627,8 @@ for (const alterado of [false, true]) {
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
     writeFileSync(join(workspace, rascunho), 'inicial\n');
     const inventario = p => {
-      const pathsJson = /inspecionar-git\.mjs' quality '(\[[^'\n]*\])'/.exec(p.prompt)[1];
-      return JSON.parse(execFileSync(process.execPath, [join(scriptsDir, 'inspecionar-git.mjs'), 'quality', pathsJson], opcoes));
+      const pathsJson = /inspecionar-git\.mjs' quality(?: --recibo)? '(\[[^'\n]*\])'/.exec(p.prompt)[1];
+      return JSON.parse(execFileSync(process.execPath, [join(scriptsDir, 'inspecionar-git.mjs'), 'quality', ...(p.prompt.includes(' --recibo') ? ['--recibo', pathsJson, '--pedido', / --pedido '([^']+)'/.exec(p.prompt)[1]] : [pathsJson])], opcoes));
     };
     let implementacoes = 0;
     const { resultado, chamadas } = await replay(t, args, {
@@ -860,4 +898,62 @@ for (const interromper of [false, true]) test('retomada em outro processo preser
     'rev:corretude:i4', 'rev:seguranca-bordas:i4', 'mutar:medir:i4', 'hashes:reforco:i4', 'reforco:arvore:fim:i4']);
   assert.equal(medidas[1].mutantes[0].mortoPor, 'node --test a.test.js');
   assert.deepEqual(resultado.continuacao.fases, ['Implementar', 'Validar', 'Auditar', 'Revisar', 'Mutar']);
+});
+
+test('o bridge fecha inventário sem histórico, negado ou de outro run e só abre com stdout do próprio pedido', async t => {
+  const pai = realpathSync(mkdtempSync(join(tmpdir(), 'odin-pedidos-')));
+  t.after(() => rmSync(pai, { recursive: true, force: true }));
+  const workspace = join(pai, 'repo'), scripts = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  mkdirSync(join(workspace, 'src'), { recursive: true });
+  writeFileSync(join(workspace, 'src/a.js'), '1\n');
+  writeFileSync(join(workspace, 'spec.md'), 'SPEC\n');
+  const opts = { cwd: workspace, encoding: 'utf8' };
+  execFileSync('git', ['init', '-q'], opts);
+  execFileSync('git', ['add', '.'], opts);
+  execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base'], opts);
+  const { DEFAULTS } = fixtures();
+  const paths = JSON.stringify(['src/a.js', 'spec.md']);
+  let anterior;
+  for (const caso of ['zero', 'negado', 'valido', 'inacessivel', 'trocado', 'atualizado', 'outro-workspace']) {
+    const run = join(pai, caso);
+    let r = await iniciar(PACOTE, run, { ...ARGS, workspaceRoot: workspace + '/', scriptsDir: scripts });
+    for (const label of ['spec:ids', 'spec:validar']) {
+      const p = r.solicitacoes[0];
+      assert.equal(p.label, label);
+      const resultado = DEFAULTS[label]();
+      if (label === 'spec:ids') resultado.raizMedida = caso === 'outro-workspace' ? pai : workspace;
+      r = await responder(PACOTE, run, p.id, { resultado });
+      if (r.status === 'concluido') break;
+    }
+    if (caso === 'outro-workspace') {
+      assert.equal(r.resultado.causa, 'raiz-divergente');
+      continue;
+    }
+    const p = r.solicitacoes[0];
+    assert.equal(p.label, 'spec:inventario');
+    const pedido = / --pedido '([^']+)'/.exec(p.prompt)[1];
+    const medir = (script, args) => JSON.parse(execFileSync(process.execPath, [join(scripts, script), ...args, '--pedido', pedido], opts));
+    let envelope;
+    if (caso === 'zero') {
+      t.after(() => rmSync(join(tmpdir(), 'odin-inventario-' + pedido + '.json'), { force: true }));
+      envelope = { resultado: { qualityInventory: medir('recuperar-inventario.mjs', [paths]) } };
+    } else if (caso === 'negado' || caso === 'inacessivel') {
+      const causa = caso === 'negado' ? '1 chamada; permissão negada pela ferramenta' : 'histórico inacessível; contagem desconhecida';
+      envelope = { erro: p.id + ' ' + causa };
+    } else if (caso === 'trocado') {
+      writeFileSync(join(workspace, 'src/a.js'), '1\n'.repeat(450));
+      envelope = { resultado: { qualityInventory: anterior } };
+    } else {
+      anterior = medir('inspecionar-git.mjs', ['quality', '--recibo', paths]);
+      envelope = { resultado: { qualityInventory: anterior } };
+    }
+    r = await responder(PACOTE, run, p.id, envelope);
+    if (caso === 'zero' || caso === 'valido') assert.equal(r.solicitacoes[0].label, 'tdd:portao');
+    else {
+      assert.equal(r.status, 'concluido');
+      if (envelope.erro) assert.equal(r.resultado.falhasOperacionais[0].erro, envelope.erro);
+      else if (caso === 'trocado') assert.equal(r.resultado.causa, 'historico-inacessivel');
+      else assert.match(r.resultado.detalhe, /450 linhas/);
+    }
+  }
 });

@@ -7,6 +7,8 @@ description: "Run dev-loop somente para software/código com SPEC ou plano aprov
 
 Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar este fluxo, leia o [contrato de domínio completo](../../shared/skills/dev-loop/CONTRATO.md), incluindo os gates e formatos aplicáveis; abra as referências de domínio sob demanda. Os caminhos relativos no contrato são relativos à sua localização em shared, conforme RUNTIME. A instrução nativa deste arquivo e o RUNTIME governam ferramentas, paths, autorização e identidade de execução: referências históricas não autorizam chamadas de plataforma antigas, aliases de modelos ou configuração pessoal legada.
 
+O agente principal aplica o [sinal de continuidade](../../shared/skills/entregar/CONTRATO.md#sinal-de-continuidade-do-agente-principal) na retomada, após compactação e nas mudanças de fase de entregas longas. Na SPEC avulsa, plante o registro no relatório ao iniciar.
+
 ## Fluxo Codex
 
 1. Confirme SPEC aprovada, critérios executáveis, prontidão, unidades disjuntas e branch de trabalho fora da principal. Trabalho novo sem SPEC volta a entregar; plano aprovado pode ser formalizado com o dono. SPEC-lite não entra. Onde o contrato manda montar o brief do arquiteto com `iris:delegar-agente`, exija a skill `iris:delegar-agente` do pacote iris disponível no ambiente desta sessão e siga a [verificação de dependência](../../DEPENDENCIAS.md). Ausência bloqueia a autoria do brief, sem fallback silencioso.

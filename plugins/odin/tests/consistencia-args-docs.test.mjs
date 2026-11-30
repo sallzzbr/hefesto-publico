@@ -279,7 +279,7 @@ test('retomada de SPEC verifica associação e não presume branchBase já regis
 // ninguém usa, e item documentado sem código manda a sessão montar invocação que o harness recusa.
 // A 3.0.3 acrescenta a natureza `integridade-do-apoio` e a origem `apoio-intacto`, os campos
 // `aliases` e `linhasRemovidasAcumuladas` e nenhum arg, motivo ou modo de script novo.
-const ARGS_ACEITOS = ['autorizacoesTdd', 'baseRef', 'branch', 'hoje', 'modeloArquiteto', 'pendenciasPath', 'perfil', 'rebaselineTdd', 'scriptsDir', 'specPath', 'tiering', 'validacoes', 'vermelhoNaBase', 'workspaceRoot'];
+const ARGS_ACEITOS = ['autorizacoesTdd', 'baseRef', 'branch', 'hoje', 'modeloArquiteto', 'pendenciasPath', 'perfil', 'rebaselineTdd', 'recuperacaoInventarioSpec', 'scriptsDir', 'specPath', 'tiering', 'validacoes', 'vermelhoNaBase', 'vinculoExecucaoTdd', 'workspaceRoot'];
 test('A28: nenhum arg novo; motivos, naturezas e modos de script do código e das docs coincidem, nos dois sentidos', () => {
   // Args: o cabeçalho e as leituras do código são os da 3.0.2, e as docs citam os mesmos.
   assert.deepEqual(argsDoCabecalho(), ARGS_ACEITOS, 'arg novo (ou removido) no cabeçalho do loop.mjs');

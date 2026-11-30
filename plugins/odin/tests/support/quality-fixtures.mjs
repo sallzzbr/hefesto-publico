@@ -29,10 +29,56 @@ export function legacyDefaults() {
   const source = readFileSync(new URL('../harness-dev-loop.test.mjs', import.meta.url), 'utf8');
   return new Function(source.slice(source.indexOf('const TESTE'), source.indexOf('function responder(label, overrides)')) + '\nreturn DEFAULTS;')();
 }
+// As três fixtures compartilham o vocabulário das famílias com resposta genérica.
+// Um novo tipo de pedido precisa de uma resposta declarada antes de entrar no replay.
+const familiasPorIteracao = {
+  'rev:': /^rev:(?:corretude|seguranca-bordas|ponytail-arquitetura):i[1-9]\d*$/,
+  'confirmar:': /^confirmar:(?:mutante:)?i[1-9]\d*$/,
+  'impressao:': /^impressao:i[1-9]\d*$/,
+  'validar:': /^validar:i[1-9]\d*$/,
+  'ponytail:': /^ponytail:i[1-9]\d*$/,
+  'mutar:medir:': /^mutar:medir:i[1-9]\d*$/,
+};
+export function chaveDaResposta(label, tabela, overrides) {
+  const corresponde = chave => {
+    if (chave === label) return true;
+    if (!chave.endsWith(':') || !label.startsWith(chave)) return false;
+    return familiasPorIteracao[chave]?.test(label) ?? label.length > chave.length;
+  };
+  return Object.keys(overrides).find(corresponde) ?? Object.keys(tabela).find(corresponde);
+}
+// Os nomes das unidades são entradas da SPEC. O replay só pode atender às que sua
+// própria resposta declarou, inclusive quando uma consulta ou implementação usa um handler genérico.
+export function agenteDoReplay(responder, inesperadas) {
+  let unidades = new Set();
+  return async (prompt, opts) => {
+    const pedido = /^(?:impl|consulta):([\s\S]*)$/.exec(opts.label);
+    if (pedido && !unidades.has(pedido[1])) {
+      inesperadas.push(opts.label);
+      return null;
+    }
+    let resposta;
+    try {
+      resposta = await responder(prompt, opts);
+    } catch (erro) {
+      // O controlador converte exceções em ausência de resposta. A asserção do
+      // replay precisa observar um defeito da fixture depois que o run terminar.
+      inesperadas.push(`${opts.label}: ${erro?.message ?? erro}`);
+      return null;
+    }
+    if (opts.label === 'spec:validar') {
+      unidades = new Set((Array.isArray(resposta?.unidades) ? resposta.unidades : []).map(u => u?.id));
+    }
+    return resposta;
+  };
+}
 export function responses(quality = contract()) {
   const defaults = legacyDefaults();
   return {
     ...defaults,
+    'recoleta:quality-executions:i1': () => null,
+    'recoleta:quality-review:i1': () => null,
+    'recoleta:quality-inventory:i1': () => null,
     'spec:ids': () => ({ ...defaults['spec:ids'](), quality: structuredClone(quality) }),
     'validar:': opts => ({ ...defaults['validar:'](opts), qualityExecutions: executions(quality), qualityInventory: inventory(quality) }),
     'ponytail:': opts => ({ ...defaults['ponytail:'](opts), qualityReview: review(quality) }),
@@ -67,19 +113,21 @@ export async function runHarness({ quality = contract(), overrides = {}, options
   const lines = source.split('\n');
   const body = lines.slice(lines.findIndex(line => line === '}') + 1).join('\n');
   const calls = [];
+  const unexpected = [];
   const apoio = new Set();
   const table = { ...responses(quality), ...overrides };
-  const agent = async (prompt, opts) => {
+  const agent = agenteDoReplay(async (prompt, opts) => {
     calls.push({ ...opts, prompt });
-    const key = Object.keys(table).find(k => opts.label === k || (k.endsWith(':') && opts.label.startsWith(k)));
-    assert.ok(key, `No response for ${opts.label}`);
+    const key = chaveDaResposta(opts.label, table, overrides);
+    if (!key) { unexpected.push(opts.label); return null; }
     const response = table[key](opts, calls, prompt);
     if (opts.label === 'tdd:portao') for (const path of response?.apoio || []) apoio.add(path);
     completarHashesDeApoio(prompt, response, apoio);
     return response;
-  };
+  }, unexpected);
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const result = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', body)({ ...args, ...options }, agent, thunks => Promise.all(thunks.map(fn => Promise.resolve().then(fn).catch(() => null))), () => {}, () => {});
+  assert.deepEqual(unexpected, [], 'undeclared agent calls');
   return { result, calls };
 }
 export function assertQualityReport(result, quality) {

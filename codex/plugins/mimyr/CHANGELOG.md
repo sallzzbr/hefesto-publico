@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14
+
+- Sincroniza o bridge compartilhado que vincula a evidência de retomada do Odin ao run.
+
 ## 0.1.13
 
 - Atualiza a cópia compartilhada do bridge Codex que registra a rodada de reforço do Odin em uma interrupção operacional.

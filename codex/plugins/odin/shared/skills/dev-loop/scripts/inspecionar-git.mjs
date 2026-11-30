@@ -19,7 +19,7 @@ const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', ...a
   env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'],
 });
 const list = text => text.split('\0').filter(Boolean);
-const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] | staged <array JSON de paths relativos> | alteracoes [base]';
+const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base]';
 // Base opcional = commit anterior à implementação. Sem ela, compara com HEAD. A ref é validada
 // antes de chegar ao git: opção ('-x'), intervalo ('a..b') e texto com espaço não são commit.
 function resolverBase(ref) {
@@ -319,10 +319,27 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   if (aliases.length) result.aliases = aliases;
   return result;
 }
+const [mode, ...resto] = process.argv.slice(2);
+const comRecibo = mode === 'quality' && resto[0] === '--recibo';
+if (comRecibo) resto.shift();
+const pedido = comRecibo && resto.at(-2) === '--pedido' ? resto.splice(-2)[1] : null;
+let pathsDoRecibo = resto[0];
+function emitirInventario(inventario) {
+  if (comRecibo) {
+    const ordenar = v => Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])])) : v;
+    const fisica = realpathSync(process.cwd());
+    const raizDoPedido = (process.platform === 'win32' ? fisica.replace(/\\/g, '/') : fisica).replace(/\/+$/, '');
+    inventario.conferencia = crc32(JSON.stringify([pedido, raizDoPedido, [pathsDoRecibo, ...resto.slice(1)], ordenar(inventario)]));
+  }
+  console.log(JSON.stringify(inventario));
+}
 try {
-  const [mode, ...resto] = process.argv.slice(2);
   const aridade = { diff: [1, 2], quality: [1, 3], staged: [1, 1], alteracoes: [0, 1] }[mode];
   if (!aridade || resto.length < aridade[0] || resto.length > aridade[1]) throw new Error(USO);
+  if (comRecibo) {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pedido ?? '')) throw new Error('--recibo exige --pedido <UUID> do run');
+    pathsDoRecibo = JSON.parse(resto[0]);
+  }
   const root = realpathSync(git('rev-parse', '--show-toplevel').trim());
   if (root !== realpathSync(process.cwd())) throw new Error('execute da raiz física do workspace');
   let paths;
@@ -333,7 +350,7 @@ try {
   } else paths = mode === 'alteracoes' ? null : escopo(resto[0]);
   if (mode === 'quality') {
     const inventory = qualityInventory(paths, root, resolverBase(resto[1]), resto[2]);
-    console.log(JSON.stringify(inventory));
+    emitirInventario(inventory);
     if (inventory.errors.length) {
       console.error(`ERRO: ${inventory.errors.join('; ')}`);
       process.exitCode = 1;
@@ -384,7 +401,7 @@ try {
     }));
   }
 } catch (e) {
-  if (process.argv[2] === 'quality') console.log(JSON.stringify({ files: [], uninspected: [], errors: [e.message] }));
+  if (mode === 'quality') emitirInventario({ files: [], uninspected: [], errors: [e.message] });
   console.error(`ERRO: ${e.message}`);
   process.exitCode = 1;
 }

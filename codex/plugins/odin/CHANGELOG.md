@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.1
+
+- Informe em `workspaceRoot` a raiz física do projeto (`pwd -P` em shell POSIX). Um caminho diferente da raiz medida fecha a Spec. O bridge encerra a Spec se receber um inventário sem stdout válido. Antes de responder ao pedido pendente `spec:inventario`, o executor confere o histórico do próprio pedido. Recupera o stdout original, ou reserva uma única leitura se comprovar ausência de tentativa.
+- No executor Codex, envie `execucaoDaCopia` fora de `resultado` na resposta ao pedido `tdd:vermelho` em cópia. O bridge usa essa observação para vincular o recibo à execução.
+
+- Toda conferência do inventário identifica o run. No TDD em cópia da base, o executor identifica a cópia usada nos testes mesmo com hashes íntegros. O controlador confere os hashes contra o stdout de criação observado pelo executor ou contra o recibo original. O relatório registra a origem da execução e a dos hashes. Sem vínculo verificável o portão encerra antes da implementação.
+
+- O principal confere a instrução da próxima fase com a decisão registrada. O inventário inicial exige o stdout conferido e o revisor do TDD pode ler o recibo emitido pela cópia mesmo depois da remoção.
+
+## 1.2.0
+
+- A lente R2 pede que o revisor siga o caminho até o efeito, confira o estado observado, interprete falhas de enumeração e confronte permissões, parsers e dados de saída com o consumidor real.
+- Entregas com PR podem solicitar revisão cruzada em contexto limpo pelo default `revisao_cruzada_pre_pr`. O Log registra a base, o commit e o parecer ou a causa de indisponibilidade. As lentes do loop têm registro próprio.
+
 ## 1.1.7
 
 - Se a primeira medição de mutação ocorrer na terceira rodada, o controlador encaminha os sobreviventes reais às unidades responsáveis em uma tentativa restrita à criação dos testes. O run volta às fases normais de verificação e registra os pedidos e as fases. Uma mudança da árvore ou uma falha de reforço encerra a tentativa com diagnóstico.

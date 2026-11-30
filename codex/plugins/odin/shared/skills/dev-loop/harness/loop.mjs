@@ -68,6 +68,8 @@ log('odin-dev-loop: revisão de contratos 2026-11-02-r8')
 //   vermelhoNaBase?: true. Mede o vermelho numa cópia descartável de baseRef com os testes atuais
 //                     sobrepostos (scripts/copia-base.mjs). Para retomada tardia: a implementação
 //                     já existe na worktree e NUNCA é revertida. Exige baseRef.
+//   vinculoExecucaoTdd?: {idEvidencia, origem, dir, sha, hashesDosTestes?}. Observação independente do executor sobre a cópia em que rodou o teste.
+//   recuperacaoInventarioSpec?: {origem, causa, qualityInventory}. Stdout recuperado pelo principal para o pedido original.
 //   pendenciasPath?: string. Arquivo de pendências RESOLVIDO pela skill (relativo ao workspace ou
 //                     sob workspaceRoot), que nunca é commitado. É registro, não código: fica fora
 //                     da detecção de implementação anterior ao portão quando a base não o tem, e
@@ -123,7 +125,7 @@ const EFFORT_RANK = { low: 0, medium: 1, high: 2, xhigh: 3 }
 
 const LENTE_PROMPT = {
   'corretude': 'Lente R1 — corretude vs SPEC: cada critério de aceite é atendido de verdade? Há overfit ao teste (código que passa no teste sem atender o critério)?',
-  'seguranca-bordas': 'Lente R2 — segurança & bordas: entradas hostis, estados-limite, erros engolidos, dados sensíveis expostos.',
+  'seguranca-bordas': 'Lente R2 — segurança & bordas: Investigue entradas hostis, estados-limite, erros engolidos e exposição de dados sensíveis. Siga o caminho real até o efeito. Se um caminho mudar entre a conferência e o uso, a operação ainda usa o objeto conferido? Como erro de enumeração, lista vazia legítima e timeout se distinguem do sucesso? O recibo de sucesso confere o estado remoto atual? Quem tem acesso ao arquivo sensível e quem é seu dono? O parser e a ferramenta que consome o mesmo dado concordam? Um campo inesperado pode levar conteúdo sensível ao Log ou à resposta? Cite a linha e o efeito observável. Confira as garantias do chamador e da ferramenta antes de apontar defeito. Investigue também os limites de entrada e acessibilidade aplicáveis.',
   'ponytail-arquitetura': 'Lente R3 — ponytail & arquitetura: confronte responsabilidades, representação de estado e fronteiras com o fluxo real. Para regressão de manutenção, cite o que o diff introduziu, o custo de uma mudança concreta e uma alternativa local que preserva o comportamento. Marque o bloqueante estrutural como plausivel para confirmação independente.',
 }
 
@@ -407,7 +409,7 @@ async function consultarArquiteto(prompt, opts) {
 // de aborto. Um null JÁ NO PISO segue o tratamento normal do step (erro/bloqueio de quem chamou).
 // Steps sonnet passam direto por aqui só pra ganhar o effort configurado.
 let haikuMorto = false
-async function chamarOperario(step, prompt, opts) {
+async function chamarOperario(step, prompt, opts, permitirFallback = true) {
   const t = TIERING[step]
   const base = { ...OPERARIO, ...(t.effort ? { effort: t.effort } : {}), ...opts }
   if (t.modelo !== 'haiku' || haikuMorto) {
@@ -416,6 +418,7 @@ async function chamarOperario(step, prompt, opts) {
   }
   const r = await tentar(prompt, { ...base, ...MECANICO })
   if (r) { registrarExec(step, 'haiku'); return r }
+  if (!permitirFallback) { registrarExec(step, 'haiku'); return null }
   haikuMorto = true
   fallbacksModelo.push({ step, chamada: base.label, de: 'haiku (mecanico)', para: 'sonnet (operario)', causa: 'a chamada rebaixada não retornou (agente indisponível, schema inválido ou timeout — indistinguíveis aqui); haiku desligado para o resto do run' })
   registrarExec(step, 'sonnet (fallback do haiku)')
@@ -675,7 +678,7 @@ const comandoImpressao = (excluidos = EXCLUIDOS_IMPRESSAO, novos = EXCLUIDOS_NAO
 // Comando do inventário de qualidade, o mesmo na validação e nas medições cedo (3.0.4). `pendencias` só vai
 // na validação; sem baseRef nem pendências o comando não leva referência ao git. A aspa simples sai do JSON
 // como \u0027 (JSON.parse devolve o mesmo caminho): o argumento não precisa de escape de shell por dentro.
-const comandoInventario = (paths, pendencias = null) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))}${ARGS.baseRef || pendencias !== null ? ' ' + shellQuote(ARGS.baseRef || 'HEAD') : ''}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}`;
+const comandoInventario = (paths, pendencias = null, comRecibo = false) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality${comRecibo ? ' --recibo' : ''} ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))}${ARGS.baseRef || pendencias !== null ? ' ' + shellQuote(ARGS.baseRef || 'HEAD') : ''}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}${comRecibo ? ' --pedido ' + shellQuote(idEvidencia) : ''}`;
 // Impressão da worktree: mesmo formato e mesma conferência dos hashes (CRC-32 de `worktree\n<sha>`).
 // null = ausente ou transcrição errada: nunca autoriza reuso de validação.
 function impressaoConferida(valor) {
@@ -698,12 +701,20 @@ const preflight = await chamarOperario('validar',
     ok: { type: 'boolean' }, ids: { type: 'array', items: { type: 'string' } }, erros: { type: 'array', items: { type: 'string' } },
     verificacoesComplementares: { type: 'object', additionalProperties: { type: 'string' } },
     tipos: { type: 'object', additionalProperties: { enum: ['reproducao', 'preservacao'] } },
-    quality: QUALITY_SCHEMA,
+    quality: QUALITY_SCHEMA, idEvidencia: { type: 'string' }, raizMedida: { type: 'string' },
   } } }
 )
 if (!preflight) return { status: 'erro', fase: 'Spec', detalhe: 'preflight da tabela original não retornou' }
 if (!preflight.ok || preflight.erros.length || !preflight.ids.length || preflight.ids.some(id=>!id.trim()) || new Set(preflight.ids).size !== preflight.ids.length) return { status: 'bloqueado', fase: 'Spec', detalhe: preflight.erros.join('; ') || 'IDs originais vazios ou repetidos' }
 if (!preflight.verificacoesComplementares || typeof preflight.verificacoesComplementares !== 'object' || Array.isArray(preflight.verificacoesComplementares) || Object.entries(preflight.verificacoesComplementares).some(([id, texto]) => !preflight.ids.includes(id) || typeof texto !== 'string')) return { status: 'erro', fase: 'Spec', detalhe: 'mapa de verificações complementares ausente ou inválido no preflight' }
+// As raízes fornecidas pelos agentes nunca substituem o workspace autorizado pelo principal.
+const normalizarRaiz = p => (typeof p === 'string' && /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\\/g, '/') : String(p)).replace(/\/+$/, '')
+const raizDoPedido = normalizarRaiz(ARGS.workspaceRoot)
+if (preflight.raizMedida !== undefined && normalizarRaiz(preflight.raizMedida) !== raizDoPedido) return {
+  status: 'bloqueado', fase: 'Spec', causa: 'raiz-divergente', detalhe: 'o preflight foi medido em outra raiz física',
+  acao: 'Confirmar a raiz física autorizada (pwd -P) no workspace e iniciar o run nela.',
+}
+const idEvidencia = preflight.idEvidencia
 const qualityContract = preflight.quality
 const qualityProfiles = {
   base: ['Q-NAMES', 'Q-COMMENTS', 'Q-BOUNDARIES', 'Q-TESTABILITY', 'Q-COHESION', 'Q-ERRORS', 'Q-PROJECT'],
@@ -718,7 +729,7 @@ if (!objetoPlano(qualityContract) || qualityContract.version !== 1 || !Array.isA
 }
 log('odin-dev-loop: contrato de qualidade v1')
 const qualityHistory = []
-const qualityReport = { contract: qualityContract, iterations: qualityHistory, limitations: ['Schemas e medidas provam completude; conclusões semânticas dependem da inspeção independente registrada.'] }
+const qualityReport = { contract: qualityContract, iterations: qualityHistory, limitations: ['Schemas e medidas provam completude; conclusões semânticas dependem da inspeção registrada. As lentes são passadas internas com o mesmo papel e modelo solicitado. A revisão cruzada independente do commit tem parecer próprio no Log da entrega.'] }
 const qualityPrompt = `Contrato de qualidade aprovado (todos os perfis de custo): ${JSON.stringify(qualityContract)}. Leia quality-contract.md e especialidades selecionadas; confronte convenções, perfis e decomposição com o conteúdo real. Não reabra decisões aprovadas por preferência pessoal.`
 // Regras de cobertura do qualityReview: valem para a auditoria e para a recoleta do campo (3.0.4).
 const REGRAS_DE_QUALITYREVIEW = `Preencha qualityReview exatamente uma vez por check: status satisfied/issue/not-applicable,
@@ -900,6 +911,7 @@ function revisaoDeQualidadeValida(revisao, inv) {
 // implementação. O mesmo comando da validação roda na fase Spec (alvos do contrato e SPEC) e logo depois
 // do portão (testes e apoio, cujos caminhos nascem em `tdd:portao`). Tudo o que bloqueia aqui manda run
 // novo: resumeFromRunId devolveria a mesma resposta do cache.
+const ordenadoPorChave = v => Array.isArray(v) ? v.map(ordenadoPorChave) : objetoPlano(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenadoPorChave(v[k])])) : v
 const inventarioEmLista = inv => objetoPlano(inv) && Array.isArray(inv.files) && Array.isArray(inv.uninspected) && Array.isArray(inv.errors)
 const arquivoDeInventarioBemFormado = f => objetoPlano(f) && isQualityPath(f.path) && Number.isInteger(f.lines) && f.lines >= 0 && Number.isInteger(f.bytes) && f.bytes >= 0 && ['text', 'binary', 'deleted', 'symlink'].includes(f.status) && (f.status === 'text' || f.lines === 0) && (f.status !== 'deleted' || f.bytes === 0) && (f.status !== 'symlink' || f.bytes !== 0)
 const diagnosticoDoInventario = (inv, omitidos) => {
@@ -930,12 +942,12 @@ function inventarioUtilizavel(inv, pedidos, iniciais = new Map()) {
   if (defeituosos.length || repetidos.length || omitidos.length || naoCaminhos.length || errosSemCaminho.length) throw new Error(`${diagnosticoDoInventario(inv, omitidos)}${defeituosos.length ? ` Itens de files mal formados: ${defeituosos.join(', ')}.` : ''}${repetidos.length ? ` Caminhos repetidos em files: ${repetidos.join(', ')}.` : ''}${naoCaminhos.length ? ` Entradas de uninspected que não são caminho (o script só lista caminhos ali): ${naoCaminhos.map(p => JSON.stringify(p)).join('; ')}.` : ''}${errosSemCaminho.length ? ` Entradas de errors sem o caminho correspondente em uninspected (o script só emite "<caminho>: <motivo>"): ${errosSemCaminho.map(e => JSON.stringify(e)).join('; ')}.` : ''}`)
   return inv
 }
-const pedidoDeInventario = (paths, pendencias, falha = null) => `Execute somente este comando, sem editar nada, e cole em qualityInventory o JSON literal do stdout (inclusive quando sair 1: recusa e erro por caminho fazem parte do JSON). Só execute e copie, não edite nada: não reconcilie, não omita erro nem invente medida. Não execute filtros ou conversores Git.${falha ? `
+const pedidoDeInventario = (paths, pendencias, falha = null, comando = comandoInventario(paths, pendencias)) => `Execute somente este comando, sem editar nada, e cole em qualityInventory o JSON literal do stdout (inclusive quando sair 1: recusa e erro por caminho fazem parte do JSON). Só execute e copie, não edite nada: não reconcilie, não omita erro nem invente medida. Não execute filtros ou conversores Git.${falha ? `
     A resposta anterior não serviu: ${falha}
     Confira que todo caminho pedido aparece em files, em uninspected ou em aliases[].requested, e que cada item de files tem path, lines, bytes e status.
     Copie uninspected e errors como o script os emite, incluindo untrackedHashes quando presente, sem nota sua: checks \`review\` são do auditor e não entram em qualityInventory.` : ''}
     \`\`\`bash
-    ${comandoInventario(paths, pendencias)}
+    ${comando}
     \`\`\``
 const LIMITE_DE_LINHAS = 400
 const acimaDoLimite = files => files.filter(f => f.status === 'text' && f.lines > LIMITE_DE_LINHAS && !qualityContract.decomposition.some(d => d.path === f.path))
@@ -960,13 +972,55 @@ function acaoDaRecusa(erros) {
 // Mede o inventário cedo, com recoleta única se a resposta não for utilizável. Devolve { inventario } ou
 // { erro } (agente sem retorno, ou segunda falha nomeada); decidir bloqueio é de quem chama.
 async function medirInventarioCedo(paths, chamada, escopo, fase) {
-  const m = await chamarOperario('validar', pedidoDeInventario(paths, null), { label: chamada, phase: fase, schema: soCampo('qualityInventory', QUALITY_INVENTORY_SCHEMA) })
+  const naSpec = chamada === 'spec:inventario'
+  if (naSpec && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idEvidencia ?? '')) return { erro: { status: 'bloqueado', fase, detalhe: 'identidade do pedido ausente no preflight; iniciar novo run com o helper da mesma versão' } }
+  const comando = comandoInventario(paths, null, naSpec)
+  const schemaInventario = naSpec ? { ...QUALITY_INVENTORY_SCHEMA, properties: { ...QUALITY_INVENTORY_SCHEMA.properties, conferencia: qualityText } } : QUALITY_INVENTORY_SCHEMA
+  const schema = soCampo('qualityInventory', schemaInventario)
+  // {} representa ausência de stdout; o runtime não fornece tool_use no retorno de agent().
+  if (naSpec) schema.required = []
+  const pedido = falha => pedidoDeInventario(paths, null, falha, comando) + (naSpec
+    ? '\nCopie também conferencia. Sem stdout devolva {}. Não repita o comando. Quem confere o histórico integral deste pedido é o executor principal.' : '')
+  const conferir = v => {
+    if (naSpec) {
+      const { conferencia, ...conteudo } = objetoPlano(v) ? v : {}
+      const argv = [paths, ...(ARGS.baseRef ? [ARGS.baseRef] : [])]
+      if (conferencia !== crc32(JSON.stringify([idEvidencia, raizDoPedido, argv, ordenadoPorChave(conteudo)]))) throw new Error('stdout do inventário sem conferência válida para este pedido')
+    }
+    return inventarioUtilizavel(v, paths)
+  }
+  const m = await chamarOperario('validar', pedido(null), { label: chamada, phase: fase, schema }, !naSpec)
+  if (naSpec) {
+    // O sandbox não observa as ferramentas. Um novo agente também não herda o stdout do primeiro.
+    try {
+      const inventario = conferir(m?.qualityInventory)
+      qualityReport.inventarioSpec = { causa: 'stdout-conferido', conferencia: inventario.conferencia }
+      return { inventario }
+    } catch (e) {
+      const recuperacao = ARGS.recuperacaoInventarioSpec
+      if (!recuperacao) return { erro: {
+        quality: qualityReport, status: 'bloqueado', fase, comando, idEvidencia,
+        causa: 'historico-inacessivel', chamadasDoComando: null,
+        detalhe: 'spec:inventario sem stdout conferido; histórico da ferramenta inacessível ao controlador: ' + e.message,
+        acao: 'Conferir o histórico integral deste pedido no executor. Sem chamada demonstrada, reservar a única tentativa; com stdout original, retransmitir no mesmo run. Com recusa ou histórico inacessível, manter a parada.',
+        fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+      } }
+      try {
+        if (recuperacao.idEvidencia !== idEvidencia || !textoCheio(recuperacao.origem) || !['sem-tentativa', 'stdout-original'].includes(recuperacao.causa)) throw new Error('origem da recuperação ausente ou de outro pedido')
+        const inventario = conferir(recuperacao.qualityInventory)
+        qualityReport.inventarioSpec = { origem: recuperacao.origem, causa: recuperacao.causa, conferencia: inventario.conferencia }
+        return { inventario }
+      } catch (falha) {
+        return { erro: { status: 'bloqueado', fase, detalhe: falha.message, causa: 'recuperacao-invalida', quality: qualityReport, acao: 'Conservar a parada e o registro do executor.' } }
+      }
+    }
+  }
   if (!m) return { erro: { quality: qualityReport, status: 'erro', fase, detalhe: `${chamada} não retornou`, acao: 'sem o inventário não há como medir filtro, flag e tamanho antes do trabalho caro: iniciar run novo (resumeFromRunId devolveria o mesmo resultado)', fallbacks: fallbacksModelo, modelos: relatorioModelos() } }
   const recoleta = `recoleta:quality-inventory:${escopo}`
   try {
     const inventario = await evidenciaComRecoleta({
-      campo: 'qualityInventory', valor: m.qualityInventory, valida: v => inventarioUtilizavel(v, paths), label: recoleta, fase, step: 'validar', agente: agenteDoValidar(),
-      pedir: falha => ({ prompt: pedidoDeInventario(paths, null, falha), schema: soCampo('qualityInventory', QUALITY_INVENTORY_SCHEMA), extrair: r => r.qualityInventory }),
+      campo: 'qualityInventory', valor: m.qualityInventory, valida: conferir, label: recoleta, fase, step: 'validar', agente: agenteDoValidar(),
+      pedir: falha => ({ prompt: pedido(falha), schema, extrair: r => r.qualityInventory }),
     })
     return { inventario }
   } catch (e) { return { erro: erroDeEvidencia({ fase, campo: 'qualityInventory', chamada, recoleta, detalhe: [e.message] }) } }
@@ -1464,7 +1518,7 @@ let copiaDaBase = null
 const relatorioTdd = () => ({
   testes: testesNumerados.length, paths: testesDaSpec,
   // Sem teste nenhum (SPEC só de verificação manual) nada foi medido: não é vermelho confirmado.
-  vermelhoConfirmado: testesNumerados.length > 0 && violacoesDoPortao.length === 0,
+  vermelhoConfirmado: testesNumerados.length > 0 && violacoesDoPortao.length === 0 && (!naBase || !!copiaDaBase?.origemDosHashes),
   reproducoes: testesNumerados.filter(t => t.tipo === 'reproducao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path })),
   preservacoes: testesNumerados.filter(t => t.tipo === 'preservacao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path })),
   complementares,
@@ -1496,12 +1550,12 @@ const relatorioTdd = () => ({
 async function evidenciaComRecoleta({ campo, valor, valida, label, fase, step, agente, pedir }) {
   try { return valida(valor) }
   catch (primeira) {
+    const { prompt, schema, extrair } = pedir(primeira.message)
     log(`Evidência de ${campo} não conferiu (${primeira.message}) — recoleta única em ${label}`)
     const doRevisor = agente.agentType === REVISOR.agentType
     // `de` é o tier da chamada que errou: a recoleta não passa por `registrarExec`, senão a segunda recoleta da
     // mesma validação citaria a primeira. O modelo da recoleta fica no próprio registro (`para`).
     fallbacksModelo.push({ step, chamada: label, de: execucoesPorStep[step], para: doRevisor ? 'opus (revisor)' : 'sonnet (operario)', causa: `evidência de ${campo} não conferiu: ${primeira.message}; recoleta única, sem relação com disponibilidade de modelo` })
-    const { prompt, schema, extrair } = pedir(primeira.message)
     const r = await tentar(prompt, { ...agente, label, phase: fase, schema })
     if (!r) throw new Error(`${primeira.message}; a recoleta não retornou`)
     try { return valida(extrair(r)) }
@@ -1528,7 +1582,7 @@ const hashesConferidos = (transportado, label, fase, paths = pathsComHash) => ev
 let hashesBase = {}
 if (testesNumerados.length > 0) {
   const comandoAlteracoes = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} alteracoes${ARGS.baseRef ? ` ${shellQuote(ARGS.baseRef)}` : ''}`
-  const comandoCopiaBase = naBase ? `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/copia-base.mjs')} criar ${shellQuote(ARGS.baseRef)} ${shellQuote(JSON.stringify(testesDaSpec))}${apoioDoTdd.length ? ` --apoio ${shellQuote(JSON.stringify(apoioDoTdd))}` : ''}` : ''
+  const comandoCopiaBase = naBase ? `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/copia-base.mjs')} criar ${shellQuote(ARGS.baseRef)} ${shellQuote(JSON.stringify(testesDaSpec))} --recibo original${apoioDoTdd.length ? ` --apoio ${shellQuote(JSON.stringify(apoioDoTdd))}` : ''}` : ''
   const passoDaBase = naBase ? `
     O vermelho desta rodada é medido na BASE ${ARGS.baseRef}, não na worktree: a implementação já existe nela e NÃO deve ser revertida, stashada nem editada.
     A. Crie a cópia descartável da base com os testes atuais. Preserve no registro da chamada o stdout original da criação da cópia em que rodar os testes. Copie dela o diretório literal em copiaBase.dir e somente os hashes emitidos em copiaBase.hashesDosTestes (testes da SPEC). O mapa separado hashesDosTestes vem da worktree e inclui também o apoio:
@@ -1642,7 +1696,7 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   const alteradosAntes = altOk ? listaDoGit(alt.alterados).filter(p => !naoImplementacao.has(p)) : []
   implementacaoPreexistente = { detectada: altOk ? alteradosAntes.length > 0 : null, comparadoCom: alt && typeof alt.comparadoCom === 'string' ? alt.comparadoCom : null, arquivos: alteradosAntes,
     ...(altOk ? {} : { erro: alt && textoCheio(alt.erro) ? alt.erro : 'alterações não reportadas pela execução independente' }) }
-  if (naBase) copiaDaBase = objetoPlano(vermelho.copiaBase) ? { sha: vermelho.copiaBase.sha, vinculados: Array.isArray(vermelho.copiaBase.vinculados) ? vermelho.copiaBase.vinculados : [], removida: vermelho.copiaBase.removida === true } : null
+
 
   // Decisão do dono (2026-11-02): na cópia da base, reprodução que falha por import de um arquivo
   // que a entrega CRIA (adicionado contra a base, medido por git) é o comportamento ausente, ou
@@ -1688,9 +1742,26 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
     // A cópia precisa ter executado os MESMOS bytes de teste que ficam congelados na worktree.
     const campo = 'copiaBase.hashesDosTestes', recoleta = 'recoleta:hashes-copia:tdd'
     const copia = vermelho.copiaBase
-    let divergente
+    const vinculo = ARGS.vinculoExecucaoTdd
+    let divergente, origemRecolhida = false, leituraPedida = false
     try {
-      divergente = await evidenciaComRecoleta({
+      if (!vinculo) throw new Error('saída original da cópia executada indisponível: o executor precisa conferir a criação, o diretório efetivo dos testes e a remoção no histórico deste pedido')
+      if (!objetoPlano(vinculo) || vinculo.idEvidencia !== idEvidencia || !textoCheio(vinculo.origem) || vinculo.dir !== copia.dir || vinculo.sha !== copia.sha) {
+        throw new Error('saída original da cópia executada indisponível ou de outra origem: o vínculo do executor diverge da cópia declarada')
+      }
+      const dir = typeof copia.dir === 'string' ? copia.dir.replace(/\\/g, '/') : ''
+      if (!/^(?:\/|[A-Za-z]:\/)/.test(dir) || /[\x00-\x1f\x7f]/.test(dir) || dir.split('/').some(p => p === '..' || p === '.') || !/\/odin-base-[A-Za-z0-9]{6}$/.test(dir)) {
+        throw new Error('saída original da cópia executada indisponível: falta o diretório literal do helper')
+      }
+      copiaDaBase = { dir: vinculo.dir, sha: vinculo.sha, origemDaExecucao: vinculo.origem,
+        vinculados: Array.isArray(copia.vinculados) ? copia.vinculados : [], removida: copia.removida === true }
+      // O diretório identifica a execução. O stdout independente identifica os bytes daquela cópia.
+      const temMapaOriginal = vinculo.hashesDosTestes !== undefined
+      if (temMapaOriginal) {
+        const originais = normalizarHashes(vinculo.hashesDosTestes, testesDaSpec)
+        divergente = testesDaSpec.find(p => originais[p] !== hashesBase[p])
+      }
+      if (!divergente) divergente = await evidenciaComRecoleta({
         campo, valor: copia.hashesDosTestes, label: recoleta, fase: 'TDD', step: 'validar', agente: agenteDoRevisor('confirmacao'),
         valida: mapa => {
           // Um valor conferido diferente continua sendo prova, mesmo se outra entrada estiver ilegível.
@@ -1701,27 +1772,35 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
             if (hash && hash !== hashesBase[path]) return path
           }
           normalizarHashes(mapa, testesDaSpec, apoioProtegido)
+          if (!temMapaOriginal && !origemRecolhida) throw new Error('o vínculo identifica a execução, mas falta o mapa do stdout de criação; conferir o recibo original')
           return null
         },
-        pedir: () => ({
-          prompt: 'Consulte somente o registro de ferramentas da chamada tdd:vermelho deste run, em leitura. Localize onde os testes foram executados e o stdout original de copia-base.mjs criar que devolveu aquele diretório. Transcreva apenas dir, sha e hashesDosTestes desse stdout. Se o registro estiver inacessível, a origem for ambígua ou a transcrição estiver incompleta, devolva {}. Não execute comandos, não crie outra cópia, não meça a worktree e não complete valores de memória.',
-          schema: { type: 'object', additionalProperties: false, properties: {
-            dir: { type: 'string' }, sha: { type: 'string' }, hashesDosTestes: HASHES_SCHEMA.properties.hashesDosTestes,
-          } },
-          extrair: r => {
-            if (!textoCheio(copia.dir) || r.dir !== copia.dir || r.sha !== copia.sha) throw new Error('saída original da cópia executada indisponível ou de outra origem')
-            if (!objetoPlano(r.hashesDosTestes) || Object.keys(r.hashesDosTestes).some(p => !testesDaSpec.includes(p))) throw new Error('a saída original do helper precisa conter somente os testes da SPEC')
-            return r.hashesDosTestes
-          },
-        }),
+        pedir: () => {
+          leituraPedida = true
+          return {
+            prompt: `Leia em modo leitura o arquivo irmão da cópia executada, com o path literal ${JSON.stringify(vinculo.dir + '.recibo.json')}. É o stdout original de copia-base.mjs criar preservado pelo helper para tdd:vermelho. Transcreva apenas dir, sha e hashesDosTestes do arquivo, sem corrigir nenhum valor. A cópia declarada foi ${JSON.stringify(copia.dir)} no SHA ${JSON.stringify(copia.sha)}. Se o arquivo não estiver acessível ou não corresponder, devolva {}. Não execute comandos, não crie outra cópia e não meça a worktree.`,
+            schema: { type: 'object', additionalProperties: false, properties: {
+              dir: { type: 'string' }, sha: { type: 'string' }, hashesDosTestes: HASHES_SCHEMA.properties.hashesDosTestes,
+            } },
+            extrair: r => {
+              if (!textoCheio(copia.dir) || r.dir !== copia.dir || r.sha !== copia.sha) throw new Error('saída original da cópia executada indisponível ou de outra origem')
+              if (!objetoPlano(r.hashesDosTestes) || Object.keys(r.hashesDosTestes).some(p => !testesDaSpec.includes(p))) throw new Error('a saída original do helper precisa conter somente os testes da SPEC')
+              origemRecolhida = true
+              return r.hashesDosTestes
+            },
+          }
+        },
       })
     } catch (e) {
-      return { ...erroDeEvidencia({ fase: 'TDD', campo, chamada: 'tdd:vermelho', recoleta, detalhe: `evidência da cópia da base não conferiu: ${e.message}` }), tdd: relatorioTdd() }
+      const erro = erroDeEvidencia({ fase: 'TDD', campo, chamada: 'tdd:vermelho', recoleta: leituraPedida ? recoleta : null, detalhe: `evidência da cópia da base não conferiu: ${e.message}` })
+      if (!leituraPedida) erro.acao = 'Conferir os eventos originais de criação, execução e remoção no executor. No Workflow, se o vínculo for inequívoco, retomar o mesmo run com vinculoExecucaoTdd. Sem origem verificável, encerrar.'
+      return { ...erro, idEvidencia, tdd: relatorioTdd() }
     }
     if (divergente) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: testesDaSpec.includes(divergente)
       ? `a cópia da base não executou os testes atuais da worktree: ${divergente}`
       : `hash extra de apoio diverge do protegido na worktree: ${divergente}`,
       acao: 'iniciar run novo; o vermelho precisa ser medido com os mesmos bytes de teste que ficam congelados na worktree', tdd: relatorioTdd(), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+    copiaDaBase.origemDosHashes = origemRecolhida ? 'stdout original de copia-base.mjs criar, execução conferida em ' + vinculo.origem : 'stdout de criação conferido pelo executor em ' + vinculo.origem
     return null
   }
   // Origem da cópia conferida (2.6.0, decisão 13, furo 3): o schema exigia copiaBase.sha, mas nada
@@ -1873,7 +1952,7 @@ const vereditosDeMutacao = new Map()
 let linhasAcrescentadasMedidas = null
 let mutacao = { status: 'nao-medida', causa: perfil.mutacao ? 'nenhuma iteracao chegou a fase Mutar (validacao ou revisao ainda com bloqueante)' : 'perfil economico' }
 // Mesma serialização canônica e mesmo CRC-32 de `mutantes.mjs`: chaves em ordem alfabética, sem espaços.
-const ordenadoPorChave = v => Array.isArray(v) ? v.map(ordenadoPorChave) : objetoPlano(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenadoPorChave(v[k])])) : v
+
 // Lança com o que falhou; a forma e a conferência valem antes de qualquer efeito no estado do run.
 function mutacaoValida(ev, base, comandos) {
   if (!objetoPlano(ev)) throw new Error('resposta ausente ou não é um objeto')
