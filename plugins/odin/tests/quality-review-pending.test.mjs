@@ -109,7 +109,7 @@ test('F2P1 omission reconciliation is unchanged when the optional argument is ab
   const workspace = fixture(t); workspace.write(pending);
   const value = successful(workspace.inspect());
   assert.deepEqual(value.uninspected, [pending]);
-  assert.deepEqual(Object.keys(value).sort(), ['errors', 'files', 'uninspected']);
+  assert.deepEqual(Object.keys(value.untrackedHashes), [pending]);
   assert.deepEqual(value.files.map(file => file.path).sort(), [...selected].sort());
 });
 test('F2P2 exclusion refuses base-only entries absent from HEAD and index', t => {

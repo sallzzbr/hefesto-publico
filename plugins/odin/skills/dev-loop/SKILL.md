@@ -136,7 +136,8 @@ Recoleta válida não dispensa a prova: execução com `exitCode` diferente de 0
 
 O inventário também é medido cedo, com o mesmo comando da validação: `spec:inventario` roda depois de `spec:validar` e antes de `tdd:portao`, com os alvos `required` e a SPEC; `tdd:inventario` roda depois de `tdd:vermelho` e antes de qualquer implementação, com testes e apoio, e não roda quando a SPEC não tem teste executável.
 Filtro ativo sobre arquivo rastreado (driver `clean` ou `process`, como os dois que o Git LFS configura; a ação manda achar o nome com `git check-attr filter` e desligar os dois), flag `skip-worktree` ou `assume-unchanged`, índice unmerged e SPEC ausente ou ignorada bloqueiam antes da implementação, na fase Spec ou TDD, com o diagnóstico do script e ação que manda corrigir o clone e iniciar run novo.
-SPEC, alvo ou arquivo alterado contra a base com mais de 400 linhas e sem entrada em `decomposition` também bloqueia nessas fases (na Spec vale para todo arquivo do inventário; depois do portão, para testes e apoio), com o arquivo e a contagem no `detalhe`; alvo que ainda não existe e não rastreados alheios não bloqueiam.
+SPEC, alvo ou arquivo alterado contra a base com mais de 400 linhas e sem entrada em `decomposition` também bloqueia nessas fases (na Spec vale para todo arquivo do inventário; depois do portão, para testes e apoio), com o arquivo e a contagem no `detalhe`. Um alvo que ainda será criado pode estar ausente. Um rascunho não rastreado pode ficar na worktree se o inventário conseguir medi-lo. Se a leitura for recusada ou o arquivo mudar durante a medição, a saída identifica o caminho e o erro. Preserve o arquivo, combine com o dono o acesso de leitura ou um momento estável para a medição e siga a ação do terminal.
+O controlador compara as impressões de `untrackedHashes` dos extras presentes na Spec que reaparecem na validação. Duas impressões iguais dispensam apenas o extra fora do pedido e sem erro. Se os bytes mudaram, o operário recebe o caminho para reconciliar autoria e escopo. Arquivo novo omitido continua exigindo declaração. Uma impressão atual ausente tem recoleta única. Se faltar a impressão inicial de um recibo antigo, preserve a worktree e confira o arquivo com o dono.
 Na validação, arquivo de produção acima de 400 linhas sem decisão em `decomposition` volta como correção ao operário (origem `inventario-quality`, natureza `qualidade`), sem `erro`; SPEC, teste ou apoio com hash do portão nessa situação bloqueia na fase Validar, porque ninguém no loop pode editá-los.
 Teste ou apoio protegido que sumiu depois do portão (hash `ausente`) volta como `testes-intactos` ou `apoio-intacto` antes da auditoria, mandando restaurar o arquivo, mesmo quando o contrato o cita num check `required`.
 
@@ -247,6 +248,10 @@ uma vez. Só o tipo desses testes pode ser corrigido. Divergência ambígua, per
 bloqueia com `tipo-divergente` antes da medição. Após uma correção, o mecânico ainda executa cada
 comando original e confere os hashes. Mudar o `Tipo` é decisão do dono na SPEC (Step 4c da `entregar`), num run novo. Controle
 extra dentro de um critério de reprodução é aceito.
+
+Para um caso de unittest declarado por módulo, o revisor pode confirmar uma vez a forma que cita o arquivo protegido e isola a mesma classe e método. O mecânico executa o comando confirmado com `-v` e conserva em `resultadoUnittest` a identificação do método executado e seu resultado, incluindo as linhas de subteste ou descrição quando houver. A mensagem de falha observada entra em `resumo` para comparação com a saída do validador. Se o vínculo for ambíguo, o portão informa qual declaração precisa de correção. Depois da implementação, uma contagem incompatível ou um resultado que não identifica o método bloqueia o verde. Preserve o código e o teste enquanto a validação confere o caso executado.
+
+Quando o recibo da worktree traz execução ausente ou duplicada, siga o pedido do controlador. Meça a impressão da worktree antes do primeiro comando e após o último, tanto na medição original quanto na complementar. Na complementar, execute somente os IDs solicitados e devolva a saída de cada comando, os hashes e ambas as impressões. O controlador conserva as medições válidas e verifica se o estado permite combiná-las. Se a execução independente continuar incompleta, consulte os comandos, os resultados recebidos e os IDs pendentes em `medicaoParcial` antes de iniciar um run novo. Em uma cópia descartável, use a mesma `baseRef` e `vermelhoNaBase`. Divergência entre resultados, arquivo protegido alterado e controle vermelho exigem resolver a causa indicada no relatório.
 
 Cada teste traz o **comando que roda só ele**: uma linha, sem crase, citando o próprio arquivo do
 teste (o que recebe hash) e diferente do comando de qualquer outro teste. Em arquivo dividido por
@@ -404,6 +409,7 @@ Cada falha da validação do projeto identifica o comando executado, a saída ob
 `evidencia` e a `natureza` (`funcional`, `ambiente`, `indeterminada`). As execuções por teste têm
 seu próprio `tipoFalha`. Para classificar uma falha como `ambiente`, cite a mensagem do sistema
 e o recurso afetado, como o cache sem permissão, o executável ausente ou a rede indisponível.
+Quando o mesmo comando da SPEC falha por infraestrutura, registre em `execucoes[].resumo` a linha de erro observada. Atribuir a falha ao ambiente exige que essa linha confirme a evidência do validador. Uma divergência segue para o operário com as duas observações.
 O controlador para o run com `status: "erro"`, fase
 `Validar`, `motivo: "ambiente"` quando todas as falhas da iteração são de ambiente, nenhum teste da
 SPEC falhou por asserção e nenhum teste da SPEC mudou (os hashes são conferidos antes): em vez de
@@ -664,8 +670,7 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
   unidade e caminho). Caminho absoluto sob a raiz o harness converte sozinho; fora dela, confira
   se houve edição em outro checkout, desfaça lá e inicie run novo. Na fase Validar,
   `artefato-nao-rastreado`: um arquivo não rastreado voltou depois da correção ao operário
-  (`artefatos`); em geral a validação o recria. Incluí-lo no `.gitignore` ou declará-lo na SPEC e
-  iniciar run novo; nenhum agente apaga o arquivo. Ou SPEC-lite
+  (`artefatos`). Se o arquivo já existia com outra impressão, preserve o conteúdo e confirme autoria e escopo com o dono. Para um arquivo novo, confira se a validação o gera e se cabe ignorá-lo ou declará-lo na SPEC. Siga a ação do relatório para retomar. Com `evidencia-invalida` em Validar e campo `qualityInventory`, confira o extra com o dono e uma cópia anterior ao run. Ou SPEC-lite
   (variante não-software do `spec-template.md` — a entrega roda Solo na `entregar`, o harness
   é exclusivo de software). Na fase `VerificacaoManual`, as validações automáticas passaram,
   mas `verificacoesManuaisPendentes` ainda exige evidência humana; não declare todos os critérios
@@ -690,8 +695,7 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
 - **`status: "erro"`** → falha de infraestrutura de um agente; reinvocar com
   `resumeFromRunId` aproveita tudo que já completou. Exceções, em que o resume devolveria as
   mesmas respostas do cache e cabe **run novo** (siga o `acao` do relatório):
-  execução independente incompleta pede run novo (teste sem execução, repetida ou desconhecida
-  no portão); erro de **evidência de hashes** (a coleta e a recoleta não conferiram); erro de evidência de campo (`campo`, `chamada` e `recoleta` no relatório: a coleta e a recoleta falharam); cópia da
+  medição independente ainda incompleta após a tentativa delimitada, de origem ambígua ou sem comprovação do estado original; erro de **evidência de hashes** (a coleta e a recoleta não conferiram); erro de evidência de campo (`campo`, `chamada` e `recoleta` no relatório: a coleta e a recoleta falharam); cópia da
   base com hashes divergentes, com sha que não confere com a `baseRef` ou com `alteracoes` de
   outra base; e
   `motivo: "ambiente"` na fase Validar (todas as falhas da iteração eram de ambiente: corrija o

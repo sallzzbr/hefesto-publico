@@ -213,6 +213,7 @@ const CONSULTA_SCHEMA = { type: 'object', additionalProperties: false, required:
 const execucoesSchema = (ids, naBase = false) => ({ type: 'array', items: { type: 'object', additionalProperties: false, required: ['teste', 'exitZero', 'tipoFalha', 'casos', 'resumo'], properties: {
   teste: ids.length ? { enum: ids } : { type: 'string' }, exitZero: { type: 'boolean' },
   tipoFalha: { enum: ['assercao', 'infra', 'nenhuma'] }, casos: { type: 'integer', minimum: 0 }, resumo: { type: 'string' },
+  ...(ids.some(id => casosUnittestReconciliados.has(id)) ? { resultadoUnittest: { type: 'string' } } : {}),
   ...(naBase ? { moduloAusente: { type: 'string' } } : {}),
 } } })
 // Alterações antes da implementação (inspecionar-git.mjs alteracoes): o que mudou desde a base (ou
@@ -308,6 +309,7 @@ const QUALITY_INVENTORY_SCHEMA = { type: 'object', additionalProperties: false, 
   aliases: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['requested', 'path'], properties: { requested: qualityText, path: qualityText } } },
   files: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['path', 'lines', 'bytes', 'status'], properties: { path: qualityText, lines: { type: 'integer', minimum: 0 }, bytes: { type: 'integer', minimum: 0 }, status: { enum: ['text', 'binary', 'deleted', 'symlink'] } } } },
   uninspected: { type: 'array', items: qualityText }, errors: { type: 'array', items: qualityText },
+  untrackedHashes: { type: 'object', additionalProperties: qualityText },
 } }
 const QUALITY_REVIEW_SCHEMA = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'status', 'evidence', 'finding'], properties: {
   id: qualityText, status: { enum: ['satisfied', 'issue', 'not-applicable'] },
@@ -669,7 +671,7 @@ const comandoHashes = paths => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${s
 // As listas de excluídos vão no comando: a do diff (a SPEC, `EXCLUIDOS_IMPRESSAO`) e a só dos não
 // rastreados (as pendências, `EXCLUIDOS_NAO_RASTREADOS`). O script as põe no hash, então só confere
 // quem recalcula com as mesmas listas.
-const comandoImpressao = () => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/hashes-testes.mjs')} --impressao${EXCLUIDOS_IMPRESSAO.length || EXCLUIDOS_NAO_RASTREADOS.length ? ` ${shellQuote(JSON.stringify(EXCLUIDOS_IMPRESSAO))}` : ''}${EXCLUIDOS_NAO_RASTREADOS.length ? ` ${shellQuote(JSON.stringify(EXCLUIDOS_NAO_RASTREADOS))}` : ''}`;
+const comandoImpressao = (excluidos = EXCLUIDOS_IMPRESSAO, novos = EXCLUIDOS_NAO_RASTREADOS) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/hashes-testes.mjs')} --impressao${excluidos.length || novos.length ? ` ${shellQuote(JSON.stringify(excluidos))}` : ''}${novos.length ? ` ${shellQuote(JSON.stringify(novos))}` : ''}`;
 // Comando do inventário de qualidade, o mesmo na validação e nas medições cedo (3.0.4). `pendencias` só vai
 // na validação; sem baseRef nem pendências o comando não leva referência ao git. A aspa simples sai do JSON
 // como \u0027 (JSON.parse devolve o mesmo caminho): o argumento não precisa de escape de shell por dentro.
@@ -906,11 +908,15 @@ const diagnosticoDoInventario = (inv, omitidos) => {
 // Regra PURA de inventário utilizável: forma válida e todo caminho pedido em files, uninspected ou
 // aliases[].requested. Recusa global do script (files e uninspected vazios, errors preenchido) é a saída
 // literal dele, não falha de transporte: passa, e o chamador mostra o diagnóstico. Não toca o estado do run.
-function inventarioUtilizavel(inv, pedidos) {
+function inventarioUtilizavel(inv, pedidos, iniciais = new Map()) {
   if (!inventarioEmLista(inv) || (inv.aliases !== undefined && !Array.isArray(inv.aliases))) throw new Error(diagnosticoDoInventario(inv, pedidos))
   // Erro por caminho pedido sempre vem com o caminho em uninspected (o script põe os dois): só erros nessa
   // forma, sem o caminho, é transcrição incompleta, não recusa global, e cai na regra dos omitidos abaixo.
   if (!inv.files.length && !inv.uninspected.length && inv.errors.length && !inv.errors.some(e => pedidos.some(p => String(e).startsWith(`${p}: `)))) return inv
+  const hashes = inv.untrackedHashes;
+  if (hashes !== undefined && (!objetoPlano(hashes) || Object.entries(hashes).some(([p, h]) => !inv.uninspected.includes(p) || !conferido(p, h)))) throw new Error('qualityInventory.untrackedHashes: transcrever as impressões literais do script para os caminhos de uninspected');
+  const semHashAtual = inv.uninspected.filter(p => iniciais.get(p) && (!hashes || !Object.hasOwn(hashes, p)) && !pedidos.includes(p) && !inv.errors.some(e => String(e).startsWith(p + ': ')));
+  if (semHashAtual.length) throw new Error(`qualityInventory.untrackedHashes: falta a impressão atual de ${semHashAtual.join(', ')}; execute o inventário para medi-la`);
   const nomes = inv.files.map(f => objetoPlano(f) ? f.path : undefined)
   const omitidos = pedidos.filter(p => !nomes.includes(p) && !inv.uninspected.includes(p) && !(inv.aliases || []).some(a => objetoPlano(a) && a.requested === p))
   const defeituosos = inv.files.filter(f => !arquivoDeInventarioBemFormado(f)).map(f => objetoPlano(f) ? String(f.path) : String(f))
@@ -925,7 +931,7 @@ function inventarioUtilizavel(inv, pedidos) {
 const pedidoDeInventario = (paths, pendencias, falha = null) => `Execute somente este comando, sem editar nada, e cole em qualityInventory o JSON literal do stdout (inclusive quando sair 1: recusa e erro por caminho fazem parte do JSON). Só execute e copie, não edite nada: não reconcilie, não omita erro nem invente medida. Não execute filtros ou conversores Git.${falha ? `
     A resposta anterior não serviu: ${falha}
     Confira que todo caminho pedido aparece em files, em uninspected ou em aliases[].requested, e que cada item de files tem path, lines, bytes e status.
-    Copie uninspected e errors como o script os emite, sem nota sua: checks \`review\` são do auditor e não entram em qualityInventory.` : ''}
+    Copie uninspected e errors como o script os emite, incluindo untrackedHashes quando presente, sem nota sua: checks \`review\` são do auditor e não entram em qualityInventory.` : ''}
     \`\`\`bash
     ${comandoInventario(paths, pendencias)}
     \`\`\``
@@ -963,6 +969,7 @@ async function medirInventarioCedo(paths, chamada, escopo, fase) {
     return { inventario }
   } catch (e) { return { erro: erroDeEvidencia({ fase, campo: 'qualityInventory', chamada, recoleta, detalhe: [e.message] }) } }
 }
+const naoRastreadosIniciais = new Map()
 {
   const m = await medirInventarioCedo([...new Set([...alvosDoContrato, ...(qualitySpecPath === null ? [] : [qualitySpecPath])])], 'spec:inventario', 'spec', 'Spec')
   if (m.erro) return m.erro
@@ -970,6 +977,10 @@ async function medirInventarioCedo(paths, chamada, escopo, fase) {
   // ausente ou ignorada não. Qualquer outro erro do script (filtro, flag, índice, caminho não regular) bloqueia.
   const bloqueiam = m.inventario.errors.map(String).filter(e => { const x = /^([^:]+): arquivo ausente ou ignorado: (.+)$/.exec(e); return !(x && x[1] === x[2] && x[1] !== qualitySpecPath) })
   if (bloqueiam.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `inventário de qualidade recusado pelo script na fase Spec: ${bloqueiam.join('; ')}`, acao: acaoDaRecusa(bloqueiam), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  // O script também põe alvos ausentes em uninspected. Só os extras sem erro já existiam antes do TDD.
+  for (const path of m.inventario.uninspected) {
+    if (!alvosDoContrato.has(path) && path !== qualitySpecPath && !m.inventario.errors.some(e => e.startsWith(path + ': '))) naoRastreadosIniciais.set(path, conferido(path, m.inventario.untrackedHashes?.[path]))
+  }
   const grandes = acimaDoLimite(m.inventario.files)
   if (grandes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `arquivo acima de ${LIMITE_DE_LINHAS} linhas sem entrada em decomposition: ${descreverGrandes(grandes)}`, acao: 'o dono decide a decomposição na SPEC: acrescentar a entrada em decomposition do contrato de qualidade (path, trigger, decision, verification) ou dividir o arquivo antes da entrega; depois iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache)', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
 }
@@ -1027,9 +1038,9 @@ const declaracaoTdd = await chamarOperario('tdd',
   filtro pelo nome do caso): a execução independente roda um teste por vez. Num arquivo com
   reprodução e controle, o comando precisa isolar o caso: rodar o arquivo inteiro mede os dois juntos.
   O comando precisa citar o caminho relativo do arquivo do teste, escrito como em testes[].path:
-  é esse arquivo que fica protegido por hash, e comando que não o cita é recusado antes da medição,
-  com o run inteiro bloqueado. Vale mesmo quando o costume do projeto é outro:
-  no unittest, a forma por módulo pontilhado é recusada; use o caminho do arquivo com -k.
+  é esse arquivo que fica protegido por hash. No unittest, use o caminho do arquivo com -k.
+  Para módulo pontilhado que corresponda exatamente ao arquivo, classe e método, o revisor
+  pode confirmar uma emenda em leitura antes da medição; se o vínculo for ambíguo, o portão bloqueia.
   Exemplos: node --test tests/x.test.js --test-name-pattern=caso; pytest tests/x.py::caso;
   python -m unittest tests/x.py -k Classe.caso (caminho sem ./ na frente).
   Em testes[].motivoFalha: na reprodução, por que falha agora; no controle, que regressão ele pega.
@@ -1093,7 +1104,37 @@ if (testesMalformados.length > 0) return bloqueioTdd({ detalhe: `teste sem tipo 
 const comandosInseguros = tdd.testes.filter(t => /[\r\n`]/.test(t.comando))
 if (comandosInseguros.length > 0) return bloqueioTdd({ detalhe: `comando com quebra de linha ou crase: ${comandosInseguros.map(t => t.path).join(', ')}`, acao: 'cada teste traz um comando de uma linha, sem crase' })
 const semVinculo = tdd.testes.filter(t => !t.comando.includes(t.path.trim()) && !t.comando.includes(pathCanonico(t.path)))
-if (semVinculo.length > 0) return bloqueioTdd({ detalhe: `comando que não roda o próprio arquivo protegido por hash: ${semVinculo.map(t => `${t.path} (comando: ${t.comando.trim()})`).join('; ')}`, acao: 'o comando de cada teste cita o path do arquivo do teste (ex.: node --test <path> --test-name-pattern=<caso>, pytest <path>::<caso>, python -m unittest <path> -k <caso>); módulo pontilhado do unittest (pasta.mod.Classe.caso) não cita o arquivo: troque pelo caminho com -k' })
+const casosUnittestReconciliados = new Map()
+if (semVinculo.length > 0) {
+  const detalhe = `comando que não roda o próprio arquivo protegido por hash: ${semVinculo.map(t => `${t.path} (comando: ${t.comando.trim()})`).join('; ')}`
+  const bloquear = motivo => bloqueioTdd({ detalhe: `${detalhe}. ${motivo}`, acao: 'conferir na SPEC o arquivo e o caso; o comando de cada teste cita o caminho protegido (python -m unittest <path> -k <caso>). Preserve a worktree e corrija a declaração pontilhada antes de repetir o portão.' })
+  // Só a invocação simples de um método no módulo correspondente ao arquivo tem
+  // equivalente inequívoco. O glob tem fim exato: test_soma não inclui test_soma_extra.
+  const ajustes = []
+  for (const teste of semVinculo) {
+    const path = pathCanonico(teste.path)
+    const partes = /^((?:uv run )?python(?:3(?:\.\d+)?)?) -m unittest ([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/.exec(teste.comando.trim())
+    if (!partes || partes[2].replace(/\./g, '/') + '.py' !== path) return bloquear('Não foi possível vincular módulo, classe e método ao arquivo por uma única emenda.')
+    ajustes.push({ teste, id: `T${tdd.testes.indexOf(teste) + 1}`, classe: `${partes[2]}.${partes[3]}`, metodo: partes[4], comando: `${partes[1]} -m unittest -v ${path} -k '*.${partes[3]}.${partes[4]}'` })
+  }
+  try {
+    await evidenciaComRecoleta({
+      campo: 'comandos', valor: null, label: 'recoleta:comandos:tdd', fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
+      valida: comandos => {
+        if (!objetoPlano(comandos) || Object.keys(comandos).length !== ajustes.length || ajustes.some(a => comandos[a.id] !== a.comando)) throw new Error('a declaração precisa conservar módulo, arquivo, classe e método')
+      },
+      pedir: () => ({
+        prompt: `Confira em leitura se cada arquivo já contém o método indicado e se o comando por caminho isola o mesmo caso. Confira também se load_tests ou outro carregador troca ou acrescenta métodos; nessa situação devolva {}. Sem editar arquivos nem executar testes, devolva em comandos apenas os IDs listados com o comando por caminho literal. Em caso de dúvida, devolva {}:
+${ajustes.map(({ teste, id, comando }) => `${id} (critério ${teste.criterio}, arquivo ${teste.path}): ${teste.comando} → ${comando}`).join('\n')}`,
+        schema: soCampo('comandos', { type: 'object', additionalProperties: { type: 'string' } }), extrair: r => r.comandos,
+      }),
+    })
+  } catch (e) { return bloquear(`Emenda única não confirmada: ${e.message}`) }
+  for (const { id, teste, comando, classe, metodo } of ajustes) {
+    teste.comando = comando
+    casosUnittestReconciliados.set(id, { classe, metodo })
+  }
+}
 // Comparação normalizada (2.6.0): espaços colapsados e `./<path do teste>` igual a `<path>`.
 // Variantes triviais rodavam a mesma coisa e passavam como comandos distintos: duas reproduções
 // no mesmo arquivo eram decididas por um exit só. Heurística: não pega uma flag a mais nem filtro
@@ -1194,7 +1235,12 @@ const idsTestes = testesNumerados.map(t => t.id)
 // cada validação, como os testes.
 const apoioProtegido = testesNumerados.length > 0 ? apoioDoTdd : []
 const pathsComHash = [...testesDaSpec, ...apoioProtegido]
-const listaDeTestes = testesNumerados.map(t => `  - ${t.id} (critério ${t.criterio}, ${t.tipo}): \`${t.comando}\``).join('\n')
+const descreverTeste = t => {
+  const pedido = `  - ${t.id} (critério ${t.criterio}, ${t.tipo}): \`${t.comando}\``
+  if (!casosUnittestReconciliados.has(t.id)) return pedido
+  return `${pedido}. Em resultadoUnittest copie a linha literal de resultado do unittest -v (método, classe e status). Para subTest copie as linhas indentadas de resultado com parâmetros, ou a linha FAIL:/ERROR: do subteste no runner antigo. Inclua a docstring quando o status vier na linha seguinte. Em resumo guarde o diagnóstico observado, com a mensagem de erro do sistema quando houver. Se zero métodos rodaram, omita resultadoUnittest.`
+}
+const listaDeTestes = testesNumerados.map(descreverTeste).join('\n')
 // Natureza de uma falha de validação (2.6.0). Só pode PARAR o run (tudo ambiente) ou informar o
 // operário e o humano; nunca aprova nada.
 const NATUREZAS_FALHA = ['funcional', 'ambiente', 'indeterminada']
@@ -1205,27 +1251,64 @@ const INSTRUCAO_TIPO_FALHA = `tipoFalha: "nenhuma" quando saiu 0; "assercao" SOM
 
 // Uma execução por teste, lida do mesmo jeito no portão e na validação: falta, repetição ou id
 // desconhecido vira problema nomeado; o mapa só guarda execução única.
-function lerExecucoes(execucoes) {
+function lerExecucoes(execucoes, ids = idsTestes) {
   const mapa = new Map()
   const problemas = []
   const repetidos = new Set()
   for (const e of Array.isArray(execucoes) ? execucoes : []) {
-    if (!e || !idsTestes.includes(e.teste)) { problemas.push(`execução de teste desconhecido: ${e && e.teste}`); continue }
+    if (!e || !ids.includes(e.teste)) { problemas.push(`execução de teste desconhecido: ${e && e.teste}`); continue }
     if (mapa.has(e.teste) || repetidos.has(e.teste)) { repetidos.add(e.teste); mapa.delete(e.teste); continue }
     mapa.set(e.teste, e)
   }
   for (const id of repetidos) problemas.push(`execução repetida para ${id}`)
-  const faltando = idsTestes.filter(id => !mapa.has(id) && !repetidos.has(id))
+  const faltando = ids.filter(id => !mapa.has(id) && !repetidos.has(id))
   if (faltando.length) problemas.push(`sem execução independente para ${faltando.join(', ')}`)
   return { mapa, problemas }
 }
 // Por que um resultado não serve de evidência (null = serve): exit 0 só com "nenhuma" e com pelo
 // menos um caso executado; exit≠0 só com asserção (que pressupõe caso executado) ou infra.
-function semValor(r) {
+function erroDeIsolamentoUnittest(r) {
+  const alvo = casosUnittestReconciliados.get(r.teste)
+  if (!alvo) return null
+  if (r.casos > 1) return 'o comando por arquivo executou mais de um caso para o método declarado'
+  const saida = String(r.resumo ?? '')
+  const contagem = /^Ran (\d+) tests? in [^\r\n]+/m.exec(saida)
+  if (contagem && Number(contagem[1]) !== r.casos) return 'contagem do unittest diverge dos casos reportados'
+  const recibo = String(r.resultadoUnittest ?? '').trimEnd()
+  if (r.casos !== 1) return r.casos === 0 && recibo ? 'contagem zero com resultado de método no unittest' : null
+  const status = r.exitZero ? 'ok' : r.tipoFalha === 'assercao' ? 'FAIL' : 'ERROR'
+  const erro = `identidade do método ou resultado não confirmado: copie em resultadoUnittest o resultado literal de ${alvo.classe}.${alvo.metodo} do unittest -v; confira também load_tests`
+  const linhas = recibo.split(/\r?\n/)
+  for (let i = 0; i < linhas.length; i++) {
+    const m = /^(  |(FAIL|ERROR): )?(\w+) \(([\w.]+)\)(.*)$/.exec(linhas[i])
+    if (!m || m[3] !== alvo.metodo || ![alvo.classe, `${alvo.classe}.${alvo.metodo}`].includes(m[4])) return erro
+    let resto = m[5]
+    if (m[1]) {
+      // Cada resultado de subTest carrega o método pai e os parâmetros ou a mensagem.
+      const parametros = /^ (?:\[[^\n]*\](?: \([^\n]*\))?|\([^\n]*\)|<subtest>)(?= \.\.\. |$)/.exec(resto)
+      if (!parametros) return erro
+      resto = resto.slice(parametros[0].length)
+      if (m[2]) { // Python antigo registra o status como prefixo na lista de falhas.
+        if (m[2] !== status || resto) return erro
+        continue
+      }
+    } else if (i > 0) return erro
+    if (resto === '') {
+      const descricao = linhas[++i] ?? ''
+      if (!descricao.endsWith(` ... ${status}`) || /^\s*\w+ \([\w.]+\)/.test(descricao)) return erro
+    } else if (resto !== ` ... ${status}`) return erro
+    if (!m[1] && i !== linhas.length - 1) return erro
+  }
+  return null
+}
+const FALHA_INFRA = 'erro de import, sintaxe ou infraestrutura'
+function semValor(r, moduloCriadoNaBase = false) {
+  const isolamento = erroDeIsolamentoUnittest(r)
+  if (isolamento) return isolamento
   if (!['assercao', 'infra', 'nenhuma'].includes(r.tipoFalha) || typeof r.exitZero !== 'boolean' || !Number.isInteger(r.casos) || r.casos < 0) return 'resultado incoerente'
   if (r.exitZero) return r.tipoFalha !== 'nenhuma' ? 'resultado incoerente' : r.casos === 0 ? 'saiu 0 sem executar nenhum caso' : null
   if (r.tipoFalha === 'nenhuma' || (r.tipoFalha === 'assercao' && r.casos === 0)) return 'resultado incoerente'
-  return r.tipoFalha === 'infra' ? 'erro de import, sintaxe ou infraestrutura' : null
+  return r.tipoFalha === 'infra' && !moduloCriadoNaBase ? FALHA_INFRA : null
 }
 
 // Relatório do portão: o que foi MEDIDO fica como foi medido. Exceção e rebaseline entram em
@@ -1314,9 +1397,11 @@ if (testesNumerados.length > 0) {
     ${comandoCopiaBase}
     \`\`\`
     Se o runner precisar das dependências do projeto, repita o comando acrescentando --vincular '["<dir de dependências>"]' (ex.: node_modules ou .venv). Diretório temporário sem escrita: acrescente --pai <dir gravável fora do workspace>. Rode o comando de CADA teste abaixo, sem mudá-lo, DENTRO do diretório "dir" devolvido, e confira que o código importado vem da cópia (install editável ou pacote de workspace apontam para a implementação). Na base, módulo NOVO desta entrega ainda não existe: quando o teste falha porque um import não acha um arquivo, use tipoFalha "infra" e ponha em moduloAusente o path desse arquivo relativo à raiz do workspace; o controlador confere se a entrega o cria. Depois remova a cópia com "remover <dir>" do mesmo script e copie em copiaBase: sha e hashesDosTestes do JSON da cópia, vinculados, e removida=true só se a remoção saiu 0.` : ''
+  const imprimirPortao = comandoImpressao([], [])
   const vermelho = await chamarOperario('validar',
     `Execução INDEPENDENTE do portão TDD na branch ${ARGS.branch}: rode CADA teste da SPEC
-    separadamente, ${naBase ? 'dentro da cópia da base (passo A)' : 'da raiz do workspace'}, com o comando indicado, e devolva um item de execucoes por teste:${passoDaBase}
+    separadamente, ${naBase ? 'dentro da cópia da base (passo A)' : 'da raiz do workspace'}, com o comando indicado, e devolva um item de execucoes por teste:${passoDaBase}${naBase ? '' : `
+    Antes de qualquer teste, execute ${imprimirPortao} e copie o campo impressao em impressaoAntes. Se falhar, omita esse campo. Depois, execute os testes:`}
 ${listaDeTestes}
     exitZero=true se o comando saiu 0; false se saiu diferente de 0. ${INSTRUCAO_TIPO_FALHA}
     casos = quantos casos de teste o comando de fato executou, lido do resumo do runner (0 se o
@@ -1335,15 +1420,74 @@ ${listaDeTestes}
     ${comandoAlteracoes}
     \`\`\`
     Copie o JSON em alteracoes. Se o comando falhar, devolva alterados e adicionados vazios e a
-    mensagem em erro; não invente nomes.`,
+    mensagem em erro; não invente nomes.${naBase ? '' : `
+    Após todos os testes, execute novamente ${imprimirPortao} e copie o campo impressao em impressaoWorktree.
+    Se falhar, omita esse campo. Para complementar uma medição parcial, o controlador verifica as duas impressões.`}`,
     { label: 'tdd:vermelho', phase: 'TDD', schema: { type: 'object', additionalProperties: false, required: ['execucoes', 'hashesDosTestes', 'alteracoes', ...(naBase ? ['copiaBase'] : [])], properties: {
       execucoes: execucoesSchema(idsTestes, naBase), hashesDosTestes: { type: 'object', additionalProperties: { type: 'string' } },
-      alteracoes: ALTERACOES_SCHEMA, ...(naBase ? { copiaBase: COPIA_BASE_SCHEMA } : {}),
+      alteracoes: ALTERACOES_SCHEMA, ...(naBase ? { copiaBase: COPIA_BASE_SCHEMA } : { impressaoAntes: { type: 'string' }, impressaoWorktree: { type: 'string' } }),
     } } }
   )
   if (!vermelho) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: 'a execução independente dos testes da SPEC não retornou', acao: 'sem ela o vermelho é só declarado; reinvocar com resumeFromRunId', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
   const lidas = lerExecucoes(vermelho.execucoes)
-  if (lidas.problemas.length > 0) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: `evidência da execução independente incompleta: ${lidas.problemas.join('; ')}`, acao: 'cada teste da SPEC precisa de exatamente uma execução reportada; repetir o portão em run novo (resumeFromRunId devolveria a mesma resposta)', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  if (lidas.problemas.length) {
+    const recebidas = Array.isArray(vermelho.execucoes) ? vermelho.execucoes : []
+    const pendentes = testesNumerados.filter(t => !lidas.mapa.has(t.id))
+    const detalhe = `evidência da execução independente incompleta: ${lidas.problemas.join('; ')}`
+    const parar = causa => ({
+      quality: qualityReport, status: 'erro', fase: 'TDD', campo: 'execucoes', chamada: 'tdd:vermelho', detalhe: `${detalhe}. ${causa}`,
+      acao: `Conserve a SPEC, os testes e a implementação que já existir. Confira os comandos, resultados recebidos e IDs pendentes em medicaoParcial. Para medir outro estado, repita o portão em run novo${naBase ? ' com a mesma baseRef e vermelhoNaBase=true; a cópia original não pode ser substituída pela worktree' : ' na worktree conferida'}.`,
+      medicaoParcial: { testes: testesNumerados, execucoes: recebidas, pendentes: pendentes.map(t => t.id), hashesDosTestes: vermelho.hashesDosTestes, impressaoAntes: vermelho.impressaoAntes ?? null, impressaoWorktree: vermelho.impressaoWorktree ?? null, ...(naBase ? { copiaBase: vermelho.copiaBase, baseRef: ARGS.baseRef } : {}) },
+      fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+    })
+    if (naBase) return parar('O recibo é de uma cópia descartável da base; não há prova de que ainda seja possível medir no mesmo diretório.')
+    if (recebidas.some(e => !e || !idsTestes.includes(e.teste))) return parar('Um ID desconhecido impede atribuir cada resultado ao comando original.')
+    const impressao = impressaoConferida(vermelho.impressaoAntes)
+    const impressaoFinal = impressaoConferida(vermelho.impressaoWorktree)
+    if (!impressao || !impressaoFinal) return parar('Falta a impressão da worktree de antes ou de depois da medição original.')
+    if (impressaoFinal !== impressao) return parar('A worktree mudou durante a medição original; as execuções não podem ser combinadas.')
+    let originais
+    try { originais = normalizarHashes(vermelho.hashesDosTestes, pathsComHash) }
+    catch (e) { return parar(`Hashes originais sem confirmação: ${e.message}`) }
+    if (pathsComHash.some(p => SENTINELAS_DE_HASH.includes(originais[p]))) return parar('O recibo original contém teste ou apoio ausente ou não regular.')
+    const duplicadas = new Map()
+    for (const t of pendentes) {
+      const copias = recebidas.filter(e => e.teste === t.id)
+      if (!copias.length) continue
+      const primeira = copias[0]
+      if (copias.some(e => e.exitZero !== primeira.exitZero || e.casos !== primeira.casos || e.tipoFalha !== primeira.tipoFalha || e.resumo !== primeira.resumo || e.resultadoUnittest !== primeira.resultadoUnittest)) return parar(`Resultados incompatíveis para ${t.id}; confira as saídas antes de tentar outra medição.`)
+      const isolamento = erroDeIsolamentoUnittest(primeira)
+      if (isolamento) return parar(`${t.id}: ${isolamento}`)
+      duplicadas.set(t.id, primeira)
+    }
+    const ids = pendentes.map(t => t.id)
+    try {
+      const medidas = await evidenciaComRecoleta({
+        campo: 'execucoes', valor: null, label: 'recoleta:execucoes:tdd', fase: 'TDD', step: 'validar', agente: agenteDoValidar(),
+        valida: r => {
+          if (!r) throw new Error(detalhe)
+          const hashes = normalizarHashes(r.hashesDosTestes, pathsComHash)
+          const alterado = pathsComHash.find(p => hashes[p] !== originais[p])
+          if (alterado) throw new Error(`arquivo protegido mudou desde a medição independente: ${alterado}`)
+          if (impressaoConferida(r.impressaoAntes) !== impressao || impressaoConferida(r.impressaoWorktree) !== impressao) throw new Error('a impressão de antes ou de depois da medição complementar diverge da medição original')
+          const medidas = lerExecucoes(r.execucoes, ids)
+          if (medidas.problemas.length) throw new Error(medidas.problemas.join('; '))
+          for (const [id, anterior] of duplicadas) {
+            const atual = medidas.mapa.get(id)
+            if (atual.exitZero !== anterior.exitZero || atual.casos !== anterior.casos || atual.tipoFalha !== anterior.tipoFalha) throw new Error(`nova medição de ${id} diverge do resultado duplicado: ${anterior.resumo} / ${atual.resumo}`)
+          }
+          return medidas.mapa
+        },
+        pedir: () => ({
+          prompt: `Medida independente complementar do portão. Antes de qualquer teste, execute ${imprimirPortao} na worktree e copie o campo impressao em impressaoAntes. Prossiga apenas se a impressão for ${impressao}. Execute agora cada comando abaixo exatamente uma vez, da raiz ${ARGS.workspaceRoot}, e reporte somente o resultado observado de cada ID (exitZero, tipoFalha, casos e resumo). ${INSTRUCAO_TIPO_FALHA}
+${pendentes.map(descreverTeste).join('\n')}
+Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTestes. Repita ${imprimirPortao} após todos os testes e copie impressao em impressaoWorktree. Se o estado inicial divergir ou não puder executar, devolva execucoes vazias com os dados observados.`,
+          schema: { type: 'object', additionalProperties: false, required: ['execucoes', 'hashesDosTestes', 'impressaoAntes', 'impressaoWorktree'], properties: { execucoes: execucoesSchema(ids), hashesDosTestes: HASHES_SCHEMA.properties.hashesDosTestes, impressaoAntes: { type: 'string' }, impressaoWorktree: { type: 'string' } } }, extrair: r => r,
+        }),
+      })
+      for (const [id, r] of medidas) lidas.mapa.set(id, r)
+    } catch (e) { return { ...parar(`A medição complementar única não conferiu: ${e.message}`), recoleta: 'recoleta:execucoes:tdd' } }
+  }
 
   // Implementação anterior ao portão, MEDIDA por git (2.6.0): reprodução verde tem duas causas,
   // critério já atendido ou implementação feita antes do portão, e só a lista de arquivos alterados
@@ -1372,13 +1516,13 @@ ${listaDeTestes}
   execucoesDoPortao = testesNumerados.map(t => {
     const r = lidas.mapa.get(t.id)
     return { teste: t.id, criterio: t.criterio, tipo: t.tipo, comando: t.comando, exitZero: r.exitZero, tipoFalha: r.tipoFalha, casos: r.casos, resumo: typeof r.resumo === 'string' ? r.resumo : '',
+      ...(casosUnittestReconciliados.has(t.id) && textoCheio(r.resultadoUnittest) ? { resultadoUnittest: r.resultadoUnittest } : {}),
       ...(textoCheio(r.moduloAusente) ? { moduloAusente: r.moduloAusente, moduloCriadoPelaEntrega: moduloCriadoPelaEntrega(t, r) } : {}) }
   })
   for (const t of testesNumerados) {
     const r = lidas.mapa.get(t.id)
     const base = { teste: t.id, criterio: t.criterio, path: t.path, resumo: typeof r.resumo === 'string' ? r.resumo : '' }
-    if (moduloCriadoPelaEntrega(t, r)) continue
-    const razao = semValor(r)
+    const razao = semValor(r, moduloCriadoPelaEntrega(t, r))
     if (razao) violacoesDoPortao.push({ tipo: 'evidencia-invalida', razao, ...base })
     else if (t.tipo === 'reproducao' && r.exitZero) violacoesDoPortao.push({ tipo: 'reproducao-verde', ...base })
     else if (t.tipo === 'preservacao' && !r.exitZero) violacoesDoPortao.push({ tipo: 'controle-vermelho', ...base })
@@ -1871,6 +2015,7 @@ ${listaDeTestes}
     binário ausente, rede), citando em evidencia a mensagem de erro do sistema e o recurso
     afetado (ex.: UV_CACHE_DIR, TMPDIR ou o nome do binário); "funcional" quando falha pelo
     comportamento do código; "indeterminada" se não dá para afirmar.
+    Em execucoes[].resumo, copie a linha de erro observada na execução daquele teste.
     Não reescreva comandos para contornar ambiente.
     Para os hashes execute exatamente:
     \`\`\`bash
@@ -1893,7 +2038,7 @@ ${listaDeTestes}
     identifique alvo e resultado. Exit 0 sem alvo/relatório não prova qualidade.
     Falha de comando de qualidade também entra em falhas, com natureza e evidencia. Preserve
     a saída medida e use indeterminada quando ela não sustentar o diagnóstico.
-    Cole em qualityInventory o JSON literal deste inventário seguro; copie uninspected e errors como o script os emite,
+    Cole em qualityInventory o JSON literal deste inventário seguro; copie uninspected e errors como o script os emite, incluindo untrackedHashes quando presente,
     sem nota sua, sem omitir erro nem inventar medida. A lista inclui arquivos autorizados, testes, apoio e SPEC;
     extras ficam em uninspected como o script os lista e o controlador os confronta com o escopo. Nunca inclua notas privadas automaticamente.
     Checks \`review\` são do auditor e não entram em qualityInventory nem em qualityExecutions.
@@ -1972,11 +2117,13 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   const falhasDeQualidade = executedQuality.filter(e => e.exitCode !== 0)
   const comandosDoProjeto = new Set((reaproveitar ? [] : validacoes).map(c => c.trim()))
   const ERRO_DO_SISTEMA = /\b(?:EPERM|EACCES|EROFS|ENOSPC|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EMFILE)\b|PermissionError|permission denied|read-only file system|no space left|command not found|\bgetaddrinfo\s+EAI_AGAIN\b|\bspawn(?:Sync)?\s+\S+\s+ENOENT\b/i
-  // Um teste também pode esperar um erro do sistema. A asserção torna ambígua a atribuição a ambiente.
-  const saidaComprovaAmbiente = saida => {
-    if (/\b(?:AssertionError|ERR_ASSERTION)\b/i.test(saida)) return false
-    const comparaValores = /\b(?:expected|esperado)\s*:/i.test(saida) && /\b(?:actual|received|recebido)\s*:/i.test(saida)
-    return !comparaValores && ERRO_DO_SISTEMA.test(saida)
+  // Compare a mensagem observada, incluindo o recurso quando constar da saída. Um código de
+  // sistema citado em asserção ou erro de sintaxe também pode ser parte do texto sob teste.
+  const mensagemDoSistema = saida => {
+    if (!textoCheio(saida) || /\b(?:AssertionError|ERR_ASSERTION|SyntaxError)\b/i.test(saida)) return null
+    if (/\b(?:expected|esperado)\s*:/i.test(saida) && /\b(?:actual|received|recebido)\s*:/i.test(saida)) return null
+    if (!ERRO_DO_SISTEMA.test(saida)) return null
+    return saida.trim().replace(/^runner:[ \t]+/i, '').replace(/\r\n/g, '\n')
   }
   const relatoComEvidencia = f => textoCheio(f?.comando) && textoCheio(f.resumo) && textoCheio(f.evidencia)
   // Quando apenas o relato indica uma falha, confira a lista inteira antes de decidir
@@ -2007,18 +2154,26 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     }
   }
   // Uma falha medida continua valendo mesmo se o relato adicional for incompleto.
+  const execucaoPorComando = new Map(testesNumerados.map(t => [t.comando.trim(), execucoesLidas.mapa.get(t.id)]))
   const relatosComEvidencia = falhasRelatadas.filter(relatoComEvidencia).map(f => {
-    if (f.natureza === 'ambiente' && saidaComprovaAmbiente(f.evidencia)) return f
+    const mensagem = f.natureza === 'ambiente' && mensagemDoSistema(f.evidencia)
+    if (mensagem) {
+      const teste = execucaoPorComando.get(f.comando.trim())
+      if (teste?.exitZero === false && teste.tipoFalha === 'infra') {
+        return { ...f, natureza: mensagemDoSistema(teste.resumo) === mensagem ? f.natureza : 'indeterminada',
+          execucaoDaSpec: { teste: teste.teste, casos: teste.casos, resumo: teste.resumo } }
+      }
+      return f
+    }
     return { ...f, natureza: f.natureza === 'funcional' ? 'funcional' : 'indeterminada' }
   })
-  const execucaoPorComando = new Map(testesNumerados.map(t => [t.comando.trim(), execucoesLidas.mapa.get(t.id)]))
   const falhasDaValidacao = relatosComEvidencia.filter(f => {
     const comando = f.comando.trim()
     const teste = execucaoPorComando.get(comando)
     // O projeto pode repetir o comando da SPEC ou da qualidade. O relato precisa ser compatível com a medição vermelha.
     if (f.natureza === 'ambiente') {
       if (teste?.exitZero === false && teste.tipoFalha === 'assercao') return false
-      if (falhasDeQualidade.some(e => e.command.trim() === comando && !saidaComprovaAmbiente(e.output))) return false
+      if (falhasDeQualidade.some(e => e.command.trim() === comando && !mensagemDoSistema(e.output))) return false
     }
     return comandosDoProjeto.has(comando) || (teste?.exitZero === false && ['infra', 'assercao'].includes(teste.tipoFalha))
   })
@@ -2029,7 +2184,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     const relatos = relatosComEvidencia.filter(f => f.comando.trim() === e.command.trim())
     let naturezaDaFalha = 'indeterminada'
     if (relatos.some(f => f.natureza === 'funcional')) naturezaDaFalha = 'funcional'
-    else if (relatos.length && relatos.every(f => f.natureza === 'ambiente') && saidaComprovaAmbiente(e.output)) naturezaDaFalha = 'ambiente'
+    else if (relatos.length && relatos.every(f => f.natureza === 'ambiente') && mensagemDoSistema(e.output)) naturezaDaFalha = 'ambiente'
     falhasDaValidacao.push({ comando: e.command, resumo: `${e.id}: ${e.output}`, natureza: naturezaDaFalha, evidencia: e.paths.join(', ') })
   }
   // 2.6.0 (decisão 13, furo 2): verde=true com falha listada fechava o run verde. O prompt pede
@@ -2051,13 +2206,12 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   // o fecha verde; qualquer dúvida segue o loop normal.
   {
     const lidas = execucoesLidas
-    const espacos = c => String(c || '').trim().split(/\s+/).join(' ')
-    const comandosDeAmbiente = new Set(falhasDaValidacao.filter(f => f.natureza === 'ambiente').map(f => espacos(f.comando)))
+    const comandosDeAmbiente = new Set(relatosComEvidencia.filter(f => f.natureza === 'ambiente' && f.execucaoDaSpec).map(f => f.comando.trim()))
     const testesExplicados = testesNumerados.every(t => {
       const r = lidas.mapa.get(t.id)
       if (!r) return false
       const razao = semValor(r)
-      return r.exitZero === true ? razao === null : r.tipoFalha === 'infra' && razao === 'erro de import, sintaxe ou infraestrutura' && comandosDeAmbiente.has(espacos(t.comando))
+      return r.exitZero === true ? razao === null : r.tipoFalha === 'infra' && razao === FALHA_INFRA && comandosDeAmbiente.has(t.comando.trim())
     })
     const protegidosAlterados = pathsComHash.filter(p => hashesAgora[p] !== hashesBase[p])
     if (!validacaoVerde && falhasDaValidacao.length > 0 && falhasDaValidacao.every(f => f.natureza === 'ambiente') && lidas.problemas.length === 0 && testesExplicados && protegidosAlterados.length === 0) {
@@ -2083,7 +2237,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   let inventory
   try {
     inventory = await evidenciaComRecoleta({
-      campo: 'qualityInventory', valor: val.qualityInventory, valida: v => inventarioUtilizavel(v, qualityInventoryPaths), label: rotuloRecoletaInventario, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
+      campo: 'qualityInventory', valor: val.qualityInventory, valida: v => inventarioUtilizavel(v, qualityInventoryPaths, naoRastreadosIniciais), label: rotuloRecoletaInventario, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
       pedir: falha => ({ prompt: pedidoDeInventario(qualityInventoryPaths, qualityPendingPath, falha), schema: soCampo('qualityInventory', QUALITY_INVENTORY_SCHEMA), extrair: r => r.qualityInventory }),
     })
   } catch (e) {
@@ -2131,6 +2285,21 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   if (nomesCanonicos.size) for (const r of resultados) if (Array.isArray(r.arquivosTocados)) r.arquivosTocados = [...new Set(r.arquivosTocados.map(nomeDoGit))]
   const pedidosCanonicos = [...new Set(qualityInventoryPaths.map(nomeDoGit))]
 
+  // Só duas impressões conferidas provam que o extra continua intacto. Uma resposta antiga
+  // sem hash não permite reconstruir os bytes da Spec depois que o operário já trabalhou.
+  const extrasAlterados = new Set()
+  const semBase = []
+  const aindaNaoInspecionados = inventory.uninspected.filter(p => {
+    if (!naoRastreadosIniciais.has(p) || pedidosCanonicos.includes(p) || inventory.errors.some(e => e.startsWith(p + ': '))) return true
+    const inicial = naoRastreadosIniciais.get(p)
+    if (!inicial) semBase.push(p)
+    else if (inicial === conferido(p, inventory.untrackedHashes?.[p])) return false
+    else extrasAlterados.add(p)
+    return true
+  })
+  if (semBase.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, motivo: 'evidencia-invalida', campo: 'qualityInventory', detalhe: `O inventário inicial registrou o caminho, mas não a impressão de ${semBase.join(', ')}; a integridade anterior é desconhecida.`, historico: historicoFalhas, tdd: relatorioTdd(), acao: 'Preserve a worktree. Confira esses arquivos com o dono e uma cópia anterior ao run. Com o escopo reconciliado, retome em run novo sobre a base da entrega com vermelhoNaBase ou rebaselineTdd aprovado pelo dono.' }
+  inventory = { ...inventory, uninspected: aindaNaoInspecionados }
+
   // Teste ou apoio protegido que sumiu ou virou pasta depois do portão (3.0.3): o script de hashes já
   // mediu a sentinela e o inventário reclama do mesmo arquivo. Só o erro que casa com a sentinela
   // medida sai do inventário (erro e `uninspected`, onde o script também o põe): o desfecho é o
@@ -2158,15 +2327,21 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     // Não relatado que já voltou como correção e reaparece não é relato: é artefato que a
     // validação recria (cache, saída de teste). Repetir a correção só gastaria o teto.
     const reincidentes = naoRelatados.filter(p => naoRelatadosJaCorrigidos.has(p))
+    const alteradosReincidentes = reincidentes.filter(p => extrasAlterados.has(p))
+    if (alteradosReincidentes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, motivo: 'artefato-nao-rastreado', artefatos: reincidentes, detalhe: `Mudança de arquivo preexistente segue fora do relato: ${alteradosReincidentes.join(', ')}`, historico: historicoFalhas, tdd: relatorioTdd(), acao: 'Preserve os arquivos. Confira a autoria da mudança com o dono e se ela pertence à entrega. Após reconciliar o escopo, retome em run novo sobre a base da entrega com vermelhoNaBase ou rebaselineTdd aprovado pelo dono.' }
     if (reincidentes.length > 0) {
       return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', motivo: 'artefato-nao-rastreado', iteracao, artefatos: reincidentes, detalhe: `arquivo não rastreado reaparece na worktree depois da correção ao operário: ${reincidentes.join(', ')}`, historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), tdd: relatorioTdd(),
         acao: 'é provável que a validação ou um teste gere esse arquivo a cada rodada. Conferir o que o cria: se é artefato, incluí-lo no .gitignore do projeto; se faz parte da entrega, declará-lo na SPEC. Depois iniciar run novo. Nenhum agente apaga esse arquivo.' }
     }
-    for (const p of naoRelatados) { correcoesDeRelato.push({ path: p, tipo: 'nao-relatado' }); naoRelatadosJaCorrigidos.add(p) }
+    for (const p of naoRelatados) { correcoesDeRelato.push({ path: p, tipo: extrasAlterados.has(p) ? 'alterado' : 'nao-relatado' }); naoRelatadosJaCorrigidos.add(p) }
     inventory = { ...inventory, uninspected: [], errors: [] }
     log(`Relato de arquivos da iteração ${iteracao} não fecha com a worktree: ${correcoesDeRelato.map(c => `${c.path} (${c.tipo})`).join(', ')}; volta como correção`)
   }
-  const bloqueanteDeRelato = c => c.tipo === 'alvo-ausente' ? {
+  const bloqueanteDeRelato = c => c.tipo === 'alterado' ? {
+    arquivo: c.path, resumo: `Arquivo preexistente alterado sem relato: ${c.path} tem impressão diferente da medida na Spec.`,
+    cenario: 'Se você alterou esse arquivo para a entrega, declare-o em arquivosTocados para inspeção. Se a mudança for alheia, preserve os bytes e consulte o dono para reconciliar o escopo.',
+    severidade: 'bloqueante', confianca: 'confirmado', origem: 'inventario-quality', natureza: 'procedimento',
+  } : c.tipo === 'alvo-ausente' ? {
     arquivo: c.path,
     resumo: `Alvo do contrato de qualidade ausente: ${c.path} é exigido (required) pelo contrato aprovado e não existe na worktree ou é ignorado pelo git${c.nomeDoGit ? `; o git conhece o arquivo como ${c.nomeDoGit}, com outra caixa` : ''}`,
     cenario: `O contrato de qualidade aprovado exige ${c.path} e o harness não reescreve a declaração aprovada. Crie ${c.path} com exatamente essa grafia (maiúsculas e minúsculas)${c.nomeDoGit ? `, renomeando ${c.nomeDoGit} se for o mesmo arquivo,` : ''} ou, se o contrato está errado, consulte o arquiteto em vez de contorná-lo. Auditoria e lentes só rodam com o alvo presente.`,
@@ -2378,6 +2553,9 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
         bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Teste da SPEC saiu 0 sem executar nenhum caso: ${t.id} (critério ${t.criterio})`, cenario: `\`${t.comando}\` não executou caso nenhum (filtro que não casa?). Sem caso executado não há verde.` })
       } else if (razao === 'resultado incoerente') {
         bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Execução incoerente na validação: ${t.id} (critério ${t.criterio})`, cenario: `exitZero=${r.exitZero}, tipoFalha=${r.tipoFalha}, casos=${r.casos}: o resultado não fecha consigo mesmo e não serve de evidência.` })
+      } else if (razao && razao !== FALHA_INFRA) {
+        bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Medição inválida de ${t.id} na validação (critério ${t.criterio}): ${razao}`,
+          cenario: `Preserve o código e o teste. Na próxima validação, execute \`${t.comando}\` e confira a contagem e a linha literal do método. A medição informou ${r.casos} caso(s), resultado ${JSON.stringify(r.resultadoUnittest ?? '')} e resumo ${JSON.stringify(r.resumo ?? '')}.` })
       } else if (r.exitZero !== true) {
         const infra = r.tipoFalha === 'infra'
         const natureza = infra ? 'indeterminada' : 'funcional'

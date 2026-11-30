@@ -133,7 +133,7 @@ Evidência de `qualityReview`, `qualityExecutions`, `qualityInventory` ou `execu
 ## Execução e auditoria
 
 A validação independente usa `inspecionar-git.mjs quality <paths-json> [base [pendenciasPath]]` e devolve a saída
-literal em `qualityInventory`: `{files: [{path, lines, bytes, status}], uninspected, errors}`.
+literal em `qualityInventory`: `{files: [{path, lines, bytes, status}], uninspected, errors}`, com `untrackedHashes` quando há extras não rastreados. Esse mapa associa cada caminho medido à impressão do tipo e dos bytes do arquivo, ou do texto do link simbólico. O helper transmite SHA-256 com conferência por caminho. A comparação vale para o extra que reaparece nos dois inventários. A ausência do caminho pode decorrer de remoção ou das regras do Git.
 `uninspected` e `errors` são copiados como o script os emite, sem nota do agente: checks `review` são do auditor e não entram em `qualityInventory` nem em `qualityExecutions`. Entrada de `uninspected` que não é caminho, ou erro que não começa por `<caminho>: ` de um caminho de `uninspected` (fora da recusa global), é transcrição e dispara a recoleta.
 Status `text`, `binary`, `deleted` ou `symlink`; excluídos têm linhas/bytes zero.
 Symlink interno para arquivo regular tem `lines: 0` e `bytes` positivos dos bytes reais

@@ -41,7 +41,7 @@ async function recusa(t, args, overrides, label) {
   assert.fail(`o run terminou sem pedir ${label}`);
 }
 
-async function replay(t, args, overrides = {}) {
+async function replay(t, args, overrides = {}, retomar = () => false) {
   const dir = mkdtempSync(join(tmpdir(), 'codex-odin-portao-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { DEFAULTS } = fixtures(args);
@@ -54,6 +54,15 @@ async function replay(t, args, overrides = {}) {
     const chave = Object.keys(tabela).find((k) => pedido.label === k || (k.endsWith(':') && pedido.label.startsWith(k)));
     assert.ok(chave, `fixture ausente para ${pedido.label}`);
     chamadas.push(pedido);
+    if (retomar(pedido)) {
+      const run = join(dir, 'run');
+      const cli = (...args) => JSON.parse(execFileSync(process.execPath, [join(PACOTE, 'runtime/bridge.mjs'), ...args], { encoding: 'utf8' }));
+      assert.deepEqual(cli('proximo', run), saida, 'outro processo deve recuperar o mesmo pedido pendente');
+      const arquivo = join(run, 'resposta.json');
+      writeFileSync(arquivo, JSON.stringify({ resultado: tabela[chave](pedido) }));
+      saida = cli('responder', run, pedido.id, arquivo);
+      continue;
+    }
     // Recusa do bridge (schema) é desfecho do controlador sob teste: vira asserção, não exceção solta.
     try { saida = await responder(PACOTE, join(dir, 'run'), pedido.id, { resultado: tabela[chave](pedido) }); }
     catch (e) { assert.fail(`bridge recusou a resposta de ${pedido.label}: ${e.message}`); }
@@ -556,3 +565,175 @@ test('bridge Odin transporta a recoleta sem transformar vermelho sem causa em tr
   assert.equal(chamadas.filter(c => c.label.startsWith('impl:')).length, 1);
   assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, 1);
 });
+
+for (const alterado of [false, true]) {
+  test(`bridge retoma a segunda implementação com a divergência da SPEC e preserva o inventário anterior: rascunho ${alterado ? 'alterado' : 'intacto'}`, async t => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'odin-rascunho-')));
+    t.after(() => rmSync(workspace, { recursive: true, force: true }));
+    const scriptsDir = join(PACOTE, 'shared/skills/dev-loop/scripts');
+    const args = { ...ARGS, workspaceRoot: workspace, scriptsDir };
+    const { DEFAULTS, TESTE, repro, execucao } = fixtures(args);
+    const comando = repro('C1').comando;
+    const sintaxe = 'SyntaxError: missing ) after argument list';
+    const evidencia = 'EACCES: permission denied ao abrir o cache';
+    const rascunho = 'notas-locais.txt';
+    const opcoes = { cwd: workspace, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } };
+    const git = (...params) => execFileSync('git', params, opcoes);
+    git('init', '-q');
+    mkdirSync(join(workspace, 'src'));
+    mkdirSync(join(workspace, 'tests'));
+    writeFileSync(join(workspace, args.specPath), '# SPEC\n');
+    writeFileSync(join(workspace, 'src/a.js'), 'export const a = 1;\n');
+    git('add', '--', args.specPath, 'src/a.js');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
+    writeFileSync(join(workspace, rascunho), 'inicial\n');
+    const inventario = p => {
+      const pathsJson = /inspecionar-git\.mjs' quality '(\[[^'\n]*\])'/.exec(p.prompt)[1];
+      return JSON.parse(execFileSync(process.execPath, [join(scriptsDir, 'inspecionar-git.mjs'), 'quality', pathsJson], opcoes));
+    };
+    let implementacoes = 0;
+    const { resultado, chamadas } = await replay(t, args, {
+      'spec:inventario': p => ({ qualityInventory: inventario(p) }),
+      'tdd:portao': () => {
+        writeFileSync(join(workspace, TESTE), '// teste da SPEC\n');
+        return DEFAULTS['tdd:portao']();
+      },
+      'tdd:inventario': p => ({ qualityInventory: inventario(p) }),
+      'impl:': p => {
+        implementacoes++;
+        if (alterado && implementacoes === 1) writeFileSync(join(workspace, rascunho), 'mudanca\n');
+        if (implementacoes === 2) {
+          assert.ok(p.prompt.includes(sintaxe));
+          assert.ok(p.prompt.includes(evidencia));
+          assert.equal(p.prompt.includes(rascunho), alterado);
+          if (alterado) {
+            assert.match(p.prompt, /Arquivo preexistente alterado sem relato/);
+            return { ...DEFAULTS['impl:'](p), arquivosTocados: ['src/a.js', rascunho] };
+          }
+        }
+        return DEFAULTS['impl:'](p);
+      },
+      'validar:': p => {
+        const resposta = { ...DEFAULTS['validar:'](p), qualityInventory: inventario(p) };
+        if (p.label === 'validar:i2') {
+          assert.equal(resposta.qualityInventory.files.some(f => f.path === rascunho), alterado);
+          return resposta;
+        }
+        return { ...resposta, verde: false, execucoes: [{ ...execucao('T1', false, 'infra', 0), resumo: sintaxe }],
+          falhas: [{ comando, natureza: 'ambiente', resumo: 'cache inacessível', evidencia }] };
+      },
+    }, p => p.label === 'impl:U1' && implementacoes === 1);
+    assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+    assert.equal(implementacoes, 2);
+    assert.deepEqual(chamadas.filter(c => /^(spec:|tdd:)/.test(c.label)).map(c => c.label),
+      ['spec:ids', 'spec:validar', 'spec:inventario', 'tdd:portao', 'tdd:vermelho', 'tdd:inventario']);
+    assert.equal(readFileSync(join(workspace, rascunho), 'utf8'), alterado ? 'mudanca\n' : 'inicial\n');
+    assert.equal(git('ls-files', '--others', '--exclude-standard', '--', rascunho).trim(), rascunho);
+  });
+}
+
+async function replayMedicaoParcial(t, testeAlteraProducao) {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'odin-medicao-')));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  const scriptsDir = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  const args = { ...ARGS, workspaceRoot: workspace, scriptsDir };
+  const { DEFAULTS, repro, controle } = fixtures(args);
+  const caminho = 'tests/test_valor.py';
+  const modulo = 'tests.test_valor.Valor.test_controle';
+  const comandoControle = "python -m unittest -v tests/test_valor.py -k '*.Valor.test_controle'";
+  const comandoRepro = "python -m unittest tests/test_valor.py -k '*.Valor.test_novo'";
+  const opcoes = { cwd: workspace, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PYTHONDONTWRITEBYTECODE: '1' } };
+  const git = (...params) => execFileSync('git', params, opcoes);
+  const script = (nome, ...params) => JSON.parse(execFileSync(process.execPath, [join(scriptsDir, nome), ...params], opcoes));
+  const hashes = () => script('hashes-testes.mjs', JSON.stringify([caminho]));
+  const impressao = () => script('hashes-testes.mjs', '--impressao').impressao;
+  const medidos = [];
+  function medir(id, comando, pedido) {
+    assert.ok(pedido.prompt.includes(comando), 'o comando executado precisa ser o que o mecânico recebeu');
+    const [invocacao, filtro] = comando.split(" -k '");
+    const argv = [...invocacao.split(' ').slice(1), '-k', filtro.slice(0, -1)];
+    const proc = spawnSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
+      argv, opcoes);
+    assert.ifError(proc.error);
+    const saida = proc.stdout + proc.stderr;
+    assert.match(saida, /Ran 1 test\b/);
+    if (proc.status !== 0) assert.match(saida, /AssertionError: 1 != 2/);
+    medidos.push([pedido.label, id, proc.status]);
+    const linhas = saida.trim().split(/\r?\n/);
+    const resumo = proc.status === 0 ? linhas.at(-1) : linhas.find(linha => linha.startsWith('AssertionError:'));
+    return { teste: id, exitZero: proc.status === 0, tipoFalha: proc.status === 0 ? 'nenhuma' : 'assercao', casos: 1, resumo,
+      ...(comando === comandoControle ? { resultadoUnittest: linhas[0] } : {}) };
+  }
+  git('init', '-q');
+  mkdirSync(join(workspace, 'tests'));
+  writeFileSync(join(workspace, 'tests/__init__.py'), '');
+  mkdirSync(join(workspace, 'src'));
+  writeFileSync(join(workspace, 'src/a.js'), '1\n');
+  writeFileSync(join(workspace, 'spec.md'), 'C1 e C2\n');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base');
+  const testes = [
+    { ...repro('C1', caminho), comando: comandoRepro },
+    { ...controle('C2', caminho), comando: 'python -m unittest ' + modulo },
+  ];
+  const { resultado, chamadas, runDir } = await replay(t, args, {
+    ...specCom(DEFAULTS, ['C1', 'C2'], ['C2']),
+    'tdd:portao': () => {
+      writeFileSync(join(workspace, caminho), [
+        'import unittest', 'from pathlib import Path', "valor = int(Path('src/a.js').read_text())", 'class Valor(unittest.TestCase):',
+        '    def test_novo(self):',
+        ...(testeAlteraProducao ? ["        self.addCleanup(lambda: Path('src/a.js').write_text('2'))"] : []),
+        '        self.assertEqual(valor, 2)',
+        testeAlteraProducao ? '    def test_controle(self): self.assertEqual(valor, 2)' : '    def test_controle(self): self.assertGreater(valor, 0)', '',
+      ].join('\n'));
+      return { vermelhoConfirmado: true, testes };
+    },
+    'recoleta:comandos:tdd': p => {
+      assert.ok(p.prompt.includes(modulo));
+      assert.ok(p.prompt.includes(caminho));
+      return { comandos: { T2: comandoControle } };
+    },
+    'tdd:vermelho': p => {
+      const impressaoAntes = impressao();
+      const execucoes = [medir('T1', comandoRepro, p)];
+      return { ...DEFAULTS['tdd:vermelho'](p), execucoes, hashesDosTestes: hashes(),
+        impressaoAntes, impressaoWorktree: impressao(), alteracoes: script('inspecionar-git.mjs', 'alteracoes') };
+    },
+    'recoleta:execucoes:tdd': p => {
+      assert.ok(!p.prompt.includes(comandoRepro), 'o vermelho já medido fica fora do pedido');
+      const impressaoAntes = impressao();
+      return { impressaoAntes, execucoes: [medir('T2', comandoControle, p)], hashesDosTestes: hashes(), impressaoWorktree: impressao() };
+    },
+    'impl:': p => {
+      assert.equal(medidos.length, 2);
+      writeFileSync(join(workspace, 'src/a.js'), '2\n');
+      return DEFAULTS['impl:'](p);
+    },
+    'validar:': p => {
+      const resposta = DEFAULTS['validar:'](p);
+      resposta.qualityInventory = script('inspecionar-git.mjs', 'quality', JSON.stringify(['src/a.js', caminho, 'spec.md']));
+      return { ...resposta, execucoes: [medir('T1', comandoRepro, p), medir('T2', comandoControle, p)], hashesDosTestes: hashes() };
+    },
+  }, p => p.label === 'recoleta:comandos:tdd' || p.label === 'recoleta:execucoes:tdd');
+  if (testeAlteraProducao) {
+    assert.equal(resultado.status, 'erro', JSON.stringify(resultado));
+    assert.equal(resultado.campo, 'execucoes');
+    assert.notEqual(resultado.medicaoParcial.impressaoAntes, resultado.medicaoParcial.impressaoWorktree);
+    assert.deepEqual(medidos, [['tdd:vermelho', 'T1', 1]]);
+    assert.ok(!chamadas.some(c => c.label === 'recoleta:execucoes:tdd' || c.label.startsWith('impl:')));
+    return;
+  }
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.deepEqual(medidos, [['tdd:vermelho', 'T1', 1], ['recoleta:execucoes:tdd', 'T2', 0], ['validar:i1', 'T1', 0], ['validar:i1', 'T2', 0]]);
+  assert.deepEqual(chamadas.slice(0, 9).map(c => c.label), ['spec:ids', 'spec:validar', 'spec:inventario', 'tdd:portao',
+    'recoleta:comandos:tdd', 'tdd:vermelho', 'recoleta:execucoes:tdd', 'tdd:inventario', 'impl:U1']);
+  const { respostas } = JSON.parse(readFileSync(join(runDir, 'state.json')));
+  assert.equal(respostas[chamadas[3].id].resultado.testes[1].comando, 'python -m unittest ' + modulo);
+  assert.deepEqual(respostas[chamadas[5].id].resultado.execucoes.map(e => e.teste), ['T1']);
+  const [controleRecebido] = respostas[chamadas[6].id].resultado.execucoes;
+  assert.match(controleRecebido.resultadoUnittest, /^test_controle .* \.\.\. ok$/);
+  assert.equal(resultado.tdd.execucoes[1].resultadoUnittest, controleRecebido.resultadoUnittest);
+}
+
+test('bridge recupera a declaração por módulo e mede o caso ausente em outro processo', t => replayMedicaoParcial(t, false));
+test('bridge recusa combinar medições quando o primeiro teste altera a produção', t => replayMedicaoParcial(t, true));

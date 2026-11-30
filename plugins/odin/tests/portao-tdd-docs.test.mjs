@@ -106,10 +106,11 @@ test('o resumo canônico manda explicar reprodução e preservação antes de pe
   assert.match(ler('skills/dev-loop/references/escada-ponytail.md'), /antes de pedir (a )?decisão/i);
 });
 
-test('a skill dev-loop declara o limite da impressão e o run novo para execução incompleta', () => {
+test('a skill dev-loop orienta medir os IDs solicitados e consultar o recibo parcial antes do run novo', () => {
   const s = ler('skills/dev-loop/SKILL.md');
   assert.match(s, /arquivos ignorados/);
-  assert.match(s, /execução independente incompleta[^\n]*run novo|run novo[^\n]*execução independente incompleta/i);
+  assert.match(s, /execute somente os IDs solicitados/i);
+  assert.match(s, /medicaoParcial[^\n]*run novo/);
   assert.match(s, /casos/);
 });
 

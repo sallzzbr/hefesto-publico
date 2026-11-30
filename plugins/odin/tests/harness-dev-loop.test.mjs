@@ -16,7 +16,7 @@
 // Isso é contrato do runtime; aqui se testa a lógica do script sob esse contrato.
 
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync, realpathSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, realpathSync, mkdirSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
@@ -1160,7 +1160,7 @@ test('R1b: o pedido do portão declara a exigência que a conferência cobra, co
   const pedido = promptDe(chamadas, 'tdd:portao');
   const regraDoComando = pedido.slice(pedido.indexOf('testes[].comando'), pedido.indexOf('testes[].motivoFalha'));
   assert.match(regraDoComando, /precisa citar o caminho relativo do arquivo/);
-  assert.match(regraDoComando, /módulo pontilhado[^.]*recusad/);
+  assert.match(regraDoComando, /módulo pontilhado[\s\S]*emenda em leitura/);
   assert.match(regraDoComando, /python -m unittest \S+\.py -k \S+/);
   assert.match(resultado.acao, /python -m unittest <path> -k <caso>/);
   assert.match(resultado.acao, /pontilhad/);
@@ -1173,6 +1173,303 @@ test('R1c: unittest por caminho de arquivo com -k passa pela conferência e cheg
     'tdd:vermelho': (o) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: { [TESTE_PY]: HASH_A }, alteracoes: { comparadoCom: 'HEAD', alterados: [TESTE_PY], adicionados: [TESTE_PY] } }),
   } });
   assert.ok(promptDe(chamadas, 'tdd:vermelho').includes(comando));
+});
+
+test('95: a declaração por módulo ganha uma emenda em leitura e mede só o método original no arquivo protegido', async () => {
+  const arquivo = TESTE_PY;
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const esperado = `python -m unittest -v ${arquivo} -k '*.Classe.test_caso'`;
+  const pasta = mkdtempSync(resolve(tmpdir(), 'odin-unittest-'));
+  try {
+    mkdirSync(resolve(pasta, 'tests/unidades'), { recursive: true });
+    for (const pacote of ['tests', 'tests/unidades']) writeFileSync(resolve(pasta, pacote, '__init__.py'), '');
+    writeFileSync(resolve(pasta, arquivo), 'import unittest\nclass Classe(unittest.TestCase):\n def test_caso(self): self.fail("reprodução medida")\n def test_caso_extra(self): self.fail("seleção alargada")\n');
+    const mapa = { [arquivo]: hashDeApoio(arquivo, 'a'), [TESTE]: HASH_A };
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      ...specCom(['C1', 'C2'], preserva('C2')),
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando: PONTILHADO }, controle('C2')] }),
+      'recoleta:comandos:tdd': () => ({ comandos: { T1: esperado } }),
+      'tdd:vermelho': (_o, _c, prompt) => {
+        assert.ok(prompt.includes(esperado));
+        assert.ok(prompt.includes(controle('C2').comando));
+        const r = spawnSync(python, ['-m', 'unittest', '-v', arquivo, '-k', '*.Classe.test_caso'], { cwd: pasta, encoding: 'utf8' });
+        assert.equal(r.status, 1, r.error?.message);
+        assert.match(r.stderr, /Ran 1 test\b/);
+        assert.match(r.stderr, /reprodução medida/);
+        assert.doesNotMatch(r.stderr, /seleção alargada/);
+        return { ...DEFAULTS['tdd:vermelho'](_o), hashesDosTestes: mapa, execucoes: [{ ...execucao('T1', false), resultadoUnittest: r.stderr.split('\n')[0], resumo: 'AssertionError: reprodução medida' }, execucao('T2', true)] };
+      },
+      'validar:': o => ({ ...DEFAULTS['validar:'](o), hashesDosTestes: mapa, execucoes: [{ ...execucao('T1', true), resultadoUnittest: 'test_caso (tests.unidades.test_mod.Classe.test_caso) ... ok' }, execucao('T2', true)] }),
+    } });
+    assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+    const emenda = chamadas.find(c => c.label === 'recoleta:comandos:tdd');
+    assert.equal(emenda.opts.agentType, 'odin:revisor');
+    assert.ok(emenda.prompt.includes(PONTILHADO) && emenda.prompt.includes(esperado));
+    assert.match(emenda.prompt, /load_tests/);
+    assert.match(promptDe(chamadas, 'validar:i1'), /linha literal de resultado/);
+    assert.ok(!emenda.prompt.includes(controle('C2').comando));
+    for (const etapa of ['spec:validar', 'tdd:portao', 'recoleta:comandos:tdd', 'tdd:vermelho', 'impl:U1']) assert.equal(chamadas.filter(c => c.label === etapa).length, 1, etapa);
+    assert.equal(resultado.tdd.execucoes[0].comando, esperado);
+  } finally { rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('95: subTest reproduz a falha e a mesma recusa de acesso na SPEC e no validador encerra por ambiente', async t => {
+  const permissaoPosix = process.platform !== 'win32' && process.getuid() !== 0;
+  if (!permissaoPosix) t.diagnostic('A fixture Python gera PermissionError porque a recusa por modo POSIX não se aplica a este usuário.');
+  const pasta = mkdtempSync(resolve(tmpdir(), 'odin-unittest-permissao-'));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const arquivo = 'test_valor.py', comando = `python -m unittest -v ${arquivo} -k '*.Valor.test_soma'`;
+  writeFileSync(resolve(pasta, 'cache'), '1');
+  writeFileSync(resolve(pasta, arquivo), [
+    'import unittest', 'from pathlib import Path', 'class Valor(unittest.TestCase):',
+    '    def test_soma(self):',
+    '        """Confere o valor no cache."""',
+    '        with self.subTest(valor=1):',
+    '            if Path("recusa").exists(): raise PermissionError(13, "Permission denied", "cache")',
+    '            self.assertEqual(Path("cache").read_text(), "2")',
+  ].join('\n'));
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const medir = (tipo, erro) => {
+    const r = spawnSync(python, ['-m', 'unittest', '-v', arquivo, '-k', '*.Valor.test_soma'], { cwd: pasta, encoding: 'utf8' });
+    assert.equal(r.status, 1, r.error?.message || r.stderr);
+    assert.match(r.stderr, /Ran 1 test\b/);
+    const linhas = r.stderr.split(/\r?\n/);
+    const i = linhas.findIndex(l => l.startsWith('  test_soma ('));
+    const indiceAntigo = linhas.findIndex(l => /^(FAIL|ERROR): test_soma \(.*\) \(valor=1\)$/.test(l));
+    assert.ok(i >= 0 || indiceAntigo >= 0, r.stderr);
+    const resultadoUnittest = i < 0 ? linhas[indiceAntigo] : linhas.slice(i, i + 2).join('\n');
+    const resumo = linhas.find(l => l.startsWith(erro));
+    assert.ok(resumo, r.stderr);
+    return { ...execucao('T1', false, tipo), resultadoUnittest, resumo };
+  };
+  const vermelho = medir('assercao', 'AssertionError:');
+  if (permissaoPosix) chmodSync(resolve(pasta, 'cache'), 0);
+  else writeFileSync(resolve(pasta, 'recusa'), '');
+  const recusa = medir('infra', 'PermissionError:');
+  const evidencia = medir('infra', 'PermissionError:').resumo;
+  const hashesDosTestes = { [arquivo]: hashDeApoio(arquivo, 'a') };
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando: 'python -m unittest test_valor.Valor.test_soma' }] }),
+    'recoleta:comandos:tdd': () => ({ comandos: { T1: comando } }),
+    'tdd:vermelho': () => ({ ...DEFAULTS['tdd:vermelho'](), hashesDosTestes, execucoes: [vermelho] }),
+    'validar:': () => ({ verde: false, hashesDosTestes, execucoes: [recusa], falhas: [{ comando, resumo: 'cache inacessível', natureza: 'ambiente', evidencia }] }),
+  } });
+  assert.equal(resultado.motivo, 'ambiente', JSON.stringify(resultado));
+  assert.equal(resultado.tdd.execucoes[0].resultadoUnittest, vermelho.resultadoUnittest);
+  assert.equal(resultado.detalhe[0].evidencia, evidencia);
+  assert.equal(resultado.detalhe[0].execucaoDaSpec.resumo, recusa.resumo);
+  assert.equal(chamadas.filter(c => c.label.startsWith('impl:')).length, 1);
+});
+
+test('95: emenda que troca o caso ou módulo sem vínculo inequívoco bloqueia antes de qualquer execução', async () => {
+  for (const [declarado, tentativas] of [[PONTILHADO, 1], [PONTILHADO.replace('test_mod.', 'outro.'), 0], [PONTILHADO + ' -v', 0]]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', TESTE_PY), comando: declarado }] }),
+      'recoleta:comandos:tdd': () => ({ comandos: { T1: `python -m unittest -v ${TESTE_PY} -k '*.Classe.test_outro'` } }),
+    } });
+    assert.equal(resultado.status, 'bloqueado');
+    assert.equal(chamadas.filter(c => c.label === 'recoleta:comandos:tdd').length, tentativas, declarado);
+    assert.ok(!chamadas.some(c => c.label === 'tdd:vermelho' || c.label.startsWith('impl:')));
+  }
+  const metodo = 'test_caso (tests.unidades.test_mod.Classe) ... FAIL';
+  const trocado = 'test_outro (tests.unidades.test_mod.Classe) ... FAIL';
+  for (const recibos of [[metodo, trocado], [trocado, trocado]]) {
+    const medido = execucao('T1', false);
+    const hashesDosTestes = { [TESTE_PY]: hashDeApoio(TESTE_PY, 'a') };
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', TESTE_PY), comando: PONTILHADO }] }),
+      'recoleta:comandos:tdd': () => ({ comandos: { T1: `python -m unittest -v ${TESTE_PY} -k '*.Classe.test_caso'` } }),
+      'tdd:vermelho': () => ({
+        ...DEFAULTS['tdd:vermelho'](), hashesDosTestes, impressaoAntes: IMP_C, impressaoWorktree: IMP_C,
+        execucoes: recibos.map(resultadoUnittest => ({ ...medido, resultadoUnittest })),
+      }),
+      'recoleta:execucoes:tdd': () => ({
+        hashesDosTestes, impressaoAntes: IMP_C, impressaoWorktree: IMP_C, execucoes: [{ ...medido, resultadoUnittest: metodo }],
+      }),
+    } });
+    assert.equal(resultado.status, 'erro');
+    assert.deepEqual(resultado.medicaoParcial.execucoes.map(e => e.resultadoUnittest), recibos);
+    assert.ok(!chamadas.some(c => c.label === 'recoleta:execucoes:tdd' || c.label.startsWith('impl:')));
+  }
+});
+
+test('95: a validação cobra o método emendado antes de aceitar o verde', async () => {
+  const comando = `python -m unittest -v ${TESTE_PY} -k '*.Classe.test_caso'`;
+  const linha = 'test_caso (tests.unidades.test_mod.Classe) ... ok';
+  const hashesDosTestes = { [TESTE_PY]: hashDeApoio(TESTE_PY, 'a') };
+  const valido = { ...execucao('T1', true), resultadoUnittest: linha };
+  for (const alteracao of [
+    { casos: 0, resumo: 'Ran 0 tests', resultadoUnittest: linha },
+    { resultadoUnittest: linha.replace('test_caso', 'test_outro') },
+    { resultadoUnittest: '' },
+    { casos: 2 },
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', TESTE_PY), comando: PONTILHADO }] }),
+      'recoleta:comandos:tdd': () => ({ comandos: { T1: comando } }),
+      'tdd:vermelho': () => ({
+        ...DEFAULTS['tdd:vermelho'](), hashesDosTestes,
+        execucoes: [{ ...execucao('T1', false), resultadoUnittest: linha.replace(' ... ok', ' ... FAIL') }],
+      }),
+      'validar:': o => ({ ...DEFAULTS['validar:'](o), hashesDosTestes,
+        execucoes: [o.label === 'validar:i1' ? { ...valido, ...alteracao } : valido] }),
+    } });
+    assert.equal(resultado.status, 'verde');
+    assert.equal(resultado.iteracoes, 2, JSON.stringify(alteracao));
+    const f = correcoesDoPrompt(promptDe(chamadas, 'impl:U1', 1)).findings.find(f => f.origem === 'portao-tdd');
+    assert.equal(f.natureza, 'evidencia');
+    assert.ok(f.cenario.includes(comando));
+    assert.match(f.cenario, /Preserve o código e o teste/);
+    assert.ok(promptDe(chamadas, 'validar:i2').includes(comando));
+    for (const label of ['spec:validar', 'tdd:portao', 'recoleta:comandos:tdd', 'tdd:vermelho']) {
+      assert.equal(chamadas.filter(c => c.label === label).length, 1);
+    }
+  }
+});
+
+test('95: medição ausente ou duplicada executa só o controle afetado e conserva a reprodução medida', async () => {
+  const pasta = mkdtempSync(resolve(tmpdir(), 'odin-execucoes-'));
+  try {
+    mkdirSync(resolve(pasta, 'tests'));
+    writeFileSync(resolve(pasta, TESTE), "const test = require('node:test');\ntest('C2', () => {});\n");
+    for (const repetida of [false, true]) {
+      const original = { ...execucao('T1', false), resumo: 'primeira reprodução medida' };
+      const controleMedido = execucao('T2', true);
+      let execucoesReais = 0;
+      const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+        ...specCom(['C1', 'C2'], preserva('C2')),
+        'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C2')] }),
+        'tdd:vermelho': () => ({ ...DEFAULTS['tdd:vermelho'](), impressaoAntes: IMP_C, impressaoWorktree: IMP_C, execucoes: repetida ? [original, controleMedido, { ...controleMedido }] : [original] }),
+        'recoleta:execucoes:tdd': (o, _c, prompt) => {
+          assert.deepEqual(idsDoSchema(o), ['T2']);
+          assert.ok(prompt.includes(controle('C2').comando) && !prompt.includes(repro('C1').comando));
+          const env = { ...process.env };
+          delete env.NODE_TEST_CONTEXT;
+          const r = spawnSync(process.execPath, controle('C2').comando.split(' ').slice(1), { cwd: pasta, encoding: 'utf8', env });
+          assert.equal(r.status, 0, r.stderr);
+          assert.match(r.stdout, /(?:pass|✔)\s+1|✔ C2|ok 1 - C2/);
+          execucoesReais++;
+          return { execucoes: [{ ...controleMedido, resumo: r.stdout }], hashesDosTestes: { [TESTE]: HASH_A }, impressaoAntes: IMP_C, impressaoWorktree: IMP_C };
+        },
+      } });
+      assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+      assert.equal(execucoesReais, 1);
+      assert.equal(resultado.tdd.execucoes[0].resumo, original.resumo);
+      assert.match(resultado.tdd.execucoes[1].resumo, /C2/);
+      for (const etapa of ['spec:validar', 'tdd:portao', 'tdd:vermelho', 'recoleta:execucoes:tdd', 'tdd:inventario', 'impl:U1']) assert.equal(chamadas.filter(c => c.label === etapa).length, 1, etapa);
+    }
+  } finally { rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('95: nova medição vermelha, resposta incompleta, fonte ambígua ou mudança de bytes não abre o portão', async () => {
+  const t1 = execucao('T1', false), t2 = execucao('T2', true);
+  const retorno = { execucoes: [t2], hashesDosTestes: { [TESTE]: HASH_A }, impressaoAntes: IMP_C, impressaoWorktree: IMP_C };
+  for (const [nome, execucoes, emenda, tentativas, motivo, impressao = IMP_C, antes = IMP_C] of [
+    ['vermelho medido', [t1], { ...retorno, execucoes: [execucao('T2', false)] }, 1, 'controle-vermelho'],
+    ['duas observações opostas', [t1, t2, execucao('T2', false)], retorno, 0],
+    ['teste desconhecido', [t1, execucao('T3', true)], retorno, 0],
+    ['controle duplicado vermelho seguido de verde', [t1, execucao('T2', false), execucao('T2', false)], retorno, 1],
+    ['execução ainda ausente', [t1], { ...retorno, execucoes: [] }, 1],
+    ['execução excedente', [t1], { ...retorno, execucoes: [t1, t2] }, 1],
+    ['hash do arquivo protegido mudou', [t1], { ...retorno, hashesDosTestes: { [TESTE]: HASH_B } }, 1],
+    ['produção mudou antes da recoleta', [t1], { ...retorno, impressaoAntes: IMP_D }, 1],
+    ['sem impressão inicial na recoleta', [t1], { ...retorno, impressaoAntes: '' }, 1],
+    ['produção mudou', [t1], { ...retorno, impressaoWorktree: IMP_D }, 1],
+    ['sem impressão final original', [t1], retorno, 0, undefined, ''],
+    ['sem impressão inicial original', [t1], retorno, 0, undefined, IMP_C, ''],
+    ['cleanup mudou a produção na primeira medição', [t1], retorno, 0, undefined, IMP_C, IMP_D],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      ...specCom(['C1', 'C2'], preserva('C2')),
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C2')] }),
+      'tdd:vermelho': () => ({ ...DEFAULTS['tdd:vermelho'](), impressaoAntes: antes, impressaoWorktree: impressao, execucoes }),
+      'recoleta:execucoes:tdd': () => emenda,
+    } });
+    assert.notEqual(resultado.status, 'verde', nome);
+    if (motivo) assert.equal(resultado.motivo, motivo, nome);
+    assert.equal(chamadas.filter(c => c.label === 'recoleta:execucoes:tdd').length, tentativas, nome);
+    assert.ok(!chamadas.some(c => c.label.startsWith('impl:')), nome);
+    assert.ok(resultado.acao && resultado.detalhe, nome);
+    if (tentativas && !motivo) assert.equal(resultado.recoleta, 'recoleta:execucoes:tdd', nome);
+    if (antes === IMP_D) {
+      assert.match(resultado.detalhe, /worktree mudou durante a medição original/);
+      assert.equal(resultado.medicaoParcial.impressaoAntes, antes);
+      assert.equal(resultado.medicaoParcial.impressaoWorktree, impressao);
+    }
+  }
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE, vermelhoNaBase: true }, overrides: {
+    ...specCom(['C1', 'C2'], preserva('C2')),
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C2')] }),
+    'tdd:vermelho': o => ({ ...naCopia([[false], [true]])(o), execucoes: [t1] }),
+  } });
+  assert.equal(resultado.status, 'erro');
+  assert.equal(resultado.medicaoParcial.copiaBase.sha, SHA_BASE);
+  assert.deepEqual(resultado.medicaoParcial.execucoes, [t1]);
+  assert.deepEqual(resultado.medicaoParcial.pendentes, ['T2']);
+  assert.match(resultado.acao, /mesma baseRef e vermelhoNaBase=true/);
+  assert.ok(!chamadas.some(c => c.label === 'recoleta:execucoes:tdd' || c.label.startsWith('impl:')));
+
+});
+
+test('95: o import de módulo novo na base exige que o comando emendado continue isolando o caso', async () => {
+  const pasta = mkdtempSync(resolve(tmpdir(), 'odin-unittest-loader-'));
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const arquivo = TESTE_PY;
+  const comando = `python -m unittest -v ${arquivo} -k '*.Classe.test_caso'`;
+  try {
+    mkdirSync(resolve(pasta, 'tests/unidades'), { recursive: true });
+    for (const pacote of ['tests', 'tests/unidades']) writeFileSync(resolve(pasta, pacote, '__init__.py'), '');
+    writeFileSync(resolve(pasta, arquivo), [
+      'import unittest',
+      'class Classe(unittest.TestCase):',
+      '    def test_caso(self): pass',
+      '    def test_extra(self): import novo',
+      'def load_tests(loader, tests, pattern):',
+      '    import os',
+      '    if os.environ.get("ODIN_SOMENTE_OUTRO"): return unittest.TestSuite([Classe("test_extra")])',
+      '    tests.addTest(Classe("test_extra"))',
+      '    return tests',
+    ].join('\n'));
+    const medir = env => spawnSync(python, ['-m', 'unittest', '-v', arquivo, '-k', '*.Classe.test_caso'], { cwd: pasta, env, encoding: 'utf8' });
+    const exec = medir(process.env);
+    const trocado = medir({ ...process.env, ODIN_SOMENTE_OUTRO: '1' });
+    assert.equal(trocado.status, 1);
+    assert.match(trocado.stderr, /Ran 1 test\b/);
+    assert.match(trocado.stderr, /^test_extra \(tests\.unidades\.test_mod\.Classe/m);
+    assert.equal(exec.status, 1, exec.stderr);
+    assert.match(exec.stderr, /Ran 2 tests/);
+    assert.match(exec.stderr, /No module named 'novo'/);
+    const hashes = { [arquivo]: hashDeApoio(arquivo, 'a') };
+    for (const [casos, resumo, invalida] of [
+      [1, trocado.stderr, /identidade do método/],
+      [2, exec.stderr, /mais de um caso/],
+      [0, trocado.stderr, /contagem/],
+      [1, '  test_outro (tests.unidades.test_mod.Classe) (x=1) ... ERROR', /identidade do método/],
+      [1, '  test_caso (tests.unidades.test_mod.Classe) (x=1) ... FAIL', /identidade do método/],
+      [1, `Nota: test_caso (tests.unidades.test_mod.Classe) ... ERROR\n${trocado.stderr}`, /identidade do método/],
+      [0, "No module named 'novo'", null],
+    ]) {
+      const { resultado, chamadas } = await rodar({ args: BASE, overrides: {
+        'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando: PONTILHADO }] }),
+        'recoleta:comandos:tdd': () => ({ comandos: { T1: comando } }),
+        'tdd:vermelho': () => ({
+          execucoes: [{ ...execucao('T1', false, 'infra', casos), moduloAusente: 'novo.py', resumo, resultadoUnittest: casos ? resumo.split('\n')[0] : undefined }],
+          hashesDosTestes: hashes, copiaBase: { sha: SHA_BASE, removida: true, hashesDosTestes: hashes },
+          alteracoes: { comparadoCom: SHA_BASE, sha: SHA_BASE, alterados: [arquivo, 'novo.py'], adicionados: [arquivo, 'novo.py'] },
+        }),
+        'validar:': o => ({ ...DEFAULTS['validar:'](o), hashesDosTestes: hashes, execucoes: [{ ...execucao('T1', true), resultadoUnittest: 'test_caso (tests.unidades.test_mod.Classe)\nVerifica o valor retornado. ... ok' }] }),
+      } });
+      assert.equal(resultado.tdd.execucoes[0].moduloCriadoPelaEntrega, true);
+      if (invalida) {
+        assert.equal(resultado.motivo, 'evidencia-invalida', JSON.stringify(resultado));
+        assert.match(resultado.detalhe, invalida);
+        assert.ok(!chamadas.some(c => c.label.startsWith('impl:')));
+      } else {
+        assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+        assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, 1);
+      }
+    }
+  } finally { rmSync(pasta, { recursive: true, force: true }); }
 });
 
 test('R2: dois testes com o mesmo comando bloqueiam: um exit não decide dois testes', async () => {
@@ -4036,6 +4333,97 @@ test('304-A16: alvo do contrato que ainda não existe e não rastreado alheio na
   assert.equal(recoletasDe(chamadas).length, 0, 'inventário bem formado com alvo futuro não é falha de transporte');
 });
 
+for (const cenario of ['preserva o rascunho do dono durante a correção funcional', 'cobra o novo omitido e aceita o relato corrigido', 'cobra edição omitida do rascunho com o mesmo tamanho']) {
+  test(`inventário Git na segunda iteração: ${cenario}`, async t => {
+    const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-inventario-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' };
+    const executar = (cmd, argv) => {
+      const r = spawnSync(cmd, argv, { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+      assert.equal(r.status, 0, r.stderr || r.stdout);
+      return r.stdout;
+    };
+    const criar = (path, texto) => {
+      mkdirSync(dirname(resolve(root, path)), { recursive: true });
+      writeFileSync(resolve(root, path), texto);
+    };
+    executar('git', ['init', '-q']);
+    criar(SPEC_PATH, '# SPEC\n');
+    criar('src/a.js', 'export const a = 1;\n');
+    executar('git', ['add', '--', SPEC_PATH, 'src/a.js']);
+    executar('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base']);
+    const criarOmitido = cenario.startsWith('cobra o novo');
+    const editarRascunho = cenario.startsWith('cobra edição');
+    const rascunho = 'rascunho.txt', conteudo = 'Rascunho particular do dono.\n', novo = 'src/novo.js';
+    const alterado = conteudo.replace('dono', 'RUN!');
+    criar(rascunho, conteudo);
+    const scriptsDir = resolve(HARNESS, '../../scripts');
+    const inventario = prompt => {
+      const paths = pathsDoPedidoDeInventario(prompt);
+      assert.ok(paths, 'o agente recebeu o comando de inventário');
+      return inventarioLiteral(JSON.parse(executar(process.execPath, [resolve(scriptsDir, 'inspecionar-git.mjs'), 'quality', JSON.stringify(paths)])));
+    };
+    let implementacoes = 0;
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir }, overrides: {
+      'spec:inventario': (_o, _c, p) => ({ qualityInventory: inventario(p) }),
+      'tdd:portao': () => { criar(TESTE, '// caso da SPEC\n'); return DEFAULTS['tdd:portao'](); },
+      'tdd:inventario': (_o, _c, p) => ({ qualityInventory: inventario(p) }),
+      'impl:': () => {
+        implementacoes++;
+        if (criarOmitido && implementacoes === 1) criar(novo, 'export const novo = 2;\n');
+        if (editarRascunho && implementacoes === 1) criar(rascunho, alterado);
+        const arquivosTocados = ['src/a.js'];
+        if (implementacoes === 2 && criarOmitido) arquivosTocados.push(novo);
+        if (implementacoes === 2 && editarRascunho) arquivosTocados.push(rascunho);
+        return { ...DEFAULTS['impl:'](), arquivosTocados };
+      },
+      'validar:': (o, _c, p) => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventario(p),
+        ...(!criarOmitido && !editarRascunho && o.label === 'validar:i1' ? { verde: false, falhas: [FALHA_FUNCIONAL] } : {}) }),
+    } });
+    assert.equal(resultado.status, 'verde', JSON.stringify({ motivo: resultado.motivo, detalhe: resultado.detalhe, iteracao: resultado.iteracao }));
+    assert.equal(resultado.iteracoes, 2);
+    for (const fase of ['spec:ids', 'spec:validar', 'spec:inventario', 'tdd:portao', 'tdd:vermelho', 'tdd:inventario', 'validar:i1', 'validar:i2']) chamadaUnica(chamadas, fase);
+    const pedido = promptDe(chamadas, 'impl:U1', 1);
+    const correcao = correcoesDoPrompt(pedido);
+    if (editarRascunho) {
+      assert.ok(correcao.findings.some(f => f.arquivo === rascunho && /alterado/i.test(f.resumo)));
+      assert.ok(pathsDoPedidoDeInventario(promptDe(chamadas, 'validar:i2')).includes(rascunho));
+      assert.ok(comandoDiff(promptDe(chamadas, 'ponytail:i2')).includes(rascunho), 'após a declaração, o auditor recebe o arquivo');
+    } else assert.ok(!pedido.includes(rascunho), 'o pedido de correção não atribui o rascunho ao operário');
+    if (criarOmitido) {
+      assert.ok(correcao.findings.some(f => f.arquivo === novo && /Arquivo novo não relatado/.test(f.resumo)));
+      assert.ok(pathsDoPedidoDeInventario(promptDe(chamadas, 'validar:i2')).includes(novo), 'o segundo relato põe o novo arquivo no inventário');
+    } else if (!editarRascunho) assert.ok(correcao.validacoes.some(f => f.evidencia === FALHA_FUNCIONAL.evidencia));
+    assert.equal(readFileSync(resolve(root, rascunho), 'utf8'), editarRascunho ? alterado : conteudo);
+    assert.equal(executar('git', ['ls-files', '--others', '--exclude-standard', '--', rascunho]).trim(), rascunho);
+  });
+}
+
+test('extra reapresentado com inventário legado conserva a incerteza; falta do hash atual tem uma recoleta', async () => {
+  const path = 'rascunho.txt';
+  const extra = semHash => ({ uninspected: [path], ...(semHash ? {} : { untrackedHashes: { [path]: hashDeApoio(path) } }) });
+  for (const legado of [true, false]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'spec:inventario': (_o, _c, p) => ({ qualityInventory: { ...inventarioDoPedido(p), ...extra(legado) } }),
+      'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: { ...LEGACY_INVENTORY, ...extra(!legado) } }),
+      'recoleta:quality-inventory:': () => ({ qualityInventory: { ...LEGACY_INVENTORY, ...extra(false) } }),
+    } });
+    if (legado) {
+      assert.equal(resultado.status, 'bloqueado');
+      assert.equal(resultado.motivo, 'evidencia-invalida');
+      assert.equal(resultado.campo, 'qualityInventory');
+      assert.ok(resultado.detalhe.includes(path));
+      assert.match(resultado.acao, /Preserve a worktree/);
+      assert.equal(recoletasDe(chamadas).length, 0, 'medir depois não reconstitui os bytes históricos');
+    } else {
+      assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+      const recoleta = chamadaUnica(chamadas, 'recoleta:quality-inventory:i1');
+      assert.ok(recoleta.prompt.includes(path));
+      assert.equal(resultado.iteracoes, 1);
+    }
+  }
+});
+
 test('304-A17: inventário da fase Spec não utilizável é recolhido uma vez; segunda falha ou ausência de retorno é erro na fase Spec, sem TDD', async () => {
   const inutil = () => ({ qualityInventory: { files: [linhaInventario('src/a.js')], uninspected: [], errors: [] } });
   const valida = await rodar({ args: ARGS, overrides: { 'spec:inventario': inutil, 'recoleta:quality-inventory:': () => ({ qualityInventory: INVENTARIO_COM('src/a.js', SPEC_PATH) }) } });
@@ -4422,6 +4810,85 @@ test('a saída observada chega à correção quando o diagnóstico de ambiente �
         const correcao = correcoesDoPrompt(promptDe(chamadas, 'impl:U1', 1));
         assert.deepEqual(correcao.validacoes, [{ ...falha, natureza: 'indeterminada' }]);
       }
+    }
+  }
+});
+
+test('a SPEC com zero casos conserva as duas saídas ao decidir entre correção e ambiente', async t => {
+  const arquivo = 'test_cache.py';
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const argv = ['-B', '-m', 'unittest', arquivo];
+  const comando = [`"${python}"`, ...argv].join(' ');
+  const hashesDosTestes = { [arquivo]: hashDeApoio(arquivo, 'a') };
+  const recusaDoCache = 'EACCES: permission denied ao abrir o cache';
+  const cenarios = [
+    ['SyntaxError: missing ) after argument list', false],
+    [`SyntaxError: invalid token: ${recusaDoCache}`, false],
+    ['ENOSPC: no space left on device', false],
+    ['EACCES: permission denied ao abrir outro arquivo', false],
+    [`runner: ${recusaDoCache}`, true],
+    ['EACCES\ncache/a', false, 'EACCES\ncache/b'],
+    ['cache/a: EACCES', false, 'cache/b: EACCES'],
+    ['EACCES\ncache/a', true, 'EACCES\r\ncache/a'],
+  ];
+  if (process.platform === 'win32' || process.getuid() === 0) {
+    t.diagnostic('Permissões POSIX de usuário comum indisponíveis para o replay com cache real.');
+  } else {
+    const dir = mkdtempSync(resolve(tmpdir(), 'odin-falha-cache-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const cache = resolve(dir, 'cache');
+    writeFileSync(cache, '');
+    writeFileSync(resolve(dir, 'modulo.py'), 'valor = (\n');
+    writeFileSync(resolve(dir, arquivo), [
+      'import unittest', 'from pathlib import Path', '', 'def setUpModule():',
+      '    Path("cache").read_bytes()', '    import modulo', '',
+      'class Caso(unittest.TestCase):', '    def test_caso(self): pass',
+    ].join('\n'));
+    const medir = erro => {
+      const r = spawnSync(python, argv, { cwd: dir, encoding: 'utf8', timeout: 10000 });
+      assert.ok(Number.isInteger(r.status) && r.status !== 0, r.error?.message || r.stderr);
+      assert.match(r.stderr, /Ran 0 tests\b/);
+      const linha = r.stderr.match(erro);
+      assert.ok(linha, r.stderr);
+      return linha[0];
+    };
+    const sintaxe = medir(/^SyntaxError: .+$/m);
+    chmodSync(cache, 0);
+    const permissao = /^PermissionError: \[Errno 13\] .+: 'cache'$/m;
+    cenarios.unshift([sintaxe, false, medir(permissao)], [medir(permissao), true, medir(permissao)]);
+    chmodSync(cache, 0o600);
+  }
+  for (const [resumo, mesmaRecusa, evidencia = recusaDoCache] of cenarios) {
+    const falha = { comando, resumo: 'o cache recusou escrita', natureza: 'ambiente', evidencia };
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', arquivo), comando }] }),
+      'tdd:vermelho': o => ({ ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes }),
+      'validar:': o => o.label === 'validar:i1'
+        ? { ...DEFAULTS['validar:'](o), hashesDosTestes, verde: false, execucoes: [{ ...execucao('T1', false, 'infra', 0), resumo }], falhas: [falha] }
+        : { ...DEFAULTS['validar:'](o), hashesDosTestes },
+    } });
+    assert.ok(promptDe(chamadas, 'validar:i1').includes(comando));
+    for (const label of ['spec:ids', 'spec:validar', 'spec:inventario', 'tdd:portao', 'tdd:vermelho', 'tdd:inventario']) {
+      assert.equal(chamadas.filter(c => c.label === label).length, 1, label);
+    }
+    if (mesmaRecusa) {
+      assert.equal(resultado.motivo, 'ambiente');
+      assert.equal(resultado.detalhe[0].evidencia, evidencia);
+      assert.deepEqual(resultado.detalhe[0].execucaoDaSpec, { teste: 'T1', casos: 0, resumo });
+      assert.match(resultado.acao, /corrigir o ambiente.*cache/);
+      assert.match(resultado.acao, /implementação já está na worktree/);
+      assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, 1);
+    } else {
+      assert.equal(resultado.status, 'verde', JSON.stringify({ resumo, recebido: resultado.motivo }));
+      assert.equal(resultado.iteracoes, 2);
+      const correcao = correcoesDoPrompt(promptDe(chamadas, 'impl:U1', 1));
+      assert.equal(correcao.validacoes[0].comando, comando);
+      assert.equal(correcao.validacoes[0].natureza, 'indeterminada');
+      assert.equal(correcao.validacoes[0].evidencia, evidencia);
+      assert.deepEqual(correcao.validacoes[0].execucaoDaSpec, { teste: 'T1', casos: 0, resumo });
+      const finding = correcao.findings.find(f => f.origem === 'portao-tdd');
+      assert.ok(finding.cenario.includes(resumo));
+      assert.match(finding.cenario, /corrija o código sem editar o teste/);
     }
   }
 });

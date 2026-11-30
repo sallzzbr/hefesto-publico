@@ -9,8 +9,10 @@
 // uma base passada na posição errada sem efeito e sem aviso.
 // Não prova autorização humana nem isola um shell malicioso. A sessão confere o escopo.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
-import { isAbsolute, posix, relative, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, posix, relative, resolve } from 'node:path';
+import { crc32 } from './crc32.mjs';
 import { validateQualityPath } from './quality-contract.mjs';
 const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
 const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], {
@@ -163,6 +165,36 @@ function canonicalizeRequestedPaths(paths, gitNames, ignoreCase) {
   }
   return { paths: resolved, aliases };
 }
+// Impressão do extra sem abrir o destino de links nem devolver os bytes ao executor.
+function hashNaoRastreado(path, root, buffer) {
+  const abs = resolve(root, path);
+  if (realpathSync(dirname(abs)) !== dirname(abs)) throw new Error('ancestral simbólico no caminho não rastreado');
+  const st = lstatSync(abs);
+  const hash = createHash('sha256');
+  if (st.isSymbolicLink()) {
+    hash.update('link\0').update(readlinkSync(abs, { encoding: 'buffer' }));
+  } else {
+    if (!st.isFile()) throw new Error('não rastreado sem conteúdo regular para medir');
+    const fd = openSync(abs, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
+    try {
+      const atual = fstatSync(fd);
+      if (!atual.isFile() || atual.dev !== st.dev || atual.ino !== st.ino) throw new Error('não rastreado trocado ao abrir');
+      hash.update(atual.mode & 0o111 ? 'exec\0' : 'arquivo\0');
+      let restante = atual.size;
+      while (restante > 0) {
+        const n = readSync(fd, buffer, 0, Math.min(restante, buffer.length), null);
+        if (!n) throw new Error('não rastreado encolheu durante a medição');
+        hash.update(buffer.subarray(0, n));
+        restante -= n;
+      }
+      const fim = fstatSync(fd);
+      if (fim.size !== atual.size || fim.ctimeMs !== atual.ctimeMs) throw new Error('não rastreado mudou durante a medição');
+    } finally { closeSync(fd); }
+  }
+  const sha = hash.digest('hex');
+  return `${sha}-${crc32(`${path}\n${sha}`)}`;
+}
+
 function qualityInventory(requestedPaths, root, base, pendingPath) {
   const indexed = new Set(list(git('ls-files', '--cached', '-z')));
   const tracked = new Set([...indexed, ...list(git('ls-tree', '-r', '--name-only', '-z', base.sha))]);
@@ -241,6 +273,14 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   const changed = list(git('diff', '--no-ext-diff', '--no-textconv', '--name-only', '--no-renames', '-z', base.sha, '--'));
   const untracked = new Set(list(git('ls-files', '--others', '--exclude-standard', '-z')));
   const result = { files: [], uninspected: [...untracked].filter(path => !paths.has(path) && path !== excludedPending).sort(), errors: [] };
+  if (result.uninspected.length) {
+    result.untrackedHashes = Object.create(null);
+    const buffer = Buffer.alloc(64 * 1024);
+    for (const path of result.uninspected) {
+      try { result.untrackedHashes[path] = hashNaoRastreado(path, root, buffer); }
+      catch (error) { result.errors.push(`${path}: ${error.message}`); }
+    }
+  }
   const candidates = new Set([...changed.filter(path => !untracked.has(path) || paths.has(path)), ...paths]);
   for (const path of [...candidates].sort()) {
     try {

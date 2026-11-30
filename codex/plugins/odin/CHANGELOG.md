@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.5
+
+- Quando a execução da SPEC e o validador atribuem causas diferentes à falha do mesmo comando, o operário recebe as duas saídas. Uma recusa de permissão confirmada nas duas medições orienta a correção do ambiente.
+- O inventário compara o conteúdo dos arquivos não rastreados com a medição feita antes do TDD. Um rascunho intacto é preservado. Um arquivo criado ou modificado durante a entrega volta para declaração e inspeção.
+- No portão TDD, uma referência inequívoca por módulo do unittest admite uma correção de comando. Uma medição parcial da worktree admite uma tentativa de executar apenas os casos afetados, com conferência dos arquivos protegidos.
+
 ## 1.1.4
 
 - Achados bloqueantes da lente de arquitetura passam por confirmação independente. O controlador confere a evidência das falhas relatadas pelo validador desde a primeira resposta.

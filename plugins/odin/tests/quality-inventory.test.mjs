@@ -48,6 +48,20 @@ test('A2 measures real text bytes lines binary deletion and new-file reconciliat
   assert.ok(!result.stdout.includes('export const answer'), 'Inventory must not dump file contents');
   assert.deepEqual(readFileSync(join(root, '.git/index')), before);
 });
+test('hash de extra mede só o texto do link, inclusive para destino externo inacessível', t => {
+  const { root, inspect } = fixture(t);
+  const link = 'src/nota';
+  const medir = () => supported(inspect).untrackedHashes[link];
+  symlinkSync('../inexistente', join(root, link));
+  const inicial = medir();
+  assert.match(inicial, /^[a-f0-9]{64}-[a-f0-9]{8}$/);
+  writeFileSync(join(root, 'inexistente'), 'outros bytes\n');
+  assert.equal(medir(), inicial);
+  rmSync(join(root, link));
+  symlinkSync('../../outra-nota', join(root, link));
+  assert.notEqual(medir(), inicial);
+});
+
 test('A2 refuses escapes and missing targets instead of inventing inspection', t => {
   const { root, inspect } = fixture(t); supported(inspect);
   symlinkSync(tmpdir(), join(root, 'src/external'));
