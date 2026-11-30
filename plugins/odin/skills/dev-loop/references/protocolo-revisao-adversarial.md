@@ -26,7 +26,8 @@ Escolha as lentes conforme risco e perfil — **uma lente por passada, um reviso
 - Revisor é instruído que **na dúvida, reporta** — o filtro vem depois.
 - **Verificação de findings:** exija `arquivo:linha` e um cenário concreto de falha ou de
   manutenção. Para manutenção, confronte a mudança dificultada e a alternativa local com o
-  diff e o contrato da unidade. O revisor de arquitetura marca esse bloqueante como plausível.
+  diff e o contrato da unidade. Cada bloqueante de R3 passa a outro revisor para julgar existência e
+  impacto com evidência, inclusive quando a lente o marcou como confirmado.
   Finding plausível é CONFIRMADO pelo orquestrador (ou um 4º agente)
   reproduzindo/lendo o código antes de virar retrabalho — revisão adversarial sem verificação
   gera loop infinito de falso-positivo.

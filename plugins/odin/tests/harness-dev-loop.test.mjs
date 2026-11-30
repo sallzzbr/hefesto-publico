@@ -177,6 +177,7 @@ async function rodar({ args, overrides = {}, atraso = 0 }) {
 }
 
 const ARGS = { workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts', specPath: 'docs/plans/spec.md', branch: 'feat/x', perfil: 'economico', validacoes: ['npm test'], hoje: '2026-09-02' };
+const FALHA_FUNCIONAL = { comando: 'npm test', resumo: 'soma errada em 2 + 2', natureza: 'funcional', evidencia: 'AssertionError: 3 !== 4' };
 // baseRef dos casos com base: o SHA completo do commit, a única forma aceita desde a decisão 24 do
 // dono (2026-11-03). É também o sha para o qual a base resolve numa execução real:
 // `copia-base.mjs criar` e `inspecionar-git.mjs alteracoes` devolvem esse mesmo `sha`.
@@ -509,7 +510,7 @@ for (const [tipo, sinal] of [
     let vez = 0;
     const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
       'ponytail:': () => ({ ...DEFAULTS['ponytail:'](), [tipo]: [sinal] }),
-      'validar:': () => ({ ...DEFAULTS['validar:'](), falhas: vez === 0 ? [{ comando: 'npm test', resumo: 'saída da aplicação divergente' }] : [], verde: vez++ > 0 }),
+      'validar:': () => ({ ...DEFAULTS['validar:'](), falhas: vez === 0 ? [FALHA_FUNCIONAL] : [], verde: vez++ > 0 }),
     } });
     assert.equal(resultado.status, 'verde');
     assert.equal(resultado.iteracoes, 2);
@@ -521,7 +522,7 @@ test('OM-01: cenário de abstração alterado exige novo veredito', async () => 
   let vez = 0;
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
     'ponytail:': () => ({ ...DEFAULTS['ponytail:'](), abstracoesUsoUnico: [{ arquivo: 'src/a.js', oQue: 'Wrapper', unicoChamador: vez++ === 0 ? 'src/antigo.js' : 'src/novo.js' }] }),
-    'validar:': () => ({ ...DEFAULTS['validar:'](), falhas: vez === 0 ? [{ comando: 'npm test', resumo: 'saída da aplicação divergente' }] : [], verde: vez > 0 }),
+    'validar:': () => ({ ...DEFAULTS['validar:'](), falhas: vez === 0 ? [FALHA_FUNCIONAL] : [], verde: vez > 0 }),
     'confirmar:': (opts, chamadas) => ({ real: chamadas.filter(c => c.label.startsWith('confirmar:')).length > 1, bloqueante: true, porque: 'cenário mudou' }),
   } });
   assert.equal(resultado.status, 'escalado');
@@ -650,7 +651,7 @@ test('veredito "real, não bloqueante" é reaproveitado: o sinal reaparece sem n
   let vez = 0;
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
     'ponytail:': () => ({ ...DEFAULTS['ponytail:'](), abstracoesUsoUnico: [SINAL_EM_PRODUCAO] }),
-    'validar:': () => ({ ...DEFAULTS['validar:'](), falhas: vez === 0 ? [{ comando: 'npm test', resumo: 'saída da aplicação divergente' }] : [], verde: vez++ > 0 }),
+    'validar:': () => ({ ...DEFAULTS['validar:'](), falhas: vez === 0 ? [FALHA_FUNCIONAL] : [], verde: vez++ > 0 }),
     'confirmar:': () => ({ real: true, bloqueante: false, porque: 'peso de diff' }),
   } });
   assert.equal(resultado.status, 'verde');
@@ -2331,7 +2332,9 @@ test('re13: Git real: com baseRef, a receita da revisão mostra a implementaçã
 
 // Falha de ambiente típica: cache do uv sem escrita. `T1_CMD` é o comando do teste da SPEC default.
 const EPERM = { comando: 'uv run pytest', resumo: 'PermissionError: [Errno 13] Permission denied: ~/.cache/uv', natureza: 'ambiente', evidencia: 'UV_CACHE_DIR não gravável (EACCES em ~/.cache/uv)' };
+const ASSERCAO_SOBRE_PERMISSAO = "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: actual undefined; expected 'EACCES'";
 const T1_CMD = repro('C1').comando;
+const ARGS_COM_UV = { ...ARGS, validacoes: [...ARGS.validacoes, EPERM.comando] };
 const validarAmbiente = (extra = {}) => (o) => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [EPERM], ...extra });
 const promptDe = (chamadas, rotulo, n = 0) => chamadas.filter((c) => c.label === rotulo)[n].prompt;
 
@@ -2350,8 +2353,12 @@ test('vr1: a validação pede a natureza de cada falha, campo distinto de tipoFa
 });
 
 test('vr1: falha sem natureza (ou fora do enum) vira indeterminada no histórico e no resumo da escalada', async () => {
-  const { resultado } = await rodar({ args: ARGS, overrides: {
-    'validar:': (o) => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [{ comando: 'npm test', resumo: 'soma errada', natureza: 'funcional' }, { comando: 'npm run lint', resumo: 'falhou' }, { comando: 'npm run build', resumo: 'x', natureza: 'AMBIENTE' }] }),
+  const { resultado } = await rodar({ args: { ...ARGS, validacoes: ['npm test', 'npm run lint', 'npm run build'] }, overrides: {
+    'validar:': (o) => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [
+      FALHA_FUNCIONAL,
+      { comando: 'npm run lint', resumo: 'símbolo indefinido', evidencia: 'no-undef: count' },
+      { comando: 'npm run build', resumo: 'build falhou', natureza: 'AMBIENTE', evidencia: 'Cannot find module builder' },
+    ] }),
   } });
   assert.equal(resultado.status, 'escalado', JSON.stringify(resultado));
   assert.deepEqual(resultado.historico[0].validacoes.map((f) => f.natureza), ['funcional', 'indeterminada', 'indeterminada']);
@@ -2381,8 +2388,9 @@ test('vr2: falha só de ambiente com os testes da SPEC verdes encerra na iteraç
 });
 
 test('vr2: teste da SPEC que sai infra, com falha de ambiente do mesmo comando e erro do sistema, também para', async () => {
+  const evidencia = "EACCES: permission denied, mkdir '/root/.cache/x'";
   const { resultado } = await rodar({ args: ARGS, overrides: {
-    'validar:': validarAmbiente({ execucoes: [execucao('T1', false, 'infra')], falhas: [{ comando: `  ${T1_CMD} `, resumo: "EACCES: permission denied, mkdir '/root/.cache/x'", natureza: 'ambiente', evidencia: 'XDG_CACHE_HOME' }] }),
+    'validar:': validarAmbiente({ execucoes: [{ ...execucao('T1', false, 'infra'), resumo: evidencia }], falhas: [{ comando: `  ${T1_CMD} `, resumo: 'cache do XDG_CACHE_HOME sem escrita', natureza: 'ambiente', evidencia }] }),
   } });
   assert.equal(resultado.status, 'erro', JSON.stringify(resultado));
   assert.equal(resultado.motivo, 'ambiente');
@@ -2401,14 +2409,14 @@ test('vr2: import quebrado pela implementação e rotulado de ambiente, sem erro
 });
 
 for (const [caso, extra] of [
-  ['ao lado de falha funcional', { falhas: [EPERM, { comando: 'npm test', resumo: 'soma errada', natureza: 'funcional' }] }],
+  ['ao lado de falha funcional', { falhas: [EPERM, FALHA_FUNCIONAL] }],
   ['com reprodução vermelha por asserção', { execucoes: [execucao('T1', false)] }],
   ['com teste infra sem falha de ambiente do mesmo comando', { execucoes: [execucao('T1', false, 'infra')] }],
   ['com a execução do teste da SPEC faltando', { execucoes: [] }],
   ['com teste que saiu 0 sem executar caso', { execucoes: [execucao('T1', true, 'nenhuma', 0)] }],
 ]) {
   test(`vr2: ambiente ${caso} não para e nunca fecha verde`, async () => {
-    const { resultado } = await rodar({ args: ARGS, overrides: { 'validar:': validarAmbiente(extra) } });
+    const { resultado } = await rodar({ args: ARGS_COM_UV, overrides: { 'validar:': validarAmbiente(extra) } });
     assert.notEqual(resultado.motivo, 'ambiente', JSON.stringify(resultado));
     assert.equal(resultado.status, 'escalado');
   });
@@ -2419,7 +2427,7 @@ test('vr3: teste da SPEC alterado não se esconde atrás de falha só de ambient
   let vez = 0;
   const { resultado } = await rodar({ args: ARGS, overrides: {
     'validar:': (o) => vez++ === 0
-      ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [{ comando: 'npm test', resumo: 'soma errada', natureza: 'funcional' }] }
+      ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_FUNCIONAL] }
       : validarAmbiente({ hashesDosTestes: { [TESTE]: HASH_B } })(o),
   } });
   assert.equal(resultado.status, 'escalado', JSON.stringify(resultado));
@@ -2429,8 +2437,8 @@ test('vr3: teste da SPEC alterado não se esconde atrás de falha só de ambient
 
 test('vr3: parada por ambiente na iteração 2 leva o histórico da 1, com a natureza normalizada', async () => {
   let vez = 0;
-  const { resultado } = await rodar({ args: ARGS, overrides: {
-    'validar:': (o) => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [{ comando: 'npm test', resumo: 'soma errada', natureza: 'funcional' }] } : validarAmbiente()(o),
+  const { resultado } = await rodar({ args: ARGS_COM_UV, overrides: {
+    'validar:': (o) => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_FUNCIONAL] } : validarAmbiente()(o),
   } });
   assert.equal(resultado.motivo, 'ambiente', JSON.stringify(resultado));
   assert.equal(resultado.iteracao, 2);
@@ -2455,8 +2463,8 @@ test('vr3: hash que não confere nem na recoleta continua erro de evidência, me
 // validacao-reuso-4: correções levam a natureza e a proibição de contornar ambiente.
 test('vr4: as correções da iteração 2 levam a natureza de cada falha e a regra de não contornar ambiente', async () => {
   let vez = 0;
-  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
-    'validar:': (o) => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [EPERM, { comando: 'npm test', resumo: 'soma errada' }] } : DEFAULTS['validar:'](o),
+  const { resultado, chamadas } = await rodar({ args: ARGS_COM_UV, overrides: {
+    'validar:': (o) => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [EPERM, { comando: 'npm test', resumo: 'soma errada', evidencia: FALHA_FUNCIONAL.evidencia }] } : DEFAULTS['validar:'](o),
   } });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
   assert.equal(resultado.iteracoes, 2);
@@ -2723,7 +2731,7 @@ test('er3: escalada com validação verde e só relato de escada pendente diz is
 test('er3: falha listada com verde declarado não vira "só procedimento"', async () => {
   const { resultado } = await rodar({ args: ARGS, overrides: {
     'impl:': () => ({ status: 'concluida', resumo: 'ok', escada: [], arquivosTocados: ['src/a.js'] }),
-    'validar:': (o) => ({ ...DEFAULTS['validar:'](o), verde: true, falhas: [{ comando: 'npm test', resumo: 'falhou um caso', natureza: 'funcional' }] }),
+    'validar:': (o) => ({ ...DEFAULTS['validar:'](o), verde: true, falhas: [FALHA_FUNCIONAL] }),
   } });
   assert.equal(resultado.status, 'escalado');
   assert.equal(resultado.resumoDaEscalada.somenteProcedimento, false);
@@ -2781,7 +2789,7 @@ test('er6: busca com texto diferente a cada iteração não paga novo confirmado
   let vez = 0;
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
     'ponytail:': () => ({ ...DEFAULTS['ponytail:'](), abstracoesUsoUnico: [{ ...SINAL_EM_PRODUCAO, buscaChamadores: `git grep -n -w Wrapper (rodada ${vez})` }] }),
-    'validar:': (o) => ({ ...DEFAULTS['validar:'](o), falhas: vez === 0 ? [{ comando: 'npm test', resumo: 'saída da aplicação divergente' }] : [], verde: vez++ > 0 }),
+    'validar:': (o) => ({ ...DEFAULTS['validar:'](o), falhas: vez === 0 ? [FALHA_FUNCIONAL] : [], verde: vez++ > 0 }),
   } });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
   assert.equal(resultado.iteracoes, 2);
@@ -2879,7 +2887,6 @@ test('d13: controle: na mesma iteração o sinal plausível da auditoria ganha a
 // decisao-13, furo 2: validação que declara verde=true e lista falha. O controlador normaliza uma
 // vez (verde só com verde=true E nenhuma falha listada) e usa esse valor em todo lugar: saída por
 // ambiente, histórico, resumo da escalada e fechamento verde. A incoerência fica registrada.
-const FALHA_FUNCIONAL = { comando: 'npm test', resumo: 'soma errada em 2 + 2', natureza: 'funcional' };
 
 test('d13: validação com verde=true e falha funcional listada não fecha verde: escala no teto com validacaoVerde false', async () => {
   const { resultado, chamadas, logs } = await rodar({ args: ARGS, overrides: {
@@ -2964,9 +2971,10 @@ test('pendenciasPath em área de unidade não reaproveita verde para módulo nov
     'impressao:': () => ({ impressao: fp() }),
     'validar:': (o, _c, prompt) => {
       const deveRodar = prompt.includes('as validações do projeto: node check.cjs');
-      const falhou = deveRodar && run(process.execPath, ['check.cjs']).status !== 0;
+      const execucao = deveRodar ? run(process.execPath, ['check.cjs']) : null;
+      const falhou = execucao && execucao.status !== 0;
       if (deveRodar) executouSuite++;
-      return { ...DEFAULTS['validar:'](o), verde: !falhou, falhas: falhou ? [{ comando: 'node check.cjs', resumo: 'AssertionError', tipo: 'codigo' }] : [], impressaoWorktree: fp() };
+      return { ...DEFAULTS['validar:'](o), verde: !falhou, falhas: falhou ? [{ comando: 'node check.cjs', resumo: 'AssertionError', evidencia: execucao.stderr }] : [], impressaoWorktree: fp() };
     },
   } });
   assert.ok(executouSuite > 0);
@@ -2988,7 +2996,7 @@ test('pendência nova sob diretório de unidade conta como implementação anter
 
 test('parada por ambiente preserva histórico anterior e acrescenta a iteração incoerente uma vez', async () => {
   let vez = 0;
-  const { resultado } = await rodar({ args: { ...ARGS, validacoes: ['uv run pytest'] }, overrides: {
+  const { resultado } = await rodar({ args: ARGS_COM_UV, overrides: {
     'validar:': o => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_FUNCIONAL] } : validarAmbiente({ verde: true })(o),
   } });
   assert.equal(resultado.motivo, 'ambiente');
@@ -4362,6 +4370,106 @@ test('a recoleta de falha exige saída observada de um comando aprovado', async 
     assert.equal(resultado.campo, 'falhas');
     assert.equal(chamadas.filter(c => c.label.startsWith('impl:')).length, 1);
   }
+});
+
+test('um relato de falhas só determina o desfecho depois de conferir todos os comandos e suas evidências', async () => {
+  const falhaReal = { comando: 'npm test', resumo: 'falhou o teste do parser', natureza: 'funcional', evidencia: 'AssertionError: recebido 1 em vez de 2' };
+  const falhasInvalidas = [
+    [{ ...EPERM, comando: 'comando-fora-do-plano' }],
+    [{ comando: 'npm test', resumo: 'falhou', natureza: 'ambiente' }],
+    [falhaReal, { ...EPERM, comando: 'comando-fora-do-plano' }],
+  ];
+  for (const verde of [false, true]) {
+    for (const falhas of falhasInvalidas) {
+      const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+        'validar:': o => ({ ...DEFAULTS['validar:'](o), verde, falhas }),
+        'recoleta:falhas:': () => ({ falhas }),
+      } });
+      assert.equal(resultado.campo, 'falhas', JSON.stringify({ verde, falhas, status: resultado.status, motivo: resultado.motivo }));
+      assert.equal(resultado.iteracao, 1);
+      assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, 1);
+      assert.equal(chamadas.filter(c => c.label.startsWith('impl:')).length, 1);
+    }
+  }
+});
+
+test('a saída observada chega à correção quando o diagnóstico de ambiente é incerto', async () => {
+  for (const [evidencia, ambienteComprovado, resumo = 'o comando terminou com erro'] of [
+    [FALHA_FUNCIONAL.evidencia, false],
+    [ASSERCAO_SOBRE_PERMISSAO, false],
+    ["Expected: 'EACCES'\nReceived: undefined", false],
+    ['parser retornou 1 em vez de 2', false, 'suspeita de EACCES'],
+    ['EACCES: permission denied, mkdir cache', true],
+    ["ENOENT: no such file or directory, open 'src/parser.js'", false],
+    ['spawn node ENOENT', true],
+    ['getaddrinfo EAI_AGAIN registry.example', true],
+    ['EMFILE: too many open files', true],
+  ]) {
+    const falha = { comando: 'npm test', resumo, natureza: 'ambiente', evidencia };
+    for (const recolher of [false, true]) {
+      const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+        'validar:': o => o.label === 'validar:i1'
+          ? { ...DEFAULTS['validar:'](o), verde: false, falhas: recolher ? [] : [falha] }
+          : DEFAULTS['validar:'](o),
+        'recoleta:falhas:': () => ({ falhas: [falha] }),
+      } });
+      assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, recolher ? 1 : 0, evidencia);
+      if (ambienteComprovado) {
+        assert.equal(resultado.motivo, 'ambiente', evidencia);
+        assert.deepEqual(resultado.detalhe, [falha]);
+      } else {
+        assert.equal(resultado.status, 'verde', evidencia);
+        const correcao = correcoesDoPrompt(promptDe(chamadas, 'impl:U1', 1));
+        assert.deepEqual(correcao.validacoes, [{ ...falha, natureza: 'indeterminada' }]);
+      }
+    }
+  }
+});
+
+test('uma medição verde só admite relato de falha do mesmo comando se o projeto também o executou', async () => {
+  const q = contratoComComando();
+  for (const comando of [T1_CMD, COMANDO_Q]) {
+    const falha = { ...EPERM, comando };
+    for (const executadoPeloProjeto of [false, true]) {
+      const args = executadoPeloProjeto ? { ...ARGS, validacoes: [comando] } : ARGS;
+      const { resultado, chamadas } = await rodar({ args, overrides: comContrato(q, {
+        'validar:': o => ({ ...DEFAULTS['validar:'](o), verde: false, qualityExecutions: execucoesDoContrato(q), falhas: [falha] }),
+        'recoleta:falhas:': () => ({ falhas: [falha] }),
+      }) });
+      assert.equal(resultado.status, 'erro');
+      assert.equal(resultado.campo ?? resultado.motivo, executadoPeloProjeto ? 'ambiente' : 'falhas');
+      assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, executadoPeloProjeto ? 0 : 1);
+    }
+  }
+});
+
+test('o vermelho medido prevalece sobre relatos alheios e sobre diagnóstico de ambiente incompatível', async () => {
+  const q = contratoComComando();
+  const alheia = { ...EPERM, comando: 'comando-fora-do-plano' };
+  const saidaReal = ASSERCAO_SOBRE_PERMISSAO;
+  const rotulosConflitantes = [];
+  for (const [vermelho, executadoPeloProjeto] of [['SPEC', false], ['qualidade', false], ['SPEC', true], ['qualidade', true]]) {
+    const comando = vermelho === 'SPEC' ? T1_CMD : COMANDO_Q;
+    const args = executadoPeloProjeto ? { ...ARGS, validacoes: [comando] } : ARGS;
+    const { resultado, chamadas } = await rodar({ args, overrides: comContrato(q, {
+      'validar:': o => {
+        const val = DEFAULTS['validar:'](o);
+        const qualityExecutions = execucoesDoContrato(q);
+        if (o.label !== 'validar:i1') return { ...val, qualityExecutions };
+        if (vermelho === 'SPEC') val.execucoes = [execucao('T1', false)];
+        else Object.assign(qualityExecutions[0], { exitCode: 1, output: saidaReal });
+        return { ...val, qualityExecutions, verde: false, falhas: [alheia, { ...EPERM, comando }] };
+      },
+    }) });
+    assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+    assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, 0);
+    const correcao = correcoesDoPrompt(promptDe(chamadas, 'impl:U1', 1));
+    assert.ok(!JSON.stringify(correcao).includes(alheia.comando));
+    if (correcao.validacoes.some(f => f.natureza === 'ambiente')) rotulosConflitantes.push({ vermelho, executadoPeloProjeto });
+    if (vermelho === 'qualidade') assert.ok(correcao.validacoes.some(f => f.resumo.includes(saidaReal)));
+    else assert.ok(correcao.findings.some(f => f.origem === 'portao-tdd'));
+  }
+  assert.deepEqual(rotulosConflitantes, []);
 });
 
 test('escalada e interrupção simultâneas preservam os resultados de todos os ramos', async () => {

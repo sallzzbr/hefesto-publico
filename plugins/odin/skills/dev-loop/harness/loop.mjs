@@ -249,16 +249,9 @@ const REVIEW_SCHEMA = { type: 'object', additionalProperties: false, required: [
 const CAMPOS_DA_LENTE = Object.keys(REVIEW_SCHEMA.properties.findings.items.properties)
 
 const VEREDITO_SCHEMA = { type: 'object', additionalProperties: false, required: ['real'], properties: { real: { type: 'boolean' }, porque: { type: 'string' } } }
-// Sinal da auditoria ponytail: a severidade dele nunca foi julgada por ninguém (nasce de uma
-// constante na montagem do finding), então o confirmador responde as DUAS perguntas em campos
-// separados. Com um booleano só, "o fato existe, mas não bloqueia" virava `real=true` e
-// retrabalho: nas duas rodadas de 2026-10-03/04 os 27 sinais confirmados diziam "não
-// bloqueante" no `porque`. Finding de lente fica no schema acima — a severidade dele já foi
-// classificada pela lente, e o confirmador não ganha poder de rebaixá-la.
-// 3.0.3: `porque` é required com tamanho mínimo 1 também aqui. A confirmação de sinal de quality já
-// terminava em `erro` sem ele, mas só depois da chamada; com o schema o agente devolve o porquê ou a
-// resposta é recusada na origem, e `bloqueante` sem justificativa deixa de tirar sinal do retrabalho.
-const VEREDITO_AUDITORIA_SCHEMA = { type: 'object', additionalProperties: false, required: ['real', 'bloqueante', 'porque'], properties: { real: { type: 'boolean' }, bloqueante: { type: 'boolean' }, porque: { type: 'string', minLength: 1 } } }
+// Auditoria e R3 exigem julgamentos separados de existência e impacto, com evidência.
+// Um fato real pode ser uma melhoria opcional. As lentes R1/R2 já classificaram a severidade.
+const VEREDITO_COM_SEVERIDADE_SCHEMA = { type: 'object', additionalProperties: false, required: ['real', 'bloqueante', 'porque'], properties: { real: { type: 'boolean' }, bloqueante: { type: 'boolean' }, porque: { type: 'string', minLength: 1 } } }
 
 // 3.1.0: veredito do revisor sobre um mutante sobrevivente. `porque` obrigatório: real=true cita o cenário em
 // que a saída muda, real=false cita por que a troca não muda comportamento (equivalente).
@@ -1679,7 +1672,7 @@ const validacoesReaproveitadas = []
 let ultimaValidacao = { impressao: null, reaproveitada: false }
 let iteracao = 0
 let verde = false
-let findingsAbertos = []
+let findingsNaoBloqueantes = []
 let houveTrabalhoNaBranch = false   // latch: alguma unidade já produziu diff? (guarda de auditoria cega)
 
 while (iteracao < MAX_ITERACOES && !verde) {
@@ -1694,11 +1687,15 @@ while (iteracao < MAX_ITERACOES && !verde) {
   // inteiro: sem status, sem histórico, sem ponytail, e sem o trabalho das unidades que já
   // fecharam. `parallel` já converte exceção em null; o ramo sequencial não tinha nada.
   const implementarUnidade = async (u) => {
+    let desfecho
     try {
-      return await executarUnidade(u)
+      desfecho = await executarUnidade(u)
     } catch (e) {
-      return { unidade: u.id, status: 'erro', motivo: `exceção durante a execução da unidade: ${e && e.message ? e.message : String(e)}` }
+      desfecho = { unidade: u.id, status: 'erro', motivo: `exceção durante a execução da unidade: ${e && e.message ? e.message : String(e)}` }
     }
+    // O bridge pode encerrar enquanto outra unidade ainda aguarda resposta.
+    if (typeof registrarUnidade === 'function') registrarUnidade(spec.unidades.indexOf(u), desfecho)
+    return desfecho
   }
 
   const executarUnidade = async (u) => {
@@ -1754,8 +1751,9 @@ while (iteracao < MAX_ITERACOES && !verde) {
         { label: `consulta:${u.id}`, phase: 'Implementar', schema: CONSULTA_SCHEMA }
       )
       if (!resposta) return { unidade: u.id, status: 'erro', chamada: `consulta:${u.id}`, motivo: 'a consulta ao arquiteto não retornou resultado' }
-      consultasLog.push({ iteracao, unidade: u.id, pergunta: r.consulta?.decisaoNecessaria, decisao: resposta.decisao })
-      if (resposta.furoNaSpec) return { unidade: u.id, status: 'escalada', motivo: `furo na SPEC: ${resposta.porque}` }
+      const consulta = { iteracao, unidade: u.id, pergunta: r.consulta?.decisaoNecessaria, decisao: resposta.decisao }
+      consultasLog.push(consulta)
+      if (resposta.furoNaSpec) return { ...consulta, status: 'escalada', motivo: `furo na SPEC: ${resposta.porque}` }
       orientacao = `\nDECISÃO DO ARQUITETO (siga): ${resposta.decisao}. Por quê: ${resposta.porque}. Restrições: ${(resposta.restricoes || []).join('; ')}`
     }
   }
@@ -1866,11 +1864,12 @@ ${listaDeTestes}
     Não corrija nada — só execute e reporte. verde=true SOMENTE se tudo o que você executou passou.
     Em cada execução de teste: exitZero, casos (quantos casos o comando executou, do resumo do
     runner), ${INSTRUCAO_TIPO_FALHA}
-    Toda falha, inclusive de teste da SPEC (com o comando dele), entra em falhas com natureza, um
+    Toda falha, inclusive de teste da SPEC, entra em falhas com o comando exato executado, resumo
+    da causa e saída observada em evidencia. Informe a natureza, um
     campo DISTINTO de tipoFalha e com só estes valores: "ambiente" quando a causa é do ambiente e
     não do código (cache, temporário ou diretório de estado sem permissão de escrita, ferramenta ou
-    binário ausente, rede), citando em evidencia o path ou a variável que a controla (ex.:
-    UV_CACHE_DIR, TMPDIR) e a mensagem de erro do sistema; "funcional" quando falha pelo
+    binário ausente, rede), citando em evidencia a mensagem de erro do sistema e o recurso
+    afetado (ex.: UV_CACHE_DIR, TMPDIR ou o nome do binário); "funcional" quando falha pelo
     comportamento do código; "indeterminada" se não dá para afirmar.
     Não reescreva comandos para contornar ambiente.
     Para os hashes execute exatamente:
@@ -1892,8 +1891,8 @@ ${listaDeTestes}
     Execute nesta iteração, SEM cache, cada check required/command. Copie id, command e paths
     exatamente do contrato em qualityExecutions, com exitCode inteiro e output não vazio que
     identifique alvo e resultado. Exit 0 sem alvo/relatório não prova qualidade.
-    Falha de comando de qualidade também entra em falhas, com natureza e evidencia: funcional
-    segue correção; ambiente exige causa operacional; relato ausente/incoerente é erro de evidência.
+    Falha de comando de qualidade também entra em falhas, com natureza e evidencia. Preserve
+    a saída medida e use indeterminada quando ela não sustentar o diagnóstico.
     Cole em qualityInventory o JSON literal deste inventário seguro; copie uninspected e errors como o script os emite,
     sem nota sua, sem omitir erro nem inventar medida. A lista inclui arquivos autorizados, testes, apoio e SPEC;
     extras ficam em uninspected como o script os lista e o controlador os confronta com o escopo. Nunca inclua notas privadas automaticamente.
@@ -1969,40 +1968,69 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   }
   qualityIteration.executions = executedQuality
 
-  // Natureza normalizada: fora do enum ou ausente vira indeterminada. É esta lista, não a crua,
-  // que vai para o histórico, as CORREÇÕES do operário e o resumo da escalada.
-  const falhasDaValidacao = (Array.isArray(val.falhas) ? val.falhas : []).map(f => ({ ...f, natureza: NATUREZAS_FALHA.includes(f.natureza) ? f.natureza : 'indeterminada' }))
-  for (const execution of executedQuality) {
-    if (execution.exitCode !== 0 && !falhasDaValidacao.some(f => f.comando === execution.command)) falhasDaValidacao.push({ comando: execution.command, resumo: `${execution.id}: ${execution.output}`, natureza: 'indeterminada', evidencia: execution.paths.join(', ') })
+  let falhasRelatadas = Array.isArray(val.falhas) ? val.falhas : []
+  const falhasDeQualidade = executedQuality.filter(e => e.exitCode !== 0)
+  const comandosDoProjeto = new Set((reaproveitar ? [] : validacoes).map(c => c.trim()))
+  const ERRO_DO_SISTEMA = /\b(?:EPERM|EACCES|EROFS|ENOSPC|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EMFILE)\b|PermissionError|permission denied|read-only file system|no space left|command not found|\bgetaddrinfo\s+EAI_AGAIN\b|\bspawn(?:Sync)?\s+\S+\s+ENOENT\b/i
+  // Um teste também pode esperar um erro do sistema. A asserção torna ambígua a atribuição a ambiente.
+  const saidaComprovaAmbiente = saida => {
+    if (/\b(?:AssertionError|ERR_ASSERTION)\b/i.test(saida)) return false
+    const comparaValores = /\b(?:expected|esperado)\s*:/i.test(saida) && /\b(?:actual|received|recebido)\s*:/i.test(saida)
+    return !comparaValores && ERRO_DO_SISTEMA.test(saida)
   }
-  // Falha já demonstrada pelo teste, por seu hash ou por um comando de qualidade
-  // segue o fluxo de correção existente. Recolha só o diagnóstico sem evidência.
-  if (val.verde === false && !falhasDaValidacao.some(f => textoCheio(f.comando) && textoCheio(f.resumo))
+  const relatoComEvidencia = f => textoCheio(f?.comando) && textoCheio(f.resumo) && textoCheio(f.evidencia)
+  // Quando apenas o relato indica uma falha, confira a lista inteira antes de decidir
+  // entre correção e ambiente. O mesmo critério vale para a primeira resposta e sua recoleta.
+  if ((val.verde === false || falhasRelatadas.length > 0) && !falhasDeQualidade.length
       && !execucoesLidas.problemas.length && [...execucoesLidas.mapa.values()].every(r => r.exitZero && !semValor(r))
       && Object.keys(hashesBase).every(path => hashesAgora[path] === hashesBase[path])) {
     const chamada = `validar:i${iteracao}`
     const label = `recoleta:falhas:i${iteracao}`
-    const comandosExecutados = new Set([...(reaproveitar ? [] : validacoes), ...testesNumerados.map(t => t.comando), ...executedQuality.map(e => e.command)])
     try {
-      const falhas = await evidenciaComRecoleta({
-        campo: 'falhas', valor: val.falhas, label, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
+      falhasRelatadas = await evidenciaComRecoleta({
+        campo: 'falhas', valor: falhasRelatadas, label, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
         valida: lista => {
-          if (!Array.isArray(lista) || !lista.length || !lista.every(f => textoCheio(f?.comando) && textoCheio(f?.resumo))) {
-            throw new Error('validação declarou verde=false sem identificar comando e causa da falha')
+          if (!Array.isArray(lista) || !lista.length || !lista.every(relatoComEvidencia)) {
+            throw new Error('validação exige comando e causa da falha com saída observada')
           }
-          if (!lista.every(f => comandosExecutados.has(f.comando) && textoCheio(f.evidencia))) {
-            throw new Error('falha sem saída observada ou fora dos comandos executados nesta validação')
+          if (!lista.every(f => comandosDoProjeto.has(f.comando.trim()))) {
+            throw new Error('nenhuma validação de projeto executada corresponde ao comando relatado; os testes da SPEC e os checks de qualidade passaram')
           }
           return lista
         },
-        pedir: () => ({ prompt: `A validação ${chamada} declarou verde=false. Confira o log disponível. Sem acesso à saída anterior, execute novamente apenas os comandos aprovados da lista que puder repetir com segurança: ${JSON.stringify([...comandosExecutados])}. Devolva cada falha com o comando exato, resumo, natureza e a saída observada em evidencia. Sem causa verificável, devolva a lista vazia. Preserve a worktree.`,
+        pedir: () => ({ prompt: `A validação ${chamada} indicou falha, mas o relato não conferiu. Confira o log disponível. Sem acesso à saída anterior, execute novamente apenas os comandos aprovados da lista que puder repetir com segurança: ${JSON.stringify([...comandosDoProjeto])}. Devolva a lista completa de falhas com o comando exato, resumo, natureza e a saída observada em evidencia. Para ambiente, cite a mensagem do sistema; se a natureza for incerta, use indeterminada. Sem causa verificável, devolva a lista vazia. Preserve a worktree.`,
           schema: soCampo('falhas', FALHAS_SCHEMA), extrair: r => r.falhas }),
       })
-      falhasDaValidacao.splice(0, falhasDaValidacao.length, ...falhas.map(f => ({ ...f, natureza: NATUREZAS_FALHA.includes(f.natureza) ? f.natureza : 'indeterminada' })))
     } catch (e) {
       return { ...erroDeEvidencia({ fase: 'Validar', campo: 'falhas', chamada, recoleta: label, detalhe: e.message }),
         iteracao, tdd: relatorioTdd(), consultas: consultasLog, ponytail: ponytailAteAgora() }
     }
+  }
+  // Uma falha medida continua valendo mesmo se o relato adicional for incompleto.
+  const relatosComEvidencia = falhasRelatadas.filter(relatoComEvidencia).map(f => {
+    if (f.natureza === 'ambiente' && saidaComprovaAmbiente(f.evidencia)) return f
+    return { ...f, natureza: f.natureza === 'funcional' ? 'funcional' : 'indeterminada' }
+  })
+  const execucaoPorComando = new Map(testesNumerados.map(t => [t.comando.trim(), execucoesLidas.mapa.get(t.id)]))
+  const falhasDaValidacao = relatosComEvidencia.filter(f => {
+    const comando = f.comando.trim()
+    const teste = execucaoPorComando.get(comando)
+    // O projeto pode repetir o comando da SPEC ou da qualidade. O relato precisa ser compatível com a medição vermelha.
+    if (f.natureza === 'ambiente') {
+      if (teste?.exitZero === false && teste.tipoFalha === 'assercao') return false
+      if (falhasDeQualidade.some(e => e.command.trim() === comando && !saidaComprovaAmbiente(e.output))) return false
+    }
+    return comandosDoProjeto.has(comando) || (teste?.exitZero === false && ['infra', 'assercao'].includes(teste.tipoFalha))
+  })
+
+  // O comando de qualidade tem saída própria. O relato pode explicar a natureza
+  // dela, mas nunca substituir o que foi medido ou reclassificar uma asserção como ambiente.
+  for (const e of falhasDeQualidade) {
+    const relatos = relatosComEvidencia.filter(f => f.comando.trim() === e.command.trim())
+    let naturezaDaFalha = 'indeterminada'
+    if (relatos.some(f => f.natureza === 'funcional')) naturezaDaFalha = 'funcional'
+    else if (relatos.length && relatos.every(f => f.natureza === 'ambiente') && saidaComprovaAmbiente(e.output)) naturezaDaFalha = 'ambiente'
+    falhasDaValidacao.push({ comando: e.command, resumo: `${e.id}: ${e.output}`, natureza: naturezaDaFalha, evidencia: e.paths.join(', ') })
   }
   // 2.6.0 (decisão 13, furo 2): verde=true com falha listada fechava o run verde. O prompt pede
   // verde=true só se tudo passou, mas `val.verde` era lido cru na saída por ambiente, no histórico
@@ -2023,9 +2051,8 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   // o fecha verde; qualquer dúvida segue o loop normal.
   {
     const lidas = execucoesLidas
-    const ERRO_DO_SISTEMA = /EPERM|EACCES|EROFS|ENOSPC|PermissionError|permission denied|read-only file system|no space left|command not found|ENOTFOUND|ECONNREFUSED|ETIMEDOUT/i
     const espacos = c => String(c || '').trim().split(/\s+/).join(' ')
-    const comandosDeAmbiente = new Set(falhasDaValidacao.filter(f => f.natureza === 'ambiente' && ERRO_DO_SISTEMA.test(`${f.resumo || ''} ${f.evidencia || ''}`)).map(f => espacos(f.comando)))
+    const comandosDeAmbiente = new Set(falhasDaValidacao.filter(f => f.natureza === 'ambiente').map(f => espacos(f.comando)))
     const testesExplicados = testesNumerados.every(t => {
       const r = lidas.mapa.get(t.id)
       if (!r) return false
@@ -2432,7 +2459,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   })
 
   phase('Revisar')
-  findingsAbertos = [...findingsDaAuditoria, ...qualityReview.filter(r => r.status === 'issue').map(r => ({ arquivo: r.evidence[0].path, linha: r.evidence[0].line, resumo: `${r.id}: ${r.finding.summary}`, cenario: r.finding.scenario, severidade: 'bloqueante', confianca: 'plausivel', origem: 'auditoria-quality', natureza: 'qualidade' }))]
+  const findingsAbertos = [...findingsDaAuditoria, ...qualityReview.filter(r => r.status === 'issue').map(r => ({ arquivo: r.evidence[0].path, linha: r.evidence[0].line, resumo: `${r.id}: ${r.finding.summary}`, cenario: r.finding.scenario, severidade: 'bloqueante', confianca: 'plausivel', origem: 'auditoria-quality', natureza: 'qualidade' }))]
   // Lente que não retorna ABORTA o run, igual à auditoria — antes era `if (rev)` e a revisão
   // falhava ABERTA: no perfil econômico (1 lente), um null aqui fechava verde sem NENHUMA
   // revisão adversarial (revisão 2026-07-23, Codex #1). Portão que falha aberto não é portão;
@@ -2460,24 +2487,28 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       ...Object.fromEntries(CAMPOS_DA_LENTE.filter(k => Object.hasOwn(f, k)).map(k => [k, f[k]])),
       origem: 'lente',
       natureza: 'revisao',
+      lente,
     })))
   }
 
   // Bloqueantes automáticos entram SEM passar por confirmação — a regra já foi decidida em código.
+  findingsNaoBloqueantes = findingsAbertos.filter(f => f.severidade === 'nao-bloqueante')
   const bloqueantes = [...bloqueantesAutomaticos]
   for (const f of findingsAbertos.filter(f => f.severidade === 'bloqueante')) {
-    if (f.confianca === 'confirmado') { bloqueantes.push(f); continue }
-    // Só o sinal da auditoria ganha a pergunta de severidade: ninguém a julgou antes (ver
-    // VEREDITO_AUDITORIA_SCHEMA). Finding de lente mantém a severidade que a lente classificou.
-    const daAuditoria = f.origem === 'auditoria-ponytail' || f.origem === 'auditoria-quality'
+    const daR3 = f.lente === 'ponytail-arquitetura'
+    if (f.confianca === 'confirmado' && !daR3) { bloqueantes.push(f); continue }
+    const achadoDeQualidade = daR3 || f.origem === 'auditoria-quality'
+    const confirmarSeveridade = achadoDeQualidade || f.origem === 'auditoria-ponytail'
     const v = await chamarRevisor('confirmacao',
-      `Confirme ou refute este finding plausível antes de virar retrabalho:
+      `Confirme ou refute este finding antes de virar retrabalho:
       ${f.arquivo}:${f.linha || '?'} — ${f.resumo}. Cenário alegado: ${f.cenario}.
-      Reproduza o cenário (leia o código, rode se preciso). real=true só com evidência.${daAuditoria ? '' : `
+      ${daR3 ? `A lente de arquitetura R3 apontou este problema. Confira a SPEC ${ARGS.specPath} e o mesmo diff da revisão.
+${COMO_VER_O_DIFF([...arquivosParaRevisao])}
+` : ''}Reproduza o cenário (leia o código, rode se preciso). real=true só com evidência.${f.origem === 'lente' ? `
       Se o finding afirma uso, ausência de chamador ou impacto restrito, refaça a busca no workspace
       (ex.: git grep -n -w '<nome>' a partir da raiz física) e cite comando e resultado no porque;
-      resultado que não bate → real=false.`}${daAuditoria ? `
-      ${f.origem === 'auditoria-quality' ? 'Este é um achado semântico do contrato de qualidade.' : 'Este é um sinal MECÂNICO da auditoria ponytail.'}
+      resultado que não bate → real=false.` : ''}${confirmarSeveridade ? `
+      ${achadoDeQualidade ? 'Avalie o impacto concreto deste achado de qualidade ou manutenção no trecho revisado.' : 'Este é um sinal MECÂNICO da auditoria ponytail.'}
       Responda as duas perguntas em campos separados. real = o fato alegado existe.
       bloqueante = pela regra 4 do seu papel: true se viola critério de aceite, quebra em cenário
       real, toca segurança ou introduz uma regressão de manutenção comprovada. Para esta última,
@@ -2493,17 +2524,22 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       Busca declarada pela auditoria (alegação, não prova; refaça a sua): ${f.buscaChamadores}` : ''}` : ''}${f.sinal === 'P1-P7' ? `
       Criação sem relato é afirmação sobre a escada: o fato só existe se o que o diff cria não está em
       nenhuma escada declarada. Escada declarada em todas as iterações: ${JSON.stringify(escadaReportada)}.` : ''}`,
-      { label: `confirmar:i${iteracao}`, phase: 'Revisar', schema: daAuditoria ? VEREDITO_AUDITORIA_SCHEMA : VEREDITO_SCHEMA }
+      { label: `confirmar:i${iteracao}`, phase: 'Revisar', schema: confirmarSeveridade ? VEREDITO_COM_SEVERIDADE_SCHEMA : VEREDITO_SCHEMA }
     )
     // Confirmador que não retorna ABORTA: antes o null descartava o finding bloqueante plausível
     // em silêncio — mesma classe de falha-aberta da lente acima. O veredito precisa existir.
     if (!v) return { quality: qualityReport, status: 'erro', fase: 'Revisar', iteracao, tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), acao: `o confirmador do finding "${f.resumo}" não retornou — sem veredito não há como decidir retrabalho nem verde; reinvocar com resumeFromRunId` }
-    // Fail-closed: só `bloqueante === false` explícito, e só em sinal da auditoria, tira do retrabalho.
-    if (f.origem === 'auditoria-quality') {
-      if (typeof v.real !== 'boolean' || typeof v.bloqueante !== 'boolean' || !textoCheio(v.porque)) return { status: 'erro', fase: 'Revisar', consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), detalhe: 'quality: confirmação exige real, bloqueante e evidência independente em porque.', quality: qualityReport }
+    if (achadoDeQualidade) {
+      if (typeof v.real !== 'boolean' || typeof v.bloqueante !== 'boolean' || !textoCheio(v.porque)) {
+        return { status: 'erro', fase: 'Revisar', iteracao, tdd: relatorioTdd(), quality: qualityReport,
+          consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(),
+          detalhe: 'quality: confirmação exige real, bloqueante e evidência independente em porque.',
+          acao: `conferir o veredito de confirmar:i${iteracao} para o achado "${f.resumo}" e iniciar um run novo preservando a worktree` }
+      }
       qualityIteration.confirmations.push({ finding: f, ...v })
+      if (v.real && !v.bloqueante) findingsNaoBloqueantes.push({ ...f, severidade: 'nao-bloqueante', porqueVeredito: v.porque })
     }
-    const naoBloqueia = daAuditoria && v.bloqueante === false
+    const naoBloqueia = confirmarSeveridade && v.bloqueante === false
     if (v.real === false) refutadosPeloConfirmador.push({ iteracao, arquivo: f.arquivo, linha: f.linha, resumo: f.resumo, porque: v.porque || 'sem justificativa' })
     if (v.real && !naoBloqueia) bloqueantes.push(f)
     // Findings da auditoria são julgados como qualquer outro; o relatório guarda o VEREDITO,
@@ -2686,6 +2722,6 @@ return {
   fallbacks: fallbacksModelo, modelos: relatorioModelos(),
   consultas: consultasLog,
   ponytail: ponytailAteAgora(),
-  findingsNaoBloqueantes: findingsAbertos.filter(f => f.severidade === 'nao-bloqueante'),
+  findingsNaoBloqueantes,
   proximo: 'skill entregar retoma no Step 8 (validações finais) e grava este relatório no Log de execução da entrega',
 }

@@ -117,15 +117,26 @@ async function avaliar(state, bundle) {
     return new Promise(() => {});
   };
   const parallel = thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null)));
-  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', linhas.slice(fimMeta + 1).join('\n'));
+  const unidadesDaFase = [];
+  const mudarFase = p => { fase = p; unidadesDaFase.length = 0; };
+  const registrarUnidade = (indice, desfecho) => { unidadesDaFase[indice] = desfecho; };
+  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'registrarUnidade', linhas.slice(fimMeta + 1).join('\n'));
   const { execucaoCodex: _config, ...argsDominio } = state.args;
-  fn(argsDominio, agent, parallel, p => { fase = p; }, () => {}).then(r => { resultado = r; concluido = true; }, e => { falha = e; concluido = true; });
+  fn(argsDominio, agent, parallel, mudarFase, () => {}, registrarUnidade).then(r => { resultado = r; concluido = true; }, e => { falha = e; concluido = true; });
   // Flush do trabalho síncrono e das microtasks: agent pendente não mantém processo vivo.
   await new Promise(setImmediate);
-  if (falhasOperacionais.length) return { status: 'concluido', resultado: {
-    status: 'erro', motivo: 'Falha operacional; reconciliar efeitos e solicitações interrompidas antes de novo run.',
-    falhasOperacionais, solicitacoesInterrompidas: pendentes, modelos: { runtime: 'codex', execucoes },
-  } };
+  if (falhasOperacionais.length) {
+    const unidades = unidadesDaFase.filter(Boolean);
+    const escalado = unidades.some(u => u.status === 'escalada');
+    return { status: 'concluido', resultado: {
+      status: escalado ? 'escalado' : 'erro',
+      motivo: escalado
+        ? 'Decisão humana pendente em unidade escalada; reconciliar a falha operacional e as solicitações interrompidas antes de novo run.'
+        : 'Falha operacional; reconciliar efeitos e solicitações interrompidas antes de novo run.',
+      ...(unidades.length ? { fase, unidades } : {}),
+      falhasOperacionais, solicitacoesInterrompidas: pendentes, modelos: { runtime: 'codex', execucoes },
+    } };
+  }
   if (falha) throw new Error(`controlador: ${falha.message}`);
   if (concluido) {
     if (!resultado || typeof resultado !== 'object') throw new Error('controlador encerrou sem relatório');

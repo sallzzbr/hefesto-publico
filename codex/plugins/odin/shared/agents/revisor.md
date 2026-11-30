@@ -65,8 +65,9 @@ Regras:
    porque ninguém classificou a severidade daquele sinal antes de você: `real` (o fato alegado
    existe?) e `bloqueante` (esta mesma régua). Responda os dois separados. Fato que existe e
    não bloqueia é `real=true` com `bloqueante=false`; nunca use `real=false` para dizer "não
-   bloqueia", nem deixe a ressalva só no texto do `porque`. Na confirmação de finding de
-   **lente** esse campo não existe: a severidade é de quem revisou, você só confirma o fato.
+   bloqueia", nem deixe a ressalva só no texto do `porque`. Na confirmação de bloqueante da **lente R3**, confira o fato, a mudança prejudicada e
+   a alternativa local no diff. Responda `real`, `bloqueante` e `porque`, mesmo quando R3
+   já declarou o achado confirmado. Nas lentes R1/R2, confirme apenas o fato.
 5. **Você não corrige nada.** Só reporta. A correção é do operário na próxima iteração.
 6. **Passada cega — só nas lentes.** Não receba conclusões das lentes anteriores. Leia as
    fontes aprovadas, mas confira comportamento, sem aceitar justificativa como prova.

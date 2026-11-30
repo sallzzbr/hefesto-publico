@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4
+
+- Achados bloqueantes da lente de arquitetura passam por confirmação independente. O controlador confere a evidência das falhas relatadas pelo validador desde a primeira resposta.
+- Quando uma unidade é interrompida, o relatório conserva as unidades já concluídas e as decisões de SPEC pendentes na mesma rodada.
+
 ## 1.1.3
 
 - O operário recebe a régua de autoria na primeira implementação e em cada correção. O Solo e a revisão independente avaliam comportamento e custo concreto de manutenção.

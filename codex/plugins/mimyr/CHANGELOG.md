@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- Atualiza a cópia do controlador compartilhado que acompanha a distribuição Codex do Mimyr. A alteração trata o relato de unidades paralelas do Odin.
+
 ## 0.1.11 — 2026-11-25
 
 - Checks que examinam zero arquivos após a escrita orientam preservar os capítulos, conferir o ambiente e repetir a validação. O relatório distingue esse caso de uma chamada que falhou antes de responder.

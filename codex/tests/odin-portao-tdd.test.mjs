@@ -69,6 +69,108 @@ const specCom = (DEFAULTS, ids, preservacao = []) => ({
   'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), criterios: ids.map((id) => ({ id, texto: `faz ${id}` })), unidades: [{ id: 'U1', titulo: 'u1', arquivos: 'src/a.js', criterios: ids }] }),
 });
 
+test('interrupção do Odin preserva decisão de SPEC e unidades concluídas da iteração no terminal e na retomada', async t => {
+  const { DEFAULTS } = fixtures();
+  const tmp = mkdtempSync(join(tmpdir(), 'codex-odin-interrupcao-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  for (const [perfil, teto] of [['maximo', false], ['maximo', true], ['economico', false]]) {
+    const run = join(tmp, `${perfil}-${teto ? 'teto' : 'furo'}`);
+    const unidades = Array.from({ length: 6 }, (_, i) => ({
+      id: `U${i + 1}`, titulo: `Unidade ${i + 1}`, arquivos: `src/unidade-${i + 1}.js`, criterios: ['C1'],
+    }));
+    let saida = await iniciar(PACOTE, run, { ...ARGS, perfil });
+    async function entregar(label, envelope) {
+      const pedido = saida.solicitacoes.find(s => s.label === label);
+      assert.ok(pedido, `pedido esperado: ${label}`);
+      saida = await responder(PACOTE, run, pedido.id, envelope);
+    }
+    while (saida.solicitacoes[0].fase !== 'Implementar') {
+      const pedido = saida.solicitacoes[0];
+      const resposta = DEFAULTS[pedido.label](pedido);
+      if (pedido.label === 'spec:validar') resposta.unidades = unidades;
+      await entregar(pedido.label, { resultado: resposta });
+    }
+    // No perfil paralelo, os quatro primeiros resultados formam um lote anterior ao erro.
+    // Responder fora de ordem também comprova a identidade de cada unidade no replay.
+    for (const id of (perfil === 'maximo' ? [3, 2, 1, 4] : [1, 2, 3, 4])) {
+      if (id === 1) {
+        const bloqueada = { status: 'bloqueada', resumo: 'SPEC omissa', consulta: { decisaoNecessaria: 'Qual política usar?' } };
+        await entregar('impl:U1', { resultado: bloqueada });
+        if (teto) {
+          for (let consulta = 0; consulta < 2; consulta++) {
+            await entregar('consulta:U1', { resultado: { furoNaSpec: false, decisao: 'Usar política vigente', porque: 'Mantém o contrato' } });
+            await entregar('impl:U1', { resultado: bloqueada });
+          }
+        } else {
+          await entregar('consulta:U1', { resultado: { furoNaSpec: true, decisao: 'Consultar o dono', porque: 'Falta escolher a política' } });
+        }
+      } else {
+        await entregar(`impl:U${id}`, { resultado: { status: 'concluida', resumo: `feito ${id}` } });
+      }
+    }
+    const pendente = saida.solicitacoes.find(s => s.label === 'impl:U6');
+    await entregar('impl:U5', { erro: 'executor interrompido' });
+    assert.equal(saida.status, 'concluido');
+    assert.equal(saida.solicitacoes, undefined);
+    assert.equal(saida.resultado.status, 'escalado');
+    assert.match(saida.resultado.motivo, /decisão humana/i);
+    assert.deepEqual(saida.resultado.unidades.map(u => [u.unidade, u.status]), [
+      ['U1', 'escalada'], ['U2', 'concluida'], ['U3', 'concluida'], ['U4', 'concluida'],
+    ]);
+    const escalada = saida.resultado.unidades[0];
+    if (teto) {
+      assert.match(escalada.motivo, /teto de consultas/);
+      assert.equal(escalada.consulta.decisaoNecessaria, 'Qual política usar?');
+      assert.equal(escalada.decisao, undefined, 'a última consulta não foi respondida');
+    } else {
+      assert.match(escalada.motivo, /Falta escolher a política/);
+      assert.equal(escalada.pergunta, 'Qual política usar?');
+      assert.equal(escalada.decisao, 'Consultar o dono');
+    }
+    assert.equal(saida.resultado.unidades[2].resumo, 'feito 3');
+    assert.deepEqual(saida.resultado.falhasOperacionais.map(s => s.label), ['impl:U5']);
+    assert.deepEqual(saida.resultado.solicitacoesInterrompidas.map(s => s.label), perfil === 'maximo' ? ['impl:U6'] : []);
+    assert.deepEqual(await proximo(PACOTE, run), saida);
+    if (pendente) await assert.rejects(responder(PACOTE, run, pendente.id, { resultado: { status: 'concluida', resumo: 'tardio' } }), /pendente/);
+  }
+});
+
+test('erro operacional na segunda implementação mantém apenas os desfechos atuais', async t => {
+  const { DEFAULTS } = fixtures();
+  const tmp = mkdtempSync(join(tmpdir(), 'codex-odin-iteracao-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const run = join(tmp, 'run');
+  let saida = await iniciar(PACOTE, run, { ...ARGS, perfil: 'maximo' });
+  let iteracao = 1;
+  let implementacoes = 0;
+  for (let chamadas = 0; saida.status === 'aguardando'; chamadas++) {
+    assert.ok(chamadas < 40, 'o replay deveria terminar na segunda implementação');
+    const pedido = saida.solicitacoes[0];
+    if (pedido.label === 'impl:U2' && iteracao === 2) {
+      saida = await responder(PACOTE, run, pedido.id, { erro: 'executor interrompido' });
+      break;
+    }
+    const chave = Object.keys(DEFAULTS).find(k => pedido.label === k || (k.endsWith(':') && pedido.label.startsWith(k)));
+    const resposta = DEFAULTS[chave](pedido);
+    if (pedido.label === 'spec:validar') {
+      resposta.unidades.push({ id: 'U2', titulo: 'segunda', arquivos: 'src/b.js', criterios: ['C1'] });
+    } else if (pedido.label.startsWith('impl:')) {
+      implementacoes++;
+      resposta.resumo = `implementação na rodada ${iteracao}`;
+    } else if (pedido.label === 'validar:i1') {
+      resposta.verde = false;
+      resposta.falhas = [{ comando: 'npm test', resumo: 'paridade inválida', natureza: 'funcional', evidencia: 'esperado 0, recebido 1' }];
+      iteracao = 2;
+    }
+    saida = await responder(PACOTE, run, pedido.id, { resultado: resposta });
+  }
+  assert.equal(implementacoes, 3);
+  assert.equal(saida.resultado.status, 'erro', JSON.stringify(saida));
+  assert.deepEqual(saida.resultado.unidades.map(u => [u.unidade, u.resumo]), [['U1', 'implementação na rodada 2']]);
+  assert.deepEqual(saida.resultado.falhasOperacionais.map(s => s.label), ['impl:U2']);
+  assert.deepEqual(await proximo(PACOTE, run), saida);
+});
+
 test('skill nativa e execução Codex ensinam tipos de teste, exceção, rebaseline e reuso', () => {
   const skill = ler('skills/dev-loop/SKILL.md');
   const exec = ler('skills/dev-loop/references/execucao.md');
@@ -291,7 +393,10 @@ test('replay Codex: semCriacao, criacoesSemRelato e buscaChamadores passam pelo 
 
 test('replay Codex: falha só de ambiente encerra como erro de ambiente, e natureza fora do enum é recusada', async (t) => {
   const { DEFAULTS } = fixtures();
-  const ambiente = { comando: 'uv run pytest', resumo: 'PermissionError: [Errno 13] Permission denied: ~/.cache/uv', natureza: 'ambiente', evidencia: 'UV_CACHE_DIR' };
+  const ambiente = {
+    comando: 'uv run pytest', resumo: 'a ferramenta falhou ao abrir o cache', natureza: 'ambiente',
+    evidencia: 'PermissionError: [Errno 13] Permission denied: ~/.cache/uv',
+  };
   const { resultado, chamadas } = await replay(t, { ...ARGS, validacoes: ['uv run pytest'] }, { 'validar:': (o) => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [ambiente] }) });
   assert.equal(resultado.status, 'erro', JSON.stringify(resultado));
   assert.equal(resultado.fase, 'Validar');
@@ -424,6 +529,20 @@ test('bridge Odin devolve erro de Args sem despacho quando validacoes chega como
   assert.equal(resultado.fase, 'Args');
   assert.match(resultado.detalhe, /validacoes/);
   assert.deepEqual(chamadas, []);
+});
+
+test('bridge Odin pede evidência antes de aceitar uma falha de ambiente relatada', async t => {
+  const { DEFAULTS } = fixtures();
+  const falhaSemProva = { comando: 'comando-fora-do-plano', resumo: 'falhou', natureza: 'ambiente' };
+  const falhaVerificada = { comando: 'npm test', resumo: 'cache sem permissão', natureza: 'ambiente', evidencia: 'EACCES: permission denied ao criar o cache do runner' };
+  const { resultado, chamadas } = await replay(t, ARGS, {
+    'validar:': p => ({ ...DEFAULTS['validar:'](p), verde: false, falhas: [falhaSemProva] }),
+    'recoleta:falhas:': () => ({ falhas: [falhaVerificada] }),
+  });
+  assert.equal(chamadas.filter(c => c.label === 'recoleta:falhas:i1').length, 1);
+  assert.equal(chamadas.filter(c => c.label.startsWith('impl:')).length, 1);
+  assert.equal(resultado.motivo, 'ambiente');
+  assert.deepEqual(resultado.detalhe, [falhaVerificada]);
 });
 
 test('bridge Odin transporta a recoleta sem transformar vermelho sem causa em três implementações', async t => {

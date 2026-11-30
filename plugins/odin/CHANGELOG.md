@@ -3,6 +3,11 @@
 > Histórico anterior à 2.4.6 vive nos commits do repositório privado; o espelho público nasce
 > com histórico fresco a cada release, e este arquivo é o que sobrevive à travessia.
 
+## 3.1.4
+
+- Achados bloqueantes da lente de arquitetura passam por outro revisor, que verifica a existência e o impacto antes de pedir correção.
+- Uma falha relatada pelo validador precisa indicar o comando executado e a saída observada. Quando os testes e as demais medições passam, o controlador pede a evidência ausente uma vez.
+
 ## 3.1.3
 
 - O operário recebe a régua de autoria na primeira implementação e em cada correção. O Solo e a revisão independente avaliam comportamento e custo concreto de manutenção.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Atualiza a cópia do controlador compartilhado que acompanha a distribuição Codex do Hermes. A alteração trata o relato de unidades paralelas do Odin.
+
 ## 1.0.1 — 2026-11-25
 
 - Quando o pré-voo responde com erro operacional ou examina zero artefatos, o relatório orienta repetir a validação no render existente após corrigir o ambiente. A resposta já gravada permanece disponível.

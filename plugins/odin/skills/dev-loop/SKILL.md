@@ -171,19 +171,19 @@ A
 mesma regra vale para as lentes: afirmação sobre uso, chamadores ou impacto restrito ("nenhum
 chamador", "afeta só Y") só entra como `confirmado` com a busca executada citada no cenário;
 sem ela, é `plausivel`, e o confirmador de finding de lente reconta antes de virar retrabalho
-(contagem que não bate refuta). O `porque` da confirmação de lente não vai ao relatório: a
+(contagem que não bate refuta). O `porque` da confirmação de R1/R2 não vai ao relatório: a
 busca força a conferência, não vira evidência gravada. Como a severidade desses sinais nasce de uma constante do script e nenhum
 revisor a classificou, o confirmador responde duas perguntas em campos separados (desde a
 2.4.12): `real` (o fato existe?) e `bloqueante` (viola critério de aceite, quebra em cenário
 real ou toca segurança?). Real e bloqueante vira retrabalho; real e não bloqueante vira
 pendência, registrada com o veredito em `ponytail.duplicacoesEAbstracoes` (`confirmado: true`,
-`severidade: "nao-bloqueante"`). Esse segundo campo só existe para sinal da auditoria: finding
-de lente mantém a severidade que a lente classificou, e o confirmador não pode rebaixá-la.
+`severidade: "nao-bloqueante"`). Para R1/R2 a severidade é da lente. Para cada bloqueante de R3, inclusive se a lente
+declarou `confirmado`, outro revisor verifica o fato e o impacto no diff antes de decidir
+retrabalho. O veredito fica em `quality.iterations[].confirmations`.
 Origem e roteamento do finding de lente são do controlador (2.6.0): ele copia só os campos do
 schema da revisão (`arquivo`, `linha`, `resumo`, `cenario`, `severidade`, `confianca`) e fixa
-`origem: "lente"` e `natureza: "revisao"`. `origem`, `sinal` ou `buscaChamadores` trazidos pela
-lente são descartados, então ela não ganha a pergunta de severidade nem o prompt de sinal da
-auditoria.
+`origem: "lente"`, `natureza: "revisao"` e a lente despachada. Campos extras enviados pela
+lente são descartados. A chamada emitida pelo controlador determina o tipo de veredito.
 Para o mesmo arquivo, alegação e cenário, o veredito é reaproveitado: refutação ou "real, não
 bloqueante" não pagam novo confirmador, mas um sinal confirmado como bloqueante continua
 bloqueante enquanto a auditoria atual o apontar. Se o cenário mudar, exige novo veredito; se o
@@ -400,10 +400,11 @@ declaração e as ressalvas mesmo no relatório condensado.
 
 ## Ambiente × funcional na validação
 
-Cada falha da validação do projeto vem com `natureza` (`funcional`, `ambiente`, `indeterminada`)
-e `evidencia` (o path ou a variável que controla o cache, o temporário ou o estado); é um campo
-diferente do `tipoFalha` das execuções por teste. `ambiente` é cache, temporário ou estado sem
-escrita, ferramenta ausente ou rede. O controlador para o run com `status: "erro"`, fase
+Cada falha da validação do projeto identifica o comando executado, a saída observada em
+`evidencia` e a `natureza` (`funcional`, `ambiente`, `indeterminada`). As execuções por teste têm
+seu próprio `tipoFalha`. Para classificar uma falha como `ambiente`, cite a mensagem do sistema
+e o recurso afetado, como o cache sem permissão, o executável ausente ou a rede indisponível.
+O controlador para o run com `status: "erro"`, fase
 `Validar`, `motivo: "ambiente"` quando todas as falhas da iteração são de ambiente, nenhum teste da
 SPEC falhou por asserção e nenhum teste da SPEC mudou (os hashes são conferidos antes): em vez de
 mandar operários mexerem em código ou teste para contornar permissão. A parada leva `historico` e
@@ -423,9 +424,16 @@ para cache ou temporário graváveis, ponha a variável no próprio comando de `
 desliga o reuso). Mudar o comando muda `comandos`, e um `validacaoFinal` anterior deixa de ser
 reaproveitado (falha segura).
 
-Quando a validação declara vermelho e todas as medições estão verdes, o controlador pede
-uma única recoleta de `falhas` com comando e causa observada. Uma segunda resposta vazia
-encerra em `erro` na mesma iteração. Quando uma unidade ou consulta não retorna, o relatório
+Quando só o relato indica falha, cada item precisa trazer o comando de validação do projeto
+executado naquela iteração, resumo e saída observada. O controlador confere a primeira resposta.
+Se faltar evidência ou algum comando estiver fora da lista, o operário tem uma recoleta de
+`falhas`. Uma segunda resposta inválida encerra em `erro` na mesma iteração. Se a saída documenta
+uma falha e sua atribuição a ambiente é incerta, ela segue para correção como `indeterminada`.
+Por exemplo, `spawn node ENOENT` identifica o executável ausente. Um `ENOENT` ao abrir um arquivo
+do projeto segue para investigação. Quando já existe uma medição vermelha, ela prevalece e
+relatos sem evidência ou com comando alheio ficam fora das correções.
+
+Quando uma unidade ou consulta não retorna, o relatório
 indica a chamada interrompida. Confira o diff, os artefatos e os demais ramos antes da retomada.
 
 ## Inspeção do trabalho sem escrita

@@ -134,6 +134,59 @@ test('A confirmed maintenance regression reaches the worker for local redesign e
     assert.notEqual(authors[0].agentType, confirmers[0].agentType);
   }
 });
+test('R3 cannot send its own confirmed maintenance finding to the worker without an independent verdict', async () => {
+  const finding = {
+    arquivo: 'src/a.js', linha: 3, severidade: 'bloqueante', confianca: 'confirmado',
+    lente: 'corretude', // Routing comes from the dispatched call, even if the reviewer claims another lens.
+    resumo: 'The discount rule has two owners.', cenario: 'A price change now requires two edits.',
+  };
+  const verdicts = [
+    { real: false, bloqueante: false, porque: 'Both callers delegate to the same function.' },
+    { real: true, bloqueante: false, porque: 'The two policies change independently under different contracts.' },
+    { real: true, bloqueante: true, porque: 'Both callers duplicate the same rule. Both must change together.' },
+    { real: true, bloqueante: true, porque: ' ' },
+  ];
+  for (const verdict of verdicts) {
+    const { result, calls } = await runHarness({ options: { perfil: 'maximo', baseRef: '8'.repeat(40) }, overrides: {
+      'rev:': ({ label }) => ({ findings: label === 'rev:ponytail-arquitetura:i1' ? [finding] : [] }),
+      'confirmar:': () => verdict,
+    } });
+    const confirmations = calls.filter(c => c.label.startsWith('confirmar:'));
+    assert.equal(confirmations.length, 1, 'R3 cannot skip the independent call by declaring itself certain');
+    assert.deepEqual(confirmations[0].schema.required, ['real', 'bloqueante', 'porque']);
+    assert.match(confirmations[0].prompt, /mudança concreta/);
+    assert.match(confirmations[0].prompt, /lente de arquitetura R3/);
+    const lens = calls.find(c => c.label === 'rev:ponytail-arquitetura:i1');
+    const diffCommand = lens.prompt.split('\n').find(line => line.startsWith('node ') && line.includes('inspecionar-git.mjs'));
+    assert.ok(diffCommand.includes('8'.repeat(40)));
+    assert.ok(confirmations[0].prompt.includes(diffCommand));
+    assert.match(confirmations[0].prompt, /spec\.md/i);
+    const workers = calls.filter(c => c.label.startsWith('impl:'));
+    if (!verdict.porque.trim()) {
+      assert.equal(result.status, 'erro');
+      assert.equal(result.fase, 'Revisar');
+      assert.equal(result.iteracao, 1);
+      assert.ok(result.tdd);
+      assert.match(result.acao, /confirmar:i1/);
+      assert.equal(workers.length, 1);
+      continue;
+    }
+    assertQualityReport(result, contract());
+    const [record] = result.quality.iterations[0].confirmations;
+    assert.equal(record.finding.lente, 'ponytail-arquitetura');
+    assert.equal(record.porque, verdict.porque);
+    assert.equal(record.bloqueante, verdict.bloqueante);
+    assert.equal(record.finding.severidade, 'bloqueante', 'preserve the reviewer’s original finding');
+    const pending = result.findingsNaoBloqueantes.filter(f => f.resumo === finding.resumo);
+    assert.equal(pending.length, verdict.real && !verdict.bloqueante ? 1 : 0);
+    if (pending.length) {
+      assert.equal(pending[0].severidade, 'nao-bloqueante');
+      assert.equal(pending[0].porqueVeredito, verdict.porque);
+    }
+    assert.equal(workers.length, verdict.bloqueante ? 2 : 1);
+    if (verdict.bloqueante) assert.ok(workers[1].prompt.includes(finding.cenario));
+  }
+});
 test('A3 legitimate single-consumer boundary is retained after architectural confirmation', async () => {
   const table = responses();
   const { result, calls } = await runHarness({ overrides: {
