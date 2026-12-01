@@ -75,8 +75,7 @@ Vale pra qualquer modo de implementação (Solo da `entregar` ou harness do `dev
   quem escreve o teste. Erro de import, sintaxe ou infraestrutura é **evidência inválida**,
   nunca vermelho. Implementação que já existia
   numa retomada nunca se reverte: o vermelho é medido numa cópia descartável da base
-  (`../scripts/copia-base.mjs`, a partir do `baseRef` gravado no Log, o SHA completo do
-  merge-base), e teste que passa também na base é teste inútil; quando a base não pode ser
+  (`../scripts/copia-base.mjs`, a partir do `baseRef` gravado no Log, o SHA completo da origem aprovada), e teste que passa também na base é teste inútil; quando a base não pode ser
   medida, segue por `rebaselineTdd` declarado.
 - **Exceção humana: suíte sem nenhuma reprodução vermelha** (decisões do dono de 2026-11-02 e
   2026-11-03). Só segue com autorização do dono registrada no Log, com a frase dele citada

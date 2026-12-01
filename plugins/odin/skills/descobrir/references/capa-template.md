@@ -139,13 +139,33 @@ escreve o dossiê mínimo, **fecha também o GATE 4** e escreve o `plano.md` (fo
 skill `desenvolver`, seção "Plano da rodada") — a `definir` e a `desenvolver` não são
 invocadas. Da `entregar` em diante nada muda.
 
-**Bloco 📍 no expresso:** durante o GATE E, `DIAMANTE 1 · GATE E (Etapa 1/5 — Descobrir e
-definir, tier expresso)`, momento `DIVERGIR e CONVERGIR na mesma conversa`; fechado o GATE E,
-`DIAMANTE 2 · DELIVER (Etapa 4/5 — Entregar)`. As etapas 2 e 3 não existem neste tier.
+**Retomada no expresso:** status e ENCERRADO vão para `acompanhar`. Para avançar, os gates
+prevalecem sobre a fase gravada e sobre a presença de descobertas ou alavancas. GATE E aberto
+volta para `descobrir` no GATE E. GATE E fechado e GATE 4 aberto voltam para `descobrir` no
+GATE 4, inclusive numa capa antiga já em DELIVER. A capa fica em DISCOVER até a aprovação
+do plano. Só com os dois gates fechados e o plano aprovado disponível avance para DELIVER:
+`entregar` para a próxima entrega (software ou pela trilha do tipo escolhido), ou `acompanhar`
+para medição ou quando todas as entregas estiverem concluídas. Se um arquivo aprovado estiver
+ausente ou desatualizado, recupere ou revise a evidência no gate aplicável antes de executar.
 
-**Promoção:** o desafio pode ser promovido a `completo` a qualquer momento (o inverso não) —
-registrar na tabela de Decisões, trocar o `Tier`, expandir gates/artefatos pro template
-completo e tratar as seções que faltam como pendências.
+**Bloco 📍 no expresso:** GATE E aberto → `DIAMANTE 1 · GATE E (Etapa 1/5 — Descobrir e
+definir, tier expresso)`, momento `DIVERGIR e CONVERGIR na mesma conversa`; GATE E fechado
+e GATE 4 aberto → `DIAMANTE 2 · GATE 4 (Etapa 3/5 — Aprovar o plano, tier expresso)`.
+Com o plano aprovado → `DIAMANTE 2 · DELIVER (Etapa 4/5 — Entregar)` até o acompanhamento.
+Quando só existir a capa, informe a posição, a confiança e a próxima decisão pelos campos
+e gates disponíveis. Indique quais evidências ainda faltam.
+
+**Pivô no expresso:** com decisão do dono, mudança de problema, régua ou hipóteses reabre
+GATE E e GATE 4. Uma mudança só no plano reabre apenas GATE 4. Registre motivo e gates na
+capa, volte a DISCOVER e encaminhe para `descobrir` no gate reaberto. Na tabela de Artefatos,
+marque como desatualizados apenas os arquivos existentes afetados e preserve entregas fechadas.
+Quando problema, régua ou hipóteses voltarem à discussão, revise o dossiê se ele existir.
+O tier continua expresso enquanto o dono não aprovar a promoção.
+
+**Promoção:** com aprovação do dono, registrar a decisão, trocar o `Tier` e expandir a capa para
+o template completo. Aproveitar decisões e evidências ainda válidas e registrar os artefatos ou
+aprovações que faltam como pendências. Retomar no primeiro gate completo que precisar de
+trabalho; a promoção por si só não aprova um gate.
 
 ```markdown
 # Desafio: <título>
@@ -158,8 +178,8 @@ completo e tratar as seções que faltam como pendências.
 - **Atualizada em:** YYYY-MM-DD
 
 ## Gates
-- [ ] GATE E (colapsa 1-3, DISCOVER→DELIVER): problema observável + placar com régua fixada + 1-2 hipóteses com evidência
-- [ ] GATE 4 (DELIVER→execução): cada entrega testa UMA hipótese, com critério de sucesso E de abandono
+- [ ] GATE E (colapsa 1-3): problema observável + placar com régua fixada + 1-2 hipóteses com evidência
+- [ ] GATE 4 (aprovar o plano, DISCOVER→DELIVER): cada entrega testa UMA hipótese, com critério de sucesso E de abandono
 
 ## Artefatos
 | Arquivo | Estado |

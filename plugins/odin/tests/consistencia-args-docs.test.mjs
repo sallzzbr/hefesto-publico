@@ -54,6 +54,7 @@ function argsRecusadosPeloBridge() {
   return unicos([...linha.matchAll(/args\.([A-Za-z]+)/g)].map((m) => m[1]));
 }
 const motivosComHifen = () => unicos([...LOOP.matchAll(/motivo: '([a-z]+(?:-[a-z]+)+)'/g)].map((m) => m[1]));
+const motivosDeBloqueio = () => diferenca(motivosComHifen(), [...MOTIVOS_ESCALADA, ...MOTIVOS_LEGADOS.erro]);
 const motivosSemHifen = () => unicos([...LOOP.matchAll(/motivo: '([a-z]+)'/g)].map((m) => m[1]));
 // Natureza de bloqueante: todo literal atribuído a `natureza` (inclusive em ternário).
 function naturezasDoCodigo() {
@@ -180,7 +181,7 @@ test('consistência: os campos de autorizacoesTdd e rebaselineTdd citados nas do
 
 // ── motivos e naturezas ──────────────────────────────────────────────────────
 test('consistência: o desfecho bloqueado cita exatamente os motivos que o portão emite, nas duas distribuições', () => {
-  const doCodigo = motivosComHifen();
+  const doCodigo = motivosDeBloqueio();
   assert.ok(doCodigo.length >= 6, `motivos do portão não encontrados (${doCodigo.join(', ')})`);
   const claude = kebabEntreCrases(recorte(SKILL, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
   const codex = kebabEntreCrases(recorte(EXECUCAO, '- `bloqueado`', '- `escalado`'));
@@ -207,7 +208,7 @@ test('consistência: todo modo e flag de script citado nas docs do odin existe n
   let vistos = 0;
   for (const [rel, texto] of docsDoOdin()) {
     for (const [, trecho] of texto.matchAll(/`([^`\n]+)`/g)) {
-      for (const m of trecho.matchAll(/(inspecionar-git|hashes-testes|copia-base)\.mjs"?\s+(--?[a-z]+|[a-z]+)/g)) {
+      for (const m of trecho.matchAll(/(inspecionar-git|hashes-testes|copia-base)\.mjs"?\s+(--?[a-z]+|[a-z]+(?:-[a-z]+)*)/g)) {
         vistos++;
         const [, script, modo] = m;
         assert.ok(modos[script].modos.includes(modo), `${rel}: "${script}.mjs ${modo}" não é modo do script (aceitos: ${modos[script].modos.join(', ')})`);
@@ -279,16 +280,16 @@ test('retomada de SPEC verifica associação e não presume branchBase já regis
 // ninguém usa, e item documentado sem código manda a sessão montar invocação que o harness recusa.
 // A 3.0.3 acrescenta a natureza `integridade-do-apoio` e a origem `apoio-intacto`, os campos
 // `aliases` e `linhasRemovidasAcumuladas` e nenhum arg, motivo ou modo de script novo.
-const ARGS_ACEITOS = ['autorizacoesTdd', 'baseRef', 'branch', 'hoje', 'modeloArquiteto', 'pendenciasPath', 'perfil', 'rebaselineTdd', 'recuperacaoInventarioSpec', 'scriptsDir', 'specPath', 'tiering', 'validacoes', 'vermelhoNaBase', 'vinculoExecucaoTdd', 'workspaceRoot'];
-test('A28: nenhum arg novo; motivos, naturezas e modos de script do código e das docs coincidem, nos dois sentidos', () => {
-  // Args: o cabeçalho e as leituras do código são os da 3.0.2, e as docs citam os mesmos.
+const ARGS_ACEITOS = ['autorizacoesTdd', 'baseRef', 'branch', 'contratosPapeis', 'hoje', 'modeloArquiteto', 'origemBase', 'papeis', 'pendenciasPath', 'perfil', 'rebaselineTdd', 'recuperacaoInventarioSpec', 'riscoRevisao', 'scriptsDir', 'specPath', 'tiering', 'validacoes', 'vermelhoNaBase', 'versaoPlugin', 'vinculoExecucaoTdd', 'workspaceRoot'];
+test('A28: inventário explícito de args; motivos, naturezas e modos de script do código e das docs coincidem, nos dois sentidos', () => {
+  // O inventário inclui os argumentos de revisão e papéis da versão 3.3.
   assert.deepEqual(argsDoCabecalho(), ARGS_ACEITOS, 'arg novo (ou removido) no cabeçalho do loop.mjs');
   assert.deepEqual(argsLidosPeloCodigo(), ARGS_ACEITOS, 'arg novo (ou removido) lido pelo loop.mjs');
   assert.deepEqual(diferenca(argsDaSkillClaude(), ARGS_ACEITOS), [], 'dev-loop/SKILL.md cita arg que o harness não tem');
   const { obrigatorios, opcionais } = argsDoCodex();
   assert.deepEqual(diferenca([...obrigatorios, ...opcionais], ARGS_ACEITOS), [], 'execucao.md cita arg que o harness não tem');
   // Motivos de bloqueio: o que o código emite e o que cada distribuição lista.
-  const motivos = motivosComHifen();
+  const motivos = motivosDeBloqueio();
   const claude = kebabEntreCrases(recorte(SKILL, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
   const codex = kebabEntreCrases(recorte(EXECUCAO, '- `bloqueado`', '- `escalado`'));
   for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['execucao.md', codex]]) {
@@ -301,7 +302,7 @@ test('A28: nenhum arg novo; motivos, naturezas e modos de script do código e da
   const origens = unicos([...LOOP.matchAll(/origem: '([a-z]+(?:-[a-z]+)*)'/g)].map((m) => m[1]));
   const escalado = recorte(SKILL, '- **`status: "escalado"`**', '- **`status: "erro"`**');
   assert.deepEqual(naturezas.filter((n) => !escalado.includes(`\`${n}\``)), [], 'natureza do código sem documentação no escalado');
-  assert.deepEqual(diferenca(kebabEntreCrases(escalado), [...naturezas, ...origens, ...motivos]), [], 'o escalado documenta termo que o código não tem');
+  assert.deepEqual(diferenca(kebabEntreCrases(escalado), [...naturezas, ...origens, ...motivosComHifen()]), [], 'o escalado documenta termo que o código não tem');
   // Modos de script: todo modo do código é citado nas docs de cada distribuição, e o inverso já
   // está no caso "todo modo e flag de script citado nas docs".
   const modos = modosDosScripts();
@@ -322,28 +323,51 @@ test('A28: nenhum arg novo; motivos, naturezas e modos de script do código e da
 // congeladas aqui de propósito (lista lida do código não pegaria um item novo), e as docs das duas
 // distribuições continuam coincidindo com o código nos dois sentidos.
 const MOTIVOS_DA_3_0_3 = ['arquivos-fora-do-workspace', 'artefato-nao-rastreado', 'controle-vermelho', 'evidencia-invalida', 'implementacao-preexistente', 'nao-confirmado', 'sem-vermelho', 'tipo-divergente'];
+const MOTIVOS_LEGADOS = {
+  bloqueado: ['autorizacao-de-teste-legado-invalida', 'teste-legado-inexistente-na-base'],
+  escalado: ['teste-legado-de-outra-unidade', 'teste-legado-editado-sem-aprovacao', 'teste-legado-em-conflito', 'teste-legado-nao-regular'],
+  erro: ['hashes-de-testes-legados'],
+};
+const MOTIVOS_ESCALADA = [...MOTIVOS_LEGADOS.escalado, 'defeito-em-teste-congelado', 'mutante-real-ausente'];
+// 3.4.1: o inventário pode bloquear por dois-pontos, e um tamanho recorrente pede decisão na SPEC.
+const MOTIVOS_BLOQUEIO_ESPERADOS = unicos([...MOTIVOS_DA_3_0_3, ...MOTIVOS_LEGADOS.bloqueado, 'caminho-com-dois-pontos', 'decomposicao-pendente']);
+const MOTIVOS_ESPERADOS = unicos([...MOTIVOS_BLOQUEIO_ESPERADOS, ...MOTIVOS_ESCALADA, ...MOTIVOS_LEGADOS.erro]);
 // 3.1.0 acrescenta `mutacao` (sobrevivente real da fase Mutar).
 const NATUREZAS_DA_3_0_3 = ['dependencia', 'evidencia', 'funcional', 'indeterminada', 'integridade-do-apoio', 'integridade-dos-testes', 'mutacao', 'peso-de-diff', 'procedimento', 'qualidade', 'revisao'];
-test('304-A27: args, motivos e naturezas são os da 3.0.3 e coincidem com as docs das duas distribuições, nos dois sentidos', () => {
+test('304-A27: args publicados, motivos e naturezas legados e coincidem com as docs das duas distribuições, nos dois sentidos', () => {
   assert.deepEqual(argsDoCabecalho(), ARGS_ACEITOS, 'arg novo (ou removido) no cabeçalho do loop.mjs');
   assert.deepEqual(argsLidosPeloCodigo(), ARGS_ACEITOS, 'arg novo (ou removido) lido pelo loop.mjs');
-  assert.deepEqual(motivosComHifen(), MOTIVOS_DA_3_0_3, 'motivo novo (ou removido) no loop.mjs');
+  assert.deepEqual(motivosComHifen(), MOTIVOS_ESPERADOS, 'motivo novo (ou removido) no loop.mjs');
   assert.deepEqual(motivosSemHifen(), ['ambiente'], 'motivo sem hífen novo (ou removido) no loop.mjs');
   assert.deepEqual(naturezasDoCodigo(), NATUREZAS_DA_3_0_3, 'natureza nova (ou removida) no loop.mjs');
   const claude = kebabEntreCrases(recorte(SKILL, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
   const codex = kebabEntreCrases(recorte(EXECUCAO, '- `bloqueado`', '- `escalado`'));
   for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['execucao.md', codex]]) {
-    assert.deepEqual(diferenca(citados, MOTIVOS_DA_3_0_3), [], `${nome} cita motivo que o harness não emite`);
-    assert.deepEqual(diferenca(MOTIVOS_DA_3_0_3, citados), [], `${nome} omite motivo que o harness emite`);
+    assert.deepEqual(diferenca(citados, MOTIVOS_BLOQUEIO_ESPERADOS), [], `${nome} cita motivo que o harness não emite`);
+    assert.deepEqual(diferenca(MOTIVOS_BLOQUEIO_ESPERADOS, citados), [], `${nome} omite motivo que o harness emite`);
   }
   const escalado = recorte(SKILL, '- **`status: "escalado"`**', '- **`status: "erro"`**');
   const origens = unicos([...LOOP.matchAll(/origem: '([a-z]+(?:-[a-z]+)*)'/g)].map((m) => m[1]));
   assert.deepEqual(NATUREZAS_DA_3_0_3.filter((n) => !escalado.includes(`\`${n}\``)), [], 'natureza do código sem documentação no escalado');
-  assert.deepEqual(diferenca(kebabEntreCrases(escalado), [...NATUREZAS_DA_3_0_3, ...origens, ...MOTIVOS_DA_3_0_3]), [], 'o escalado documenta termo que o código não tem');
+  assert.deepEqual(diferenca(kebabEntreCrases(escalado), [...NATUREZAS_DA_3_0_3, ...origens, ...MOTIVOS_ESPERADOS]), [], 'o escalado documenta termo que o código não tem');
+  const docsPorDesfecho = (claude, codex) => [recorte(SKILL, claude, null).split('\n- **`status:')[0], recorte(EXECUCAO, codex, '\n\n').split('\n- `')[0]];
+  for (const texto of docsPorDesfecho('- **`status: "escalado"`**', '- `escalado`')) {
+    for (const motivo of MOTIVOS_ESCALADA) assert.ok(texto.includes('`' + motivo + '`'), 'escalada sem motivo documentado: ' + motivo);
+  }
+  for (const texto of docsPorDesfecho('- **`status: "erro"`**', '- `erro`')) {
+    assert.ok(texto.includes('`hashes-de-testes-legados`'), 'erro de medição da base sem motivo documentado');
+  }
   const modos = modosDosScripts();
   for (const [rel, texto] of docsDoOdin()) {
     for (const [, trecho] of texto.matchAll(/`([^`\n]+)`/g)) {
-      for (const m of trecho.matchAll(/(inspecionar-git|hashes-testes|copia-base)\.mjs"?\s+(--?[a-z]+|[a-z]+)/g)) assert.ok(modos[m[1]].modos.includes(m[2]), `${rel}: "${m[1]}.mjs ${m[2]}" não é modo do script`);
+      for (const m of trecho.matchAll(/(inspecionar-git|hashes-testes|copia-base)\.mjs"?\s+(--?[a-z]+|[a-z]+(?:-[a-z]+)*)/g)) assert.ok(modos[m[1]].modos.includes(m[2]), `${rel}: "${m[1]}.mjs ${m[2]}" não é modo do script`);
     }
+  }
+});
+
+test('opt-in usa o mesmo estimador nas duas distribuições', () => {
+  for (const skill of [SKILL, lerCodex('skills/dev-loop/SKILL.md'), EXECUCAO]) {
+    assert.match(skill, /preflight-loop\.mjs"? custo/);
+    assert.doesNotMatch(skill, /\d+ \+ iterações ×/);
   }
 });

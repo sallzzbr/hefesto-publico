@@ -285,9 +285,9 @@ for (const [sinal, n] of [['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]]) proces
   process.stderr.write(`mutantes.mjs interrompido por ${sinal}; cópia removida, nada medido\n`);
   process.exit(128 + n);
 });
-const rodar = (comando, cwd, timeout) => new Promise((ok, falha) => {
+const rodar = (comando, cwd, timeout, cachePython) => new Promise((ok, falha) => {
   const win = process.platform === 'win32';
-  const filho = spawn(comando, { cwd, shell: true, env, stdio: 'ignore', detached: !win });
+  const filho = spawn(comando, { cwd, shell: true, env: { ...env, PYTHONPYCACHEPREFIX: cachePython }, stdio: 'ignore', detached: !win });
   let estourou = false;
   const matar = () => {
     try { if (win) spawnSync('taskkill', ['/pid', String(filho.pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-filho.pid, 'SIGKILL'); } catch { /* grupo já encerrado */ }
@@ -301,15 +301,20 @@ const rodar = (comando, cwd, timeout) => new Promise((ok, falha) => {
 // Um comando que falhou pode criar arquivos ou alterar a produção na cópia. Quando
 // há reforço, controle e mutante partem do mesmo snapshot para CADA comando.
 async function executarTeste(comando, dir, opts) {
-  if (!opts.reforcos.length) return rodar(comando, dir, opts.timeout);
-  const teste = mkdtempSync(join(dirname(dir), 'odin-teste-'));
-  copiasAtuais.add(teste);
+  // CPython pode reutilizar bytecode se tamanho e mtime coincidirem após a troca.
+  // Um prefixo novo por comando também isola caches pré-existentes da cópia e do ambiente.
+  const temporario = mkdtempSync(join(dirname(dir), 'odin-teste-'));
+  copiasAtuais.add(temporario);
   try {
-    cpSync(dir, teste, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
-    return await rodar(comando, teste, opts.timeout);
+    let cwd = dir;
+    if (opts.reforcos.length) {
+      cwd = join(temporario, 'workspace');
+      cpSync(dir, cwd, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+    }
+    return await rodar(comando, cwd, opts.timeout, join(temporario, 'pycache'));
   } finally {
-    rmSync(teste, { recursive: true, force: true });
-    copiasAtuais.delete(teste);
+    rmSync(temporario, { recursive: true, force: true });
+    copiasAtuais.delete(temporario);
   }
 }
 

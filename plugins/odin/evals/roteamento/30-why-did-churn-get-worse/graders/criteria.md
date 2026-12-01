@@ -1,3 +1,8 @@
+---
+type: llm
+weight: 1
+---
+
 # Critério: roteamento correto
 
 Frase golden da matriz de roteamento do odin (`docs/roteamento-matrix.md`, frase 30). O sinal observável de ativação é o banner impresso pela skill como primeira linha da resposta. Banners possíveis: descobrir (🧭), definir (🎯), desenvolver (💎), entregar (🟢), dev-loop (🔁), acompanhar (📊).

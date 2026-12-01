@@ -9,11 +9,11 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
-1. Localize desafio e leia capa, dossie.md e plano.md. Sem estrutura, encaminhe descobrir/definir; ambiguidade pede identificação. Mostre 📍 e compare fase registrada com trabalho real.
+1. Localize o desafio, leia a capa e os arquivos dossie.md e plano.md disponíveis. Mostre 📍 com fase e próxima decisão, inclusive se só houver capa. No expresso, use os dois gates da capa. Em consulta de posição, informe a evidência disponível e pare aqui; se o pedido incluir medição, continue somente quando houver régua. Sem capa, encaminhe descobrir; ambiguidade pede identificação.
 2. Refaça medição com a MESMA fonte, janela, filtro e grão, incluindo guardrails. Fonte inacessível exige export especificado; mudança de régua é achado grave. Baseline AUSENTE exige verificar plano de obtenção antes de validar alvo.
 3. Registre Diário do placar (§8); classifique hipóteses validada/refutada/pendente com evidência. Duas revisões sem teste sinalizam hipótese parada.
 4. Aplique teste anti-tarefa completo do contrato: dois ou mais sinais exigem alerta e caminho de volta. Construir dashboard ou alerta é entregar, não este checkpoint.
-5. Apresente perseverar/pivotar/encerrar para decisão humana. Registre confiança, pendências e decisões mesmo sem transição. Pivô invalida imediatamente alavancas/plano/entregas abertas com marca ⚠️ desatualizado. Encerramento exige fase ENCERRADO e Post-mortem na capa.
+5. Apresente perseverar/pivotar/encerrar para decisão humana. Registre confiança, pendências e decisões mesmo sem transição. No completo, pivô invalida os artefatos posteriores afetados. No expresso, siga o contrato da capa: reabra GATE E e GATE 4 se mudar problema, régua ou hipóteses, ou só GATE 4 se mudar o plano. Volte a DISCOVER e a descobrir no gate aplicável, ou promova ao completo com aprovação. Marque ⚠️ desatualizado só nos artefatos existentes afetados e preserve entregas fechadas. Encerramento exige fase ENCERRADO e Post-mortem na capa.
 
 ## Dependências e saída
 

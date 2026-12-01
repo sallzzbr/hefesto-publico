@@ -13,7 +13,28 @@ export const meta = {
   ],
 }
 
-log('odin-dev-loop: revisão de contratos 2026-11-02-r8')
+const REVISAO_HARNESS = 'sha256:4850e0ed50601fd98134bb494fca71c58f5e177c13a0858388826951f2eb9cd8'
+const relogio = () => {
+  try { return Date.now() } catch { return null }
+}
+const inicio = relogio()
+const agentes = { chamadas: 0, porFase: {}, porPapel: {}, porChamada: {}, agentesDistintos: null }
+let versaoPlugin = null
+let faseAtual = 'Args'
+const registrarFase = nome => { faseAtual = nome; phase(nome) }
+log(`odin-dev-loop: revisão do harness ${REVISAO_HARNESS}`)
+
+// Todos os retornos do controlador passam pelo mesmo fechamento de relatório.
+if (typeof registrarRevisao === 'function') registrarRevisao(REVISAO_HARNESS)
+const resultado = await executarDevLoop()
+const fim = relogio()
+return {
+  ...resultado,
+  harness: { revisao: REVISAO_HARNESS, versaoPlugin },
+  numeros: { ...resultado.numeros, agentes, duracaoMs: Number.isFinite(inicio) && Number.isFinite(fim) ? Math.max(0, fim - inicio) : null },
+}
+
+async function executarDevLoop() {
 
 // ── args esperados (montados pela skill dev-loop) ────────────────────────────
 // {
@@ -25,7 +46,8 @@ log('odin-dev-loop: revisão de contratos 2026-11-02-r8')
 //                     valor é erro de args antes de qualquer agente)
 //   validacoes:string[] — comandos de validação do projeto (ex.: "npm test", "npm run lint").
 //                     Lista vazia NÃO pula a validação: os testes da SPEC rodam sempre.
-//   hoje:      string  — data ISO passada de fora (Date.now não existe aqui)
+//   hoje:      string  — data ISO passada de fora, inclusive quando o runtime não fornece relógio
+//   versaoPlugin?: string — versão observada no manifesto carregado (Codex: fornecida pelo bridge)
 //   tiering?:  { modelos?: {step: modelo}, efforts?: {step: effort} } — OPCIONAL. Montado pela
 //                     SKILL a partir de ~/.claude/odin/defaults.md (este script NÃO lê arquivo —
 //                     Workflow não tem filesystem; quem lê defaults é a sessão). Steps e valores
@@ -54,20 +76,18 @@ log('odin-dev-loop: revisão de contratos 2026-11-02-r8')
 //                     anterior declarada, não bloqueio. `validacaoAnterior` (o `validacaoFinal` de
 //                     um relatório verde, inteiro) permite não repetir as validações longas sem
 //                     mudança. Chave fora dessas listas é erro de args.
-//   baseRef?: string. Commit ANTERIOR à implementação desta entrega: o SHA completo (40 ou 64
-//                     hex) de `git merge-base <branchBase> HEAD`, gravado no Log. Qualquer outra
-//                     forma (nome de ref, tag, SHA abreviado) é erro de Args antes de qualquer
-//                     agente (decisão 24 do dono, 2026-11-03); de uma ref, o SHA sai de
-//                     `git rev-parse --verify '<ref>^{commit}'`. Maiúsculas valem como minúsculas:
-//                     o script normaliza, e comandos e relatório levam a forma minúscula. O NOME
-//                     da branchBase não serve: ela anda depois do fork e traria trabalho alheio
-//                     para o diff e para a cópia da base. Com ela, auditoria e lentes leem a
-//                     worktree contra a base (inclusive commits da entrega) e o portão mede
-//                     alterações desde a base. O script não roda git: repassa o SHA aos helpers,
-//                     que o revalidam.
+//   origemBase: { step5?, branchSpec?, avulsa?, baseRef? } — SHAs dos registros aprovados.
+//                     Um dos três registros de origem é obrigatório. A base anterior do Loop
+//                     pode ser incluída no objeto para conferir concordância.
+//   baseRef?: string — SHA completo da origem aprovada (40 ou 64 hex). Se omitida, é resolvida
+//                     dos registros; se fornecida, precisa corresponder. O preflight confere
+//                     o commit, a branch ativa e a ancestralidade antes do julgamento da SPEC.
 //   vermelhoNaBase?: true. Mede o vermelho numa cópia descartável de baseRef com os testes atuais
 //                     sobrepostos (scripts/copia-base.mjs). Para retomada tardia: a implementação
-//                     já existe na worktree e NUNCA é revertida. Exige baseRef.
+//                     já existe na worktree e NUNCA é revertida.
+//   papeis?: mapa parcial de papel lógico para tipo autorizado e disponível no runtime.
+//   contratosPapeis?: texto integral do arquivo canônico de cada papel remapeado, injetado pelo executor.
+//   riscoRevisao?: {tipo, justificativa}. Risco aprovado que escolhe a segunda passada no Balanceado.
 //   vinculoExecucaoTdd?: {idEvidencia, origem, dir, sha, hashesDosTestes?}. Observação independente do executor sobre a cópia em que rodou o teste.
 //   recuperacaoInventarioSpec?: {origem, causa, qualityInventory}. Stdout recuperado pelo principal para o pedido original.
 //   pendenciasPath?: string. Arquivo de pendências RESOLVIDO pela skill (relativo ao workspace ou
@@ -101,7 +121,7 @@ const PARALELO_MAX = 4
 // nomeado, com papel fixo, modelo default e lista FECHADA de modelos permitidos. É esta tabela
 // que torna verdade a regra "promove só dentro do papel, rebaixa só step mecânico whitelisted":
 // `permitidos` é a whitelist — pedido fora dela é recusado com registro, nunca aplicado.
-// Haiku só aparece em `validar` (default) e `spec` (opt-in via defaults: o step tem julgamento
+// Haiku só aparece em `validar` (padrão do Econômico ou override) e `spec` (opt-in: o step tem julgamento
 // — ok=false, SPEC-lite, disjunção de unidades — e erro nele envenena o run inteiro, então o
 // default fica no piso do papel). TDD/implementação nunca rebaixam; revisão/auditoria são Opus
 // sempre — julgamento adversarial não justifica o teto (fable) nem aceita o porão (haiku).
@@ -115,7 +135,7 @@ const MODELOS_STEP = {
   tdd:         { papel: 'operario',  padrao: 'sonnet', permitidos: ['sonnet'],          effort: null },
   impl:        { papel: 'operario',  padrao: 'sonnet', permitidos: ['sonnet'],          effort: null },
   consulta:    { papel: 'arquiteto', padrao: 'fable',  permitidos: ['opus', 'fable'],   effort: 'xhigh', effortPiso: 'high' },
-  validar:     { papel: 'mecanico',  padrao: 'haiku',  permitidos: ['haiku', 'sonnet'], effort: 'low' },
+  validar:     { papel: 'mecanico',  padrao: 'sonnet',  permitidos: ['haiku', 'sonnet'], effort: 'low' },
   auditoria:   { papel: 'revisor',   padrao: 'opus',   permitidos: ['opus'],            effort: 'high', effortPiso: 'high' },
   lente:       { papel: 'revisor',   padrao: 'opus',   permitidos: ['opus'],            effort: 'high', effortPiso: 'high' },
   confirmacao: { papel: 'revisor',   padrao: 'opus',   permitidos: ['opus'],            effort: 'high', effortPiso: 'high' },
@@ -129,16 +149,16 @@ const LENTE_PROMPT = {
   'ponytail-arquitetura': 'Lente R3 — ponytail & arquitetura: confronte responsabilidades, representação de estado e fronteiras com o fluxo real. Para regressão de manutenção, cite o que o diff introduziu, o custo de uma mudança concreta e uma alternativa local que preserva o comportamento. Marque o bloqueante estrutural como plausivel para confirmação independente.',
 }
 
-// Revisores leem mudanças desde a base da entrega (baseRef) ou, sem ela, desde HEAD, e o índice
+// Revisores leem mudanças desde a base da entrega (baseRef) e o índice
 // sem alterá-lo. Contra HEAD, implementação já commitada na branch (checkpoint do Solo, run
 // anterior) não aparece: por isso a base vai no comando quando existe. Novos arquivos são
 // incluídos somente quando relatados no trabalho/testes; demais nomes ficam explícitos
 // para conferir contra a SPEC. Isso não substitui autorização nem revela efeitos omitidos.
 const COMO_VER_O_DIFF = arquivos => `Inspecione o trabalho sem alterar arquivos ou índice, da raiz física do workspace:
 \`\`\`sh
-node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} diff ${shellQuote(JSON.stringify(arquivos))}${ARGS.baseRef ? ` ${shellQuote(ARGS.baseRef)}` : ''}
+node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} diff ${shellQuote(JSON.stringify(arquivos))} ${shellQuote(ARGS.baseRef)}
 \`\`\`
-Leia rastreados (working tree contra ${ARGS.baseRef ? `a base ${ARGS.baseRef}, inclusive commits da entrega` : 'HEAD'}), staged (índice contra HEAD) e o conteúdo dos novos incluídos. Resolva declaradosNaoInspecionados (paths relatados mas ignorados/ausentes) e confira novosNaoIncluidos contra a SPEC: nome listado não é conteúdo revisado; se houver arquivo novo autorizado faltando, repita a inspeção com sua lista explícita, sem incluir notas locais/segredos. Binário exige inspeção própria. Erro do helper não é diff vazio. Revisão nunca executa staging, commit ou limpeza do índice.`
+Leia rastreados (working tree contra a base ${ARGS.baseRef}, inclusive commits da entrega), staged (índice contra HEAD) e o conteúdo dos novos incluídos. Resolva declaradosNaoInspecionados (paths relatados mas ignorados/ausentes) e confira novosNaoIncluidos contra a SPEC: nome listado não é conteúdo revisado; se houver arquivo novo autorizado faltando, repita a inspeção com sua lista explícita, sem incluir notas locais/segredos. Binário exige inspeção própria. Erro do helper não é diff vazio. Revisão nunca executa staging, commit ou limpeza do índice.`
 
 // ── schemas ──────────────────────────────────────────────────────────────────
 const SPEC_SCHEMA = { type: 'object', additionalProperties: false, required: ['ok', 'criterios', 'unidades', 'pendenciasBloqueadoras'], properties: {
@@ -149,6 +169,11 @@ const SPEC_SCHEMA = { type: 'object', additionalProperties: false, required: ['o
   pendenciasBloqueadoras: { type: 'array', items: { type: 'string' } },
 } }
 
+const IDENTIDADE_TESTE_LEGADO = { path: { type: 'string' }, caso: { type: 'string' }, criterio: { type: 'string' } }
+const IDENTIDADE_LEGADO_SCHEMA = { type: 'object', additionalProperties: false, required: Object.keys(IDENTIDADE_TESTE_LEGADO), properties: IDENTIDADE_TESTE_LEGADO }
+const camposDaEmendaLegada = { ...IDENTIDADE_TESTE_LEGADO, antes: { type: 'string' }, depois: { type: 'string' }, aprovadoPor: { type: 'string' } }
+const TESTES_LEGADOS_SCHEMA = { type: 'array', items: { type: 'object', additionalProperties: false, required: Object.keys(camposDaEmendaLegada), properties: camposDaEmendaLegada } }
+
 // Portão 2.5.0: cada teste diz se é REPRODUÇÃO (falha antes, passa depois) ou PRESERVAÇÃO
 // (controle: verde antes e depois) e traz comando próprio, porque a execução independente roda um
 // teste por vez. Até a 2.4.12 o portão exigia que TODO teste novo falhasse e um exit único da
@@ -156,8 +181,9 @@ const SPEC_SCHEMA = { type: 'object', additionalProperties: false, required: ['o
 // Verificação que não é teste (lint, revisão, preview) tem lista própria e nunca conta como teste.
 const TDD_SCHEMA = { type: 'object', additionalProperties: false, required: ['vermelhoConfirmado', 'testes'], properties: {
   vermelhoConfirmado: { type: 'boolean' },
-  testes: { type: 'array', items: { type: 'object', required: ['criterio', 'path', 'tipo', 'comando', 'motivoFalha'], properties: {
+  testes: { type: 'array', items: { type: 'object', required: ['criterio', 'path', 'tipo', 'comando', 'motivoFalha', 'casosPrevistos'], properties: {
     criterio: { type: 'string' }, path: { type: 'string' }, tipo: { enum: ['reproducao', 'preservacao'] },
+    casosPrevistos: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } },
     comando: { type: 'string', minLength: 1 }, motivoFalha: { type: 'string' },
   } } },
   complementares: { type: 'array', items: { type: 'object', required: ['criterio', 'verificacao', 'motivo'], properties: {
@@ -212,9 +238,12 @@ const CONSULTA_SCHEMA = { type: 'object', additionalProperties: false, required:
 // `moduloAusente` só existe na medição sobre a cópia da base (vermelhoNaBase): o path do módulo
 // cuja ausência causou o erro de import. Ele só vale como vermelho se a entrega CRIA esse arquivo
 // (adicionado contra a base, medido por inspecionar-git); o controlador confere, o mecânico relata.
-const execucoesSchema = (ids, naBase = false) => ({ type: 'array', items: { type: 'object', additionalProperties: false, required: ['teste', 'exitZero', 'tipoFalha', 'casos', 'resumo'], properties: {
+const execucoesSchema = (ids, naBase = false) => ({ type: 'array', items: { type: 'object', additionalProperties: false, required: ['teste', 'exitZero', 'tipoFalha', 'casos', 'resumo', 'resultadosDosCasos'], properties: {
   teste: ids.length ? { enum: ids } : { type: 'string' }, exitZero: { type: 'boolean' }, exitCode: { type: 'integer', minimum: 0 },
   tipoFalha: { enum: ['assercao', 'infra', 'nenhuma'] }, casos: { type: 'integer', minimum: 0 }, resumo: { type: 'string' },
+  resultadosDosCasos: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['nome', 'resultado'], properties: {
+    nome: { type: 'string', minLength: 1 }, resultado: { enum: ['passou', 'assercao', 'infra'] },
+  } } },
   ...(ids.some(id => casosUnittestReconciliados.has(id)) ? { resultadoUnittest: { type: 'string' } } : {}),
   ...(naBase ? { moduloAusente: { type: 'string' } } : {}),
 } } })
@@ -260,8 +289,11 @@ const VEREDITO_COM_SEVERIDADE_SCHEMA = { type: 'object', additionalProperties: f
 // que a saída muda, real=false cita por que a troca não muda comportamento (equivalente).
 const VEREDITO_MUTANTE_SCHEMA = { type: 'object', additionalProperties: false, required: ['real', 'porque'], properties: { real: { type: 'boolean' }, porque: { type: 'string', minLength: 1 } } }
 // 3.1.0: o JSON de `mutantes.mjs medir`, copiado pelo mecânico nos campos de topo. A forma é conferida por
-// `mutacaoValida`; este schema só descreve o transporte.
-const MUTACAO_SCHEMA = { type: 'object', required: ['base', 'candidatos', 'amostrados', 'linhasAcrescentadas', 'controle', 'mutantes', 'removida', 'worktreeIntacta', 'conferencia'], properties: {
+// `mutacaoValida`; a alternativa exclusiva é o diagnóstico do processo sem JSON.
+const MUTACAO_SCHEMA = { type: 'object', properties: {
+  falhaDoMedidor: { type: 'object', additionalProperties: false, required: ['exitCode', 'stderr'], properties: {
+    exitCode: { type: 'integer', minimum: 1 }, stderr: { type: 'string', minLength: 1 },
+  } },
   arvore: { type: ['string', 'null'] }, arvoreComIndice: { type: ['string', 'null'] }, base: { type: 'string' }, candidatos: { type: 'integer', minimum: 0 }, amostrados: { type: 'integer', minimum: 0 },
   linhasAcrescentadas: { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } },
   controle: { type: 'object', required: ['ok', 'execucoes'], properties: { ok: { type: 'boolean' }, execucoes: { type: 'array', items: { type: 'object', required: ['comando', 'exitCode'], properties: { comando: { type: 'string' }, exitCode: { type: 'integer' } } } } } },
@@ -281,11 +313,11 @@ const AUDITORIA_SCHEMA = { type: 'object', additionalProperties: false, required
   // `buscaChamadores` (2.6.0): comando e contagem da busca que sustenta o "uso único". Opcional:
   // required derrubaria a auditoria inteira por um campo; o confirmador refaz a busca de todo jeito.
   abstracoesUsoUnico: { type: 'array', items: { type: 'object', required: ['oQue', 'unicoChamador'], properties: { oQue: { type: 'string' }, unicoChamador: { type: 'string' }, buscaChamadores: { type: 'string' }, arquivo: { type: 'string' }, linha: { type: 'number' } } } },
-  forasDeEscopo: { type: 'array', items: { type: 'object', required: ['oQue', 'arquivo'], properties: { oQue: { type: 'string' }, arquivo: { type: 'string' } } } },
+  forasDeEscopo: { type: 'array', items: { type: 'object', required: ['oQue', 'arquivo'], properties: { oQue: { type: 'string' }, arquivo: { type: 'string' }, testeLegado: IDENTIDADE_LEGADO_SCHEMA } } },
   // Confronto do diff com a escada DECLARADA (2.6.0): `semCriacao` é autodeclaração, e a checagem
   // do relato só mede presença. Opcional pelo mesmo motivo de `onde`; vira sinal julgado.
   criacoesSemRelato: { type: 'array', items: { type: 'object', required: ['oQue', 'arquivo'], properties: { oQue: { type: 'string' }, arquivo: { type: 'string' }, linha: { type: 'number' }, unidade: { type: 'string' } } } },
-  // Acumulado contra a base (baseRef) ou, sem ela, contra HEAD; nunca recortado por iteração.
+  // Acumulado contra a base (baseRef); nunca recortado por iteração.
   linhasAdicionadasAcumuladas: { type: 'number' },
   // 3.0.3: sem ele, entrega só de remoção (0 adicionadas) caía na guarda de auditoria cega. É required:
   // opcional e omitido numa entrega assim reabriria o mesmo erro.
@@ -384,7 +416,20 @@ async function chamarArquiteto(prompt, opts) {
 // LANÇAR. Exceção aqui vira null: todo call site já trata null como desfecho estruturado
 // (erro/bloqueio/fallback), e um throw sem rede mataria o workflow sem status, sem fallbacks e
 // sem modelos (revisão adversarial 2026-07-23, Codex #2). Morrer sem relatório não é opção.
-const tentar = async (prompt, opts) => { try { return await agent(prompt, opts) } catch (e) { return null } }
+const tentar = async (prompt, opts) => {
+  const papel = opts.agentType.slice('odin:'.length)
+  if (Object.hasOwn(ARGS.papeis || {}, papel)) {
+    const modelo = { operario: 'sonnet', arquiteto: 'opus', revisor: 'opus', mecanico: 'haiku' }[papel]
+    opts = { model: modelo, ...opts, agentType: ARGS.papeis[papel] }
+    prompt = `Papel do domínio: odin:${papel}. Aplique o contrato do pacote dentro das permissões da sessão.\n${ARGS.contratosPapeis[papel]}\n\nPedido:\n${prompt}`
+  }
+  const etapa = opts.phase || faseAtual
+  agentes.chamadas++
+  agentes.porChamada[opts.label] = (agentes.porChamada[opts.label] || 0) + 1
+  agentes.porFase[etapa] = (agentes.porFase[etapa] || 0) + 1
+  agentes.porPapel[papel] = (agentes.porPapel[papel] || 0) + 1
+  try { return await agent(prompt, opts) } catch (e) { return null }
+}
 
 async function consultarArquiteto(prompt, opts) {
   const t = TIERING.consulta
@@ -407,11 +452,15 @@ async function consultarArquiteto(prompt, opts) {
 // agente mecanico; se a chamada não retornar, repete UMA vez no piso do papel (operario/sonnet),
 // desliga o haiku pelo resto do run e registra em `fallbacks` — o tier barato nunca vira motivo
 // de aborto. Um null JÁ NO PISO segue o tratamento normal do step (erro/bloqueio de quem chamou).
-// Steps sonnet passam direto por aqui só pra ganhar o effort configurado.
+// O próprio mecânico recebe Sonnet quando é o modelo escolhido para validar.
 let haikuMorto = false
 async function chamarOperario(step, prompt, opts, permitirFallback = true) {
   const t = TIERING[step]
   const base = { ...OPERARIO, ...(t.effort ? { effort: t.effort } : {}), ...opts }
+  if (step === 'validar' && t.modelo === 'sonnet') {
+    registrarExec(step, t.modelo)
+    return await tentar(prompt, { ...base, ...MECANICO, model: 'sonnet' })
+  }
   if (t.modelo !== 'haiku' || haikuMorto) {
     registrarExec(step, t.modelo === 'haiku' ? 'sonnet (haiku desligado no run)' : t.modelo)
     return await tentar(prompt, base)
@@ -436,15 +485,19 @@ const agenteDoValidar = () => ({ ...OPERARIO, ...(TIERING.validar.effort ? { eff
 let ARGS = args
 if (typeof ARGS === 'string') {
   try { ARGS = JSON.parse(ARGS) } catch {
-    return { status: 'erro', fase: 'Args', detalhe: 'args chegou como string e não é JSON válido', acao: 'reinvocar o Workflow com args objeto: {specPath, branch, perfil, validacoes, hoje, workspaceRoot, scriptsDir}' }
+    return { status: 'erro', fase: 'Args', detalhe: 'args chegou como string e não é JSON válido', acao: 'reinvocar o Workflow com args objeto: {specPath, branch, perfil, validacoes, hoje, workspaceRoot, scriptsDir, origemBase}' }
   }
 }
 if (!ARGS || typeof ARGS !== 'object' || Array.isArray(ARGS)) {
-  return { status: 'erro', fase: 'Args', detalhe: `args deve ser um objeto JSON, recebi ${Array.isArray(ARGS) ? 'array' : typeof ARGS}`, acao: 'reinvocar o Workflow com args objeto: {specPath, branch, perfil, validacoes, hoje, workspaceRoot, scriptsDir}' }
+  return { status: 'erro', fase: 'Args', detalhe: `args deve ser um objeto JSON, recebi ${Array.isArray(ARGS) ? 'array' : typeof ARGS}`, acao: 'reinvocar o Workflow com args objeto: {specPath, branch, perfil, validacoes, hoje, workspaceRoot, scriptsDir, origemBase}' }
+}
+if (typeof ARGS.versaoPlugin === 'string' && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(ARGS.versaoPlugin)) {
+  versaoPlugin = ARGS.versaoPlugin
+  log(`odin-dev-loop: versão do plugin ${versaoPlugin}`)
 }
 const argsFaltando = ['specPath', 'branch', 'perfil', 'workspaceRoot', 'scriptsDir'].filter(k => typeof ARGS[k] !== 'string' || !ARGS[k].trim())
 if (argsFaltando.length > 0) {
-  return { status: 'erro', fase: 'Args', detalhe: `args obrigatórios ausentes ou não textuais: ${argsFaltando.join(', ')}`, acao: 'reinvocar o Workflow com args completos: {specPath, branch, perfil, validacoes, hoje, workspaceRoot, scriptsDir}' }
+  return { status: 'erro', fase: 'Args', detalhe: `args obrigatórios ausentes ou não textuais: ${argsFaltando.join(', ')}`, acao: 'reinvocar o Workflow com args completos: {specPath, branch, perfil, validacoes, hoje, workspaceRoot, scriptsDir, origemBase}' }
 }
 
 if (['workspaceRoot', 'scriptsDir'].some(k => !/^(\/|[A-Za-z]:[\\/])/.test(ARGS[k]))) return { status: 'erro', fase: 'Args', detalhe: 'workspaceRoot e scriptsDir devem ser caminhos absolutos' }
@@ -466,6 +519,17 @@ const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/
 const textoCheio = v => typeof v === 'string' && v.trim().length > 0
 const listaDeIds = v => Array.isArray(v) && v.length > 0 && v.every(textoCheio)
 const objetoPlano = v => !!v && typeof v === 'object' && !Array.isArray(v)
+if (ARGS.papeis !== undefined || ARGS.contratosPapeis !== undefined) {
+  const mapa = ARGS.papeis
+  const contratos = ARGS.contratosPapeis
+  if (!objetoPlano(mapa) || !objetoPlano(contratos) ||
+      Object.keys(contratos).some(p => !Object.hasOwn(mapa, p)) ||
+      Object.entries(mapa).some(([p, tipo]) => !['operario', 'arquiteto', 'revisor', 'mecanico'].includes(p) ||
+        !textoCheio(tipo) || !/^[a-zA-Z0-9_-]+(?::[a-zA-Z0-9_-]+)?$/.test(tipo) ||
+        !Object.hasOwn(contratos, p) || !textoCheio(contratos[p]))) {
+    return { status: 'erro', fase: 'Args', detalhe: 'papeis exige um tipo disponível e o contrato canônico de cada papel remapeado' }
+  }
+}
 const dataIso = v => typeof v === 'string' && DATA_ISO.test(v)
 if (ARGS.validacoes !== undefined && !(Array.isArray(ARGS.validacoes) && ARGS.validacoes.every(textoCheio))) {
   return { status: 'erro', fase: 'Args', detalhe: 'validacoes deve ser uma lista de comandos não vazios', acao: 'corrigir validacoes ou omitir para usar os comandos da SPEC' }
@@ -482,11 +546,22 @@ const chavesDesconhecidas = (obj, nome, permitidas) => Object.keys(obj).filter(k
 // disso, erro aqui, antes de qualquer agente. Maiúsculas são normalizadas (o git lê hex sem
 // diferenciar caixa e os helpers devolvem minúsculas): daqui em diante ARGS.baseRef é minúscula.
 const SHA_COMPLETO = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const ehShaCompleto = v => typeof v === 'string' && SHA_COMPLETO.test(v.toLowerCase())
 {
+  const origens = ARGS.origemBase
+  const campos = ['step5', 'branchSpec', 'avulsa', 'baseRef']
+  const temRegistro = objetoPlano(origens) && ['step5', 'branchSpec', 'avulsa'].some(k => Object.hasOwn(origens, k))
   const erros = []
-  if (ARGS.baseRef != null && !(typeof ARGS.baseRef === 'string' && SHA_COMPLETO.test(ARGS.baseRef.toLowerCase()))) erros.push(`baseRef deve ser o SHA completo do commit da base (40 ou 64 caracteres hex), recebi ${JSON.stringify(ARGS.baseRef)}: nome de ref, tag e SHA abreviado não valem`)
+  if (ARGS.baseRef != null && !ehShaCompleto(ARGS.baseRef)) erros.push(`baseRef deve ser o SHA completo do commit da base (40 ou 64 caracteres hex), recebi ${JSON.stringify(ARGS.baseRef)}: nome de ref, tag e SHA abreviado não valem`)
   if (ARGS.vermelhoNaBase != null && typeof ARGS.vermelhoNaBase !== 'boolean') erros.push('vermelhoNaBase deve ser booleano')
-  if (ARGS.vermelhoNaBase === true && ARGS.baseRef == null) erros.push('vermelhoNaBase exige baseRef (o commit anterior à implementação)')
+  if (!temRegistro) erros.push('origemBase exige SHA aprovado do Step 5, de branch-spec ou da SPEC avulsa')
+  else if (Object.keys(origens).some(k => !campos.includes(k)) || Object.values(origens).some(v => !ehShaCompleto(v))) erros.push('origemBase exige somente registros com o SHA completo da origem aprovada')
+  const shas = temRegistro && Object.values(origens).every(ehShaCompleto)
+    ? Object.values(origens).map(sha => sha.toLowerCase()) : []
+  const [baseRef] = shas
+  if (baseRef && (shas.some(sha => sha !== baseRef) || (ehShaCompleto(ARGS.baseRef) && ARGS.baseRef.toLowerCase() !== baseRef))) {
+    erros.push('baseRef e registros da origem aprovada do Loop divergem')
+  }
   // Checagem autocontida: pathNoWorkspace depende de constantes declaradas mais abaixo (TDZ).
   if (ARGS.pendenciasPath != null) {
     const raiz = ARGS.workspaceRoot.replace(/\\/g, '/').replace(/\/$/, '')
@@ -495,9 +570,9 @@ const SHA_COMPLETO = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
     const partes = rel.split('/').filter(x => x && x !== '.')
     if (!p.trim() || p !== p.trim() || /[\x00-\x1f\\:]/.test(rel) || rel.startsWith('/') || rel.endsWith('/') || partes.length === 0 || partes.some(x => x === '..' || x === '.git')) erros.push('pendenciasPath deve ser o arquivo de pendências dentro do workspace (relativo ou sob workspaceRoot, sem "..", ":" ou "\\")')
   }
-  if (erros.length) return { status: 'erro', fase: 'Args', detalhe: erros.join('; '), acao: "corrigir os args de retomada e reinvocar em run novo; baseRef é o SHA completo do commit da base: o de git merge-base <branchBase> HEAD, gravado no Log da entrega, ou, para uma ref, o de git rev-parse --verify '<ref>^{commit}'" }
+  if (erros.length) return { status: 'erro', fase: 'Args', detalhe: erros.join('; '), acao: "recuperar a origem aprovada no Log e reinvocar em run novo; para conferir a ref que aponta para essa origem use git rev-parse --verify '<ref>^{commit}'" }
+  ARGS = { ...ARGS, baseRef }
 }
-if (ARGS.baseRef != null) ARGS = { ...ARGS, baseRef: ARGS.baseRef.toLowerCase() }
 
 const CAMPOS_AUTORIZACAO = ['criterios', 'evidencia', 'autorizacao', 'autorizadoPor', 'registradaEm', 'motivo']
 const AUTORIZACOES = ARGS.autorizacoesTdd == null ? [] : ARGS.autorizacoesTdd
@@ -559,7 +634,7 @@ const TIERING = {}
   if (ARGS.modeloArquiteto && !pedidoModelos.consulta) pedidoModelos.consulta = ARGS.modeloArquiteto  // legado pré-2.3
   const pedidoEfforts = mapaOuRecusa(ARGS.tiering && ARGS.tiering.efforts, 'tiering.efforts')
   for (const [step, cfg] of Object.entries(MODELOS_STEP)) {
-    let modelo = cfg.padrao
+    let modelo = step === 'validar' && PERFIL_ID === 'economico' ? 'haiku' : cfg.padrao
     const m = pedidoModelos[step]
     if (m && m !== modelo) {
       if (cfg.permitidos.includes(m)) modelo = m
@@ -676,9 +751,9 @@ const comandoHashes = paths => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${s
 // quem recalcula com as mesmas listas.
 const comandoImpressao = (excluidos = EXCLUIDOS_IMPRESSAO, novos = EXCLUIDOS_NAO_RASTREADOS) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/hashes-testes.mjs')} --impressao${excluidos.length || novos.length ? ` ${shellQuote(JSON.stringify(excluidos))}` : ''}${novos.length ? ` ${shellQuote(JSON.stringify(novos))}` : ''}`;
 // Comando do inventário de qualidade, o mesmo na validação e nas medições cedo (3.0.4). `pendencias` só vai
-// na validação; sem baseRef nem pendências o comando não leva referência ao git. A aspa simples sai do JSON
+// na validação. A aspa simples sai do JSON
 // como \u0027 (JSON.parse devolve o mesmo caminho): o argumento não precisa de escape de shell por dentro.
-const comandoInventario = (paths, pendencias = null, comRecibo = false) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality${comRecibo ? ' --recibo' : ''} ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))}${ARGS.baseRef || pendencias !== null ? ' ' + shellQuote(ARGS.baseRef || 'HEAD') : ''}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}${comRecibo ? ' --pedido ' + shellQuote(idEvidencia) : ''}`;
+const comandoInventario = (paths, pendencias = null, comRecibo = false) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality${comRecibo ? ' --recibo' : ''} ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))} ${shellQuote(ARGS.baseRef)}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}${comRecibo ? ' --pedido ' + shellQuote(idEvidencia) : ''}`;
 // Impressão da worktree: mesmo formato e mesma conferência dos hashes (CRC-32 de `worktree\n<sha>`).
 // null = ausente ou transcrição errada: nunca autoriza reuso de validação.
 function impressaoConferida(valor) {
@@ -686,14 +761,27 @@ function impressaoConferida(valor) {
   return sha ? `${sha}-${crc32(`worktree\n${sha}`)}` : null;
 }
 
+let escolhaBalanceada
+const perfil = PERFIS[PERFIL_ID]
+if (PERFIL_ID === 'balanceado') {
+  const risco = ARGS.riscoRevisao === undefined
+    ? { tipo: 'bordas', justificativa: 'Compatibilidade com plano anterior sem risco declarado.' }
+    : ARGS.riscoRevisao
+  const porRisco = { 'regra-compartilhada': 'ponytail-arquitetura', arquitetura: 'ponytail-arquitetura', permissao: 'seguranca-bordas', bordas: 'seguranca-bordas' }
+  if (!objetoPlano(risco) || !textoCheio(risco.tipo) || !Object.hasOwn(porRisco, risco.tipo) || !textoCheio(risco.justificativa)) {
+    return { status: 'erro', fase: 'Args', detalhe: 'riscoRevisao exige tipo conhecido e justificativa da SPEC' }
+  }
+  perfil.lentes = ['corretude', porRisco[risco.tipo]]
+  escolhaBalanceada = { tipo: risco.tipo, justificativa: risco.justificativa, despachos: [] }
+}
 // ── Fase 1: Spec ─────────────────────────────────────────────────────────────
-phase('Spec')
+registrarFase('Spec')
 log(`Validando SPEC em ${ARGS.specPath} (perfil ${PERFIL_ID}, branch ${ARGS.branch})`)
 
 const preflight = await chamarOperario('validar',
   `Execute somente este comando, sem editar a SPEC:
     \`\`\`bash
-    cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/spec-ids.mjs')} ${shellQuote(ARGS.specPath)} --quality
+    cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/spec-ids.mjs')} ${shellQuote(ARGS.specPath)} --quality --origem-loop ${shellQuote(JSON.stringify({ ...ARGS.origemBase, baseRef: ARGS.baseRef }))} ${shellQuote(ARGS.branch)}
     \`\`\`
   Devolva o JSON literal do stdout (inclusive quando exit 1). Não reinterprete nem deduplique IDs.
   Falha sem JSON: retorne ok=false, ids=[], erros com o erro operacional, verificacoesComplementares={} e tipos={}.`,
@@ -701,11 +789,15 @@ const preflight = await chamarOperario('validar',
     ok: { type: 'boolean' }, ids: { type: 'array', items: { type: 'string' } }, erros: { type: 'array', items: { type: 'string' } },
     verificacoesComplementares: { type: 'object', additionalProperties: { type: 'string' } },
     tipos: { type: 'object', additionalProperties: { enum: ['reproducao', 'preservacao'] } },
-    quality: QUALITY_SCHEMA, idEvidencia: { type: 'string' }, raizMedida: { type: 'string' },
+    baseConferida: { type: 'string' }, testesLegados: TESTES_LEGADOS_SCHEMA, quality: QUALITY_SCHEMA, idEvidencia: { type: 'string' }, raizMedida: { type: 'string' },
   } } }
 )
 if (!preflight) return { status: 'erro', fase: 'Spec', detalhe: 'preflight da tabela original não retornou' }
 if (!preflight.ok || preflight.erros.length || !preflight.ids.length || preflight.ids.some(id=>!id.trim()) || new Set(preflight.ids).size !== preflight.ids.length) return { status: 'bloqueado', fase: 'Spec', detalhe: preflight.erros.join('; ') || 'IDs originais vazios ou repetidos' }
+if (preflight.baseConferida !== ARGS.baseRef) return {
+  status: 'bloqueado', fase: 'Spec', detalhe: 'a conferência Git da origem aprovada está ausente ou diverge do SHA do Loop',
+  acao: 'Conferir a branch e os registros aprovados e executar o preflight completo em um run novo.',
+}
 if (!preflight.verificacoesComplementares || typeof preflight.verificacoesComplementares !== 'object' || Array.isArray(preflight.verificacoesComplementares) || Object.entries(preflight.verificacoesComplementares).some(([id, texto]) => !preflight.ids.includes(id) || typeof texto !== 'string')) return { status: 'erro', fase: 'Spec', detalhe: 'mapa de verificações complementares ausente ou inválido no preflight' }
 // As raízes fornecidas pelos agentes nunca substituem o workspace autorizado pelo principal.
 const normalizarRaiz = p => (typeof p === 'string' && /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\\/g, '/') : String(p)).replace(/\/+$/, '')
@@ -729,7 +821,7 @@ if (!objetoPlano(qualityContract) || qualityContract.version !== 1 || !Array.isA
 }
 log('odin-dev-loop: contrato de qualidade v1')
 const qualityHistory = []
-const qualityReport = { contract: qualityContract, iterations: qualityHistory, limitations: ['Schemas e medidas provam completude; conclusões semânticas dependem da inspeção registrada. As lentes são passadas internas com o mesmo papel e modelo solicitado. A revisão cruzada independente do commit tem parecer próprio no Log da entrega.'] }
+const qualityReport = { ...(escolhaBalanceada ? { revisaoBalanceada: escolhaBalanceada } : {}), contract: qualityContract, iterations: qualityHistory, limitations: ['Schemas e medidas provam completude; conclusões semânticas dependem da inspeção registrada. As lentes são passadas internas com o mesmo papel e modelo solicitado. A revisão cruzada independente do commit tem parecer próprio no Log da entrega.'] }
 const qualityPrompt = `Contrato de qualidade aprovado (todos os perfis de custo): ${JSON.stringify(qualityContract)}. Leia quality-contract.md e especialidades selecionadas; confronte convenções, perfis e decomposição com o conteúdo real. Não reabra decisões aprovadas por preferência pessoal.`
 // Regras de cobertura do qualityReview: valem para a auditoria e para a recoleta do campo (3.0.4).
 const REGRAS_DE_QUALITYREVIEW = `Preencha qualityReview exatamente uma vez por check: status satisfied/issue/not-applicable,
@@ -805,7 +897,6 @@ if (refsDeExcecaoInvalidas.length > 0) return { quality: qualityReport, status: 
 const criteriosManuais = spec.criterios.filter(c => c.verificacaoComplementar && c.verificacaoComplementar.trim())
 const idsManuais = new Set(criteriosManuais.map(c => c.id))
 
-const perfil = PERFIS[PERFIL_ID]
 const validacoes = (ARGS.validacoes && ARGS.validacoes.length ? ARGS.validacoes : spec.validacoesDaSpec) || []
 const PENDENCIAS = ARGS.pendenciasPath == null ? null : pathNoWorkspace(ARGS.pendenciasPath)
 // Arquivos de cada unidade de trabalho, um token por path (diretório termina em '/').
@@ -816,6 +907,45 @@ const unidadesDoArquivo = p => [...new Set(areasDasUnidades.filter(a => a.direto
   ? !a.path || p.startsWith(a.path + '/') : p === a.path).map(a => a.unidade))]
 const arquivoExplicitoDeUnidade = p => areasDasUnidades.some(a => !a.diretorio && a.path === p)
 const emArquivoDeUnidade = p => unidadesDoArquivo(p).length > 0
+const testesLegados = preflight.testesLegados ?? []
+if (!Array.isArray(testesLegados)) return { status: 'erro', fase: 'Spec', detalhe: 'o preflight devolveu testesLegados fora do formato' }
+const pathLegadoValido = p => textoCheio(p) && pathNoWorkspace(p) === p &&
+  !/[\x00-\x1f]/.test(p) && !p.split('/').some(parte => parte.toLowerCase() === '.git')
+const identidadeLegada = ({ path, caso }) => JSON.stringify([path, caso])
+const legadosComAutorizacao = new Map()
+const unidadesDosLegados = new Map()
+for (const teste of testesLegados) {
+  if (!objetoPlano(teste)) return { status: 'erro', fase: 'Spec', detalhe: 'entrada de testesLegados fora do formato' }
+  const id = identidadeLegada(teste)
+  const donas = pathLegadoValido(teste.path) ? unidadesDoArquivo(teste.path) : []
+  if (donas.length !== 1 || !spec.unidades.find(u => u.id === donas[0]).criterios.includes(teste.criterio) || legadosComAutorizacao.has(id) ||
+      ![teste.caso, teste.antes, teste.depois, teste.aprovadoPor].every(textoCheio) ||
+      [qualitySpecPath, PENDENCIAS].includes(teste.path)) {
+    return { status: 'bloqueado', fase: 'Spec', motivo: 'autorizacao-de-teste-legado-invalida', detalhe: teste,
+      acao: 'Revise a tabela aprovada de testes existentes e atribua cada arquivo a uma única unidade.' }
+  }
+  legadosComAutorizacao.set(id, { ...teste, unidade: donas[0] })
+  unidadesDosLegados.set(teste.path, donas[0])
+}
+const pathsLegados = [...unidadesDosLegados.keys()]
+let hashesLegadosAntes = {}
+let hashesLegadosDepois = {}
+const medirLegadosNaBase = async (paths, label, fase) => {
+  const base = ARGS.baseRef
+  const resposta = await chamarOperario('validar', `Execute somente o comando abaixo, em leitura, para identificar e medir os arquivos na base da entrega.
+    \`\`\`bash
+    cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/hashes-testes.mjs')} --base ${shellQuote(base)} ${shellQuote(JSON.stringify(paths))}
+    \`\`\`
+    Copie o JSON em hashesDosTestes. Se o helper falhar, não invente hashes.`, { label, phase: fase, schema: HASHES_SCHEMA })
+  return normalizarHashes(resposta?.hashesDosTestes, paths)
+}
+const confirmarOcorrenciasLegadas = async (ocorrencias, label, fase) => {
+  const paths = [...new Set(ocorrencias.map(f => f.testeLegado.path))]
+  const hashes = await medirLegadosNaBase(paths, label, fase)
+  return ocorrencias.filter(f => !SENTINELAS_DE_HASH.includes(hashes[f.testeLegado.path]))
+}
+
+
 // Impressão da worktree sem os arquivos que o fluxo grava DEPOIS da validação (2.6.0): o Log e o
 // relatório no arquivo da SPEC, e as pendências. Sem isso, gravar o relatório mudava a impressão e
 // o reuso de `validacaoAnterior` nunca conferia no fluxo documentado (falha fechada, suíte longa
@@ -922,7 +1052,7 @@ const diagnosticoDoInventario = (inv, omitidos) => {
 // Regra PURA de inventário utilizável: forma válida e todo caminho pedido em files, uninspected ou
 // aliases[].requested. Recusa global do script (files e uninspected vazios, errors preenchido) é a saída
 // literal dele, não falha de transporte: passa, e o chamador mostra o diagnóstico. Não toca o estado do run.
-function inventarioUtilizavel(inv, pedidos, iniciais = new Map()) {
+function inventarioUtilizavel(inv, pedidos, { iniciais = new Map(), reciboInicial = false } = {}) {
   if (!inventarioEmLista(inv) || (inv.aliases !== undefined && !Array.isArray(inv.aliases))) throw new Error(diagnosticoDoInventario(inv, pedidos))
   // Erro por caminho pedido sempre vem com o caminho em uninspected (o script põe os dois): só erros nessa
   // forma, sem o caminho, é transcrição incompleta, não recusa global, e cai na regra dos omitidos abaixo.
@@ -938,8 +1068,13 @@ function inventarioUtilizavel(inv, pedidos, iniciais = new Map()) {
   // 3.1.1: fora da recusa global, o script só põe caminhos em uninspected e cada erro começa por
   // `<caminho>: ` de um caminho de uninspected. Nota do agente nessas listas é transcrição, não saída.
   const naoCaminhos = inv.uninspected.filter(p => typeof p !== 'string' || pathNoWorkspace(p) !== p)
+  // O recibo conferido da Spec pode ser legado, anterior às impressões. Fora dele, um item
+  // sem erro correspondente precisa da impressão por caminho que o helper emite para extras.
+  const semProva = reciboInicial ? [] : inv.uninspected.filter(p => !naoCaminhos.includes(p) &&
+    !inv.errors.some(e => typeof e === 'string' && e.startsWith(p + ': ')) &&
+    (pedidos.includes(p) || !Object.hasOwn(hashes ?? {}, p)))
   const errosSemCaminho = inv.errors.filter(e => typeof e !== 'string' || !inv.uninspected.some(p => typeof p === 'string' && e.startsWith(`${p}: `)))
-  if (defeituosos.length || repetidos.length || omitidos.length || naoCaminhos.length || errosSemCaminho.length) throw new Error(`${diagnosticoDoInventario(inv, omitidos)}${defeituosos.length ? ` Itens de files mal formados: ${defeituosos.join(', ')}.` : ''}${repetidos.length ? ` Caminhos repetidos em files: ${repetidos.join(', ')}.` : ''}${naoCaminhos.length ? ` Entradas de uninspected que não são caminho (o script só lista caminhos ali): ${naoCaminhos.map(p => JSON.stringify(p)).join('; ')}.` : ''}${errosSemCaminho.length ? ` Entradas de errors sem o caminho correspondente em uninspected (o script só emite "<caminho>: <motivo>"): ${errosSemCaminho.map(e => JSON.stringify(e)).join('; ')}.` : ''}`)
+  if (defeituosos.length || repetidos.length || omitidos.length || naoCaminhos.length || errosSemCaminho.length || semProva.length) throw new Error(`${diagnosticoDoInventario(inv, omitidos)}${defeituosos.length ? ` Itens de files mal formados: ${defeituosos.join(', ')}.` : ''}${repetidos.length ? ` Caminhos repetidos em files: ${repetidos.join(', ')}.` : ''}${naoCaminhos.length ? ` Entradas de uninspected que não são caminho (o script só lista caminhos ali): ${naoCaminhos.map(p => JSON.stringify(p)).join('; ')}.` : ''}${semProva.length ? ` Entradas de uninspected sem erro ou impressão de extra correspondente: ${semProva.map(p => JSON.stringify(p)).join('; ')}.` : ''}${errosSemCaminho.length ? ` Entradas de errors sem o caminho correspondente em uninspected (o script só emite "<caminho>: <motivo>"): ${errosSemCaminho.map(e => JSON.stringify(e)).join('; ')}.` : ''}`)
   return inv
 }
 const pedidoDeInventario = (paths, pendencias, falha = null, comando = comandoInventario(paths, pendencias)) => `Execute somente este comando, sem editar nada, e cole em qualityInventory o JSON literal do stdout (inclusive quando sair 1: recusa e erro por caminho fazem parte do JSON). Só execute e copie, não edite nada: não reconcilie, não omita erro nem invente medida. Não execute filtros ou conversores Git.${falha ? `
@@ -957,6 +1092,8 @@ const descreverGrandes = files => files.map(f => `${f.path} (${f.lines} linhas)`
 // desligar os dois, e o nome do filtro (que a mensagem não traz) sai do `git check-attr` do arquivo citado.
 // O caminho da flag é lido erro a erro, sem o sufixo do diagnóstico: caminho com `:` ou `;` fica inteiro.
 const SUFIXO_DA_FLAG = /: (?:entrada sem estágio zero|arquivo não regular|modo alterado|bytes alterados|ausência dentro das regras sparse|E[A-Z]+: .*)$/
+const recusaPorDoisPontos = erros => erros.some(e => typeof e === 'string' && e.startsWith('nome com dois-pontos não suportado pelo inventário: '))
+const recusaPorTimeout = erros => erros.some(e => typeof e === 'string' && /^(?:git .* excedeu o limite de \d+ ms; ajuste )?ODIN_GIT_TIMEOUT_MS\b/.test(e))
 function acaoDaRecusa(erros) {
   const texto = erros.join('; ')
   const dicas = []
@@ -964,6 +1101,8 @@ function acaoDaRecusa(erros) {
   if (filtrados.length) dicas.push(`o harness não executa filtros do git: achar o nome do filtro com ${filtrados.map(p => `git check-attr filter -- ${shellQuote(p)}`).join(' e ')} e desligar no clone os dois drivers (git config --unset filter.<nome>.clean e git config --unset filter.<nome>.process; o Git LFS configura os dois), ou tirar a entrega do harness`)
   const flags = [...new Set(erros.map(e => /^flag Git skip-worktree ou assume-unchanged no índice: (.+)$/.exec(e)?.[1].replace(SUFIXO_DA_FLAG, '')).filter(Boolean))]
   if (flags.length) dicas.push(`retirar a flag do índice: ${flags.map(p => `git update-index --no-skip-worktree -- ${shellQuote(p)} ou git update-index --no-assume-unchanged -- ${shellQuote(p)}`).join('; ')}`)
+  if (recusaPorDoisPontos(erros)) dicas.push('renomear o arquivo sem dois-pontos ou, se for uma saída não rastreada e descartável, ignorá-la no Git')
+  if (recusaPorTimeout(erros)) dicas.push('ajustar ODIN_GIT_TIMEOUT_MS, em milissegundos, no ambiente que executa inspecionar-git.mjs')
   if (/índice unmerged/.test(texto)) dicas.push('resolver o merge pendente no índice (git status)')
   if (/arquivo ausente ou ignorado|arquivo não regular/.test(texto)) dicas.push('o arquivo citado precisa existir como arquivo regular e não estar ignorado pelo git')
   if (!dicas.length) dicas.push('corrigir a causa que o script reportou')
@@ -984,10 +1123,10 @@ async function medirInventarioCedo(paths, chamada, escopo, fase) {
   const conferir = v => {
     if (naSpec) {
       const { conferencia, ...conteudo } = objetoPlano(v) ? v : {}
-      const argv = [paths, ...(ARGS.baseRef ? [ARGS.baseRef] : [])]
+      const argv = [paths, ARGS.baseRef]
       if (conferencia !== crc32(JSON.stringify([idEvidencia, raizDoPedido, argv, ordenadoPorChave(conteudo)]))) throw new Error('stdout do inventário sem conferência válida para este pedido')
     }
-    return inventarioUtilizavel(v, paths)
+    return inventarioUtilizavel(v, paths, { reciboInicial: naSpec })
   }
   const m = await chamarOperario('validar', pedido(null), { label: chamada, phase: fase, schema }, !naSpec)
   if (naSpec) {
@@ -1032,7 +1171,7 @@ const naoRastreadosIniciais = new Map()
   // Alvo do contrato que ainda não existe é o estado normal antes da implementação (o operário o cria); a SPEC
   // ausente ou ignorada não. Qualquer outro erro do script (filtro, flag, índice, caminho não regular) bloqueia.
   const bloqueiam = m.inventario.errors.map(String).filter(e => { const x = /^([^:]+): arquivo ausente ou ignorado: (.+)$/.exec(e); return !(x && x[1] === x[2] && x[1] !== qualitySpecPath) })
-  if (bloqueiam.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `inventário de qualidade recusado pelo script na fase Spec: ${bloqueiam.join('; ')}`, acao: acaoDaRecusa(bloqueiam), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  if (bloqueiam.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', ...(recusaPorDoisPontos(bloqueiam) ? { motivo: 'caminho-com-dois-pontos' } : {}), detalhe: `inventário de qualidade recusado pelo script na fase Spec: ${bloqueiam.join('; ')}`, acao: acaoDaRecusa(bloqueiam), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
   // O script também põe alvos ausentes em uninspected. Só os extras sem erro já existiam antes do TDD.
   for (const path of m.inventario.uninspected) {
     if (!alvosDoContrato.has(path) && path !== qualitySpecPath && !m.inventario.errors.some(e => e.startsWith(path + ': '))) naoRastreadosIniciais.set(path, conferido(path, m.inventario.untrackedHashes?.[path]))
@@ -1041,8 +1180,16 @@ const naoRastreadosIniciais = new Map()
   if (grandes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `arquivo acima de ${LIMITE_DE_LINHAS} linhas sem entrada em decomposition: ${descreverGrandes(grandes)}`, acao: 'o dono decide a decomposição na SPEC: acrescentar a entrada em decomposition do contrato de qualidade (path, trigger, decision, verification) ou dividir o arquivo antes da entrega; depois iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache)', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
 }
 
+if (pathsLegados.length) {
+  try { hashesLegadosAntes = await medirLegadosNaBase(pathsLegados, 'spec:hashes-legados', 'Spec') }
+  catch (e) { return { status: 'erro', fase: 'Spec', motivo: 'hashes-de-testes-legados', detalhe: e.message, quality: qualityReport, fallbacks: fallbacksModelo, modelos: relatorioModelos() } }
+  const invalidos = pathsLegados.filter(p => SENTINELAS_DE_HASH.includes(hashesLegadosAntes[p]))
+  if (invalidos.length) return { status: 'bloqueado', fase: 'Spec', motivo: 'teste-legado-inexistente-na-base', detalhe: invalidos,
+    acao: 'A tabela só autoriza editar arquivos de teste regulares presentes na base da entrega.' }
+}
+
 // ── Fase 2: Portão TDD ───────────────────────────────────────────────────────
-phase('TDD')
+registrarFase('TDD')
 log(`Portão TDD: escrevendo testes pros ${spec.criterios.length} critérios — nada implementa antes do vermelho`)
 
 // Instrução de retomada: sem rebaseline, nunca fabricar vermelho desfazendo trabalho; com
@@ -1072,7 +1219,7 @@ const instrucaoEscopo = escopoDosArgs.length ? `
   Critérios no escopo da exceção humana ou do rebaseline deste run: ${escopoDosArgs.join(', ')}.
   Eles podem nascer verdes, e isso não conta contra vermelhoConfirmado. Toda reprodução que falha,
   inclusive as desses critérios, ainda precisa falhar por asserção, e todo controle precisa passar.` : ''
-const ACAO_SEM_VERMELHO = `teste que nasce verde é suspeito: critério já atendido (cortar), teste inútil (reescrever) ou implementação anterior à retomada; neste último caso não reverta a worktree para fabricar vermelho: reinvoque em run novo com baseRef (SHA completo do merge-base com a branchBase) e vermelhoNaBase=true, que mede o vermelho numa cópia descartável da base, ou, se a base não puder ser medida, com rebaselineTdd explícito (critérios aprovados). Continuar sem vermelho só com autorização registrada do dono em autorizacoesTdd (escopo, evidência, citação literal, autor e data, em perfil maximo)${ARGS.baseRef ? '' : '. Sem baseRef, implementação já commitada na branch (checkpoint do Solo, run anterior) não aparece na detecção de implementação anterior nem na revisão'}`
+const ACAO_SEM_VERMELHO = `teste que nasce verde é suspeito: critério já atendido (cortar), teste inútil (reescrever) ou implementação anterior à retomada; neste último caso não reverta a worktree para fabricar vermelho: reinvoque em run novo com baseRef (SHA completo da origem aprovada) e vermelhoNaBase=true, que mede o vermelho numa cópia descartável da base, ou, se a base não puder ser medida, com rebaselineTdd explícito (critérios aprovados). Continuar sem vermelho só com autorização registrada do dono em autorizacoesTdd (escopo, evidência, citação literal, autor e data, em perfil maximo)`
 const comEnum = (schemaItem, campo) => ({ ...schemaItem, items: { ...schemaItem.items, properties: { ...schemaItem.items.properties, [campo]: { type: 'string', enum: idsCriteriosDaSpec } } } })
 
 const declaracaoTdd = await chamarOperario('tdd',
@@ -1080,7 +1227,9 @@ const declaracaoTdd = await chamarOperario('tdd',
   Escreva os testes executáveis que cobrem TODOS os critérios de aceite: ${spec.criterios.map(c => `${c.id} [${rotuloTipo(c.id)}]`).join(', ')},
   seguindo os padrões de teste do projeto. Exercite a interface do chamador com um oráculo independente:
   escolha o resultado esperado pelo contrato, preservando a liberdade de redesenhar a implementação interna.
-  NÃO implemente nada de produção.
+  Use texto nos nomes dos casos e mensagens de asserção. A fixture não deve criar ou alterar o artefato cujo recebimento pelo comportamento testado é a evidência do caso.
+  NÃO implemente nada de produção.${pathsLegados.length ? `
+  Os testes legados aprovados (${JSON.stringify(pathsLegados)}) são trabalho das unidades. Escreva a reprodução em outro arquivo e não inclua esses arquivos em testes[] nem em apoio[].` : ''}
   O Tipo de cada critério (entre colchetes) vem da coluna Tipo da SPEC aprovada; não o reclassifique.
   Critério de reprodução tem pelo menos um teste "reproducao" (controle extra no mesmo critério é
   permitido); critério de preservação só tem testes "preservacao". Classifique cada teste em testes[].tipo:
@@ -1093,6 +1242,9 @@ const declaracaoTdd = await chamarOperario('tdd',
   Em testes[].comando dê o comando que roda SÓ aquele teste, a partir da raiz do workspace (ex.:
   filtro pelo nome do caso): a execução independente roda um teste por vez. Num arquivo com
   reprodução e controle, o comando precisa isolar o caso: rodar o arquivo inteiro mede os dois juntos.
+  Em testes[].casosPrevistos declare os nomes completos que o runner atribui aos casos deste teste
+  (com hierarquia e valores de parâmetros). Cada caso pertence a um único teste por arquivo. Escolha
+  um comando cuja saída identifique os casos e o motivo das falhas. Use saída detalhada se preciso.
   O comando precisa citar o caminho relativo do arquivo do teste como alvo literal do runner:
   é esse arquivo que fica protegido por hash. No unittest, use o caminho do arquivo com -k.
   Para módulo pontilhado que corresponda exatamente ao arquivo, classe e método, o revisor
@@ -1108,7 +1260,8 @@ const declaracaoTdd = await chamarOperario('tdd',
   e que os controles passam; as reproduções podem passar nesta worktree.` : `Rode os testes e confirme: reprodução falha por asserção (erro de sintaxe, import ou
   infraestrutura nunca conta como vermelho) e controle passa.`}
   Critério puramente visual/manual com verificacaoComplementar explícita na SPEC não exige teste;
-  ele ficará pendente de evidência manual no relatório final e não deve entrar em problemas[].${naBase ? '' : `
+  ele ficará pendente de evidência manual no relatório final e não deve entrar em problemas[].${criteriosManuais.length ? `
+  Verificações complementares da SPEC: ${JSON.stringify(criteriosManuais.map(({ id, verificacaoComplementar }) => ({ id, verificacaoComplementar })))}.` : ''}${naBase ? '' : `
   vermelhoConfirmado=true SOMENTE se todas as reproduções falharam por asserção e todos os controles passaram.`}${instrucaoEscopo}${instrucaoRetomada}${instrucaoBase}`,
   { label: 'tdd:portao', schema: { ...TDD_SCHEMA, properties: { ...TDD_SCHEMA.properties,
     testes: comEnum(TDD_SCHEMA.properties.testes, 'criterio'),
@@ -1119,8 +1272,7 @@ const declaracaoTdd = await chamarOperario('tdd',
 // Agente que não retorna é falha de INFRA (`erro`, reinvocável), não spec ruim (`bloqueado`) —
 // mesmo tratamento que o agente de spec recebe acima.
 if (!declaracaoTdd) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: 'agente do portão TDD não retornou', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
-// No replay, o bridge entrega a resposta persistida por referência. Paths e tipos
-// normalizados pertencem ao controlador; o registro do operário mantém os valores originais.
+// Paths e tipos normalizados pertencem ao controlador; mantenha a declaração do operário original.
 const tdd = { ...declaracaoTdd, testes: declaracaoTdd.testes.map(teste => ({ ...teste })) }
 // O "não" do operário (2.6.0) só para o run ANTES da medição quando não há teste a medir. Com
 // testes, a execução independente roda primeiro e o desfecho diz a causa (evidência inválida,
@@ -1154,9 +1306,18 @@ const refsInvalidas = tdd.testes.filter(t => {
 if (refsInvalidas.length > 0) return bloqueioTdd({ detalhe: `referência de teste inválida: ${refsInvalidas.map(t => pathRelatadoDoTeste.get(t) || '(vazia)').join(', ')}`, acao: 'usar paths relativos, não vazios e contidos no projeto, sem ":" além do sufixo ::caso ou :linha' })
 const testesMalformados = tdd.testes.filter(t => !['reproducao', 'preservacao'].includes(t.tipo) || !textoCheio(t.comando))
 if (testesMalformados.length > 0) return bloqueioTdd({ detalhe: `teste sem tipo (reproducao ou preservacao) ou sem comando próprio: ${testesMalformados.map(t => t.path).join(', ')}`, acao: 'cada teste declara se reproduz ou preserva e o comando que roda só ele; a execução independente roda um por vez' })
-// O comando vai para o prompt do mecânico: quebra de linha ou crase o tirariam do trecho de código
-// e virariam instrução. E ele precisa rodar o arquivo que recebe hash: senão o oráculo executado
-// fica fora da regra dos testes intactos. Comando repetido faria um exit decidir dois testes.
+// O arquivo e o nome completo identificam cada caso, inclusive seus parâmetros.
+const donosDosCasos = new Set()
+for (const t of tdd.testes) {
+  if (!Array.isArray(t.casosPrevistos) || !t.casosPrevistos.length || !t.casosPrevistos.every(textoCheio)) {
+    return bloqueioTdd({ detalhe: `casos previstos ausentes ou inválidos para ${t.criterio} em ${t.path}`, acao: 'Declarar os nomes completos antes da medição, incluindo os parâmetros de cada caso.' })
+  }
+  for (const nome of t.casosPrevistos) {
+    const chave = JSON.stringify([pathCanonico(t.path), nome])
+    if (donosDosCasos.has(chave)) return bloqueioTdd({ detalhe: `caso repetido na declaração: ${nome} em ${t.path}`, acao: 'Isolar cada caso e atribuir sua medição a um único teste da SPEC.' })
+    donosDosCasos.add(chave)
+  }
+}
 const comandosInseguros = tdd.testes.filter(t => /[\r\n`]/.test(t.comando))
 if (comandosInseguros.length > 0) return bloqueioTdd({ detalhe: `comando com quebra de linha ou crase: ${comandosInseguros.map(t => t.path).join(', ')}`, acao: 'cada teste traz um comando de uma linha, sem crase' })
 // O Workflow não importa módulos. Leia somente invocações literais dos runners:
@@ -1321,8 +1482,8 @@ ${ajustes.map(({ teste, id, comando }) => `${id} (critério ${teste.criterio}, a
 }
 // Comparação normalizada (2.6.0): espaços colapsados e `./<path do teste>` igual a `<path>`.
 // Variantes triviais rodavam a mesma coisa e passavam como comandos distintos: duas reproduções
-// no mesmo arquivo eram decididas por um exit só. Heurística: não pega uma flag a mais nem filtro
-// que casa tudo (isso aparece na medição, como controle vermelho em arquivo dividido).
+// no mesmo arquivo eram decididas por um exit só. Sobreposições por filtros diferentes são
+// conferidas pelos nomes efetivamente executados no portão e em cada validação.
 const normalizarComando = t => comandosVinculados.get(t).chave
 const vistosComandos = new Map()
 for (const t of tdd.testes) vistosComandos.set(normalizarComando(t), (vistosComandos.get(normalizarComando(t)) || 0) + 1)
@@ -1384,6 +1545,9 @@ if (apoioDeclaradoComoPasta.length > 0) return bloqueioTdd({ detalhe: `apoio dec
 const apoioForaDoWorkspace = (Array.isArray(tdd.apoio) ? tdd.apoio : []).filter(p => typeof p !== 'string' || (p.trim() && pathNoWorkspace(p) === null))
 if (apoioForaDoWorkspace.length > 0) return bloqueioTdd({ detalhe: `apoio fora do workspace ou inválido: ${apoioForaDoWorkspace.map(String).join(', ')}`, acao: `apoio[] leva caminhos relativos à raiz do workspace (${ARGS.workspaceRoot}), sem "..", ":" ou "\\". Se o helper foi criado fora da worktree, movê-lo para dentro; repetir o portão em run novo` })
 let apoioDoTdd = [...new Set((Array.isArray(tdd.apoio) ? tdd.apoio : []).map(p => pathNoWorkspace(p)).filter(p => p && !testesDaSpec.includes(p)))]
+const legadosNoPortao = [...testesDaSpec, ...apoioDoTdd].filter(p => unidadesDosLegados.has(p))
+if (legadosNoPortao.length) return bloqueioTdd({ detalhe: `teste legado aprovado apareceu como teste ou apoio congelado do portão: ${legadosNoPortao.join(', ')}`,
+  acao: 'Use um teste de reprodução separado e mantenha a emenda do legado na unidade.' })
 const apoioEmUnidade = apoioDoTdd.filter(emArquivoDeUnidade)
 if (apoioEmUnidade.length > 0) {
   const conflito = `apoio do portão declarado em arquivo de unidade de trabalho: ${apoioEmUnidade.join(', ')}`
@@ -1414,7 +1578,8 @@ if (apoioEmUnidade.length > 0) {
 // independente, a validação de cada iteração e o relatório ao critério e ao tipo do teste.
 const comandoEfetivo = t => t.comandoMedido ?? t.comando
 const camposDeComando = ({ comando, comandoMedido }) => comandoMedido ? { comando, comandoMedido } : { comando }
-const testesNumerados = tdd.testes.map((t, i) => ({ id: `T${i + 1}`, criterio: t.criterio, path: pathCanonico(t.path), tipo: t.tipo, ...camposDeComando(comandosVinculados.get(t)), motivoFalha: t.motivoFalha }))
+const testesNumerados = tdd.testes.map((t, i) => ({ id: `T${i + 1}`, criterio: t.criterio, path: pathCanonico(t.path), tipo: t.tipo, casosPrevistos: t.casosPrevistos, ...camposDeComando(comandosVinculados.get(t)), motivoFalha: t.motivoFalha }))
+const previstosPorId = new Map(testesNumerados.map(t => [t.id, new Set(t.casosPrevistos)]))
 const idsTestes = testesNumerados.map(t => t.id)
 const idsComRecibo = new Set(idsTestes.filter((id, i) => comandosVinculados.get(tdd.testes[i]).exigeExitCode))
 // Arquivos protegidos por hash (3.0.3): os testes da SPEC e o apoio do portão. Só há base de hashes
@@ -1422,17 +1587,20 @@ const idsComRecibo = new Set(idsTestes.filter((id, i) => comandosVinculados.get(
 // cada validação, como os testes.
 const apoioProtegido = testesNumerados.length > 0 ? apoioDoTdd : []
 const pathsComHash = [...testesDaSpec, ...apoioProtegido]
+const legadoForaDaLista = t => objetoPlano(t) && pathLegadoValido(t.path) && textoCheio(t.caso) &&
+  !pathsComHash.includes(t.path) && legadosComAutorizacao.get(identidadeLegada(t))?.criterio !== t.criterio
 const descreverTeste = t => {
   const pedido = `  - ${t.id} (critério ${t.criterio}, ${t.tipo}): \`${comandoEfetivo(t)}\`${t.comandoMedido ? ` (declaração: ${t.comando})` : ''}`
   const comExit = idsComRecibo.has(t.id) ? `${pedido}. Copie o código de saída numérico do processo em exitCode. 85 significa falha de carga com arquivo identificado: casos=0, tipoFalha=infra, copie a mensagem em resumo. 86 significa vínculo inválido.` : pedido
-  if (!casosUnittestReconciliados.has(t.id)) return comExit
-  return `${comExit}. Em resultadoUnittest copie a linha literal de resultado do unittest -v (método, classe e status). Para subTest copie as linhas indentadas de resultado com parâmetros, ou a linha FAIL:/ERROR: do subteste no runner antigo. Inclua a docstring quando o status vier na linha seguinte. Em resumo guarde o diagnóstico observado, com a mensagem de erro do sistema quando houver. Se zero métodos rodaram, omita resultadoUnittest.`
+  const comCasos = `${comExit}. Casos previstos: ${JSON.stringify(t.casosPrevistos)}. Copie em resultadosDosCasos TODOS os casos executados identificados pela saída, inclusive os inesperados, com nome completo e resultado (passou, assercao ou infra). Exclua skips e contêineres. Para falha antes de qualquer caso, devolva []. Se a saída não identificar os casos, devolva [] e registre a limitação em resumo.`
+  if (!casosUnittestReconciliados.has(t.id)) return comCasos
+  return `${comCasos}. Em resultadoUnittest copie a linha literal de resultado do unittest -v (método, classe e status). Para subTest copie as linhas indentadas de resultado com parâmetros, ou a linha FAIL:/ERROR: do subteste no runner antigo. Inclua a docstring quando o status vier na linha seguinte. Em resumo guarde o diagnóstico observado, com a mensagem de erro do sistema quando houver. Se zero métodos rodaram, omita resultadoUnittest.`
 }
 const listaDeTestes = testesNumerados.map(descreverTeste).join('\n')
 // Natureza de uma falha de validação (2.6.0). Só pode PARAR o run (tudo ambiente) ou informar o
 // operário e o humano; nunca aprova nada.
 const NATUREZAS_FALHA = ['funcional', 'ambiente', 'indeterminada']
-const FALHAS_SCHEMA = { type: 'array', items: { type: 'object', required: ['comando', 'resumo'], properties: { comando: { type: 'string' }, resumo: { type: 'string' }, natureza: { enum: NATUREZAS_FALHA }, evidencia: { type: 'string' } } } }
+const FALHAS_SCHEMA = { type: 'array', items: { type: 'object', required: ['comando', 'resumo'], properties: { comando: { type: 'string' }, resumo: { type: 'string' }, natureza: { enum: NATUREZAS_FALHA }, evidencia: { type: 'string' }, testeLegado: IDENTIDADE_LEGADO_SCHEMA } } }
 const INSTRUCAO_TIPO_FALHA = `tipoFalha: "nenhuma" quando saiu 0; "assercao" SOMENTE para falha funcional (asserção sobre
   comportamento ausente ou quebrado); "infra" para sintaxe, import, módulo ausente, configuração,
   timeout ou ambiente. Erro de import, sintaxe ou infraestrutura nunca conta como vermelho.`
@@ -1499,6 +1667,18 @@ function semValor(r, moduloCriadoNaBase = false) {
   const isolamento = erroDeIsolamentoUnittest(r)
   if (isolamento) return isolamento
   if (!['assercao', 'infra', 'nenhuma'].includes(r.tipoFalha) || typeof r.exitZero !== 'boolean' || !Number.isInteger(r.casos) || r.casos < 0) return 'resultado incoerente'
+  const observados = r.resultadosDosCasos
+  const previstos = previstosPorId.get(r.teste)
+  if (!Array.isArray(observados) || observados.length !== r.casos) return 'recibo de casos ausente ou incompatível com a contagem do runner'
+  if (r.casos > 0) {
+    const nomes = new Set(observados.map(c => c?.nome))
+    if (nomes.size !== r.casos || nomes.size !== previstos.size || !observados.every(c => previstos.has(c?.nome))) {
+      return `seleção do runner diverge dos casos previstos: esperados ${JSON.stringify([...previstos])}, executados ${JSON.stringify([...nomes])}. Isolar o comando e medir novamente.`
+    }
+    if (!observados.every(c => ['passou', 'assercao', 'infra'].includes(c.resultado))) return 'resultado de caso desconhecido'
+    const falha = observados.some(c => c.resultado === 'infra') ? 'infra' : observados.some(c => c.resultado === 'assercao') ? 'assercao' : 'nenhuma'
+    if (falha !== r.tipoFalha) return 'resultado incoerente'
+  }
   if (r.exitZero) return r.tipoFalha !== 'nenhuma' ? 'resultado incoerente' : r.casos === 0 ? 'saiu 0 sem executar nenhum caso' : null
   if (r.tipoFalha === 'nenhuma' || (r.tipoFalha === 'assercao' && r.casos === 0)) return 'resultado incoerente'
   return r.tipoFalha === 'infra' && !moduloCriadoNaBase ? FALHA_INFRA : null
@@ -1524,10 +1704,13 @@ const relatorioTdd = () => ({
   complementares,
   violacoes: violacoesDoPortao,
   continuidade: continuidadeDoPortao,
-  modo: naBase ? 'base' : 'worktree', baseRef: ARGS.baseRef ?? null, copia: copiaDaBase,
+  modo: naBase ? 'base' : 'worktree', baseRef: ARGS.baseRef, copia: copiaDaBase,
   execucoes: execucoesDoPortao,
   implementacaoPreexistente,
   apoio: apoioDoTdd,
+  ...(testesLegados.length ? { testesLegados: testesLegados.map(t => ({
+    ...t, hashAntes: hashesLegadosAntes[t.path], hashDepois: hashesLegadosDepois[t.path] ?? null,
+  })) } : {}),
   declaracaoDoOperario: { vermelhoConfirmado: tdd.vermelhoConfirmado, problemas: Array.isArray(tdd.problemas) ? tdd.problemas : [] },
 })
 
@@ -1555,7 +1738,9 @@ async function evidenciaComRecoleta({ campo, valor, valida, label, fase, step, a
     const doRevisor = agente.agentType === REVISOR.agentType
     // `de` é o tier da chamada que errou: a recoleta não passa por `registrarExec`, senão a segunda recoleta da
     // mesma validação citaria a primeira. O modelo da recoleta fica no próprio registro (`para`).
-    fallbacksModelo.push({ step, chamada: label, de: execucoesPorStep[step], para: doRevisor ? 'opus (revisor)' : 'sonnet (operario)', causa: `evidência de ${campo} não conferiu: ${primeira.message}; recoleta única, sem relação com disponibilidade de modelo` })
+    const recoleta = { fase, chamada: label, causa: `evidência de ${campo} não conferiu: ${primeira.message}; recoleta única, sem relação com disponibilidade de modelo` }
+    fallbacksModelo.push({ ...recoleta, step, de: execucoesPorStep[step], para: doRevisor ? 'opus (revisor)' : 'sonnet (operario)' })
+    if (typeof registrarRecoleta === 'function') registrarRecoleta(recoleta)
     const r = await tentar(prompt, { ...agente, label, phase: fase, schema })
     if (!r) throw new Error(`${primeira.message}; a recoleta não retornou`)
     try { return valida(extrair(r)) }
@@ -1581,7 +1766,7 @@ const hashesConferidos = (transportado, label, fase, paths = pathsComHash) => ev
 
 let hashesBase = {}
 if (testesNumerados.length > 0) {
-  const comandoAlteracoes = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} alteracoes${ARGS.baseRef ? ` ${shellQuote(ARGS.baseRef)}` : ''}`
+  const comandoAlteracoes = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} alteracoes ${shellQuote(ARGS.baseRef)}`
   const comandoCopiaBase = naBase ? `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/copia-base.mjs')} criar ${shellQuote(ARGS.baseRef)} ${shellQuote(JSON.stringify(testesDaSpec))} --recibo original${apoioDoTdd.length ? ` --apoio ${shellQuote(JSON.stringify(apoioDoTdd))}` : ''}` : ''
   const passoDaBase = naBase ? `
     O vermelho desta rodada é medido na BASE ${ARGS.baseRef}, não na worktree: a implementação já existe nela e NÃO deve ser revertida, stashada nem editada.
@@ -1589,7 +1774,8 @@ if (testesNumerados.length > 0) {
     \`\`\`bash
     ${comandoCopiaBase}
     \`\`\`
-    Se o runner precisar das dependências do projeto, repita o comando acrescentando --vincular '["<dir de dependências>"]' (ex.: node_modules ou .venv). Diretório temporário sem escrita: acrescente --pai <dir gravável fora do workspace>. Rode o comando de CADA teste abaixo, sem mudá-lo, DENTRO do diretório "dir" devolvido, e confira que o código importado vem da cópia (install editável ou pacote de workspace apontam para a implementação). Na base, módulo NOVO desta entrega ainda não existe: quando o teste falha porque um import não acha um arquivo, use tipoFalha "infra" e ponha em moduloAusente o path desse arquivo relativo à raiz do workspace; o controlador confere se a entrega o cria. Depois remova a cópia com "remover <dir>" do mesmo script e copie em copiaBase: sha e hashesDosTestes do JSON da cópia, vinculados, e removida=true só se a remoção saiu 0.` : ''
+    Em repositório grande, rode a criação em segundo plano (run_in_background) e espere o término antes de ler o stdout. Evite o timeout do Bash e não inicie outra cópia enquanto esta roda.
+    Se o runner precisar das dependências do projeto, acrescente desde o início --vincular '["<dir de dependências>"]' (ex.: node_modules ou .venv). Diretório temporário sem escrita: acrescente --pai <dir gravável fora do workspace>. Rode o comando de CADA teste abaixo, sem mudá-lo, DENTRO do diretório "dir" devolvido, e confira que o código importado vem da cópia (install editável ou pacote de workspace apontam para a implementação). Na base, módulo NOVO desta entrega ainda não existe: quando o teste falha porque um import não acha um arquivo, use tipoFalha "infra" e ponha em moduloAusente o path desse arquivo relativo à raiz do workspace; o controlador confere se a entrega o cria. Depois remova a cópia com "remover <dir>" do mesmo script e copie em copiaBase: sha e hashesDosTestes do JSON da cópia, vinculados, e removida=true só se a remoção saiu 0.` : ''
   const imprimirPortao = comandoImpressao([], [])
   const vermelho = await chamarOperario('validar',
     `Execução INDEPENDENTE do portão TDD na branch ${ARGS.branch}: rode CADA teste da SPEC
@@ -1708,7 +1894,7 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   }
   execucoesDoPortao = testesNumerados.map(t => {
     const r = lidas.mapa.get(t.id)
-    return { teste: t.id, criterio: t.criterio, tipo: t.tipo, ...camposDeComando(t), ...(r.exitCode != null ? { exitCode: r.exitCode } : {}), exitZero: r.exitZero, tipoFalha: r.tipoFalha, casos: r.casos, resumo: typeof r.resumo === 'string' ? r.resumo : '',
+    return { teste: t.id, criterio: t.criterio, tipo: t.tipo, casosPrevistos: t.casosPrevistos, resultadosDosCasos: r.resultadosDosCasos, ...camposDeComando(t), ...(r.exitCode != null ? { exitCode: r.exitCode } : {}), exitZero: r.exitZero, tipoFalha: r.tipoFalha, casos: r.casos, resumo: typeof r.resumo === 'string' ? r.resumo : '',
       ...(casosUnittestReconciliados.has(t.id) && textoCheio(r.resultadoUnittest) ? { resultadoUnittest: r.resultadoUnittest } : {}),
       ...(textoCheio(r.moduloAusente) ? { moduloAusente: r.moduloAusente, moduloCriadoPelaEntrega: moduloCriadoPelaEntrega(t, r) } : {}) }
   })
@@ -1864,7 +2050,7 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
     // cortar, reescrever ou pedir autorização (o relato pode ser import quebrado que o mecânico não viu).
     const reconciliar = tdd.vermelhoConfirmado || naBase ? '' : 'o operário não confirmou o vermelho e a medição não mostra o que ele relatou: reconcilie primeiro, rodando de novo o comando de cada teste e comparando com o relato (tdd.declaracaoDoOperario); só depois disso vale o que segue. '
     if (!naBase && implementacaoPreexistente.detectada === true && reproducoesVerdes.some(v => descobertos.includes(v.criterio))) {
-      return bloqueioTdd({ motivo: 'implementacao-preexistente', detalhe: `${detalhe}; e há arquivos fora dos testes, do apoio, da SPEC e das pendências alterados antes da implementação (contra ${implementacaoPreexistente.comparadoCom}): ${implementacaoPreexistente.arquivos.join(', ')}`, acao: `${reconciliar}NÃO reverta a worktree nem faça stash. Se a implementação antecede o portão (retomada tardia), reinvoque em run novo com baseRef = SHA completo do merge-base com a branchBase e vermelhoNaBase=true: o vermelho é medido numa cópia descartável da base e a worktree fica intacta. Se a base não puder ser medida, reinvoque com rebaselineTdd explícito (critérios aprovados pelo dono). Se o critério já estava atendido antes desta entrega, cortá-lo da SPEC; se o teste não exercita o critério, reescrevê-lo`, tdd: relatorioTdd() })
+      return bloqueioTdd({ motivo: 'implementacao-preexistente', detalhe: `${detalhe}; e há arquivos fora dos testes, do apoio, da SPEC e das pendências alterados antes da implementação (contra ${implementacaoPreexistente.comparadoCom}): ${implementacaoPreexistente.arquivos.join(', ')}`, acao: `${reconciliar}NÃO reverta a worktree nem faça stash. Se a implementação antecede o portão (retomada tardia), reinvoque em run novo com baseRef = SHA completo da origem aprovada e vermelhoNaBase=true: o vermelho é medido numa cópia descartável da base e a worktree fica intacta. Se a base não puder ser medida, reinvoque com rebaselineTdd explícito (critérios aprovados pelo dono). Se o critério já estava atendido antes desta entrega, cortá-lo da SPEC; se o teste não exercita o critério, reescrevê-lo`, tdd: relatorioTdd() })
     }
     const acaoNaBase = `na base ${ARGS.baseRef} a reprodução passou: o teste não exercita o critério (reescrever), o critério já estava atendido na base (cortar) ou a cópia importou a implementação do workspace (dependência vinculada que aponta para ele: install editável ou pacote de workspace). Na base, rebaselineTdd não cobre reprodução verde; continuar sem vermelho só com autorização registrada do dono em autorizacoesTdd (escopo, evidência, citação literal, autor e data, em perfil maximo)`
     return bloqueioTdd({ motivo: 'sem-vermelho', detalhe, acao: `${reconciliar}${naBase && reproducoesVerdes.length ? acaoNaBase : ACAO_SEM_VERMELHO}`, tdd: relatorioTdd() })
@@ -1910,7 +2096,7 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   const mt = await medirInventarioCedo(pedidosTdd, 'tdd:inventario', 'tdd', 'TDD')
   if (mt.erro) return { ...mt.erro, tdd: relatorioTdd() }
   const errosDoScript = mt.inventario.errors.map(String)
-  if (errosDoScript.length) return bloqueioTdd({ detalhe: `inventário dos testes e do apoio recusado pelo script: ${errosDoScript.join('; ')}`, acao: `${acaoDaRecusa(errosDoScript)}. Nada foi implementado`, tdd: relatorioTdd() })
+  if (errosDoScript.length) return bloqueioTdd({ ...(recusaPorDoisPontos(errosDoScript) ? { motivo: 'caminho-com-dois-pontos' } : {}), detalhe: `inventário dos testes e do apoio recusado pelo script: ${errosDoScript.join('; ')}`, acao: `${acaoDaRecusa(errosDoScript)}. Nada foi implementado`, tdd: relatorioTdd() })
   const grandesDoPortao = acimaDoLimite(mt.inventario.files.filter(f => pedidosTdd.includes(f.path)))
   if (grandesDoPortao.length) return bloqueioTdd({ detalhe: `teste ou apoio acima de ${LIMITE_DE_LINHAS} linhas sem entrada em decomposition: ${descreverGrandes(grandesDoPortao)}`, acao: 'o teste e o apoio nascem no portão e não se editam depois: dividir o arquivo em arquivos menores por responsabilidade e repetir o portão, ou o dono registra a decisão em decomposition na SPEC; em qualquer caso, iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache). Nada foi implementado', tdd: relatorioTdd() })
 }
@@ -1925,6 +2111,7 @@ const consultasLog = []
 const arquivosParaRevisao = new Set(testesDaSpec)
 const relatadosPeloOperario = new Set()
 const naoRelatadosJaCorrigidos = new Set()
+const arquivosGrandesJaCorrigidos = new Set()
 const historicoFalhas = []
 const escadaReportada = []
 const auditoriasLog = []
@@ -1983,17 +2170,26 @@ const pedidoDeMutacao = (n, base, excluidos, comandos, prioridade, falha = null)
     cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/mutantes.mjs')} medir ${shellQuote(base)} ${shellQuote(JSON.stringify(excluidos))} ${shellQuote(JSON.stringify(comandos))}${reforcos.size ? ` --reforcos ${shellQuote(JSON.stringify([...reforcos.keys()]))}` : ''}${prioridade.length ? ` --prioridade ${shellQuote(JSON.stringify(prioridade))}` : ''}
     \`\`\`
     A medição roda o controle e até 20 mutantes, cada um com todos os comandos: leva minutos, e o timeout padrão do Bash (2 minutos) a interromperia. Rode o comando em segundo plano (run_in_background) e espere a notificação de término antes de ler a saída; não repita o comando enquanto ele roda.
-    Copie o JSON literal do stdout nos campos de topo da resposta (arvore, arvoreComIndice, base, candidatos, amostrados, linhasAcrescentadas, controle, mutantes, removida, worktreeIntacta, conferencia), caractere por caractere, sem reordenar, resumir nem acrescentar campo: o controlador recalcula a conferência (CRC-32) e recusa transcrição errada. Se o comando sair diferente de 0 ou não imprimir JSON, não invente valores.
+    Copie o JSON literal do stdout nos campos de topo da resposta (arvore, arvoreComIndice, base, candidatos, amostrados, linhasAcrescentadas, controle, mutantes, removida, worktreeIntacta, conferencia), caractere por caractere, sem reordenar, resumir nem acrescentar campo: o controlador recalcula a conferência (CRC-32) e recusa transcrição errada. Se o processo do medidor terminar com código não zero e stderr, sem JSON, devolva apenas { falhaDoMedidor: { exitCode, stderr } }, copiando o stderr literal. Falha do executor antes de observar o processo segue o tratamento de erro do executor. Não invente valores.
     Se os comandos precisarem das dependências do projeto (node_modules, .venv), repita o comando acrescentando --vincular com a lista JSON desses diretórios entre aspas simples; diretório temporário sem escrita: acrescente --pai com um diretório gravável fora do workspace.${falha ? `
     A resposta anterior não serviu: ${falha}` : ''}`
-// Mede uma vez, com recoleta única se o JSON não servir. { evidencia } ou { causa } (a causa vai ao relatório).
+// Mede uma vez. Recolhe uma transcrição inválida, mas preserva a falha observada do processo.
 async function medirMutacao(n, base, excluidos, comandos, prioridade) {
   const m = await chamarOperario('validar', pedidoDeMutacao(n, base, excluidos, comandos, prioridade), { label: `mutar:medir:i${n}`, phase: 'Mutar', schema: MUTACAO_SCHEMA })
+  const conferirResposta = resposta => {
+    if (!objetoPlano(resposta) || !Object.hasOwn(resposta, 'falhaDoMedidor')) return { evidencia: mutacaoValida(resposta, base, comandos) }
+    const falha = resposta.falhaDoMedidor
+    if (Object.keys(resposta).length !== 1 || !objetoPlano(falha) || Object.keys(falha).length !== 2 ||
+        !Number.isInteger(falha.exitCode) || falha.exitCode < 1 || !textoCheio(falha.stderr)) {
+      throw new Error('falhaDoMedidor exige somente código de saída não zero e stderr observado, sem medição parcial')
+    }
+    return { causa: `medidor saiu ${falha.exitCode}: ${falha.stderr.trim()}`, falhaDoMedidor: falha }
+  }
   try {
-    return { evidencia: await evidenciaComRecoleta({
-      campo: 'mutacao', valor: m, valida: v => mutacaoValida(v, base, comandos), label: `recoleta:mutacao:i${n}`, fase: 'Mutar', step: 'validar', agente: agenteDoValidar(),
+    return await evidenciaComRecoleta({
+      campo: 'mutacao', valor: m, valida: conferirResposta, label: `recoleta:mutacao:i${n}`, fase: 'Mutar', step: 'validar', agente: agenteDoValidar(),
       pedir: falha => ({ prompt: pedidoDeMutacao(n, base, excluidos, comandos, prioridade, falha), schema: MUTACAO_SCHEMA, extrair: r => r }),
-    }) }
+    })
   } catch (e) { return { causa: `evidência da medição não serviu nem na recoleta: ${e.message}` } }
 }
 // Reforço declarado pelo operário: recusado (motivo) se fora do workspace, congelado, sem comando que cite o
@@ -2054,7 +2250,7 @@ let arvoreDaRodada = null
 let primeiraMutacao = null
 let continuacao = null
 function entrarNaFase(nome) {
-  phase(nome)
+  registrarFase(nome)
   if (continuacao) {
     continuacao.fases.push(nome)
     if (typeof registrarContinuacao === 'function') registrarContinuacao(continuacao)
@@ -2118,6 +2314,7 @@ async function executarRodada() {
     }
     let consultasUsadas = 0
     let orientacao = ''
+    const legadosDaUnidade = continuacao ? [] : [...legadosComAutorizacao.values()].filter(t => t.unidade === u.id)
     for (;;) {
       const r = await chamarOperario('impl',
         `${continuacao ? 'RODADA RESTRITA DE REFORÇO. A implementação de produção já passou. Crie somente arquivos novos de teste para os pedidos desta unidade. Declare cada arquivo tanto em reforcos[] quanto em arquivosTocados. Preserve o índice de produção. Qualquer outra alteração interrompe a rodada. Unidade' : 'Implemente a unidade'} ${u.id} — "${u.titulo}" da SPEC ${ARGS.specPath} (branch ${ARGS.branch}).
@@ -2136,7 +2333,9 @@ async function executarRodada() {
         Após a última edição, rode os testes e checks aprovados pertinentes à unidade e diga no resumo
         quais executou e seus resultados ou limitações. A validação independente ocorre depois.
         Critérios cobertos: ${u.criterios.join(', ')}. Faça os testes desses critérios passarem SEM editá-los
-        (teste de reprodução passa a verde; controle de preservação continua verde).
+        (teste de reprodução passa a verde; controle de preservação continua verde).${legadosDaUnidade.length ? `
+        A SPEC autorizou somente as seguintes alterações em casos de testes existentes desta unidade: ${JSON.stringify(legadosDaUnidade)}.
+        Altere apenas as expectativas aprovadas, mantenha os demais casos e inclua os caminhos editados em arquivosTocados.` : ''}
         Trabalhe nos arquivos da sua unidade. Para cada sobrevivente atribuído a você nas correções, crie um arquivo de teste novo e separado e declare {path, comando, mutante} em reforcos[] e o path em arquivosTocados. Sem atribuição, conclua a unidade sem criar reforço. Teste da SPEC e apoio ficam congelados.${orientacao}${correcoes}
         Em arquivosTocados liste cada arquivo com o caminho relativo à raiz do workspace
         (ex.: src/modulo.py), sem o prefixo absoluto da worktree, sem :linha e sem "..".
@@ -2216,6 +2415,13 @@ async function executarRodada() {
       acao: 'conferir cada caminho: se o operário editou fora da worktree (outro checkout, pasta vizinha), desfazer lá à mão e refazer a unidade na worktree; se foi só relato malformado, o arquivo existe sob a raiz e basta iniciar run novo (resumeFromRunId devolveria o mesmo relato do cache)' }
   }
 
+  const legadosDeOutraUnidade = resultados.flatMap(r => (r.arquivosTocados || [])
+    .filter(p => unidadesDosLegados.has(p) && unidadesDosLegados.get(p) !== r.unidade)
+    .map(path => ({ path, unidade: r.unidade, autorizada: unidadesDosLegados.get(path) })))
+  if (legadosDeOutraUnidade.length) return { status: 'escalado', fase: 'Implementar', motivo: 'teste-legado-de-outra-unidade', iteracao,
+    detalhe: legadosDeOutraUnidade, tdd: relatorioTdd(), quality: qualityReport, fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+    acao: 'Reconcilie a autoria e a mudança observada com o responsável antes de continuar.' }
+
   // Latch: uma vez que qualquer unidade tocou arquivos, a branch TEM diff. Fica true para sempre —
   // em iterações seguintes o operário pode não tocar nada (arquivosTocados vazio) e o diff acumulado
   // continua existindo. É o sinal que a guarda de auditoria cega (abaixo) cruza contra o 0 da auditoria.
@@ -2236,7 +2442,7 @@ async function executarRodada() {
   const naoSaoDoRelato = new Set([...testesDaSpec, ...apoioDoTdd, qualitySpecPath, ...alvosDoContrato])
   for (const r of resultados) for (const p of (r.arquivosTocados || [])) if (!naoSaoDoRelato.has(p)) relatadosPeloOperario.add(p)
   const qualityTargets = [...new Set([...alvosDoContrato, ...[...arquivosParaRevisao].filter(p => !testesDaSpec.includes(p))])]
-  const qualityInventoryPaths = [...new Set([...qualityTargets, ...testesDaSpec, ...apoioDoTdd, ...(qualitySpecPath === null ? [] : [qualitySpecPath])])]
+  const qualityInventoryPaths = [...new Set([...qualityTargets, ...pathsLegados, ...testesDaSpec, ...apoioDoTdd, ...(qualitySpecPath === null ? [] : [qualitySpecPath])])]
   const qualityPendingPath = PENDENCIAS !== null && !pendenciasNaAreaDeTrabalho && !qualityInventoryPaths.includes(PENDENCIAS) ? PENDENCIAS : null
 
   entrarNaFase('Validar')
@@ -2288,6 +2494,7 @@ ${listaDeTestes}
   const notaReuso = reaproveitar ? `
     As validações do projeto (${validacoes.join(' && ')}) NÃO rodam nesta iteração: a impressão da
     worktree é igual à da validação anterior verde (reaproveitada e registrada no relatório). Não as execute.` : ''
+  const pathsDaValidacao = [...pathsComHash, ...pathsLegados]
   const val = await chamarOperario('validar',
     `Rode na branch ${ARGS.branch} ${alvosDaValidacao} e confirme que passam.${notaReuso}
     Não corrija nada — só execute e reporte. verde=true SOMENTE se tudo o que você executou passou.
@@ -2300,11 +2507,12 @@ ${listaDeTestes}
     binário ausente, rede), citando em evidencia a mensagem de erro do sistema e o recurso
     afetado (ex.: UV_CACHE_DIR, TMPDIR ou o nome do binário); "funcional" quando falha pelo
     comportamento do código; "indeterminada" se não dá para afirmar.
+    Se a suíte revelar que um caso já existente na base exige comportamento incompatível com um critério aprovado, acrescente a falhas[].testeLegado o path relativo literal, o nome completo do caso e o ID do critério. Copie o resultado do caso em evidencia. Falha sem vínculo comprovado com uma expectativa anterior segue como falha comum.
     Em execucoes[].resumo, copie a linha de erro observada na execução daquele teste.
     Não reescreva comandos para contornar ambiente.
     Para os hashes execute exatamente:
     \`\`\`bash
-    ${comandoHashes(pathsComHash)}
+    ${comandoHashes(pathsDaValidacao)}
     \`\`\`
     Copie o JSON em hashesDosTestes sem reformatar chaves;
     não calcule hashes por conta própria nem acrescente anotações de linha.
@@ -2349,8 +2557,14 @@ ${listaDeTestes}
   ultimaValidacao = { impressao: pendenciasNaAreaDeTrabalho ? null : reaproveitar ? impressaoAtual : impressaoConferida(val.impressaoWorktree), reaproveitada: reaproveitar }
 
   let hashesAgora;
-  try { hashesAgora = await hashesConferidos(val.hashesDosTestes, `hashes:i${iteracao}`, 'Validar') }
+  try { hashesAgora = await hashesConferidos(val.hashesDosTestes, `hashes:i${iteracao}`, 'Validar', pathsDaValidacao) }
   catch (e) { return { quality: qualityReport, status: 'erro', fase: 'Validar', iteracao, tdd: relatorioTdd(), detalhe: e.message, acao: 'a evidência de hashes não conferiu nem na recoleta; isto não prova alteração do teste. resumeFromRunId devolveria as mesmas respostas do cache: conferir os testes da SPEC à mão (script de hashes contra o estado do portão) e decidir como seguir', consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora() } }
+
+  hashesLegadosDepois = Object.fromEntries(pathsLegados.map(p => [p, hashesAgora[p]]))
+  const legadosNaoRegulares = pathsLegados.filter(p => SENTINELAS_DE_HASH.includes(hashesAgora[p]))
+  if (legadosNaoRegulares.length) return { status: 'escalado', fase: 'Validar', motivo: 'teste-legado-nao-regular', iteracao,
+    detalhe: legadosNaoRegulares, tdd: relatorioTdd(), quality: qualityReport, fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+    acao: 'A aprovação cobre expectativas em arquivos existentes. Confira a remoção ou a troca de tipo com o responsável.' }
 
   // execucoes incompletas (3.0.4): teste faltando, repetido ou desconhecido pede UMA recoleta no operário,
   // por iteração. Persistindo, o desfecho é o de antes, bloqueante `portao-tdd` de natureza `evidencia`
@@ -2430,7 +2644,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
           }
           return lista
         },
-        pedir: () => ({ prompt: `A validação ${chamada} indicou falha, mas o relato não conferiu. Confira o log disponível. Sem acesso à saída anterior, execute novamente apenas os comandos aprovados da lista que puder repetir com segurança: ${JSON.stringify([...comandosDoProjeto])}. Devolva a lista completa de falhas com o comando exato, resumo, natureza e a saída observada em evidencia. Para ambiente, cite a mensagem do sistema; se a natureza for incerta, use indeterminada. Sem causa verificável, devolva a lista vazia. Preserve a worktree.`,
+        pedir: () => ({ prompt: `A validação ${chamada} indicou falha, mas o relato não conferiu. Confira o log disponível. Sem acesso à saída anterior, execute novamente apenas os comandos aprovados da lista que puder repetir com segurança: ${JSON.stringify([...comandosDoProjeto])}. Devolva a lista completa de falhas com o comando exato, resumo, natureza e a saída observada em evidencia. Para ambiente, cite a mensagem do sistema; se a natureza for incerta, use indeterminada. Conserve testeLegado quando o caso, o arquivo e o critério aparecem na evidência da falha de uma expectativa anterior. Sem causa verificável, devolva a lista vazia. Preserve a worktree.`,
           schema: soCampo('falhas', FALHAS_SCHEMA), extrair: r => r.falhas }),
       })
     } catch (e) {
@@ -2480,6 +2694,25 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   const validacaoVerde = val.verde === true && falhasDaValidacao.length === 0
   if (verdeDeclaradoComFalhas) log(`Validação incoerente na iteração ${iteracao}: declarou verde=true e listou ${falhasDaValidacao.length} falha(s); tratada como não verde`)
 
+  const conflitosLegados = relatosComEvidencia.filter(f => {
+    const t = f.testeLegado
+    const comando = f.comando.trim()
+    const rodou = comandosDoProjeto.has(comando) || falhasDeQualidade.some(e => e.command.trim() === comando && t && e.output.includes(t.caso))
+    return rodou && f.natureza === 'funcional' && legadoForaDaLista(t) &&
+      idsCriteriosConhecidos.has(t.criterio) && f.evidencia.includes(t.caso)
+  })
+  if (conflitosLegados.length) {
+    let confirmados
+    try { confirmados = await confirmarOcorrenciasLegadas(conflitosLegados, `legados:conflito:i${iteracao}`, 'Validar') }
+    catch (e) { return { status: 'erro', fase: 'Validar', motivo: 'hashes-de-testes-legados', iteracao, detalhe: e.message, tdd: relatorioTdd(), quality: qualityReport, fallbacks: fallbacksModelo, modelos: relatorioModelos() } }
+    if (confirmados.length) {
+      historicoFalhas.push({ iteracao, validacaoVerde, validacoes: falhasDaValidacao, findings: [] })
+      return { status: 'escalado', fase: 'Validar', motivo: 'teste-legado-em-conflito', iteracao, detalhe: confirmados,
+        historico: historicoFalhas, tdd: relatorioTdd(), quality: qualityReport, fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+        acao: 'Conferir o caso com o responsável. Se a mudança de expectativa for intencional, atualizar a SPEC e registrar a aprovação antes de um novo run.' }
+    }
+  }
+
   // PARADA POR AMBIENTE (2.6.0). Falha que é TODA de ambiente não volta como CORREÇÕES: o operário
   // mexia em código ou teste para contornar permissão de cache ou temporário, ou o run gastava as
   // três iterações e escalava sem dizer que era ambiente. Para só quando TUDO isto vale: validação
@@ -2502,7 +2735,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     if (!validacaoVerde && falhasDaValidacao.length > 0 && falhasDaValidacao.every(f => f.natureza === 'ambiente') && lidas.problemas.length === 0 && testesExplicados && protegidosAlterados.length === 0) {
       historicoFalhas.push({ iteracao, validacaoVerde, ...(verdeDeclaradoComFalhas ? { verdeDeclaradoComFalhas: true } : {}), validacoes: falhasDaValidacao, findings: [] })
       return { quality: qualityReport, status: 'erro', fase: 'Validar', motivo: 'ambiente', iteracao, detalhe: falhasDaValidacao, ...(verdeDeclaradoComFalhas ? { verdeDeclaradoComFalhas: true } : {}), historico: historicoFalhas, tdd: relatorioTdd(), validacoesReaproveitadas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(),
-        acao: 'corrigir o ambiente (cache, temporário ou estado graváveis, ferramenta ausente; ver evidencia de cada falha) e iniciar run novo: resumeFromRunId devolveria esta mesma validação do cache. A implementação já está na worktree: NÃO reverta nem faça stash. O run novo leva baseRef (SHA completo do merge-base com a branchBase) com vermelhoNaBase=true, ou rebaselineTdd com os critérios aprovados, cujos autorizadoPor e registradaEm vêm de quem aprovou de fato, nunca preenchidos pelo agente; sem validacaoAnterior, porque esta validação não fechou verde. Não é regressão demonstrada da entrega, e também não foi descartada: a validação não rodou até o fim.' }
+        acao: 'corrigir o ambiente (cache, temporário ou estado graváveis, ferramenta ausente; ver evidencia de cada falha) e iniciar run novo: resumeFromRunId devolveria esta mesma validação do cache. A implementação já está na worktree: NÃO reverta nem faça stash. O run novo leva baseRef (SHA completo da origem aprovada) com vermelhoNaBase=true, ou rebaselineTdd com os critérios aprovados, cujos autorizadoPor e registradaEm vêm de quem aprovou de fato, nunca preenchidos pelo agente; sem validacaoAnterior, porque esta validação não fechou verde. Não é regressão demonstrada da entrega, e também não foi descartada: a validação não rodou até o fim.' }
     }
   }
 
@@ -2522,7 +2755,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   let inventory
   try {
     inventory = await evidenciaComRecoleta({
-      campo: 'qualityInventory', valor: val.qualityInventory, valida: v => inventarioUtilizavel(v, qualityInventoryPaths, naoRastreadosIniciais), label: rotuloRecoletaInventario, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
+      campo: 'qualityInventory', valor: val.qualityInventory, valida: v => inventarioUtilizavel(v, qualityInventoryPaths, { iniciais: naoRastreadosIniciais }), label: rotuloRecoletaInventario, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
       pedir: falha => ({ prompt: pedidoDeInventario(qualityInventoryPaths, qualityPendingPath, falha), schema: soCampo('qualityInventory', QUALITY_INVENTORY_SCHEMA), extrair: r => r.qualityInventory }),
     })
   } catch (e) {
@@ -2530,6 +2763,9 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     return { ...erroDeEvidencia({ fase: 'Validar', campo: 'qualityInventory', chamada: `validar:i${iteracao}`, recoleta: rotuloRecoletaInventario, detalhe: qualityErrors }), iteracao, tdd: relatorioTdd(), consultas: consultasLog, ponytail: ponytailAteAgora() }
   }
   qualityIteration.inventory = inventory
+  if (!inventory.files.length && !inventory.uninspected.length && (recusaPorDoisPontos(inventory.errors) || recusaPorTimeout(inventory.errors))) {
+    return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, ...(recusaPorDoisPontos(inventory.errors) ? { motivo: 'caminho-com-dois-pontos' } : {}), detalhe: inventory.errors.join('; '), acao: acaoDaRecusa(inventory.errors), historico: historicoFalhas, tdd: relatorioTdd(), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  }
   const correcoesDeRelato = []
   const protegidosDoPortao = new Set([...testesDaSpec, ...apoioDoTdd, qualitySpecPath].filter(Boolean))
   // Inventário que lista o mesmo caminho em `files` e em `errors` é incoerente: continua erro nomeado,
@@ -2650,14 +2886,18 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   // Arquivo de texto acima de 400 linhas sem decisão em decomposition (3.0.4). Antes era `erro` aqui, depois do
   // trabalho caro. SPEC, teste e apoio com o hash do portão não se editam no loop: a decisão é do dono e o
   // desfecho é `bloqueado`. Teste ou apoio alterado segue só como bloqueante de arquivo intacto. Arquivo de
-  // produção volta ao operário como correção de natureza `qualidade`, dentro do teto.
+  // produção recebe uma correção. Se continuar grande, a decisão da SPEC fica com o dono.
   const grandesNaValidacao = acimaDoLimite(inventory.files)
   const grandesProtegidos = grandesNaValidacao.filter(f => f.path === qualitySpecPath || (pathsComHash.includes(f.path) && hashesAgora[f.path] === hashesBase[f.path]))
   if (grandesProtegidos.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, detalhe: `arquivo protegido acima de ${LIMITE_DE_LINHAS} linhas sem entrada em decomposition: ${descreverGrandes(grandesProtegidos)}`, acao: 'a SPEC, o teste e o apoio do portão não se editam no loop: decisão do dono sobre a decomposição (entrada em decomposition na SPEC ou divisão do arquivo) e run novo (resumeFromRunId devolveria o mesmo inventário do cache)', historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), tdd: relatorioTdd() }
-  const bloqueantesDeTamanho = grandesNaValidacao.filter(f => !grandesProtegidos.includes(f) && !pathsComHash.includes(f.path)).map(f => ({
+  const grandesEditaveis = grandesNaValidacao.filter(f => !pathsComHash.includes(f.path))
+  const grandesReincidentes = grandesEditaveis.filter(f => arquivosGrandesJaCorrigidos.has(f.path))
+  if (grandesReincidentes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, motivo: 'decomposicao-pendente', detalhe: `arquivo segue acima de ${LIMITE_DE_LINHAS} linhas após a correção: ${descreverGrandes(grandesReincidentes)}`, acao: 'Preserve os arquivos. O dono decide e registra a classificação e a verificação em decomposition na SPEC, depois inicia um run novo. Para saída gerada ou vendorizada, preserve o arquivo inteiro e descreva como verificar sua geração ou origem.', historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), tdd: relatorioTdd() }
+  for (const f of grandesEditaveis) arquivosGrandesJaCorrigidos.add(f.path)
+  const bloqueantesDeTamanho = grandesEditaveis.map(f => ({
     arquivo: f.path,
     resumo: `Arquivo acima de ${LIMITE_DE_LINHAS} linhas sem decisão de decomposição: ${f.path} tem ${f.lines} linhas`,
-    cenario: `O contrato de qualidade não tem entrada em decomposition para ${f.path}, que tem ${f.lines} linhas (limite ${LIMITE_DE_LINHAS}). Reduza o arquivo ao limite dividindo por responsabilidade; se a coesão justifica mantê-lo inteiro, consulte o arquiteto: a decisão de decomposição é do dono e entra na SPEC, o operário não a contorna.`,
+    cenario: `O contrato de qualidade não tem entrada em decomposition para ${f.path}, que tem ${f.lines} linhas (limite ${LIMITE_DE_LINHAS}). Se for código mantido à mão e houver uma fronteira coesa, divida por responsabilidade. Para saída gerada, vendorizada ou arquivo cuja coesão justifique mantê-lo inteiro, preserve o arquivo e reporte a classificação ao dono para decisão em decomposition na SPEC.`,
     severidade: 'bloqueante', confianca: 'confirmado', origem: 'inventario-quality', natureza: 'qualidade',
   }))
 
@@ -2738,7 +2978,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     cenário quando a saída revelar ausência de verificação, sem preencher satisfied por protocolo.
     ${REGRAS_DE_QUALITYREVIEW}
     Confronte perfis selecionados e cada decisão de decomposition com o conteúdo e a testabilidade.
-    Você audita o diff ACUMULADO (${ARGS.baseRef ? `toda a entrega desde a base ${ARGS.baseRef}, inclusive commits` : 'tudo o que não está no HEAD; sem baseRef, trabalho já commitado na branch não aparece'}; não só a última iteração), contra as regras P1-P18
+    Você audita o diff ACUMULADO (toda a entrega desde a base ${ARGS.baseRef}, inclusive commits; não só a última iteração), contra as regras P1-P18
     (skills/dev-loop/references/escada-ponytail.md). Reporte SINAIS, não opiniões:
     - dependenciasNovas: todo pacote/lib adicionado a manifesto ou lockfile. Para cada um,
       justificativaEncontrada=true SOMENTE após ler texto acessível na SPEC, plano, ADR, PR ou
@@ -2753,6 +2993,10 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       não reporte. Um consumidor pode justificar fronteira de I/O, responsabilidade ou testabilidade:
       contagem sozinha não prova defeito; inclua no sinal o custo concreto e a fronteira examinada.
     - forasDeEscopo: reformatação/refatoração de código que a SPEC não pedia (arquivo).
+      No diff dos testes que existiam na base, confira se as expectativas alteradas coincidem
+      com os casos aprovados na SPEC: ${JSON.stringify(testesLegados)}. Aponte também qualquer
+      mudança fora desses casos, mesmo se a suíte passar. Nesse caso, inclua testeLegado com
+      path literal, caso e critério (use "" se a SPEC não tiver um) e cite a alteração observada em oQue.
     - criacoesSemRelato: função, arquivo ou dependência que o diff ACUMULADO cria e que não aparece
       em NENHUMA escada declarada (de qualquer iteração, lista abaixo), inclusive em unidade que
       declarou semCriacao. Cite oQue, arquivo, linha e unidade. Testes da SPEC e apoio do portão
@@ -2811,6 +3055,17 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   if (houveTrabalhoNaBranch && auditoria.linhasAdicionadasAcumuladas === 0 && !houveRemocao) {
     return { quality: qualityReport, status: 'erro', fase: 'Auditar', iteracao, tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), acao: 'auditoria ponytail voltou cega: 0 linhas adicionadas e 0 removidas acumuladas (ou removidas ausente ou não numérico) com trabalho presente na branch — não enxergou a working tree não-commitada (provável `git diff <base>..HEAD` vazio). Reinvocar com resumeFromRunId; execute a inspeção somente leitura do prompt e confira os novos não incluídos.' }
   }
+  const legadosEditadosSemAutorizacao = auditoria.forasDeEscopo.filter(f => legadoForaDaLista(f?.testeLegado) &&
+    f.arquivo === f.testeLegado.path && textoCheio(f.oQue))
+  if (legadosEditadosSemAutorizacao.length) {
+    let confirmados
+    try { confirmados = await confirmarOcorrenciasLegadas(legadosEditadosSemAutorizacao, `legados:auditoria:i${iteracao}`, 'Auditar') }
+    catch (e) { return { status: 'erro', fase: 'Auditar', motivo: 'hashes-de-testes-legados', iteracao, detalhe: e.message, tdd: relatorioTdd(), quality: qualityReport, fallbacks: fallbacksModelo, modelos: relatorioModelos() } }
+    if (confirmados.length) return { status: 'escalado', fase: 'Auditar', motivo: 'teste-legado-editado-sem-aprovacao', iteracao,
+      detalhe: confirmados, tdd: relatorioTdd(), quality: qualityReport, ponytail: ponytailAteAgora(), fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+      acao: 'Preserve a worktree e reconcilie a alteração fora da lista com o responsável antes de continuar.' }
+  }
+
   // Auditoria vê a branch toda: o mesmo achado fora de escopo reaparece a cada iteração.
   for (const f of auditoria.forasDeEscopo) {
     if (!pendenciasForaDeEscopo.some(p => p.arquivo === f.arquivo && p.oQue === f.oQue)) pendenciasForaDeEscopo.push({ iteracao, ...f })
@@ -2840,7 +3095,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
         bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Execução incoerente na validação: ${t.id} (critério ${t.criterio})`, cenario: `exitZero=${r.exitZero}, tipoFalha=${r.tipoFalha}, casos=${r.casos}: o resultado não fecha consigo mesmo e não serve de evidência.` })
       } else if (razao && razao !== FALHA_INFRA) {
         bloqueantesAutomaticos.push({ ...comum, natureza: 'evidencia', resumo: `Medição inválida de ${t.id} na validação (critério ${t.criterio}): ${razao}`,
-          cenario: `Preserve o código e o teste. Na próxima validação, execute \`${comandoEfetivo(t)}\`${t.comandoMedido ? ` (declarado: ${t.comando})` : ''} e confira a contagem e a linha literal do método. A medição informou ${r.casos} caso(s), resultado ${JSON.stringify(r.resultadoUnittest ?? '')} e resumo ${JSON.stringify(r.resumo ?? '')}.` })
+          cenario: `Preserve o código e o teste. Na próxima validação, execute \`${comandoEfetivo(t)}\`${t.comandoMedido ? ` (declarado: ${t.comando})` : ''} e confira a contagem, os nomes e os desfechos dos casos na saída do runner. A medição informou ${r.casos} caso(s), resultado ${JSON.stringify(r.resultadoUnittest ?? '')} e resumo ${JSON.stringify(r.resumo ?? '')}.` })
       } else if (r.exitZero !== true) {
         const infra = r.tipoFalha === 'infra'
         const natureza = infra ? 'indeterminada' : 'funcional'
@@ -2900,7 +3155,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   // editá-lo, então um sinal de peso de diff nele não tem quem conserte dentro do loop — como
   // bloqueante, o run só podia terminar escalado no teto. Decidido em código pelo arquivo, sem
   // rota de modelo: vira pendência reportada, sem confirmador. Arquivo que não dá pra identificar
-  // segue o fluxo normal. Achado de LENTE em teste da SPEC não passa por aqui e continua bloqueando.
+  // segue o fluxo normal. Achado de lente em teste da SPEC segue para o confirmador de Revisar.
   //
   // Criação sem relato (2.6.0) é sinal P1-P7 de natureza procedimento, julgado pelo confirmador
   // com a escada acumulada à vista. O que nasceu no portão (testes da SPEC, apoio) sai antes, em
@@ -2928,8 +3183,13 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   // revisão adversarial (revisão 2026-07-23, Codex #1). Portão que falha aberto não é portão;
   // reinvocar com resumeFromRunId reaproveita tudo que já completou.
   for (const lente of perfil.lentes) {
+    const escolha = qualityReport.revisaoBalanceada
+    if (escolha && lente !== 'corretude') escolha.despachos.push({ iteracao, lente })
+    const consumidores = escolha?.tipo === 'regra-compartilhada' && lente === 'ponytail-arquitetura'
+      ? 'Quem usa a regra compartilhada? Qual teste verifica a concordância dos consumidores? Inspecione o teste que varia a política e confere cada resultado contra um valor esperado independente. A substituição pela política antiga em apenas um consumidor deve fazê-lo falhar. Respeite o acesso somente de leitura.'
+      : ''
     const rev = await chamarRevisor('lente',
-      `${LENTE_PROMPT[lente]}\n${COMO_VER_O_DIFF([...arquivosParaRevisao])}\nRevise esse diff da branch ${ARGS.branch} contra a SPEC ${ARGS.specPath}.
+      `${LENTE_PROMPT[lente]} ${consumidores}\n${COMO_VER_O_DIFF([...arquivosParaRevisao])}\nRevise esse diff da branch ${ARGS.branch} contra a SPEC ${ARGS.specPath}.
       ${qualityPrompt}
       Inventário de qualidade: ${JSON.stringify(inventory)}.
       Tente REFUTAR o trabalho. Finding sem arquivo:linha e cenário concreto não entra.
@@ -2959,9 +3219,12 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   const bloqueantes = [...bloqueantesAutomaticos]
   for (const f of findingsAbertos.filter(f => f.severidade === 'bloqueante')) {
     const daR3 = f.lente === 'ponytail-arquitetura'
-    if (f.confianca === 'confirmado' && !daR3) { bloqueantes.push(f); continue }
+    const pathDoTeste = f.origem === 'lente' && typeof f.arquivo === 'string' ? pathNoWorkspace(f.arquivo) : null
+    const testeCongelado = testesDaSpec.includes(pathDoTeste)
+    if (f.confianca === 'confirmado' && !daR3 && !testeCongelado) { bloqueantes.push(f); continue }
     const achadoDeQualidade = daR3 || f.origem === 'auditoria-quality'
     const confirmarSeveridade = achadoDeQualidade || f.origem === 'auditoria-ponytail'
+    const schema = confirmarSeveridade ? VEREDITO_COM_SEVERIDADE_SCHEMA : VEREDITO_SCHEMA
     const v = await chamarRevisor('confirmacao',
       `Confirme ou refute este finding antes de virar retrabalho:
       ${f.arquivo}:${f.linha || '?'} — ${f.resumo}. Cenário alegado: ${f.cenario}.
@@ -2986,8 +3249,14 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
       chamadores achou. Dois ou mais chamadores = o fato alegado não existe (real=false).${f.buscaChamadores ? `
       Busca declarada pela auditoria (alegação, não prova; refaça a sua): ${f.buscaChamadores}` : ''}` : ''}${f.sinal === 'P1-P7' ? `
       Criação sem relato é afirmação sobre a escada: o fato só existe se o que o diff cria não está em
-      nenhuma escada declarada. Escada declarada em todas as iterações: ${JSON.stringify(escadaReportada)}.` : ''}`,
-      { label: `confirmar:i${iteracao}`, phase: 'Revisar', schema: confirmarSeveridade ? VEREDITO_COM_SEVERIDADE_SCHEMA : VEREDITO_SCHEMA }
+      nenhuma escada declarada. Escada declarada em todas as iterações: ${JSON.stringify(escadaReportada)}.` : ''}${testeCongelado ? `
+      O arquivo ${pathDoTeste} é um teste congelado da SPEC. Se o defeito for real e bloqueante,
+      diga em corrigivelSemEditarTeste se a correção cabe em produção preservando os bytes do teste.
+      Use false somente se a correção exige emendar o teste e cite a causa observada em porque.
+      Faça a conferência em leitura e preserve o teste.` : ''}`,
+      { label: `confirmar:i${iteracao}`, phase: 'Revisar',
+        schema: testeCongelado ? { ...schema, properties: { ...schema.properties, corrigivelSemEditarTeste: { type: 'boolean' } } } : schema }
+
     )
     // Confirmador que não retorna ABORTA: antes o null descartava o finding bloqueante plausível
     // em silêncio — mesma classe de falha-aberta da lente acima. O veredito precisa existir.
@@ -3003,6 +3272,22 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
       if (v.real && !v.bloqueante) findingsNaoBloqueantes.push({ ...f, severidade: 'nao-bloqueante', porqueVeredito: v.porque })
     }
     const naoBloqueia = confirmarSeveridade && v.bloqueante === false
+    if (testeCongelado && (typeof v.real !== 'boolean' ||
+        (v.real && !naoBloqueia && (typeof v.corrigivelSemEditarTeste !== 'boolean' || !textoCheio(v.porque))))) {
+      return { status: 'erro', fase: 'Revisar', iteracao, quality: qualityReport, tdd: relatorioTdd(), consultas: consultasLog,
+        fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(),
+        detalhe: 'A confirmação de um defeito bloqueante no teste congelado exige corrigivelSemEditarTeste e evidência em porque.',
+        acao: 'Confira a resposta do confirmador e preserve o teste congelado.' }
+    }
+    if (testeCongelado && v.real && !naoBloqueia && v.corrigivelSemEditarTeste === false) {
+      const criterios = [...new Set(testesNumerados.filter(t => t.path === pathDoTeste).map(t => t.criterio))]
+      historicoFalhas.push({ iteracao, validacaoVerde, validacoes: falhasDaValidacao, findings: [...bloqueantes, f] })
+      return { status: 'escalado', fase: 'Revisar', motivo: 'defeito-em-teste-congelado', iteracao,
+        detalhe: { path: pathDoTeste, criterios, hashCongelado: hashesBase[pathDoTeste], finding: f, porque: v.porque },
+        ...conferenciaRapida(), quality: qualityReport, tdd: relatorioTdd(), historico: historicoFalhas, consultas: consultasLog,
+        fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(),
+        acao: 'Preserve a implementação. Obtenha do dono a autorização para emendar o teste. Após a emenda, abra um run novo com a baseRef aprovada da entrega e vermelhoNaBase: true, para medir novamente o vermelho em uma cópia da base.' }
+    }
     if (v.real === false) refutadosPeloConfirmador.push({ iteracao, arquivo: f.arquivo, linha: f.linha, resumo: f.resumo, porque: v.porque || 'sem justificativa' })
     if (v.real && !naoBloqueia) bloqueantes.push(f)
     // Findings da auditoria são julgados como qualquer outro; o relatório guarda o VEREDITO,
@@ -3020,22 +3305,42 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
     if (primeiraMutacao === null) primeiraMutacao = iteracao
     const comandosDaSpec = [...new Set(testesNumerados.map(comandoEfetivo))]
     const comandos = [...new Set([...comandosDaSpec, ...[...reforcos.values()].map(comandoEfetivo)])]
-    const base = ARGS.baseRef || 'HEAD'
-    const excluidos = [...new Set([...testesDaSpec, ...apoioDoTdd, ...reforcos.keys(), qualitySpecPath, PENDENCIAS].filter(Boolean))]
+    const base = ARGS.baseRef
+    const excluidos = [...new Set([...testesDaSpec, ...apoioDoTdd, ...pathsLegados, ...reforcos.keys(), qualitySpecPath, PENDENCIAS].filter(Boolean))]
     const prioridade = [...pendentesDeMutacao].map(({ id, path, trecho, operador, de, para }) => ({ id, path, trecho, operador, de, para }))
     const medida = comandosDaSpec.length ? await medirMutacao(iteracao, base, excluidos, comandos, prioridade) : { causa: 'nenhum teste da SPEC para rodar contra os mutantes' }
     const ev = medida.evidencia
     if (continuacao && ev && (!ev.worktreeIntacta || impressaoConferida(ev.arvoreComIndice) !== continuacao.arvoreOriginal)) return escalarReforco('Mutar', 'A árvore da nova medição divergiu da rodada autorizada ou não pôde ser conferida.')
     if (ev) linhasAcrescentadasMedidas = ev.linhasAcrescentadas
+    const escalarTrocasAusentes = ausentes => {
+      const detalhe = ausentes.map(({ id, path, local, trecho, operador, de, para, porque, pedido }) =>
+        ({ id, path, local, trecho, operador, de, para, porque, unidade: pedido.unidade }))
+      mutacao.naoReencontrados = detalhe.map(m => m.local)
+      const findings = detalhe.map(m => ({
+        unidade: m.unidade, arquivo: m.path, origem: 'mutacao-pendente', natureza: 'mutacao',
+        severidade: 'bloqueante', confianca: 'confirmado',
+        resumo: `Mutante real pendente em ${m.local} (${m.de} → ${m.para}) não reapareceu na medição`,
+        cenario: `A troca no trecho ${m.trecho} entrou em --prioridade e ficou sem prova de morte.`,
+      }))
+      historicoFalhas.push({ iteracao, validacaoVerde, validacoes: falhasDaValidacao, findings: [...bloqueantes, ...findings] })
+      return { ...relatorioAutomatizado(), status: 'escalado', fase: 'Mutar', motivo: 'mutante-real-ausente',
+        iteracao, unidades: resultados, historico: historicoFalhas, detalhe,
+        acao: 'A troca original segue pendente de prova de morte. Confira a reescrita e peça ao dono que decida o próximo passo antes de iniciar outro run.' }
+    }
     const causaDaNaoMedicao = !ev ? medida.causa
       : ev.candidatos === 0 ? 'nenhum candidato a mutante nas linhas acrescentadas'
       : !ev.controle.ok ? `o controle sem mutante falhou (${ev.controle.execucoes.filter(e => e.exitCode !== 0).map(e => `${e.comando} saiu ${e.exitCode}`).join('; ')}): ambiente ou teste quebrado, nenhum mutante rodou`
       : !ev.removida ? 'a cópia descartável não foi removida pelo script: remover à mão'
       : !ev.worktreeIntacta ? 'a worktree não ficou intacta depois da medição: o resultado não vale'
       : ev.mutantes.length === 0 ? 'nenhum mutante amostrado'
+      : prioridade.length && ev.mutantes.length !== ev.amostrados ? 'amostra incompleta para confirmar a troca pendente'
       : null
     if (causaDaNaoMedicao) {
-      mutacao = { status: 'nao-medida', iteracao, causa: causaDaNaoMedicao }
+      mutacao = { status: 'nao-medida', iteracao, causa: causaDaNaoMedicao,
+        ...(medida.falhaDoMedidor ? { fase: 'Mutar', falhaDoMedidor: medida.falhaDoMedidor } : {}) }
+      if (prioridade.length && ev?.candidatos === 0 && ev.amostrados === 0 && ev.removida && ev.worktreeIntacta) {
+        return escalarTrocasAusentes([...pendentesDeMutacao])
+      }
       // Sem medição não há prova de que o sobrevivente real pendente morreu: segue bloqueando (escala no teto).
       for (const p of pendentesDeMutacao) bloqueantes.push({ unidade: p.pedido.unidade, arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
         resumo: `Mutante real pendente em ${p.local} (\`${p.trecho}\`: \`${p.de}\` → \`${p.para}\`) ficou sem medição nesta iteração`,
@@ -3083,24 +3388,27 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
           x.aceito = true; pathsComHash.push(x.path); hashesBase[x.path] = hashes[x.path]
         }
       }
-      // Só a morte medida encerra um pedido.
-      const naoReencontrados = []
-      for (const p of pendentesDeMutacao) {
-        const atual = reencontrados.get(p)
-        if (atual?.resultado === 'morto') { pendentesDeMutacao.delete(p); continue }
-        if (atual) continue
-        naoReencontrados.push(p.local)
-        bloqueantes.push({ unidade: p.pedido.unidade, arquivo: p.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'mutacao-pendente', natureza: 'mutacao',
-          resumo: `Mutante real pendente em ${p.local} (\`${p.trecho}\`: \`${p.de}\` → \`${p.para}\`) não reapareceu na medição`,
-          cenario: `A medição recebeu essa troca em --prioridade e não a encontrou: a linha \`${p.trecho}\` mudou ou saiu de ${p.path}. Sem a medição dela não há prova de que um teste a derruba. Se a linha mudou só para escapar da medição, restaure-a e derrube a troca com o reforço; se o código mudou de propósito, isso é decisão do dono e o run escala no teto.` })
+      // Só a morte medida encerra um pedido. A falta da troca na medição válida é uma decisão humana.
+      const ausentes = []
+      for (const pendente of pendentesDeMutacao) {
+        const atual = reencontrados.get(pendente)
+        if (atual?.resultado === 'morto') pendentesDeMutacao.delete(pendente)
+        else if (!atual) ausentes.push(pendente)
       }
       const sobreviventes = []
       const equivalentes = []
+      const vivosNaMedicao = ev.mutantes.filter(m => m.resultado === 'sobrevivente')
+      mutacao = { status: 'medida', iteracao, base, candidatos: ev.candidatos, amostrados: ev.amostrados, mortos: mortos.length,
+        sobreviventes, equivalentes, naoReencontrados: [] }
+      if (ausentes.length) {
+        mutacao.sobreviventesSemVereditoNestaMedicao = vivosNaMedicao
+        return escalarTrocasAusentes(ausentes)
+      }
       const semDonoUnico = []
       if (!arvore || arvore !== arvoreJulgada) vereditosDeMutacao.clear()
       arvoreJulgada = arvore
       arvoreDaRodada = impressaoConferida(ev.arvoreComIndice)
-      for (const m of ev.mutantes.filter(x => x.resultado === 'sobrevivente')) {
+      for (const m of vivosNaMedicao) {
         // Na mesma árvore o id posicional distingue ocorrências textualmente idênticas.
         const previo = vereditosDeMutacao.get(m.id)
         const reutilizado = previo && mesmaTroca(previo, m)
@@ -3136,7 +3444,6 @@ ${COMO_VER_O_DIFF([...arquivosParaRevisao])}
         pendentesDeMutacao.add({ ...registro, arquivoSha256: m.arquivoSha256, trecho: m.trecho, trechoUnico: m.trechoUnico, ids, pedido })
         bloqueantes.push(pedido)
       }
-      mutacao = { status: 'medida', iteracao, base, candidatos: ev.candidatos, amostrados: ev.amostrados, mortos: mortos.length, sobreviventes, equivalentes, naoReencontrados }
       if (semDonoUnico.length) return {
         ...relatorioAutomatizado(), status: 'escalado', fase: 'Mutar', unidades: resultados, historico: historicoFalhas,
         detalhe: semDonoUnico, acao: `Defina na SPEC a unidade responsável por cada reforço: ${semDonoUnico.map(m => `${m.local} (${m.unidades.join(', ') || 'nenhuma área declarada'})`).join('; ')}. Preserve a implementação e as medições na worktree.`,
@@ -3201,7 +3508,7 @@ function conferenciaRapida() {
     linhas.push(`${refutadosPeloConfirmador.length} finding(s) bloqueante(s) refutado(s) pelo confirmador; confira o primeiro: ${f.arquivo}:${f.linha || '?'} ${f.resumo} (refutado porque: ${f.porque})`)
   }
   const [maior] = Object.entries(linhasAcrescentadasMedidas || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
-  if (maior) linhas.push(`Arquivo de produção com mais linhas acrescentadas: ${maior[0]} (${maior[1]}); leia o diff com: node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} diff ${shellQuote(JSON.stringify([maior[0]]))}${ARGS.baseRef ? ` ${shellQuote(ARGS.baseRef)}` : ''}`)
+  if (maior) linhas.push(`Arquivo de produção com mais linhas acrescentadas: ${maior[0]} (${maior[1]}); leia o diff com: node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} diff ${shellQuote(JSON.stringify([maior[0]]))} ${shellQuote(ARGS.baseRef)}`)
   return {
     ...(continuacao ? { continuacao } : {}),
     mutacao: { ...mutacao, reforcos: [...reforcos.values()].map(x => ({ path: x.path, ...camposDeComando(x), mutante: x.mutante, aceito: x.aceito })) },
@@ -3217,7 +3524,7 @@ if (!verde) {
     resumoDaEscalada, ...conferenciaRapida(),
     historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(),
     ponytail: ponytailAteAgora(), tdd: relatorioTdd(), validacoesReaproveitadas,
-    acao: `${sobreviventesAbertos.length ? `${sobreviventesAbertos.length} mutante(s) real(is) continuam vivos (${sobreviventesAbertos.map(x => x.local).join(', ')}): reforçar os testes com caso novo em arquivo de reforço (reforcos[]) que derrube cada um; o harness não converte isto em verde. ` : ''}${mutacao.status === 'medida' && mutacao.iteracao === iteracao && mutacao.naoReencontrados?.length ? `${mutacao.naoReencontrados.length} mutante(s) real(is) pendente(s) não reapareceram na medição (${mutacao.naoReencontrados.join(', ')}): a linha mudou ou saiu, então não há prova de que morreram; decida se a mudança foi intencional. ` : ''}${resumoDaEscalada && resumoDaEscalada.somenteProcedimento
+    acao: `${sobreviventesAbertos.length ? `${sobreviventesAbertos.length} mutante(s) real(is) continuam vivos (${sobreviventesAbertos.map(x => x.local).join(', ')}): reforçar os testes com caso novo em arquivo de reforço (reforcos[]) que derrube cada um; o harness não converte isto em verde. ` : ''}${resumoDaEscalada && resumoDaEscalada.somenteProcedimento
       ? 'a última validação fechou verde, sem falha listada, e os bloqueantes restantes são só de procedimento (ex.: relato de escada): nenhuma falha funcional aberta foi registrada nesta iteração. Decisão do dono: aceitar com verificação independente registrada, completar o relato e reinvocar, ou investigar. O harness não converte isto em verde.'
       : 'diagnóstico pro humano: o loop não insiste além do teto'}`,
   }
@@ -3253,4 +3560,5 @@ if (criteriosManuais.length > 0) return {
 return {
   ...automatizado, status: 'verde',
   proximo: 'skill entregar retoma no Step 8 (validações finais) e grava este relatório no Log de execução da entrega',
+}
 }

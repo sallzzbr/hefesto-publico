@@ -34,3 +34,5 @@ O usuário não precisa conhecer as skills: `/desafio` e as descriptions roteiam
 criar ou alterar uma skill, confira neste inventário se composição, ajuste, extensão ou
 melhor orquestração das capacidades existentes resolve. Skill nova só com lacuna que não
 fecha de outro jeito — e entra aqui e na `roteamento-matrix.md` no mesmo commit.
+
+Com `fonte_tarefas=github`, desenvolver oferece registrar o plano e entregar pode ler uma issue por número, retomar pelo vínculo e promover pendências com aprovação. Pedidos isolados para fechar uma issue seguem o fluxo direto.

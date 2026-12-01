@@ -23,28 +23,39 @@ spec bloqueando o dev-loop) declaram isso em "Comportamento adicional".
 
 ## Como rodar
 
+Para inspecionar um caso nativo sem publicar o relatório ou abrir uma segunda
+sessão sem plugin, use uma fixture descartável e execute na raiz do marketplace:
+
 ```bash
-claude plugin eval plugins/odin                       # todos os casos
-claude plugin eval plugins/odin --case 'roteamento/42*'  # um caso
+claude plugin eval plugins/odin --case '21-escreve-a-spec-da-entrega' --runs 1 --ablation none --no-publish
 ```
 
-Rodar **antes de cada release**, junto da auditoria manual da matriz.
+O grader nativo é do tipo `llm`. Além da sessão avaliada, o runner pode usar uma
+chamada para julgar o resultado. Confira a matriz manualmente antes de cada release.
 
-## O que roda hoje
+## O que o CI verifica
 
-`tests/evals-formato.test.mjs` (suíte node do repo, no CI) trava a **estrutura**: cada frase da
-matriz tem exatamente um caso, cada `criteria.md` cita a frase certa e tem `## Esperado` e
-`## Score`, e todo banner esperado existe literalmente no SKILL.md da skill. Não julga
-roteamento — isso é o `claude plugin eval` (abaixo) ou a auditoria manual.
+`tests/evals-formato.test.mjs` confere a estrutura, incluindo o frontmatter dos
+graders. Cada frase da matriz tem um caso, cada `criteria.md` cita a frase certa e
+contém `## Esperado` e `## Score`, e todo banner esperado existe literalmente no
+`SKILL.md` da skill. Essas verificações cobrem o formato e o contrato de ativação.
 
-## Limitação conhecida
+## Carregamento do plugin
 
-`claude plugin eval` está em **early access** (na CLI 2.1.211 o comando responde
-"`plugin eval` is currently in early access" e não executa). Este esqueleto segue o formato
-documentado no `--help` (`evals/**/prompt.md + graders/*.md`), mas ainda não foi executado de
-ponta a ponta; quando o comando liberar, validar o formato na primeira rodada e ajustar o que
-o runner exigir. Até lá, a auditoria manual da matriz continua sendo o teste de release.
+Na CLI 2.1.284, um teste do caso 21 pelo runner com alvo local anunciou Odin, mas
+não carregou o plugin na sessão avaliada. Se usar o runner nativo, confira Odin,
+Iris e as skills no evento `init` do trace (`--keep-temp`). Para medir a primeira
+rota diretamente em uma fixture, execute a CLI com as dependências explícitas,
+sem chamar o grader LLM. Solicite saída stream-json e observe a primeira chamada
+real da skill antes de avaliar o texto ou qualquer gate posterior.
 
-Vale lembrar: os casos rodam sem scaffold de projeto — frases que pressupõem estado (spec
-aprovada, dossiê pronto) avaliam só a ATIVAÇÃO da skill certa; o gate interno da skill pode
-legitimamente bloquear depois do banner.
+```bash
+claude -p --verbose --output-format stream-json --no-session-persistence \
+  --plugin-dir "$iris" --plugin-dir "$odin" --tools 'Skill,Read,Glob,Grep' -- "$frase"
+```
+
+Aponte `iris` e `odin` para os respectivos diretórios dos plugins e use o corpo de
+`prompt.md` sem o frontmatter como `frase`. Para casos com estado, prepare a
+fixture correspondente. Decisão da base, autorização da branch e aprovação da
+SPEC exigem interações distintas. A observação de uma primeira rota sozinha
+cobre apenas a seleção inicial.

@@ -100,7 +100,7 @@ jobs:
       - name: odin sem contexto de origem
         run: |
           c=0
-          grep -rin "clickup\|sonar" plugins/odin/ || c=$?
+          grep -rin "clickup\|sonar" plugins/odin/ codex/plugins/odin/ || c=$?
           [ "$c" -eq 1 ] || { echo "ERRO: grep saiu $c (0 = achou contexto de origem; 2+ = erro ao varrer, gate nao examinou nada)" >&2; exit 1; }
 
   testes-node:
@@ -196,12 +196,19 @@ jobs:
           if [ -z "$base" ]; then
             echo "sem base comparável ou disparo manual: roda a mutation"
             echo "rodar=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$base"...HEAD -- plugins/hefesto/skills/validar-plugin/scripts/validar.mjs plugins/hefesto/tests stryker.conf.json | grep -q .; then
-            echo "alvo da mutation alterado: roda a mutation"
-            echo "rodar=true" >> "$GITHUB_OUTPUT"
           else
-            echo "sem mudança em validar.mjs/testes/stryker.conf.json: mutation dispensada"
-            echo "rodar=false" >> "$GITHUB_OUTPUT"
+            diff_status=0
+            git diff --quiet "$base"...HEAD -- \
+              plugins/hefesto/skills/validar-plugin/scripts/validar.mjs plugins/hefesto/tests stryker.conf.json \
+              package.json package-lock.json scripts/verificar-mutantes.mjs scripts/manutencao.mjs || diff_status=$?
+            if [ "$diff_status" -gt 1 ]; then exit "$diff_status"; fi
+            if [ "$diff_status" -eq 1 ]; then
+              echo "alvo, testes ou infraestrutura da mutation alterados: roda a mutation"
+              echo "rodar=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "sem mudança no alvo, testes ou infraestrutura de mutation: execução dispensada"
+              echo "rodar=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
       - if: steps.alvo.outputs.rodar == 'true'
         uses: actions/setup-node@v4

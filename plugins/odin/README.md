@@ -90,17 +90,43 @@ Não existe um dashboard à parte — o acompanhamento é o próprio repositóri
 | `operario` | sonnet | Executa o plano e não decide arquitetura. |
 | `arquiteto` | fable (fallback Opus) | Responde consultas e projeta a SPEC, sem digitar código. |
 | `revisor` | opus | Faz revisão adversarial e tenta refutar a proposta. |
-| `mecanico` | haiku | Roda as validações mecânicas whitelisted e reporta o resultado. |
+| `mecanico` | Haiku ou Sonnet | Roda as validações mecânicas whitelisted e reporta o resultado. |
 
 ## O harness (dev-loop)
 
-Desde a v2.0.0 o dev-loop é um **harness real, não um protocolo em prosa**: os invariantes vivem em código no script de Workflow `skills/dev-loop/harness/loop.mjs` e nos agentes de papel fixo em `agents/` — `operario` (Sonnet, executa e não decide arquitetura), `arquiteto` (**Fable por default, com fallback mecânico pra Opus** — responde consultas e projeta SPEC, sem digitar código), `revisor` (Opus, adversarial, tenta refutar) e, desde a v2.3, `mecanico` (**Haiku**, exclusivo dos steps mecânicos: rodar validações por default e checklist de SPEC sob opt-in).
+Desde a v2.0.0 o dev-loop é um **harness real, não um protocolo em prosa**: os invariantes vivem em código no script de Workflow `skills/dev-loop/harness/loop.mjs` e nos agentes de papel fixo em `agents/` — `operario` (Sonnet, executa e não decide arquitetura), `arquiteto` (**Fable por default, com fallback mecânico pra Opus** — responde consultas e projeta SPEC, sem digitar código), `revisor` (Opus, adversarial, tenta refutar) e, desde a v2.3, `mecanico` (validação em **Haiku no Econômico** e **Sonnet no Balanceado e no Máximo** por padrão. Checklist de SPEC no mecânico só sob opt-in).
 
 Na v2.3 o modelo/effort de cada step virou **configurável por defaults** (`~/.claude/odin/defaults.md`, campos `dev_loop_*` — a skill lê e monta o arg `tiering`; o script de Workflow não tem filesystem). A regra continua sendo enforcement em código, na tabela `MODELOS_STEP` do script: **promoção só dentro do papel** (consulta: opus→fable), **rebaixamento pra Haiku só nos steps mecânicos whitelisted** — TDD, implementação e revisão nunca rebaixam, e pedido fora da whitelist é ignorado com registro no relatório. Fallbacks são simétricos e mecânicos: chamada Fable que não retorna cai pro piso Opus e desliga o override pelo resto do run; chamada Haiku que não retorna cai pro operário Sonnet e desliga o Haiku (sem distinguir tier indisponível de schema inválido — o relatório diz isso). O rollback do Haiku é 1 linha nos defaults (`dev_loop_haiku: desligado`). O plugin é público e nunca quebra o spawn de quem não tem Fable. Desde a v2.3.1 (endurecimento pós-revisão adversarial externa): o effort dos steps de julgamento tem piso `high` recusado em código (travar só o modelo deixava `auditoria=low` passar com aparência nominal), lente de revisão e confirmador de finding que não retornam **abortam o run** reinvocável em vez de falhar abertos, e toda chamada de agente tem rede contra exceção — o run sempre morre com relatório estruturado, nunca em silêncio.
 
-O que o script garante mecanicamente: portão TDD que só abre com reprodução vermelha por asserção, ao lado de controles de preservação verdes, medida teste a teste por execução independente (o tipo de cada critério vem da coluna `Tipo` da SPEC; desde a 2.5, exceção só com autorização registrada do dono em `autorizacoesTdd`, citada literalmente e, desde a 2.6, no perfil Máximo; retomada sem reverter a worktree, com o vermelho medido numa cópia da base por `baseRef` (o SHA completo de `git merge-base <branchBase> HEAD`; outra forma é erro de Args) + `vermelhoNaBase`, ou por `rebaselineTdd` quando a base não pode ser medida; falha de ambiente na validação separada da funcional); teto de 3 iterações gerais e 2 consultas por unidade, com uma rodada de reforço restrita às unidades responsáveis se a primeira medição de mutação ocorrer no teto; **relato de escada obrigatório** (o operário diz em que degrau parou para cada coisa que criou, ou declara `semCriacao` quando só modificou o que existia, e a auditoria confronta o diff com o relato) e **auditoria ponytail do diff em toda iteração**, com dependência nova sem justificativa escrita **em fonte verificável** virando bloqueante automático: uma vez sinalizada pela auditoria, **nenhum modelo desfaz** — não passa por confirmação, não há rota de apelação e o arquiteto não pode autorizá-la (o auditor verifica arquivo:linha ou URL com âncora e contexto em SPEC, plano, ADR, PR ou código; o que fazer com isso é `if` no script). Auditoria que não retorna **aborta o run** em vez de degradar para "nada encontrado" — portão que falha aberto não é portão; lentes de revisão sequenciais conforme o perfil; finding plausível confirmado antes de virar retrabalho; escalada estruturada pro humano quando o teto estoura ou uma consulta revela furo na SPEC. O harness nunca commita — o diff fica na working tree e commit/push/PR seguem a `entregar`, com OK explícito.
+O que o script garante mecanicamente: portão TDD que só abre com reprodução vermelha por asserção, ao lado de controles de preservação verdes, medida teste a teste por execução independente (o tipo de cada critério vem da coluna `Tipo` da SPEC; desde a 2.5, exceção só com autorização registrada do dono em `autorizacoesTdd`, citada literalmente e, desde a 2.6, no perfil Máximo; retomada sem reverter a worktree, com o vermelho medido numa cópia da base por `baseRef` (o SHA completo da origem aprovada pelo [protocolo da base do Loop](skills/entregar/references/steps-detalhados.md#base-da-entrega-no-loop); outra forma é erro de Args) + `vermelhoNaBase`, ou por `rebaselineTdd` quando a base não pode ser medida; falha de ambiente na validação separada da funcional); teto de 3 iterações gerais e 2 consultas por unidade, com uma rodada de reforço restrita às unidades responsáveis se a primeira medição de mutação ocorrer no teto; **relato de escada obrigatório** (o operário diz em que degrau parou para cada coisa que criou, ou declara `semCriacao` quando só modificou o que existia, e a auditoria confronta o diff com o relato) e **auditoria ponytail do diff em toda iteração**, com dependência nova sem justificativa escrita **em fonte verificável** virando bloqueante automático: uma vez sinalizada pela auditoria, **nenhum modelo desfaz** — não passa por confirmação, não há rota de apelação e o arquiteto não pode autorizá-la (o auditor verifica arquivo:linha ou URL com âncora e contexto em SPEC, plano, ADR, PR ou código; o que fazer com isso é `if` no script). Auditoria que não retorna **aborta o run** em vez de degradar para "nada encontrado" — portão que falha aberto não é portão; lentes de revisão sequenciais conforme o perfil; finding plausível confirmado antes de virar retrabalho; escalada estruturada pro humano quando o teto estoura ou uma consulta revela furo na SPEC. O harness nunca commita — o diff fica na working tree e commit/push/PR seguem a `entregar`, com OK explícito.
 
 Antes de disparar, a skill apresenta o perfil de custo/rigor (Econômico, Balanceado ou Máximo — muda paralelismo e nº de lentes): a IA recomenda o menor gasto seguro, mas quem escolhe é o usuário, com opt-in explícito de custo multi-agente. Sem opt-in (ou sem a tool Workflow), o protocolo roda em fallback sequencial — mesmas regras, sem paralelismo e sem a exceção ao portão TDD, que só o harness aplica, no perfil Máximo.
+
+### Migrar chamadas diretas do Workflow para Odin 4.0
+
+Em runs novos, acrescente `origemBase` aos args do Workflow. Recupere o SHA
+`shaBaseAprovado` da mesma entrega no Step 5 ou em `[branch-spec]` e copie-o para
+`origemBase.step5` ou `origemBase.branchSpec`, respectivamente. Se houver dois registros
+ou uma `baseRef` já registrada, inclua todos para conferir concordância. Para uma SPEC
+avulsa, use `origemBase.avulsa` com o SHA que o dono aprovou no relatório.
+
+Uma `baseRef` antiga, sozinha, pode identificar o alvo do PR ou um checkpoint já
+integrado. Recupere a autorização original antes de criar um run novo. Se a
+origem estiver ausente, conflitante ou fora do histórico atual, peça uma decisão
+ao dono e registre a reconciliação. O `HEAD` inicial só vale quando foi aprovado
+como origem da entrega nova. O preflight checa a branch ativa e o histórico Git
+antes do julgamento da SPEC.
+
+[Contrato de execução do Workflow](skills/dev-loop/SKILL.md)
+
+## Aprendizados locais de revisão
+
+No Claude ou no Codex, peça ao Odin para habilitar aprendizados neste workspace e diga
+se o chat é individual e o destino está fora de cópias compartilhadas ou sincronizadas.
+Ao fechar uma revisão, peça uma proposta e confira o cartão e o destino no próprio chat.
+Só o aceite do cartão exibido grava o Markdown local. O Odin consulta os aprendizados
+pertinentes durante planejamento e review. O conteúdo apresentado segue a política de
+histórico do host. [Protocolo de uso, proteção e primeiro uso no Git](skills/entregar/references/aprendizados.md)
 
 ## Contrato de qualidade (3.0.0)
 
@@ -119,7 +145,7 @@ Um consumidor pode justificar interface por fronteira e testabilidade. P10 exige
 e contexto do porquê; booleano com nome de manifesto não prova justificativa.
 
 O [corpus sintético](evals/quality/README.md) separa defeitos e controles. Testes de contrato medem
-completude e controle do fluxo; avaliação com agentes tem evidências próprias. O sinal de continuidade do agente principal confronta a instrução lembrada com o Log antes de agir. Memória e decision model continuam no roadmap. Esta versão está preparada, sem release ou instalação.
+completude e controle do fluxo; avaliação com agentes tem evidências próprias. O sinal de continuidade do agente principal confronta a instrução lembrada com o Log antes de agir. Memória e decision model continuam no roadmap.
 
 ## Instalação
 
@@ -207,3 +233,5 @@ plugins/odin/
 ## Créditos
 
 As **regras ponytail (P1–P18)** que governam o Diamante 2 (planejamento na `entregar`, portão de implementação no `dev-loop`) foram importadas e adaptadas do [ponytail](https://github.com/DietrichGebert/ponytail) — *"The best code is the code you never wrote."* A partir da v2.2 são **regras do odin** e evoluem em `skills/dev-loop/references/escada-ponytail.md`: escada de 7 degraus, "lazy, not negligent" inegociável, dependência nova só com justificativa escrita, fronteiras e arquivos orientados a coesão/testabilidade, diff proporcional à responsabilidade, fora de escopo vira pendência. No harness elas não são conselho: o operário relata em que degrau parou, uma auditoria examina o diff a cada iteração e dependência sem justificativa é bloqueante automático.
+
+O Balanceado escolhe a segunda lente pelo risco registrado. O Loop admite tipos de agentes disponíveis que preservem o contrato do papel. `entregar` e `desenvolver` usam arquivos locais por padrão e aceitam issues como fonte opcional, com preflight e consentimento para escritas.

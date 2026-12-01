@@ -13,7 +13,7 @@
 // dependência que aponta para o código do workspace (install editável, pacote de workspace)
 // faz a cópia importar a implementação; isso aparece como teste verde na base e bloqueia
 // (direção segura), nunca como vermelho falso.
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { dentro, git, gitEnv, lstatExiste, parseOptionPairs, relativoSeguro as relativoSeguroComum, resolveCopyParent, writeGitBlocker } from './copia-descartavel.mjs';
@@ -23,7 +23,71 @@ const MARCA = '.odin-copia-base';
 // A marca da cópia também não vale como componente de path vindo de fora.
 const relativoSeguro = p => relativoSeguroComum(p) && !p.split('/').includes(MARCA);
 
-function criar(ref, testesJson, resto) {
+// O protocolo envia cabeçalhos de texto, seguidos por exatamente N bytes crus e uma quebra
+// de linha. Conferir OID, tipo e tamanho impede usar um blob ausente ou atribuí-lo ao path errado.
+async function materializarBlobs(entradas, gravar, processo) {
+  const fim = new Promise(resolve => {
+    processo.once('error', resolve);
+    processo.once('close', code => resolve(code === 0 ? null : new Error(`git cat-file --batch saiu com código ${code}`)));
+  });
+  let erroDeEnvio;
+  processo.stdin.on('error', error => { erroDeEnvio = error; });
+  processo.stdin.end(entradas.map(({ oid }) => oid + '\n').join(''));
+  const chunks = processo.stdout[Symbol.asyncIterator]();
+  let buffer = Buffer.alloc(0);
+  const timeout = setTimeout(() => processo.kill('SIGKILL'), 120000);
+  const lerChunk = async () => {
+    const { done, value } = await chunks.next();
+    if (done) throw new Error('resposta incompleta de git cat-file --batch');
+    timeout.refresh();
+    buffer = value;
+  };
+  const lerBytes = async tamanho => {
+    if (tamanho <= buffer.length) {
+      const bytes = buffer.subarray(0, tamanho);
+      buffer = buffer.subarray(tamanho);
+      return bytes;
+    }
+    const bytes = Buffer.allocUnsafe(tamanho);
+    for (let lidos = 0; lidos < tamanho;) {
+      if (!buffer.length) await lerChunk();
+      const n = buffer.copy(bytes, lidos, 0, tamanho - lidos);
+      buffer = buffer.subarray(n);
+      lidos += n;
+    }
+    return bytes;
+  };
+  try {
+    for (const entrada of entradas) {
+      let cabecalho = '';
+      if (!buffer.length) await lerChunk();
+      let quebra = buffer.indexOf(10);
+      while (quebra === -1) {
+        cabecalho += buffer.toString('ascii');
+        if (cabecalho.length > 100) throw new Error('cabeçalho inválido de git cat-file --batch');
+        await lerChunk();
+        quebra = buffer.indexOf(10);
+      }
+      cabecalho += buffer.toString('ascii', 0, quebra);
+      buffer = buffer.subarray(quebra + 1);
+      const m = /^([0-9a-f]{40,64}) blob ([0-9]+)$/.exec(cabecalho);
+      const tamanho = m && Number(m[2]);
+      if (!m || m[1] !== entrada.oid || tamanho > 64 * 1024 * 1024) throw new Error(`blob ausente, inválido ou acima de 64 MiB: ${entrada.p}`);
+      const bytes = await lerBytes(tamanho);
+      if ((await lerBytes(1))[0] !== 10) throw new Error(`blob sem terminador: ${entrada.p}`);
+      gravar(entrada, bytes);
+    }
+    if (buffer.length || !(await chunks.next()).done) throw new Error('saída inesperada de git cat-file --batch');
+    const erro = await fim;
+    if (erro || erroDeEnvio) throw erro ?? erroDeEnvio;
+  } finally {
+    clearTimeout(timeout);
+    if (processo.exitCode === null && processo.signalCode === null) processo.kill('SIGKILL');
+    await fim;
+  }
+}
+
+async function criar(ref, testesJson, resto) {
   const root = realpathSync(git(['rev-parse', '--show-toplevel']).trim());
   if (root !== realpathSync(process.cwd())) throw new Error('execute da raiz física do workspace');
   if (typeof ref !== 'string' || !/^[A-Za-z0-9._/~^@{}-]+$/.test(ref) || ref.startsWith('-') || ref.includes('..')) throw new Error(`ref inválida: ${ref}`);
@@ -50,19 +114,36 @@ function criar(ref, testesJson, resto) {
   });
 
   const pai = resolveCopyParent(root, o.pai);
-  const dir = realpathSync(mkdtempSync(join(pai, 'odin-base-')));
+  // Ler blobs não executa smudge/process nem conversores do checkout. Validar todos os
+  // caminhos antes de criar a cópia. Submódulos são preservados como ausência, como antes.
+  const entradas = git(['ls-tree', '-r', '-z', sha]).split('\0').filter(Boolean).flatMap(l => {
+    const m = /^(\d+) (blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(l);
+    if (!m || !relativoSeguro(m[4]) || posix.normalize(m[4]) !== m[4]) throw new Error('path ou entrada inválida na base');
+    const [, modo, tipo, oid, p] = m;
+    if (tipo === 'commit' && modo === '160000') return [];
+    if (tipo !== 'blob' || !['100644', '100755', '120000'].includes(modo)) throw new Error(`modo não materializável: ${modo}`);
+    return [{ modo, oid, p }];
+  });
+  let dir;
+  let processo;
+  const limpar = () => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  };
+  const sinais = Object.entries({ SIGHUP: 129, SIGINT: 130, SIGTERM: 143 }).map(([sinal, status]) => {
+    const interromper = () => {
+      processo?.kill('SIGKILL');
+      limpar();
+      process.exit(status);
+    };
+    process.once(sinal, interromper);
+    return [sinal, interromper];
+  });
   try {
+    dir = mkdtempSync(join(pai, 'odin-base-'));
+    dir = realpathSync(dir);
     writeFileSync(join(dir, MARCA), JSON.stringify({ ref, sha, workspace: root }) + '\n');
-    // Ler blobs não executa smudge/process nem conversores do checkout. Validar todos os
-    // caminhos antes de escrever; a marca e o bloqueador Git pertencem ao helper.
-    const entradas = git(['ls-tree', '-r', '-z', sha]).split('\0').filter(Boolean).map(l => {
-      const m = /^(\d+) (blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(l);
-      if (!m || !relativoSeguro(m[4]) || posix.normalize(m[4]) !== m[4]) throw new Error('path ou entrada inválida na base');
-      return { modo: m[1], tipo: m[2], oid: m[3], p: m[4] };
-    });
-    for (const { modo, tipo, oid, p } of entradas) {
-      if (tipo === 'commit' && modo === '160000') continue;
-      if (!['100644', '100755', '120000'].includes(modo)) throw new Error(`modo não materializável: ${modo}`);
+    processo = spawn('git', ['cat-file', '--batch'], { env: gitEnv, stdio: ['pipe', 'pipe', 'inherit'] });
+    await materializarBlobs(entradas, ({ modo, p }, bytes) => {
       let atual = dir;
       for (const parte of dirname(p).split('/').filter(x => x !== '.')) {
         atual = join(atual, parte);
@@ -72,10 +153,9 @@ function criar(ref, testesJson, resto) {
       }
       const destino = join(dir, p);
       if (lstatExiste(destino)) throw new Error(`colisão de caminhos na base: ${p}`);
-      const bytes = execFileSync('git', ['cat-file', 'blob', oid], { env: gitEnv, maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
       if (modo === '120000') symlinkSync(bytes.toString('utf8'), destino);
       else { writeFileSync(destino, bytes, { flag: 'wx' }); chmodSync(destino, modo === '100755' ? 0o755 : 0o644); }
-    }
+    }, processo);
     // A base pode ter symlink (inclusive absoluto, para dentro do workspace) no caminho de um
     // teste: escrever através dele alterava arquivo rastreado do projeto. Cada componente até o
     // destino precisa ser diretório real da cópia, e um destino symlink é removido, não seguido.
@@ -113,8 +193,10 @@ function criar(ref, testesJson, resto) {
     }
     return out;
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true });
+    limpar();
     throw e;
+  } finally {
+    for (const [sinal, interromper] of sinais) process.removeListener(sinal, interromper);
   }
 }
 
@@ -130,7 +212,7 @@ function remover(alvo) {
 try {
   const [modo, a, b, ...resto] = process.argv.slice(2);
   let out;
-  if (modo === 'criar' && a && b) out = criar(a, b, resto);
+  if (modo === 'criar' && a && b) out = await criar(a, b, resto);
   else if (modo === 'remover' && a && b === undefined) out = remover(a);
   else throw new Error('uso: copia-base.mjs criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON>] [--apoio <array JSON>] [--recibo original] | remover <dir>');
   console.log(JSON.stringify(out));

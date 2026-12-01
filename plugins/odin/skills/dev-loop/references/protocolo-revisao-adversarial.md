@@ -2,7 +2,7 @@
 
 > Carregue este arquivo ao montar a revisão. A quantidade de passadas e o nível vêm
 > do Plano de custo/rigor aprovado: Econômico usa 1 passada se houver risco relevante;
-> Balanceado 1–2; Máximo 2–3 — sempre **sequenciais: 1 revisor Opus (effort high) por
+> Balanceado 2; Máximo 2–3 — sempre **sequenciais: 1 revisor Opus (effort high) por
 > vez, NUNCA revisores em paralelo** (arquiteto roda sozinho). Revisar é julgar → é
 > papel de **arquiteto** (Opus), nunca do operário que implementou. Cada passada é
 > cega: o revisor não vê a conclusão das anteriores.
@@ -12,7 +12,7 @@
 Escolha as lentes conforme risco e perfil — **uma lente por passada, um revisor por vez** (R1 + R2 + R3 no Máximo = três passadas sequenciais, nunca três agentes juntos):
 
 - **Econômico:** R1 é obrigatória quando houver revisão; adicionar R2 ou R3 só se o risco justificar.
-- **Balanceado:** R1 + a lente mais relevante ao risco dominante.
+- **Balanceado:** R1 + a lente mais relevante ao risco dominante. No Balanceado, registre no plano aprovado o risco dominante e a justificativa ligada à SPEC. Passe `riscoRevisao: {tipo, justificativa}`: use `regra-compartilhada` ou `arquitetura` para R3, `permissao` ou `bordas` para R2. São exatamente duas passadas sequenciais, começando pela corretude. Transcreva `quality.revisaoBalanceada` no Log.
 - **Máximo:** R1 + R2 + R3.
 
 | Revisor | Lente | Instrução |

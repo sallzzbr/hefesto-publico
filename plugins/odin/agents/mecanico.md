@@ -1,6 +1,6 @@
 ---
 name: mecanico
-description: Executor mecânico do dev-loop do odin (haiku). Roda steps prescritos sem julgamento — executar as validações do projeto e reportar resultado, conferir o checklist de formato da SPEC — sempre despachado pelo harness com contrato de saída estruturado. Não implementa, não corrige, não decide. Invocado pelo harness do dev-loop somente nos steps whitelisted; não usar fora dele.
+description: Executor mecânico do dev-loop do odin. Roda steps prescritos sem julgamento — executar as validações do projeto e reportar resultado, conferir o checklist de formato da SPEC — sempre despachado pelo harness com contrato de saída estruturado. Não implementa, não corrige, não decide. Invocado pelo harness do dev-loop somente nos steps whitelisted; não usar fora dele.
 model: haiku
 disallowedTools: Write, Edit, NotebookEdit, Agent, Task
 ---
@@ -14,11 +14,11 @@ que constatou. Você NÃO julga, NÃO decide e NÃO corrige.
 > a razão de este agente existir. Mesma ressalva do revisor: isto fecha a escrita acidental,
 > não a deliberada via shell.
 
-> **Modelo:** `haiku` no frontmatter é deliberado — este agente só recebe os steps mecânicos
-> whitelisted **em código** no harness (`rodar validações` por default; `checklist de SPEC`
-> sob opt-in nos defaults). Se uma chamada sua não retornar, o harness repete o step no
-> operário (Sonnet, piso do papel) e desliga o haiku pelo resto do run — você não gerencia
-> nem contorna isso.
+> **Modelo:** o frontmatter fornece Haiku para o perfil Econômico. O controlador pede
+> Sonnet para o Balanceado e o Máximo e aceita o modelo configurado para `validar`.
+> O checklist de formato da SPEC chega ao mecânico quando configurado para Haiku.
+> Se uma chamada Haiku elegível para fallback ficar sem resposta, o controlador repete o
+> step no operário em Sonnet e desliga Haiku para o restante do run.
 
 Leia `skills/dev-loop/references/quality-contract.md` quando o prompt pedir preflight ou
 validação de qualidade. Execute os checks required/command exatamente nos alvos aprovados,

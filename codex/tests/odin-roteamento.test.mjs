@@ -44,13 +44,16 @@ test('defaults nativos preservam ausência sem escrita, pedido explícito e hera
   for (const term of ['~/.codex/hefesto/odin/defaults.md', 'CODEX_HOME', 'não procure outra raiz', 'Consulta nunca grava', 'pedido explícito', 'já confirma campo e valor', 'Preserve campos/comentários preexistentes', 'rejeite campos desconhecidos', 'Herde modelo e esforço da sessão', 'inoperantes no Codex', 'sem iniciar entrega ou dev-loop']) {
     assert.ok(text.includes(term), term);
   }
+  const compartilhados = read('../plugins/odin/shared/skills/entregar/references/defaults.md').split('## Campos permitidos')[1].split('### Tiering')[0];
+  for (const [,campo] of compartilhados.matchAll(/^- `([^`]+)`/gm)) assert.ok(text.includes('`' + campo + '`'), campo);
+  assert.match(text, /`fonte_tarefas` \(local ou github, default local\)/);
   assert.doesNotMatch(text, /~\/\.claude\//);
 });
 
-test('matriz registra auditoria manual Codex para todas as 43 frases sem alegar matcher real', () => {
+test('matriz registra auditoria manual Codex para todas as 46 frases sem alegar matcher real', () => {
   const matrix = read('../../plugins/odin/docs/roteamento-matrix.md');
   const rows = matrix.split('\n').filter((line) => /^\| \d+ \|/.test(line));
-  assert.equal(rows.length, 43);
+  assert.equal(rows.length, 46);
   for (const row of rows) assert.equal(row.split('|').length, 8, row);
   assert.match(matrix, /auditoria manual das descriptions nativas/);
   assert.match(matrix, /não prova seleção automática pelo host/);

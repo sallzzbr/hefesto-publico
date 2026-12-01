@@ -52,3 +52,42 @@ test('Tipo inválido, coluna Tipo duplicada ou célula ausente bloqueiam em vez 
   const r=runTabela(t,tabela);assert.equal(r.status,1,tabela);assert.equal(r.json.ok,false);assert.match(r.json.erros.join(' '),/Tipo/);
  }
 });
+
+test('lê a declaração de testes legados na SPEC e recusa autorização ambígua', t => {
+  const tabela = '| # | Critério | Teste |\n|---|---|---|\n| C1 | regra | novo |';
+  const secao = '\n## Testes existentes que esta entrega altera\n';
+  const cabecalho = '| Arquivo | Caso | Critério | Antes | Depois | Aprovado por |\n|---|---|---|---|---|---|\n';
+  const linha = '| `test/legado.test.js` | entrada zero | C1 | rejeita zero | aceita zero | Responsável |';
+  const aceito = runTabela(t, tabela + secao + cabecalho + linha);
+  assert.equal(aceito.status, 0, aceito.stderr);
+  assert.deepEqual(aceito.json.testesLegados, [
+    { path: 'test/legado.test.js', caso: 'entrada zero', criterio: 'C1', antes: 'rejeita zero', depois: 'aceita zero', aprovadoPor: 'Responsável' },
+  ]);
+  assert.deepEqual(runTabela(t, tabela + secao + 'Nenhum, conferido com `rg entrada test/`.').json.testesLegados, []);
+  assert.equal(runTabela(t, tabela).status, 0, 'SPECs anteriores seguem válidas');
+  for (const invalido of [
+    secao, secao + cabecalho + linha.replace('Responsável', ' '),
+    secao + cabecalho + linha.replace('C1', 'C9'),
+    secao + cabecalho + linha.replace('test/legado', '../legado'),
+    secao + cabecalho + linha + '\n' + linha,
+    secao + 'Nenhum, conferido com rg.' + secao + cabecalho + linha,
+  ]) {
+    const r = runTabela(t, tabela + invalido);
+    assert.equal(r.status, 1, JSON.stringify(r.json));
+    assert.match(r.json.erros.join(' '), /testes existentes/i);
+  }
+});
+
+test('separador curto aceita alinhamento e recusa estrutura inválida com diagnóstico próprio', t => {
+ const linhas = ['| # | Critério | Tipo |', '', '| C1 | x | preservação |'];
+ const rodar = separador => runTabela(t, [linhas[0], separador, linhas[2]].join('\n'));
+ const curto = rodar('|:-|--:|:-:|');
+ assert.equal(curto.status, 0);
+ assert.deepEqual(curto.json.tipos, { C1: 'preservacao' });
+ for (const invalido of ['|---|---|', '|---|xx|---|', '|---||---|']) {
+  const r = rodar(invalido);
+  assert.equal(r.status, 1);
+  assert.match(r.json.erros[0], /separador Markdown inválido/);
+  assert.doesNotMatch(r.json.erros[0], /cabeçalho/);
+ }
+});

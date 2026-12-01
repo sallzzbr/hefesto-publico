@@ -5,16 +5,17 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { iniciar, proximo, responder } from '../runtime/bridge.mjs';
-import { contract, legacyDefaults } from '../../plugins/odin/tests/support/quality-fixtures.mjs';
+import { contract,  } from '../../plugins/odin/tests/support/quality-fixtures.mjs';
+import { DEFAULTS as defaults, SHA_ORIGEM_FIXTURE } from '../../plugins/odin/tests/support/fixtures-harness.mjs';
 const ROOT = resolve(import.meta.dirname, '../plugins');
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'codex-bridge-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return { root, run: join(root, 'run') };
 }
-const ARGS = { specPath: 'spec.md', branch: 'test/fixture', perfil: 'economico', validacoes: ['npm test'], hoje: '2026-09-06' };
+const ARGS = { origemBase: { step5: SHA_ORIGEM_FIXTURE }, specPath: 'spec.md', branch: 'test/fixture', perfil: 'economico', validacoes: ['npm test'], hoje: '2026-09-06' };
 // O preflight do odin 2.6.0 devolve também o Tipo de cada critério (coluna Tipo da SPEC).
-const specOK = { quality: contract(), ok: true, ids: ['C1'], erros: [], verificacoesComplementares: {}, tipos: { C1: 'reproducao' } };
+const specOK = { baseConferida: SHA_ORIGEM_FIXTURE, quality: contract(), ok: true, ids: ['C1'], erros: [], verificacoesComplementares: {}, tipos: { C1: 'reproducao' } };
 function args(root) { return { ...ARGS, workspaceRoot: root, scriptsDir: resolve(ROOT, 'odin/shared/skills/dev-loop/scripts') }; }
 test('SPEC duplicada encerra antes do julgamento e replay não pede trabalho já respondido', async t => {
   const f = fixture(t), plugin = join(ROOT, 'odin');
@@ -42,7 +43,7 @@ test('resposta funcional leva ao TDD; modelo final não é inventado como Claude
   state = await responder(plugin, f.run, state.solicitacoes[0].id, { resultado: { ok: true, criterios: [{ id: 'C1', texto: 'soma' }], unidades: [{ id: 'U1', titulo: 'soma', arquivos: 'soma.js', criterios: ['C1'] }], pendenciasBloqueadoras: [] } });
   // 3.0.4: a medição cedo vem entre `spec:validar` e o portão; a resposta traz os caminhos que o comando pediu.
   assert.equal(state.solicitacoes[0].label, 'spec:inventario');
-  state = await responder(plugin, f.run, state.solicitacoes[0].id, { resultado: { qualityInventory: legacyDefaults()['spec:inventario'](null, null, state.solicitacoes[0].prompt).qualityInventory } });
+  state = await responder(plugin, f.run, state.solicitacoes[0].id, { resultado: { qualityInventory: defaults['spec:inventario'](null, null, state.solicitacoes[0].prompt).qualityInventory } });
   assert.equal(state.solicitacoes[0].label, 'tdd:portao');
   state = await responder(plugin, f.run, state.solicitacoes[0].id, { resultado: { vermelhoConfirmado: false, testes: [], problemas: ['teste nasceu verde'] } });
   assert.equal(state.resultado.fase, 'TDD');

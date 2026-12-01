@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "6.17.1"
+    "version": "7.0.0"
   },
   "plugins": [
     {
       "name": "hefesto",
       "source": "./plugins/hefesto",
       "description": "A forja de plugins: criar, validar e versionar plugins e skills de Claude Code.",
-      "version": "4.2.4",
+      "version": "4.2.5",
       "category": "productivity",
       "tags": [
         "plugin-development",
@@ -79,7 +79,7 @@
       "name": "odin",
       "source": "./plugins/odin",
       "description": "Double diamond como sistema operacional de desafios: descobrir, definir, desenvolver, entregar — com dev-loop multi-agente TDD, tier expresso para desafios pequenos e acompanhamento por placar.",
-      "version": "3.2.1",
+      "version": "4.0.0",
       "category": "productivity",
       "tags": [
         "desafios",

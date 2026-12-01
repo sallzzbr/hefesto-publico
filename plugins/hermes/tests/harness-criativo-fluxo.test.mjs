@@ -9,6 +9,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import {
+  MANIFESTO, SAIDA, COMPOR, GERAR, COMPOR_TEXTO, ACOES_V2, ACOES_V2_TEXTO, ROTA,
+  ROTA_TEXTO, DEFAULTS,
+} from './support/fixtures-harness.mjs';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'criativo-fluxo', 'harness', 'criativo.mjs');
 const FONTE = readFileSync(HARNESS, 'utf8');
@@ -20,42 +24,6 @@ function corpoDoScript(src) {
   assert.ok(fimMeta > 0);
   return linhas.slice(fimMeta + 1).join('\n');
 }
-
-const nomesT = Array.from({ length: 13 }, (_, i) => `t${i}`);
-const MANIFESTO = { scripts: [
-  { nome: 'compor_x', executavel: 'compor_x.py',
-    campos: {
-      base: { flag: '--base' }, saida: { flag: '--saida' }, formato: { flag: '--formato' },
-      textos: { titulo: { flag: '--titulo' }, ...Object.fromEntries(nomesT.map((n) => [n, { flag: `--${n}` }])) },
-      opcoes: { fonte: { flag: '--fonte' }, peso: { flag: '--peso' } },
-    },
-    sobrescrever: '--sobrescrever', logRender: 'logs/render.jsonl' },
-  { nome: 'compor_pos', executavel: 'compor_pos.py',
-    campos: { saida: { posicao: 0 }, formato: { flag: '--formato' }, textos: { titulo: { flag: '--titulo' } }, opcoes: { fonte: { flag: '--fonte' } } },
-    sobrescrever: '--sobrescrever', logRender: 'logs/render.jsonl' },
-] };
-const SAIDA = 'marketing/criativos/renders/segmento/slug1.png';
-const COMPOR = { op: 'compor', compositor: 'compor_x', base: '{{BASE}}', saida: SAIDA, textos: { titulo: 'Oferta de verão' }, formato: 'feed', opcoes: { fonte: 'Inter' }, sobrescrever: false };
-const GERAR = { op: 'gerar', prompt: 'foto realista', saida: 'marketing/criativos/base/slug1__rota1_rough.png' };
-const COMPOR_TEXTO = { op: 'compor', compositor: 'compor_x', saida: SAIDA, textos: { titulo: 'Oferta' }, formato: 'feed', opcoes: {}, sobrescrever: false };
-const ACOES_V2 = [{ ...COMPOR, opcoes: { fonte: 'v2' } }];
-const ACOES_V2_TEXTO = [{ ...COMPOR_TEXTO, opcoes: { fonte: 'v2' } }];
-const ROTA = { n: 1, nome: 'cena', arquetipo: 'foto', slug: 'slug1', segmento: 'segmento', formato: 'feed', promptIa: 'foto realista', acoes: [COMPOR], textoEsperado: 'Oferta', copy: 'headline', baselinePath: null, mockupPath: null, briefPath: 'brief.md', briefResumo: 'resumo' };
-const ROTA_TEXTO = { ...ROTA, arquetipo: 'texto', promptIa: null, acoes: [COMPOR_TEXTO] };
-const DEFAULTS = {
-  'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [GERAR, COMPOR] }, { n: 2, nome: 'b', arquetipo: 'texto', segmento: 'segmento', acoes: [{ ...GERAR, saida: 'marketing/criativos/base/slug1__rota2_rough.png' }, COMPOR_TEXTO] }] }),
-  'rough:': (opts) => ({ ok: true, artefatos: [`${opts.label}.png`], falhas: [] }),
-  'portao:validar': () => ({ ok: true, aprovada: true, renderJaExiste: false, reproduzir: false, roughExiste: true, manifesto: MANIFESTO, rota: ROTA }),
-  'producao:': () => ({ ok: true, candidatos: ['cand1.png', 'cand2.png'], falhas: [] }),
-  'selecao:': () => ({ escolhido: 'cand2.png', ranking: [] }),
-  'composicao:': () => ({ ok: true, artefatos: [SAIDA], falhas: [] }),
-  'preflight:': () => ({ ok: true, artefatos: [SAIDA], falhas: [], checks: [{ nome: 'texto_fiel', status: 'pass' }] }),
-  'crit:': () => ({ findings: [] }),
-  'confirmar:': () => ({ real: true, porque: 'a evidência da região confirma o defeito apontado' }),
-  'promessa:': () => ({ promessaFalsa: false, porque: 'o catálogo em contexto/ oferece o que a headline diz; a crítica é só de ideia' }),
-  'correcao:': () => ({ resumo: 'nada', promptIa: null, copyCorrigida: null }),
-  'pacote:montar': () => ({ ok: true, pacotePath: 'pacotes/slug1', gravados: ['a.md'], falhas: [] }),
-};
 
 function responder(label, overrides) {
   const tabela = { ...DEFAULTS, ...overrides };

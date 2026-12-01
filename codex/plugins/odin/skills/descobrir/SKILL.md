@@ -12,8 +12,8 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 1. Leia capa e contrato de conversa do domínio. Recupere desafios existentes antes de criar; mostre o bloco 📍 na retomada e em cada transição. Problema vago sem entrega definida é desafio legítimo; solução decidida antes do problema aciona o portão anti-tarefa. Se o dono insistir, registre o pulo, sem sequestrar o fluxo.
 2. Derive a decisão, lacunas e risco a partir do pedido. Proponha tier expresso ou completo e obtenha a escolha do dono e o OK para slug/título; reaproveite escolhas já dadas. Faça uma pergunta por vez, sem repetir o que a capa registra.
 3. Catalogue material pronto, fontes/confiabilidade, padrões e contradições. Só investigue lacunas: histórico, funil/coortes, código/logs, configuração, VOC e mercado. Colete você mesmo com ferramentas disponíveis; fonte inacessível vira pendência com régua do export necessário.
-4. Grave descobertas.md com evidência citável e interpretação separada; atualize Artefatos na capa. Apresente GATE 1 e só avance para definir após decisão humana.
-5. No expresso, feche GATE E com problema, régua, baseline e 1–2 hipóteses. Baseline AUSENTE exige plano de obtenção e instrumentação como primeira entrega. Escreva plano.md pelo contrato de desenvolver, incluindo sucesso, abandono e cadência; feche GATE 4 com o dono antes de entregar.
+4. No completo, grave descobertas.md com evidência citável e interpretação separada; atualize Artefatos na capa. Apresente GATE 1 e só avance para definir após decisão humana.
+5. No expresso, aplique a regra de retomada da capa. Grave a evidência no dossiê mínimo e feche GATE E com problema, régua, baseline e 1–2 hipóteses. Baseline AUSENTE exige plano de obtenção e instrumentação como primeira entrega. Se GATE E já fechou, retome no GATE 4 sem repetir descoberta, inclusive com DELIVER gravado em capa antiga. Escreva ou recupere plano.md pelo contrato de desenvolver; inclua sucesso, abandono e cadência. Mantenha DISCOVER até aprovar o plano com o dono e marcar GATE 4. Só então avance para DELIVER.
 
 ## Dependências e saída
 

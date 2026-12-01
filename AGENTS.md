@@ -233,6 +233,7 @@ O que este arquivo guarda é a **explicação** — o porquê de cada comando te
   execução ao das suítes públicas. Ausência, arquivo vazio ou queda de casos reprova.
   O scrub retira essa opção somente do package do stage, pois publicador e teste não são
   distribuídos. Não decidir executar ou pular a suíte pela existência do arquivo-alvo.
+- **Revisão do harness Odin.** Após editar `loop.mjs`, execute o helper `preflight-loop.mjs revisao <loop.mjs>` para calcular a marca, grave o valor de `revisao` em `REVISAO_HARNESS` e rode o sync Codex. O hash ignora apenas o campo da própria marca e a suíte confere o valor nas duas distribuições.
 - **Harness tem teste COMPORTAMENTAL, não só grep de marcador.** `plugins/odin/tests/
   harness-dev-loop.test.mjs` embrulha o corpo do `loop.mjs` num `AsyncFunction` com os globals
   do Workflow (`args`, `agent`, `parallel`, `phase`, `log`) e um `agent` falso por `label`;
@@ -255,8 +256,8 @@ O que este arquivo guarda é a **explicação** — o porquê de cada comando te
 - **O job de mutation no CI roda só quando o diff toca o alvo** (cota de CI): um passo inicial
   calcula os arquivos alterados contra a base do PR (ou o evento anterior, em push) e os passos
   pesados têm `if`. Mudando `plugins/hefesto/skills/validar-plugin/scripts/validar.mjs`,
-  `plugins/hefesto/tests/**` ou `stryker.conf.json`, roda inteiro; sem essa mudança o job continua
-  existindo, registra "sem mudança em validar.mjs/testes/stryker.conf.json: mutation dispensada" e termina
+  os testes da forja, a configuração do Stryker, os manifestos npm ou os scripts de guarda e
+  manutenção, roda inteiro; sem essa mudança o job continua existindo, registra a dispensa e termina
   em sucesso; sem base comparável ou em disparo manual, roda. O piso do score segue em
   `stryker.conf.json`. Localmente, `npm run mutation` continua obrigatório ao mexer no `validar.mjs`.
 - **Por que a descoberta aqui é recursiva e no `stryker.conf.json` são paths literais** (os
@@ -267,7 +268,7 @@ O que este arquivo guarda é a **explicação** — o porquê de cada comando te
   risco é omissão, fechado onde o risco é número mentiroso.
 - **Os 2 greps de repo usam código de saída, não `!`.** `! grep ...` converte QUALQUER exit
   diferente de 0 em sucesso, e o grep sai **2** em erro (path inexistente, permissão): renomear
-  `plugins/odin/` desligava o gate em silêncio. Só exit 1 ("não achou") aprova.
+  `plugins/odin/` desligava o gate em silêncio. A mesma guarda varre `codex/plugins/odin/`. Só exit 1 ("não achou") aprova.
   **Limitação conhecida e aceita:** `--exclude=AGENTS.md --exclude=ci.yml` remove os arquivos
   INTEIROS da varredura, não só as citações autorreferenciais — um uso real do termo proibido
   dentro deles passaria. As alternativas testadas (casar só ocorrências "entre crases", cobrar

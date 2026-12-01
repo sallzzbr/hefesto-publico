@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { delimiter, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 const CLI = resolve(import.meta.dirname, '../skills/dev-loop/scripts/inspecionar-git.mjs');
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' };
@@ -212,4 +212,43 @@ test('A20: sem ignoreCase, com dois nomes do git iguais sem caixa ou sem nome co
   const exato = cli('quality', ['src/a.js']);
   assert.equal(exato.status, 0, exato.stderr);
   assert.equal(Object.hasOwn(saida(exato), 'aliases'), false, 'pedido que já é nome do git devolve o JSON sem o campo aliases');
+}));
+
+test('quality nomeia dois-pontos de arquivo não rastreado e respeita o ignore do Git', { skip: process.platform === 'win32' }, () => fixture(({ root, cli }) => {
+  const nome = 'src/saída:12.txt';
+  writeFileSync(resolve(root, nome), 'saída da fixture\n');
+  const recusado = cli('quality', ['src/a.js']);
+  assert.equal(recusado.status, 1, recusado.stderr);
+  assert.deepEqual(JSON.parse(recusado.stdout), {
+    files: [], uninspected: [], errors: [`nome com dois-pontos não suportado pelo inventário: ${JSON.stringify(nome)}`],
+  });
+  writeFileSync(resolve(root, '.git/info/exclude'), nome + '\n');
+  const aceito = cli('quality', ['src/a.js']);
+  assert.equal(aceito.status, 0, aceito.stderr);
+  assert.deepEqual(JSON.parse(aceito.stdout).errors, []);
+  assert.ok(existsSync(resolve(root, nome)));
+}));
+
+test('timeout de quality nomeia git diff e o limite; ajustar o ambiente permite concluir', { skip: process.platform === 'win32' }, () => fixture(({ root }) => {
+  const comandos = resolve(root, '.git');
+  const realGit = spawnSync('/bin/sh', ['-c', 'command -v git'], { env, encoding: 'utf8' }).stdout.trim();
+  writeFileSync(resolve(comandos, 'git'), `#!/bin/sh
+if [ "$3" = diff ]; then sleep 0.6; fi
+exec "$GIT_REAL_FIXTURE" "$@"
+`, { mode: 0o755 });
+  const medir = limite => spawnSync(process.execPath, [CLI, 'quality', '["src/a.js"]'], {
+    cwd: root, env: { ...env, PATH: comandos + delimiter + env.PATH, GIT_REAL_FIXTURE: realGit, ODIN_GIT_TIMEOUT_MS: limite },
+    encoding: 'utf8', timeout: 10000,
+  });
+  const curto = medir('250');
+  assert.equal(curto.status, 1, curto.stderr);
+  assert.match(JSON.parse(curto.stdout).errors.join(' '), /git diff excedeu o limite de 250 ms.*ODIN_GIT_TIMEOUT_MS/);
+  const suficiente = medir('5000');
+  assert.equal(suficiente.status, 0, suficiente.stderr);
+  assert.equal(JSON.parse(suficiente.stdout).files[0].path, 'src/a.js');
+  for (const valor of ['0', '-1', '1.5', 'NaN', '2147483648']) {
+    const invalido = medir(valor);
+    assert.equal(invalido.status, 1, valor);
+    assert.match(JSON.parse(invalido.stdout).errors[0], /^ODIN_GIT_TIMEOUT_MS deve ser um inteiro/);
+  }
 }));

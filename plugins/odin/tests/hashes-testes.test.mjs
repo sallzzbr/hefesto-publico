@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSyn
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 const SCRIPT = resolve(import.meta.dirname, '../skills/dev-loop/scripts/hashes-testes.mjs');
 function fixture(t) {
  const root=mkdtempSync(join(tmpdir(),'odin-hashes-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -102,4 +102,27 @@ test('A5: caminho inválido segue saindo 1 sem JSON, hashesDeTestes segue estrit
  const imp=spawnSync(process.execPath,[SCRIPT,'--impressao'],{cwd:dir,env,encoding:'utf8'});
  assert.equal(imp.status,0,imp.stderr);
  assert.deepEqual(JSON.parse(imp.stdout),{impressao:'82181a8d20e20695c749d985be66254cb7f7840c8e05b058575c4e50c1cdbc96-9b5ac0b0'});
+});
+
+test('hash na base lê bytes Git por caminho literal e distingue arquivo novo, pasta e link', t => {
+  const root = fixture(t);
+  const opts = { cwd: root, encoding: 'utf8' };
+  const git = (...args) => execFileSync('git', args, opts).trim();
+  symlinkSync('a.js', join(root, 'tests/link.js'));
+  const comGlobo = 'tests/[a].js';
+  writeFileSync(join(root, comGlobo), 'xyz');
+  const antes = run(root, ['tests/a.js', comGlobo]).json;
+  git('init', '-q');
+  git('add', 'tests');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  writeFileSync(join(root, 'tests/a.js'), 'mudou no índice');
+  git('add', 'tests/a.js');
+  writeFileSync(join(root, 'tests/a.js'), 'mudou na worktree');
+  writeFileSync(join(root, 'tests/novo.js'), 'novo');
+  const casos = JSON.stringify(['tests/a.js', comGlobo, 'tests', 'tests/link.js', 'tests/novo.js']);
+  const r = spawnSync(process.execPath, [SCRIPT, '--base', base, casos], opts);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { ...antes, tests: 'nao-regular', 'tests/link.js': 'nao-regular', 'tests/novo.js': 'ausente' });
+  assert.match(git('status', '--porcelain'), /^MM tests\/a\.js/m);
 });

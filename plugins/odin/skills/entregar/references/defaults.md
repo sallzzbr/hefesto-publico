@@ -24,8 +24,12 @@ paths literais são ilustrativos do default, não hardcode. O contrato completo 
 - `local_desafios`: onde criar desafios no projeto (default: `docs/desafios/`);
   legado: `local_missoes` é lido como fallback.
 - `local_specs`: onde vivem as entregas avulsas/SPECs (default: `docs/plans/`).
+- `local_aprendizados`: diretório de aprendizados de revisão do dono (default ilustrativo:
+  `./.odin/aprendizados/`). O path só resolve o destino. Ativação, acesso individual e
+  confirmação por cartão seguem [o protocolo local](aprendizados.md).
 - `local_pendencias`: arquivo local de desvios/débitos, nunca commitado
   (default: `docs/pendencias.md`).
+- `fonte_tarefas`: `local` | `github` (default: local). Campo do workspace prevalece sobre os defaults pessoais. Pedido explícito vale para a rodada. Regras em `fonte-de-tarefas.md`.
 - `abrir_pr_padrao`: `pr` | `commit-local` | `perguntar` (default: perguntar).
 - `revisao_cruzada_pre_pr`: `ligada` | `desligada` (default: desligada). Orienta o Step 9b de entregar quando o destino inclui PR. O pedido explícito da rodada prevalece.
 
@@ -39,8 +43,9 @@ disso é ignorado com registro no relatório, nunca aplicado. Campos ausentes = 
 embutidos do script; não perguntar nada.
 
 - `dev_loop_haiku`: `ligado` | `desligado` (default: ligado) — flag de rollback dos steps
-  mecânicos em haiku. `desligado` → a skill monta o tiering com `validar=sonnet` (e
-  `spec=sonnet`), ignorando o mapa por step para esses steps.
+  mecânicos em Haiku. Com `ligado`, o perfil indica o padrão de `validar` (Haiku no Econômico,
+  Sonnet no Balanceado e no Máximo) e o mapa por step pode substituí-lo. Com `desligado`,
+  a skill monta o tiering com `validar=sonnet` e `spec=sonnet`, ignorando o mapa desses dois steps.
 - `dev_loop_arquiteto`: `fable` | `opus` (default: fable) — modelo-alvo do arquiteto nos
   DOIS papéis: advisor (step `consulta` do loop) e planner (autoria/decomposição de SPEC —
   com fable, até sessão Opus despacha o agente promovido em vez de autorar direto); fable cai

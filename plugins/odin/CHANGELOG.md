@@ -1,7 +1,59 @@
 # Changelog — odin
 
+## 4.0.0 (2026-12-01)
+
+O Loop usa a origem aprovada da entrega para a cópia de reprodução e a revisão
+acumulada, mesmo quando o alvo do PR já incorporou um checkpoint do Solo. Runs
+novos exigem registros da origem. O preflight verifica a branch ativa e o histórico.
+Integrações que passavam só `baseRef` devem preencher `origemBase` com os SHAs
+aprovados conforme a [migração do Workflow](https://github.com/sallzzbr/hefesto-publico/blob/v7.0.0/plugins/odin/README.md#migrar-chamadas-diretas-do-workflow-para-odin-40).
+
+## 3.5.1 (2026-12-01)
+
+Completa o formato dos graders dos 46 cenários de roteamento para o runner Claude.
+
+## 3.5.0 (2026-12-01)
+
+Odin propõe, confirma e consulta aprendizados de revisão no chat individual. Os cartões
+confirmados ficam em Markdown local do workspace consumidor. O planejamento e o review
+recuperam orientações pertinentes ao escopo e à mudança.
+
+## 3.4.3 (2026-12-01)
+
+Estima e mede despachos do dev-loop, identifica o harness pelo conteúdo, confere a instalação e aceita separadores curtos na tabela de critérios.
+
 > Histórico anterior à 2.4.6 vive nos commits do repositório privado; o espelho público nasce
 > com histórico fresco a cada release, e este arquivo é o que sobrevive à travessia.
+
+## 3.4.2
+
+- A retomada do modo expresso verifica os dois gates, consulta a posição pela capa e reabre o gate correspondente ao pivô.
+- O brief do arquiteto distingue a SPEC de software da SPEC-lite conforme o tipo de entrega.
+- O estado da entrega, a checklist, a capa e o recibo de PR persistem no destino escolhido. Os passos de entrega usam o arquivo de pendências resolvido.
+
+## 3.4.1
+
+- O mecânico usa Sonnet por padrão nos perfis Balanceado e Máximo. O Econômico usa Haiku.
+- A cópia descartável da base lê blobs em lote e limpa a criação interrompida por sinal.
+- O inventário distingue uma nota de um arquivo não rastreado e bloqueia caminhos com dois-pontos com orientação para corrigi-los.
+- Arquivo que permanece acima de 400 linhas pede uma decisão na SPEC após a primeira tentativa de correção.
+- O timeout da inspeção identifica o comando Git e pode ser ajustado no ambiente do executor.
+
+## 3.4.0
+
+- O recibo pytest registra o arquivo em que o caso foi coletado, inclusive para testes herdados.
+- A mutação isola o cache Python de cada execução e preserva a validação quando o processo de medição falha.
+- A SPEC permite autorizar alterações de expectativas em testes existentes. A validação registra os hashes e encaminha conflitos fora da lista ao responsável.
+- O Loop escala na primeira medição válida em que a troca pendente some. A revisão também escala na própria iteração se o confirmador demonstrar que a correção exige emendar um teste congelado.
+
+## 3.3.0
+
+- O Balanceado escolhe a segunda lente pelo risco. O Loop aceita tipos alternativos com contrato do papel. Entregas e planos admitem issues por opt-in, com preflight, vínculo e autorização por escrita ou lote.
+
+## 3.2.2
+
+- O portão TDD e a validação conferem os nomes completos e o resultado dos casos de cada critério, inclusive parâmetros. Seleções divergentes exigem uma nova medição isolada.
+- A entrega cria a branch a partir do SHA local aprovado. O push e a abertura do PR usam a branch registrada na SPEC, inclusive em forks.
 
 ## 3.2.1
 

@@ -4,7 +4,7 @@ description: >-
   Use para abrir o Diamante 2 com dossiê fechado (problema + placar + hipóteses): gerar e
   ranquear alavancas/opções que testam as hipóteses, priorizar por valor de aprendizado ×
   reversibilidade, decidir protótipo vs construção e fechar o plano da rodada com entregas em
-  checklist. Inclui /desenvolver, "quais alavancas", "o que construir primeiro", "prioriza as
+  checklist ou registrar o plano como issues. Inclui /desenvolver, "quais alavancas", "o que construir primeiro", "prioriza as
   opções", "monta o plano da rodada". Também para desenhar o teste barato de uma alavanca ANTES
   de ela virar entrega: fake door, concierge, Wizard of Oz, protótipo/experimento pra validar
   demanda ("monta um fake door pra testar X"). Não use sem problema/placar definidos
@@ -78,6 +78,8 @@ Próximo acompanhar: <data/condição>
 *"Cada entrega testa UMA hipótese e tem critério de sucesso E de abandono? A cadência do acompanhar está marcada?"*
 
 Fechado → atualizar a capa (GATE 3 e GATE 4 marcados, fase → DELIVER, Artefatos, Atualizada em) e rotear: código → skill `entregar` (uma entrega por vez); entrega não-software (dashboard, prompt, skill, script, consulta, documento, processo, experimento) → skill `entregar` também, na trilha por tipo (`../entregar/references/tipos-de-entrega.md`); análise contínua → queries/medições registradas no dossiê.
+
+Com GATE 4 fechado e fonte GitHub, ofereça registrar o plano como issues pelo contrato `../entregar/references/fonte-de-tarefas.md`: confira a prévia e o OK do lote, anote os números conforme os recibos e retome pelos marcadores. A execução e o estado de cada entrega continuam no arquivo local.
 
 ## NUNCA fazer
 

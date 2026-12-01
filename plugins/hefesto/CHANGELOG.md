@@ -1,5 +1,9 @@
 # Changelog — hefesto
 
+## 4.2.5 (2026-12-01)
+
+Cobre changelogs, paridade Codex e passos entre o merge e a sessão do consumidor na skill de versionamento.
+
 ## 4.2.4 (2026-11-10)
 
 O validador deixa de cobrar no inventário dos docs (README e AGENTS) o plugin que o inventário de publicação exclui da distribuição.

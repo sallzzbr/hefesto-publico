@@ -1,11 +1,11 @@
 ---
 name: versionar-plugin
-description: "Bump plugin and marketplace versions in sync (semver) across plugin.json, marketplace.json entry and metadata. Use when the user asks to versionar um plugin, subir versão, fazer bump minor/patch/major, ou depois de adicionar/alterar/remover skills."
+description: "Bump plugin and marketplace versions in sync across Claude and Codex packages, and prepare a post-merge distribution checklist. Use when the user asks to versionar um plugin, subir versão, fazer bump minor/patch/major, ou depois de adicionar/alterar/remover skills."
 ---
 
 # Versionar Plugin
 
-Faz o bump semver de um plugin mantendo os três lugares em sincronia. Versão dessincronizada é o erro mais comum do fluxo manual — esta skill existe para eliminá-lo.
+Sincroniza o bump semver e prepara a entrega até a sessão do consumidor. Os pacotes Claude e Codex têm séries de versão próprias.
 
 ## Input
 
@@ -17,22 +17,42 @@ Faz o bump semver de um plugin mantendo os três lugares em sincronia. Versão d
 
 Se o usuário não souber classificar, olhe o `git diff` do plugin e proponha o bump com justificativa.
 
-## Os três lugares (sempre juntos)
+Os paths de distribuição abaixo são ilustrativos do layout do Hefesto e relativos à raiz
+confirmada do marketplace. Para descobrir uma raiz de domínio no workspace, use `local_*`
+em `CLAUDE.md` do workspace, defaults do usuário, convenção descoberta no cwd e default
+documentado, nessa ordem.
 
-1. `plugins/<nome>/.claude-plugin/plugin.json` → `version`.
-2. `.claude-plugin/marketplace.json` → `plugins[]` na entrada do plugin → `version` (igual ao plugin.json).
-3. `.claude-plugin/marketplace.json` → `metadata.version` (versão do **marketplace**): minor quando entra plugin ou skill nova em qualquer plugin; patch para ajustes; major se o marketplace muda de forma incompatível.
+## Bump e validação
 
-## Output
+1. No Claude, alinhe `plugins/<nome>/.claude-plugin/plugin.json` e a entrada do plugin em
+   `.claude-plugin/marketplace.json`. Suba `metadata.version` do marketplace uma vez pelo maior
+   grau do conjunto de mudanças (minor ao adicionar capacidade, patch para ajustes).
+2. Para o pacote correspondente em `codex/plugins/<nome>`, aplique o grau do seu diff à série
+   própria em `.codex-plugin/plugin.json`, incluindo recursos gerados de fonte Claude que
+   mudaram. Atualize `CHANGELOG.md` de cada pacote alterado com uma seção `## X.Y.Z`.
+   Atualize a fonte `codex/.agents/plugins/marketplace.json` se a entrada do catálogo precisar
+   mudar. Ela referencia o path do pacote, cuja versão fica no manifesto.
+3. Rode `npm --prefix codex run sync` para materializar recursos e o manifesto raiz. Rode
+   `npm run validar`, `npm test`, `npm --prefix codex test` e o gate de bump contra a base
+   quando este existir. Num bump major, documente a migração no README do plugin.
+4. Entregue versões anteriores e novas por distribuição, mudanças e evidência dos checks.
 
-1. Os dois JSONs editados, com as versões novas.
-2. Se o plugin tiver `CHANGELOG.md`, adicione a entrada no topo (`## X.Y.Z — <data>` + bullets do que mudou). Não crie changelog se não existir, a menos que o usuário peça.
-3. Se o bump for major, aponte no README do plugin o que quebrou e como migrar.
-4. Rode `validar-plugin` (o script checa a sincronia) e mostre a saída.
-5. Sugira commit no padrão do repo: `feat:`/`fix:`/`docs:` + corpo com o porquê; major ganha `!` (`feat(<plugin>)!: ...`).
+## Cartão pós-merge
 
-## Important
+Quando pedirem para distribuir, apresente um cartão só com o estado, a evidência e as
+autorizações pendentes de todos os itens abaixo. O dono pode aprovar a cadeia ou selecionar
+etapas. Registre o alcance da autorização existente e siga até onde ela cobre; etapa suspensa
+fica pendente. Trabalhe sobre a versão e o SHA informados no cartão.
 
-- Nunca bump só num lugar "pra ajustar depois" — os três mudam no mesmo commit.
-- Bump de versão não é changelog: a mensagem de commit explica o porquê da mudança, a versão só codifica o tamanho dela.
-- Ao mexer em vários plugins de uma vez, cada plugin tem seu próprio bump; o `metadata.version` do marketplace sobe uma vez só, pelo maior grau entre eles.
+| Etapa | Evidência exigida antes de seguir |
+|---|---|
+| CI da master | SHA exato do merge na master remota e CI concluído com sucesso para esse SHA |
+| Ensaio do espelho | `scripts/publicar-espelho.sh --dry-run` no SHA, com diff e notas revisados |
+| Publicação | Aprovação de publicação, guardas do publicador e confirmação do snapshot, tags e release da versão |
+| Consumidor Claude | Marketplace atualizado, dependências instaladas e atualização dos plugins escolhidos |
+| Consumidor Codex | Fonte do marketplace conferida, upgrade ou atualização do checkout local e versão do pacote de destino |
+| Nova sessão e smoke | Em cada consumidor autorizado, abrir outra sessão, resolver a skill a partir do pacote atualizado e conferir a versão instalada. Para Odin conferir também a revisão do harness com o preflight e executar um smoke do ponto de entrada. |
+
+O ensaio de manutenção pode usar remotos e perfis descartáveis. Marque o CI simulado como
+fixture. Registre separadamente o resultado do smoke e o que ainda exige agentes ou uma sessão
+real. Preserve a sequência de CI, dry-run e publicação definida no repositório.

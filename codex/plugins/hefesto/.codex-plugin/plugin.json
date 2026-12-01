@@ -1,6 +1,6 @@
 {
   "name": "hefesto",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "A forja de plugins do marketplace: criar-plugin (scaffold de plugin/marketplace), criar-skill (SKILL.md no padrão), validar-plugin (validação determinística) e versionar-plugin (bump semver sincronizado).",
   "author": {
     "name": "Antonio Salgado",

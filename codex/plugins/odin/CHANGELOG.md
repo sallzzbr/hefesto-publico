@@ -1,5 +1,60 @@
 # Changelog
 
+## 2.0.0 (2026-12-01)
+
+O Loop usa a origem aprovada para incluir na revisão acumulada os checkpoints do
+Solo já integrados à branch base. Runs novos exigem registros da origem e
+conferência Git antes de julgar a SPEC. Quem chamava `bridge iniciar` só com
+`baseRef` precisa registrar a origem aprovada em `origemBase` para runs novos.
+[Guia de migração](https://github.com/sallzzbr/hefesto-publico/blob/v7.0.0/codex/README.md#migrar-chamadas-diretas-do-bridge-para-odin-20).
+
+**Upgrade a partir da v6.17.1 (Odin Codex 1.2.1).** Antes de atualizar, consulte o
+run com `bridge.mjs proximo` no pacote original. Se retornar `aguardando`, conclua o
+Loop antes do upgrade. Se já atualizou, preserve o estado e use o snapshot original,
+com a versão, a revisão e os caminhos registrados. O
+[guia de recuperação](https://github.com/sallzzbr/hefesto-publico/blob/v7.0.0/codex/README.md#atualizar-o-odin-com-um-loop-em-andamento)
+mostra como reinstalar o pacote compatível, recuperar a mesma solicitação e
+restaurar o cadastro Git ou local e a configuração dos plugins instalados.
+
+## 1.5.0 (2026-12-01)
+
+Odin propõe, confirma e consulta aprendizados de revisão no chat individual. Os cartões
+confirmados ficam em Markdown local do workspace consumidor. O planejamento e o review
+recuperam orientações pertinentes ao escopo e à mudança.
+
+## 1.4.3 (2026-12-01)
+
+Alinha o opt-in ao controlador nos três perfis, registra versão e despachos do run e corrige o parser de critérios compartilhado.
+
+## 1.4.2
+
+- A retomada do modo expresso verifica os dois gates, consulta a posição pela capa e reabre o gate correspondente ao pivô.
+- O brief do arquiteto distingue a SPEC de software da SPEC-lite conforme o tipo de entrega.
+- O estado da entrega, a checklist, a capa e o recibo de PR persistem no destino escolhido. Os passos de entrega usam o arquivo de pendências resolvido.
+
+## 1.4.1
+
+- O controlador incorpora a seleção de modelo do Claude. A execução no Codex usa as preferências do executor para o mesmo papel de mecânico.
+- A cópia descartável da base lê blobs em lote e limpa a criação interrompida por sinal.
+- O inventário distingue uma nota de um arquivo não rastreado e bloqueia caminhos com dois-pontos com orientação para corrigi-los.
+- Arquivo que permanece acima de 400 linhas pede uma decisão na SPEC após a primeira tentativa de correção.
+- O timeout da inspeção identifica o comando Git e pode ser ajustado no ambiente do executor.
+
+## 1.4.0
+
+- O bridge preserva a resposta original do agente e registra a fase, a chamada e a causa das recoletas.
+- O medidor isola bytecode Python. Uma falha observada do processo fica registrada como mutação não medida.
+- O portão atribui testes herdados ao arquivo coletado. O Loop aceita alterações aprovadas em casos de testes legados e registra os hashes.
+- O Loop escala na primeira medição válida em que a troca pendente some. A revisão também escala na própria iteração se o confirmador demonstrar que a correção exige emendar um teste congelado.
+
+## 1.3.0
+
+- O replay preserva as lentes por risco e os contratos dos papéis remapeados. Entregas e planos podem usar issues como fonte opcional, com preflight e confirmação de escrita.
+
+## 1.2.2
+
+- O bridge confere os casos previstos e observados no portão TDD e na validação. A entrega usa a revisão de base aprovada e confere a branch recebida pelo PR.
+
 ## 1.2.1
 
 - Informe em `workspaceRoot` a raiz física do projeto (`pwd -P` em shell POSIX). Um caminho diferente da raiz medida fecha a Spec. O bridge encerra a Spec se receber um inventário sem stdout válido. Antes de responder ao pedido pendente `spec:inventario`, o executor confere o histórico do próprio pedido. Recupera o stdout original, ou reserva uma única leitura se comprovar ausência de tentativa.

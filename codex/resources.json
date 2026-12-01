@@ -577,6 +577,10 @@
       "target": "plugins/odin/shared/skills/dev-loop/scripts/recuperar-inventario.mjs"
     },
     {
+      "source": "plugins/odin/skills/dev-loop/scripts/preflight-loop.mjs",
+      "target": "plugins/odin/shared/skills/dev-loop/scripts/preflight-loop.mjs"
+    },
+    {
       "source": "plugins/odin/skills/dev-loop/scripts/spec-ids.mjs",
       "target": "plugins/odin/shared/skills/dev-loop/scripts/spec-ids.mjs"
     },
@@ -599,6 +603,30 @@
     {
       "source": "plugins/odin/skills/entregar/references/convencoes-formatacao.md",
       "target": "plugins/odin/shared/skills/entregar/references/convencoes-formatacao.md"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/references/aprendizados.md",
+      "target": "plugins/odin/shared/skills/entregar/references/aprendizados.md"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/scripts/aprendizados.mjs",
+      "target": "plugins/odin/shared/skills/entregar/scripts/aprendizados.mjs"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/scripts/aprendizados-acesso.mjs",
+      "target": "plugins/odin/shared/skills/entregar/scripts/aprendizados-acesso.mjs"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/references/fonte-de-tarefas.md",
+      "target": "plugins/odin/shared/skills/entregar/references/fonte-de-tarefas.md"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/scripts/tarefas-github.mjs",
+      "target": "plugins/odin/shared/skills/entregar/scripts/tarefas-github.mjs"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/scripts/vinculo-tarefa.mjs",
+      "target": "plugins/odin/shared/skills/entregar/scripts/vinculo-tarefa.mjs"
     },
     {
       "source": "plugins/odin/skills/entregar/references/defaults.md",

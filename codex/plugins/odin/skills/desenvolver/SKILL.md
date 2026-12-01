@@ -1,6 +1,6 @@
 ---
 name: desenvolver
-description: "Develop alavancas com dossiê/problema/placar definidos: quais alavancas, prioriza opções por aprendizado e reversibilidade, solução barata com IA mas será que vale, monta o plano da rodada. Desenhe teste barato antes de virar entrega: fake door, concierge, protótipo para validar demanda. Não use para descobrir/definir problema, executar entrega do plano (entregar), loop com SPEC aprovada (dev-loop) ou resultados de experimento (acompanhar)."
+description: "Registrar plano da rodada como issues. Develop alavancas com dossiê/problema/placar definidos: quais alavancas, prioriza opções por aprendizado e reversibilidade, solução barata com IA mas será que vale, monta o plano da rodada. Desenhe teste barato antes de virar entrega: fake door, concierge, protótipo para validar demanda. Não use para descobrir/definir problema, executar entrega do plano (entregar), loop com SPEC aprovada (dev-loop) ou resultados de experimento (acompanhar)."
 ---
 
 # desenvolver
@@ -18,3 +18,5 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Dependências e saída
 
 Resolva inputs e destinos pelo RUNTIME: pedido explícito, AGENTS.md do workspace, defaults Codex do plugin, descoberta inequívoca, default do domínio. Artefatos pertencem ao workspace, nunca ao cache do pacote. Reutilize autorizações da sessão; dúvida necessária é uma pergunta curta após consultar as fontes existentes. Sem ferramenta/conector/dependência real, informe o passo bloqueado e a evidência faltante, sem inventar resultados ou instalar silenciosamente. O relatório distingue executado, proposto, bloqueado e não verificado, com paths e fontes reais.
+
+Com o GATE 4 fechado, aplique o [contrato da fonte de tarefas](../../shared/skills/entregar/references/fonte-de-tarefas.md) para oferecer o lote quando a fonte for GitHub. Leia as opções do workspace em AGENTS.md e use os scripts de `shared/skills/entregar`.

@@ -35,6 +35,7 @@ import { isAbsolute, relative, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Conferência de cada valor: CRC-32 de `path\nsha` (ou `worktree\nsha`), o mesmo do harness.
 import { crc32 } from './crc32.mjs';
+import { relativoSeguro } from './copia-descartavel.mjs';
 // `opcoes.sentinelas` (odin 3.0.3, só a CLI usa): caminho sintaticamente válido e dentro do projeto,
 // mas inexistente (ENOENT/ENOTDIR) ou não regular, vira `ausente` / `nao-regular` em vez de derrubar o
 // lote inteiro. Sem a opção o export segue estrito. Path inválido ou fora do projeto lança sempre.
@@ -60,6 +61,29 @@ export function hashesDeTestes(paths, root = realpathSync(process.cwd()), opcoes
     return [canonical, `${sha}-${crc32(`${canonical}\n${sha}`)}`];
   });
   return Object.fromEntries(entries);
+}
+// Identifica arquivos que já existiam no commit e mede os bytes do blob sem
+// checkout, filtros, symlinks ou leitura de arquivos da worktree.
+function hashesNaBase(base, paths) {
+  if (!/^(?:HEAD|[0-9a-f]{40}|[0-9a-f]{64})$/.test(base ?? '') ||
+      !Array.isArray(paths) || !paths.length || !paths.every(p => relativoSeguro(p) && p !== '.' && !p.endsWith('/') && posix.normalize(p) === p)) {
+    throw new Error('--base exige HEAD ou SHA completo e uma lista JSON de arquivos relativos');
+  }
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+  for (const k of PATHSPEC_ENV) delete env[k];
+  const git = (...args) => execFileSync('git', ['--literal-pathspecs', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  const linhas = git('ls-tree', '-zt', base + '^{tree}', '--', ...paths).toString('utf8').split('\0').filter(Boolean);
+  const entradas = new Map(linhas.map(linha => {
+    const tab = linha.indexOf('\t');
+    return [linha.slice(tab + 1), linha.slice(0, tab).split(' ')];
+  }));
+  return Object.fromEntries(paths.map(path => {
+    const [modo, tipo, id] = entradas.get(path) ?? [];
+    if (!modo) return [path, 'ausente'];
+    if (tipo !== 'blob' || !/^100(?:644|755)$/.test(modo)) return [path, 'nao-regular'];
+    const sha = createHash('sha256').update(git('cat-file', 'blob', id)).digest('hex');
+    return [path, `${sha}-${crc32(`${path}\n${sha}`)}`];
+  }));
 }
 // Excluído é path relativo de ARQUIVO: '.', barra no fim, '..', '.git', ':' e '\' são recusados
 // aqui; diretório no HEAD, no índice ou na worktree é recusado em `impressaoWorktree`.
@@ -201,7 +225,10 @@ const principal = (() => {
 })();
 if (principal) {
   try {
-    if (process.argv[2] === '--conferir-reforcos') {
+    if (process.argv[2] === '--base') {
+      if (process.argv.length !== 5) throw new Error('--base exige o commit e a lista JSON de arquivos');
+      console.log(JSON.stringify(hashesNaBase(process.argv[3], JSON.parse(process.argv[4]))));
+    } else if (process.argv[2] === '--conferir-reforcos') {
       if (process.argv.length !== 4) throw new Error('--conferir-reforcos exige a lista JSON dos testes novos');
       const root = realpathSync(process.cwd());
       const paths = JSON.parse(process.argv[3]);

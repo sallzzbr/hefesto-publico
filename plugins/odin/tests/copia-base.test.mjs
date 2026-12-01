@@ -7,8 +7,10 @@ import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, statSync, writeFileSync, chmodSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as esperar } from 'node:timers/promises';
+import { delimiter, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const SCRIPTS = resolve(import.meta.dirname, '../skills/dev-loop/scripts');
@@ -245,4 +247,44 @@ test('tentativa adicional lê o resultado reservado mesmo depois de a árvore mu
   assert.equal(medir('["outro.js"]').status, 2, 'outra chave não reinicia a reserva do mesmo pedido');
   writeFileSync(reserva, '');
   assert.equal(medir().status, 2);
+});
+
+test('copia-base interrompida com blobs ainda pendentes limpa a cópia e só abre um Git em lote', { skip: process.platform === 'win32' }, async t => {
+  const { root, base } = repo(t);
+  const local = realpathSync(mkdtempSync(join(tmpdir(), 'odin-base-sinal-')));
+  t.after(() => rmSync(local, { recursive: true, force: true }));
+  const pai = join(local, 'copies');
+  const chamadas = join(local, 'git.log');
+  mkdirSync(pai);
+  writeFileSync(join(local, 'git'), `#!/bin/sh
+if [ "$1" = cat-file ]; then
+  printf '%s\n' "$2" >> "$LOG_GIT_FIXTURE"
+  if [ "$2" = --batch ]; then
+    IFS= read -r oid
+    printf '%s\n' "$oid" | git_real cat-file --batch
+    exec sleep 30
+  fi
+fi
+exec git_real "$@"
+`.replaceAll('git_real', '"$GIT_REAL_FIXTURE"'), { mode: 0o755 });
+  const realGit = spawnSync('/bin/sh', ['-c', 'command -v git'], { env, encoding: 'utf8' }).stdout.trim();
+  const child = spawn(process.execPath, [join(SCRIPTS, 'copia-base.mjs'), 'criar', base, '["tests/soma.test.js"]', '--pai', pai, '--recibo', 'original'],
+    { cwd: root, env: { ...env, PATH: local + delimiter + env.PATH, LOG_GIT_FIXTURE: chamadas, GIT_REAL_FIXTURE: realGit } });
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  const fim = once(child, 'close');
+  let stdout = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  const limite = Date.now() + 4000;
+  let escrita = false;
+  while (Date.now() < limite && child.exitCode === null) {
+    escrita = readdirSync(pai).some(dir => existsSync(join(pai, dir, '.gitignore')));
+    if (escrita) break;
+    await esperar(10);
+  }
+  assert.ok(escrita, 'o Git entregou pelo menos um blob antes da interrupção');
+  assert.equal(readFileSync(chamadas, 'utf8'), '--batch\n');
+  assert.equal(child.kill('SIGTERM'), true);
+  assert.deepEqual(await fim, [143, null]);
+  assert.equal(stdout, '');
+  assert.deepEqual(readdirSync(pai), [], 'não sobra árvore parcial nem recibo');
 });

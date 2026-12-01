@@ -3,11 +3,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { legacyDefaults, pathsDoComandoDeHashes } from './quality-fixtures.mjs';
+import { pathsDoComandoDeHashes } from './quality-fixtures.mjs';
+import { DEFAULTS as defaults } from './fixtures-harness.mjs';
 import { ARGS, rodarMutar, TESTE } from './mutar-fixtures.mjs';
 
 export const scripts = resolve(import.meta.dirname, '../../skills/dev-loop/scripts');
-const defaults = legacyDefaults();
 const apoio = 'tests/apoio.js';
 const raiz = 'a.test.js';
 const vizinho = 'pkg/a.test.js';
@@ -35,7 +35,8 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
   escrever(specPath, 'Critério C2: conferir contraste no preview.\n');
   exec('git', ['add', '.']);
   exec('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base']);
-  const args = { ...ARGS, workspaceRoot: root, scriptsDir: diretorioScripts, validacoes: [validar] };
+  const baseRef = exec('git', ['rev-parse', 'HEAD']).trim();
+  const args = { ...ARGS, origemBase: { step5: baseRef }, workspaceRoot: root, scriptsDir: diretorioScripts, validacoes: [validar] };
   const medidas = [];
   const execucoes = [];
   const julgamentos = [];
@@ -44,7 +45,7 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
     const r = spawnSync(comandoRecebido, { cwd: root, env, shell: true, encoding: 'utf8' });
     assert.match(r.stdout, /C1/);
     execucoes.push([opts.label, r.status]);
-    return [{ teste: 'T1', exitZero: r.status === 0, casos: 1, tipoFalha: r.status ? 'assercao' : 'nenhuma', resumo: r.status ? 'AssertionError: tipo esperado boolean' : 'C1 passou' }];
+    return [{ teste: 'T1', exitZero: r.status === 0, casos: 1, resultadosDosCasos: [{ nome: 'C1', resultado: r.status ? 'assercao' : 'passou' }], tipoFalha: r.status ? 'assercao' : 'nenhuma', resumo: r.status ? 'AssertionError: tipo esperado boolean' : 'C1 passou' }];
   };
   const jsonDoPedido = p => JSON.parse(execFileSync(p.match(/\x60\x60\x60bash\n\s*(.*?)\n/)[1], { cwd: root, env, shell: true, encoding: 'utf8' }));
   const { resultado, chamadas, fases } = await rodarMutar({ args, transporte, overrides: {
@@ -62,7 +63,7 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
       escrever(TESTE, teste('C1', "require('node:assert/strict').equal(typeof " + saida + ", require('./apoio').tipo)"));
       return { ...defaults['tdd:portao'](), apoio: [apoio] };
     },
-    'tdd:vermelho': (o, c, p) => ({ ...defaults['tdd:vermelho'](o), execucoes: executarTeste(p, o), ...hashes([TESTE, apoio]), alteracoes: { comparadoCom: 'HEAD', alterados: [TESTE, apoio], adicionados: [TESTE, apoio] } }),
+    'tdd:vermelho': (o, c, p) => ({ ...defaults['tdd:vermelho'](o), execucoes: executarTeste(p, o), ...hashes([TESTE, apoio]), alteracoes: { comparadoCom: baseRef, sha: baseRef, alterados: [TESTE, apoio], adicionados: [TESTE, apoio] } }),
     'impl:': (o, c, prompt) => {
       const id = o.label.split(':')[1];
       const rodada = c.filter(p => p.label === o.label).length;
@@ -88,6 +89,7 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
         arquivosTocados.push(raiz);
         reforcos.push({ path: raiz, comando, mutante: medidas[0].mutantes[0].id });
       }
+      intervir.implementacao?.({ unidade: id, rodada, escrever, arquivosTocados });
       if (o.label === 'impl:U1' && rodada === 4) intervir.autoria?.({ escrever, arquivosTocados, reforcos, exec });
       return { ...defaults['impl:'](), arquivosTocados, reforcos };
     },
@@ -114,6 +116,8 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
       return { findings: o.label.startsWith('rev:corretude:') ? [{ arquivo: 'src/b.js', linha: 1, resumo: 'observação da segunda unidade', cenario: 'leitura', severidade: 'nao-bloqueante', confianca: 'confirmado' }] : [] };
     },
   }, mutar: c => {
+    const resposta = intervir.medicao?.(c, { root, env });
+    if (resposta) return resposta;
     const medicao = jsonDoPedido(c.prompt);
     medidas.push(medicao);
     return medicao;
@@ -124,6 +128,6 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
     return iteracao === 1 ? { real: false, porque: 'A função privada não tem chamadores.' }
       : { real: true, porque: 'Na função exportada a troca rejeita a entrada 1.' };
   } });
-  assert.ok(medidas.length, JSON.stringify([resultado.fase, resultado.detalhe, resultado.acao]));
+  if (!intervir.medicao) assert.ok(medidas.length, JSON.stringify([resultado.fase, resultado.detalhe, resultado.acao]));
   return { resultado, chamadas, fases, medidas, execucoes, julgamentos, root, impressao, escrever };
 }

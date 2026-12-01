@@ -20,7 +20,7 @@ const RAIZ = resolve(ODIN, '..', '..');
 const ler = (rel) => readFileSync(resolve(ODIN, rel), 'utf8');
 const CODEX = resolve(RAIZ, 'codex', 'plugins', 'odin');
 const lerCodex = (rel) => readFileSync(resolve(CODEX, rel), 'utf8');
-const REVISAO = '2026-11-02-r8';
+import { revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
 
 // Trecho entre dois marcadores (o fim é opcional). Marcador ausente falha alto, em vez de
 // devolver o arquivo inteiro e deixar a asserção casar em outra seção.
@@ -70,10 +70,15 @@ test('o resumo canônico do portão e a entregar acompanham o contrato novo', ()
   assert.ok(ler('skills/entregar/SKILL.md').includes('rebaselineTdd'), 'entregar precisa apontar o rebaseline na retomada');
 });
 
-test('a revisão de contratos do harness mudou e a skill cita a mesma', () => {
+test('a revisão gravada representa o conteúdo do harness nas duas distribuições', () => {
   const harness = ler('skills/dev-loop/harness/loop.mjs');
-  assert.ok(harness.includes(`log('odin-dev-loop: revisão de contratos ${REVISAO}')`), 'harness sem a revisão nova');
-  assert.ok(ler('skills/dev-loop/SKILL.md').includes(`odin-dev-loop: revisão de contratos ${REVISAO}`));
+  const { revisao, gravada } = revisaoHarness(harness);
+  assert.equal(gravada, revisao, 'recalcule a marca com preflight-loop.mjs revisao <loop.mjs>');
+  assert.deepEqual(revisaoHarness(lerCodex('shared/skills/dev-loop/harness/loop.mjs')), { revisao, gravada });
+  const crlf = harness.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n');
+  assert.deepEqual(revisaoHarness(crlf), { revisao, gravada });
+  assert.notEqual(revisaoHarness(harness + '\n').revisao, gravada);
+  assert.match(ler('skills/dev-loop/SKILL.md'), /odin-dev-loop: revisão do harness <revisao>/);
 });
 
 // A versão não é fixada aqui: cada release do odin mudaria este caso sem mudar o que ele prova (os
@@ -135,7 +140,7 @@ test('contrato de conversa: mecânico se verifica e autorização registrada se 
   assert.match(c, /`\[Step N\] \[autorização\] <data> · <autor> · <ação> · <escopo> · <citação>`/);
   assert.match(c, /git symbolic-ref/);
   assert.match(c, /criteriosAprovados/);
-  assert.match(c, /merge-base/);
+  assert.match(c, /steps-detalhados\.md#base-da-entrega-no-loop/);
   assert.match(c, /commit, push, PR e publicação[^.]*sessão corrente/);
 });
 
@@ -193,33 +198,32 @@ test('Step 8 reaproveita a validação verde do loop pela impressão com a mesma
   assert.match(nativa, /--impressao '<validacaoFinal\.excluidos em JSON>' '<validacaoFinal\.excluidosNaoRastreados em JSON>'/);
 });
 
-test('Step 7 Loop passa baseRef (SHA do merge-base gravado no Log), pendenciasPath e vermelhoNaBase', () => {
-  const loop = linhaCom(ler('skills/entregar/SKILL.md'), '**Modo LOOP**');
-  assert.match(loop, /`baseRef`[^\n]*git merge-base <branchBase> HEAD/);
-  assert.match(loop, /nunca o nome da branch/);
+test('Step 7 passa a origem aprovada à cópia e à revisão do Loop nos dois hosts', () => {
+  const loop = recorte(ler('skills/entregar/SKILL.md'), '**Modo LOOP**', '**Modo SOLO**');
+  assert.match(loop, /inspecionar-git\.mjs" base-loop/);
+  assert.match(loop, /steps-detalhados\.md#base-da-entrega-no-loop/);
+  assert.match(loop, /`baseRef` \(o SHA completo da origem aprovada\)/);
   assert.match(loop, /`pendenciasPath`/);
   assert.match(loop, /`vermelhoNaBase: true`/);
-  assert.match(lerCodex('skills/entregar/SKILL.md'), /baseRef[^\n]*merge-base/);
+  const execucao = lerCodex('skills/dev-loop/references/execucao.md');
+  assert.match(execucao, /inspecionar-git\.mjs" base-loop/);
+  assert.match(execucao, /steps-detalhados\.md#base-da-entrega-no-loop/);
+  assert.match(lerCodex('skills/entregar/SKILL.md'), /execucao\.md#base-da-entrega-no-loop/);
 });
 
-// Decisão 24 do dono (2026-11-03): baseRef só como SHA completo, fora disso erro de Args antes de
-// qualquer agente. As docs das duas distribuições mandam gravar e passar o SHA completo do
-// merge-base e dizem como obtê-lo; a leitura por prefixo e a ref só com hex somem da prosa.
-test('d24: baseRef é o SHA completo do merge-base nas duas distribuições, e outra forma é erro de Args', () => {
+test('d24: baseRef exige o SHA completo da origem aprovada nas duas distribuições', () => {
   for (const [nome, texto] of [['dev-loop/SKILL.md', ler('skills/dev-loop/SKILL.md')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]]) {
     assert.match(texto, /SHA completo/, nome);
     assert.match(texto, /40 ou 64/, nome);
     assert.match(texto, /maiúsculas valem como minúsculas/i, `${nome}: diz o que acontece com maiúsculas`);
-    assert.ok(texto.includes("git rev-parse --verify '<ref>^{commit}'"), `${nome}: comando do SHA a partir de uma ref`);
+    assert.ok(texto.includes("git rev-parse --verify '<ref>^{commit}'"), `${nome}: comando para conferir o SHA a partir de uma ref`);
     assert.doesNotMatch(texto, /só hex|só com hex|esse prefixo|começa(?:r|ndo)? por ela/, `${nome}: a leitura por prefixo deixou de existir`);
   }
-  assert.match(linhaCom(ler('skills/entregar/SKILL.md'), '**Modo LOOP**'), /`baseRef` = SHA completo de `git merge-base <branchBase> HEAD`/);
-  assert.match(lerCodex('skills/entregar/SKILL.md'), /`baseRef` \(SHA completo de `git merge-base <branchBase> HEAD`/);
-  assert.match(ler('skills/entregar/references/steps-detalhados.md'), /baseRef: <SHA completo do merge-base>/);
-  assert.match(ler('skills/descobrir/references/contrato-de-conversa.md'), /`baseRef` \(o SHA completo de\s+`git merge-base <branchBase> HEAD`/);
+  assert.match(ler('skills/entregar/references/steps-detalhados.md'), /baseRef: <SHA completo da origem aprovada>/);
+  assert.match(ler('skills/descobrir/references/contrato-de-conversa.md'), /`baseRef` \(o SHA completo da origem aprovada/);
   const cabecalho = recorte(ler('skills/dev-loop/harness/loop.mjs'), '//   baseRef?:', '//   vermelhoNaBase?:');
   assert.match(cabecalho, /SHA completo/);
-  assert.match(cabecalho, /erro de Args/);
+  assert.match(cabecalho, /precisa corresponder/);
 });
 
 // A lista acima é fechada e deixou o README de fora: ele citava `baseRef` sem dizer que é o SHA
@@ -254,7 +258,7 @@ test('d24: toda doc do odin que cita baseRef diz que é o SHA completo, e o READ
     const semSha = [...docs].filter(([, texto]) => !texto.includes('SHA completo')).map(([rel]) => `${rotulo}/odin/${rel}`);
     assert.deepEqual(semSha, [], 'doc que cita baseRef sem dizer que é o SHA completo');
   }
-  assert.match(ler('README.md').replace(/\s+/g, ' '), /`baseRef` \(o SHA completo de `git merge-base <branchBase> HEAD`; outra forma é erro de Args\) \+ `vermelhoNaBase`/);
+  assert.match(ler('README.md').replace(/\s+/g, ' '), /`baseRef` \(o SHA completo da origem aprovada pelo \[protocolo da base do Loop\]\([^)]+\); outra forma é erro de Args\) \+ `vermelhoNaBase`/);
 });
 
 test('Solo com a implementação já presente mede o vermelho numa cópia da base, sem reverter', () => {
@@ -330,13 +334,13 @@ test('a exceção humana exige perfil máximo e a citação literal do dono, e n
 
 test('a retomada com a implementação presente mede o vermelho na base (baseRef + vermelhoNaBase)', () => {
   const s = ler('skills/dev-loop/SKILL.md');
-  for (const termo of ['vermelhoNaBase', 'copia-base.mjs', 'git merge-base', '`apoio`', 'implementacaoPreexistente', 'criado pela entrega']) {
+  for (const termo of ['vermelhoNaBase', 'copia-base.mjs', 'base-da-entrega-no-loop', '`apoio`', 'implementacaoPreexistente', 'criado pela entrega']) {
     assert.ok(s.includes(termo), `dev-loop/SKILL.md sem "${termo}"`);
   }
   const erro = recorte(s, '- **`status: "erro"`**', '**Destino do relatório');
   assert.match(erro, /`baseRef` \+ `vermelhoNaBase: true`/);
   const codex = lerCodex('skills/dev-loop/references/execucao.md');
-  for (const termo of ['vermelhoNaBase', 'copia-base.mjs', 'git merge-base', 'apoio']) {
+  for (const termo of ['vermelhoNaBase', 'copia-base.mjs', 'base-da-entrega-no-loop', 'apoio']) {
     assert.ok(codex.includes(termo), `execucao.md sem "${termo}"`);
   }
   assert.match(ler('skills/dev-loop/references/escada-ponytail.md'), /copia-base\.mjs/);
@@ -348,9 +352,9 @@ test('a retomada com a implementação presente mede o vermelho na base (baseRef
   }
 });
 
-test('auditoria e lentes leem o diff contra a base quando há baseRef', () => {
+test('auditoria e lentes leem o diff acumulado contra a origem aprovada', () => {
   const inspecao = recorte(ler('skills/dev-loop/SKILL.md'), '## Inspeção do trabalho sem escrita', '## 📋 A SPEC');
-  assert.match(inspecao, /inspecionar-git\.mjs diff <paths> \[baseRef\]/);
+  assert.match(inspecao, /inspecionar-git\.mjs diff <paths> <baseRef>/);
   assert.match(inspecao, /commits da entrega/);
   assert.doesNotMatch(ler('skills/dev-loop/SKILL.md'), /o script não tem SHA\s+base/);
   assert.match(recorte(lerCodex('skills/dev-loop/references/execucao.md'), '## Inspeção Git', '## Args'), /baseRef/);
@@ -554,7 +558,7 @@ test('decisão 12: a entregar manda a exceção do Solo para o Loop no perfil M�
   assert.match(excecao, /sem harness multi-agente[^.]*bloqueada no portão, sem perguntar pelo opt-in quando não há harness/);
   assert.match(excecao, /Vale por fase, critério a critério/);
   assert.match(excecao, /fases já implementadas no Solo[^.]*`baseRef` do Log com `vermelhoNaBase: true`[^.]*`autorizacoesTdd` cobre só os critérios sem vermelho/);
-  assert.match(plano(linhaCom(s, '**Modo LOOP**')), /`vermelhoNaBase: true` só quando a implementação já existe \(retomada, ou fases já implementadas no Solo quando a entrega passa para o Loop\)/);
+  assert.match(plano(recorte(s, '**Modo LOOP**', '**Modo SOLO**')), /`vermelhoNaBase: true` só quando a implementação já existe \(retomada, ou fases já implementadas no Solo quando a entrega passa para o Loop\)/);
   assert.match(plano(linhaCom(s, '❌ Começar implementação sem critérios')), /Loop em perfil Máximo/);
 });
 
@@ -608,8 +612,8 @@ test('A27: as docs do dev-loop nas duas distribuições dizem que o apoio é pro
 // ── odin 3.0.4: o que a sessão precisa saber da recoleta e da medição cedo (A26) ──────────────────
 // Mesma camada fraca da 3.0.3: marcador de prosa em frases inteiras, nas duas distribuições. O
 // comportamento está travado em `harness-dev-loop.test.mjs`; aqui só se cobra que a sessão saiba
-// ler o desfecho (campo, chamada, recoleta), os labels novos e o piso de agentes com as duas medições.
-test('304-A26: as docs do dev-loop nas duas distribuições dizem recoleta única por campo e quem recolhe, a segunda falha, as medições cedo, o bloqueio antes da implementação e o piso de agentes', () => {
+// ler o desfecho (campo, chamada, recoleta), os labels das duas medições.
+test('304-A26: as docs do dev-loop nas duas distribuições dizem recoleta única por campo e quem recolhe, a segunda falha, as medições cedo e o bloqueio antes da implementação', () => {
   const docs = [['dev-loop/SKILL.md', ler('skills/dev-loop/SKILL.md')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
   for (const [nome, texto] of docs) {
     const frases = frasesDe(texto);
@@ -621,8 +625,6 @@ test('304-A26: as docs do dev-loop nas duas distribuições dizem recoleta únic
     assert.ok(frases.some((f) => /filtro/i.test(f) && /flag/i.test(f) && /bloque/i.test(f)), `${nome}: sem a frase do bloqueio por filtro e flag antes da implementação`);
     assert.ok(frases.some((f) => /decomposi/i.test(f) && f.includes('400') && /bloque/i.test(f)), `${nome}: sem a frase do bloqueio por decomposição acima de 400 linhas`);
     assert.ok(frases.some((f) => /produção/i.test(f) && f.includes('400') && /correção/i.test(f)), `${nome}: sem a frase de que arquivo de produção acima de 400 linhas na validação volta como correção`);
-    assert.ok(texto.includes('`6 + iterações × (unidades + lentes + 2)`'), `${nome}: sem o piso de agentes com as duas medições`);
-    assert.ok(frases.some((f) => /\b5\b/.test(f) && /teste executável/i.test(f) && /sem|nenhum|não/i.test(f)), `${nome}: sem o piso de 5 agentes quando não há teste executável`);
   }
 });
 
@@ -696,8 +698,11 @@ test('a entrega liga o default das duas distribuições ao Log e ao intervalo do
   const contrato = ler('skills/entregar/SKILL.md');
   const revisao = recorte(contrato, '### Step 9b', '### Step 10');
   const destino = recorte(revisao, 'abrir_pr_padrao', 'Quando o destino inclui PR');
-  assert.match(destino, /commit-local.*sem despachar revisor nem fazer push/);
-  assert.match(destino, /perguntar.*pergunte/);
+  assert.match(destino, /commit-local[\s\S]*sem despachar revisor nem fazer push/);
+  assert.match(destino, /perguntar.*perguntar/);
+  const commit = recorte(contrato, '### Step 9 —', '### Step 9b');
+  assert.match(commit, /Resolva o destino antes de preparar o diff/);
+  assert.match(commit, /paths e o diff.*autorização do commit/);
   assert.match(destino, /pedido explícito da rodada prevalece/);
   for (const estado of ['desligada', 'executada', 'indisponível']) {
     assert.ok(revisao.includes(`[Step 9b] ${estado}`), estado);

@@ -7,30 +7,25 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { iniciar, proximo, responder } from '../runtime/bridge.mjs';
+import { estimar, revisaoHarness } from '../plugins/odin/shared/skills/dev-loop/scripts/preflight-loop.mjs';
+
+import { argsComOrigemFixture, preflightDaFixture, DEFAULTS as odinFixtures } from '../../plugins/odin/tests/support/fixtures-harness.mjs';
+import { DEFAULTS as mimyrFixtures } from '../../plugins/mimyr/tests/support/fixtures-harness.mjs';
+import { DEFAULTS as hermesFixtures } from '../../plugins/hermes/tests/support/fixtures-harness.mjs';
 
 const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = resolve(CODEX, '..');
+const fixturesPorPlugin = { odin: odinFixtures, mimyr: mimyrFixtures, hermes: hermesFixtures };
 
-function fixturesExistentes(plugin, arquivo, marcador) {
-  const fonte = readFileSync(join(REPO, 'plugins', plugin, 'tests', arquivo), 'utf8');
-  const inicio = fonte.indexOf(marcador);
-  const fim = fonte.indexOf('function responder(label, overrides)');
-  assert.ok(inicio >= 0 && fim > inicio, `bloco de fixtures não encontrado: ${arquivo}`);
-  // Avalia somente constantes/fábricas de fixture, sem importar ou disparar testes da origem.
-  // Mudança do formato da suíte falha aqui; não cria uma segunda cópia silenciosamente divergente.
-  return new Function(`${fonte.slice(inicio, fim)}\nreturn DEFAULTS;`)();
-}
-
-async function completar(t, { plugin, arquivo, marcador, args, overrides = {} }) {
+async function completar(t, { plugin, args, overrides = {}, identidades = false }) {
   const dir = mkdtempSync(join(tmpdir(), `codex-controller-${plugin}-`));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const pacote = join(CODEX, 'plugins', plugin);
   const run = join(dir, 'run');
-  const fixtures = { ...fixturesExistentes(plugin, arquivo, marcador), ...overrides };
+  const fixtures = { ...fixturesPorPlugin[plugin], ...overrides };
   const chamadas = [];
   const idsRespondidos = new Set();
   const qualityPaths = new Set([args.specPath]);
-  let saida = await iniciar(pacote, run, args);
+  let saida = await iniciar(pacote, run, plugin === 'odin' ? argsComOrigemFixture(args) : args);
   while (saida.status === 'aguardando') {
     assert.ok(chamadas.length < 100, 'replay não convergiu em 100 respostas de fixture');
     assert.ok(saida.solicitacoes.length > 0, 'aguardando sem solicitação');
@@ -39,7 +34,8 @@ async function completar(t, { plugin, arquivo, marcador, args, overrides = {} })
     assert.ok(!idsRespondidos.has(pedido.id), `pedido já respondido reapareceu: ${pedido.label}`);
     const chave = Object.keys(fixtures).find(k => pedido.label === k || (k.endsWith(':') && pedido.label.startsWith(k)));
     assert.ok(chave, `fixture ausente para ${pedido.label}`);
-    const resultado = fixtures[chave](pedido);
+    let resultado = fixtures[chave](pedido);
+    if (plugin === 'odin' && pedido.label === 'spec:ids') resultado = preflightDaFixture(resultado, pedido.prompt);
     if (plugin === 'odin') {
       if (pedido.label === 'spec:ids') {
         for (const check of resultado.quality.checks) for (const path of check.paths) qualityPaths.add(path);
@@ -56,13 +52,29 @@ async function completar(t, { plugin, arquivo, marcador, args, overrides = {} })
     }
     chamadas.push(pedido);
     idsRespondidos.add(pedido.id);
-    saida = await responder(pacote, run, pedido.id, { resultado, modeloEfetivo: 'fixture-sem-modelo' });
+    saida = await responder(pacote, run, pedido.id, {
+      resultado, modeloEfetivo: 'fixture-sem-modelo',
+      ...(identidades ? { agenteId: 'executor-fixture:' + pedido.papel } : {}),
+    });
   }
   assert.equal(saida.status, 'concluido');
   assert.deepEqual(await proximo(pacote, run), saida, 'retomada terminal deve preservar o relatório');
   assert.equal(saida.resultado.modelos.runtime, 'codex');
   assert.equal(saida.resultado.modelos.execucoes.length, chamadas.length);
   assert.ok(saida.resultado.modelos.execucoes.every(e => e.modelo === 'fixture-sem-modelo'));
+  if (plugin === 'odin') {
+    const { agentes, duracaoMs } = saida.resultado.numeros;
+    const porFase = {};
+    for (const c of chamadas) porFase[c.fase] = (porFase[c.fase] || 0) + 1;
+    assert.equal(agentes.chamadas, chamadas.length);
+    assert.deepEqual(agentes.porFase, porFase);
+    assert.equal(agentes.agentesDistintos, identidades ? new Set(chamadas.map(c => c.papel)).size : null);
+    assert.ok(Number.isFinite(duracaoMs) && duracaoMs >= 0);
+    assert.deepEqual(saida.resultado.harness, {
+      revisao: revisaoHarness(readFileSync(join(pacote, 'shared/skills/dev-loop/harness/loop.mjs'), 'utf8')).revisao,
+      versaoPlugin: JSON.parse(readFileSync(join(pacote, '.codex-plugin/plugin.json'))).version,
+    });
+  }
   return { resultado: saida.resultado, chamadas };
 }
 
@@ -70,22 +82,90 @@ const DATA = '2026-09-06';
 
 test('Odin real: SPEC → TDD → implementação → auditoria → três lentes → verde via replay', async t => {
   const { resultado, chamadas } = await completar(t, {
-    plugin: 'odin', arquivo: 'harness-dev-loop.test.mjs', marcador: 'const TESTE',
-    args: { workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts', specPath: 'spec.md', branch: 'feat/x', perfil: 'maximo', validacoes: ['npm test'], hoje: DATA },
+    plugin: 'odin',
+    identidades: true,
+    args: {
+      workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts', specPath: 'spec.md', branch: 'feat/x', perfil: 'maximo', validacoes: ['npm test'], hoje: DATA,
+      execucaoCodex: { papeis: { 'odin:mecanico': { modelo: 'gpt-5.6-luna', effort: 'medium' } } },
+    },
   });
   assert.equal(resultado.status, 'verde');
   // 3.0.4: as duas medições cedo (`spec:inventario` e `tdd:inventario`) entram em todo run;
   // 3.1.0: o perfil máximo acrescenta a medição `mutar:medir` da fase Mutar.
-  assert.equal(chamadas.length, 13);
+  const custo = estimar({ perfil: 'maximo', unidades: 1, iteracoes: 1, testesExecutaveis: true });
+  assert.equal(custo.piso, 12);
+  assert.equal(custo.chamadasAoFecharNaIteracao, 13);
+  assert.equal(chamadas.length, custo.chamadasAoFecharNaIteracao);
   assert.equal(chamadas.filter(c => c.label === 'mutar:medir:i1').length, 1);
+  for (const label of ['spec:inventario', 'tdd:vermelho', 'tdd:inventario', 'validar:i1', 'mutar:medir:i1']) {
+    const pedido = chamadas.find(c => c.label === label);
+    assert.equal(pedido.papel, 'odin:mecanico', label);
+    assert.equal(pedido.modeloSolicitado, 'gpt-5.6-luna', label);
+    assert.equal(pedido.effort, 'medium', label);
+  }
   assert.deepEqual(chamadas.slice(0, 6).map(c => c.label), ['spec:ids', 'spec:validar', 'spec:inventario', 'tdd:portao', 'tdd:vermelho', 'tdd:inventario']);
   assert.equal(chamadas.filter(c => c.label.startsWith('rev:')).length, 3);
   assert.ok(chamadas.some(c => c.label.startsWith('ponytail:')));
 });
 
+for (const [perfil, esperado] of [['economico', 10], ['balanceado', 12]]) {
+  test('Odin via bridge fecha no cenário previsto do perfil ' + perfil, async t => {
+    const { resultado, chamadas } = await completar(t, {
+      plugin: 'odin',
+      args: { workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts', specPath: 'spec.md', branch: 'feat/x', perfil, hoje: DATA },
+    });
+    const custo = estimar({ perfil, unidades: 1, iteracoes: 1, testesExecutaveis: true });
+    assert.equal(resultado.status, 'verde');
+    assert.deepEqual(chamadas.slice(0, custo.fixas.length).map(c => c.label), custo.fixas);
+    assert.equal(chamadas.length, esperado);
+    assert.equal(custo.chamadasAoFecharNaIteracao, esperado);
+  });
+}
+
+test('Odin via bridge preserva a telemetria do erro operacional no replay', async t => {
+  const config = {
+    plugin: 'odin',
+    args: { workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts', specPath: 'spec.md', branch: 'feat/x', perfil: 'economico', hoje: DATA },
+  };
+  const { pacote, run, pedido } = await ateSolicitacao(t, config, 'spec:ids');
+  const saida = await responder(pacote, run, pedido.id, { erro: 'executor de fixture interrompido' });
+  assert.equal(saida.resultado.status, 'erro');
+  assert.deepEqual(saida.resultado.numeros.agentes, {
+    chamadas: 1, porFase: { Spec: 1 }, porPapel: { mecanico: 1 }, porChamada: { 'spec:ids': 1 }, agentesDistintos: null, interrompidosSemResposta: 0,
+  });
+  assert.ok(Number.isFinite(saida.resultado.numeros.duracaoMs));
+  assert.deepEqual(await proximo(pacote, run), saida);
+});
+
+test('Odin via bridge recolhe nota do inventário uma vez e preserva a recusa literal por dois-pontos', async t => {
+  const nota = 'Checks de revisão foram delegados ao auditor';
+  const nome = 'saída:12.txt';
+  const recusa = `nome com dois-pontos não suportado pelo inventário: ${JSON.stringify(nome)}`;
+  const { resultado, chamadas } = await completar(t, {
+    plugin: 'odin',
+    args: { workspaceRoot: '/workspace', scriptsDir: '/plugin/scripts', specPath: 'docs/plans/spec.md', branch: 'feat/x', perfil: 'economico', validacoes: ['npm test'], hoje: DATA },
+    overrides: {
+      'validar:': pedido => {
+        const value = odinFixtures['validar:'](pedido);
+        value.qualityInventory.uninspected.push(nota);
+        return value;
+      },
+      'recoleta:quality-inventory:': () => ({ qualityInventory: { files: [], uninspected: [], errors: [recusa] } }),
+    },
+  });
+  assert.equal(resultado.status, 'bloqueado');
+  assert.equal(resultado.motivo, 'caminho-com-dois-pontos');
+  assert.equal(resultado.detalhe, recusa);
+  const recoletas = chamadas.filter(c => c.label.startsWith('recoleta:'));
+  assert.equal(recoletas.length, 1);
+  assert.equal(resultado.numeros.agentes.porChamada[recoletas[0].label], 1);
+  assert.ok(recoletas[0].prompt.includes(nota));
+  assert.equal(chamadas.at(-1).id, recoletas[0].id);
+});
+
 test('Mimyr real: estrutura → capítulo → checks → três lentes → verde via replay', async t => {
   const { resultado, chamadas } = await completar(t, {
-    plugin: 'mimyr', arquivo: 'harness-gerar-curso.test.mjs', marcador: 'const CAP',
+    plugin: 'mimyr',
     args: { cursoDir: './courses/x', estruturaPath: './courses/x/estrutura.md', perfil: 'maximo', scriptsDir: '/plugin/scripts', python: '.venv/bin/python', hoje: DATA },
   });
   assert.equal(resultado.status, 'verde');
@@ -98,7 +178,7 @@ test('Mimyr real: estrutura → capítulo → checks → três lentes → verde 
 
 test('Hermes pelo bridge: replay mantém a falha de pré-voo e um run novo segue até o pacote', async t => {
   const config = {
-    plugin: 'hermes', arquivo: 'harness-criativo-fluxo.test.mjs', marcador: 'const nomesT',
+    plugin: 'hermes',
     args: { estagio: 'produzir', rotasPath: 'rotas.md', perfil: 'maximo', python: '.venv/bin/python', hoje: DATA },
   };
   const { pacote, run, pedido } = await ateSolicitacao(t, config, 'preflight:');
@@ -127,7 +207,7 @@ test('Hermes pelo bridge: replay mantém a falha de pré-voo e um run novo segue
 test('Hermes real: headline travada com verdade_comercial confirmada encerra bloqueado via replay', async t => {
   const promessa = { criterio: 'verdade_comercial', resumo: 'promete personalização que o catálogo não oferece', evidencia: 'headline do render', cenario: 'cliente compra esperando o próprio nome na peça', severidade: 'bloqueante', confianca: 'confirmado', custoCorrecao: 'copy', alvo: 'headline' };
   const { resultado, chamadas } = await completar(t, {
-    plugin: 'hermes', arquivo: 'harness-criativo-fluxo.test.mjs', marcador: 'const nomesT',
+    plugin: 'hermes',
     args: { estagio: 'produzir', rotasPath: 'rotas.md', perfil: 'maximo', python: '.venv/bin/python', hoje: DATA, headlineTravada: true },
     overrides: { 'crit:': () => ({ findings: [promessa] }) },
   });
@@ -141,7 +221,7 @@ test('Hermes real: headline travada com verdade_comercial confirmada encerra blo
 
 test('Hermes real: rotas e roughs param na escolha visual sem iniciar produção via replay', async t => {
   const { resultado, chamadas } = await completar(t, {
-    plugin: 'hermes', arquivo: 'harness-criativo-fluxo.test.mjs', marcador: 'const nomesT',
+    plugin: 'hermes',
     args: { estagio: 'rotas', briefPath: 'brief.md', perfil: 'maximo', python: '.venv/bin/python', hoje: DATA },
   });
   assert.equal(resultado.status, 'aguardando-rota');
@@ -157,7 +237,7 @@ test('Hermes real: rotas e roughs param na escolha visual sem iniciar produção
 // sinalização. O bridge valida a resposta contra o schema da solicitação: sem porque, recusa.
 const IDEIA_NA_HEADLINE = { criterio: 'headline_tem_ideia', resumo: 'headline não tem ideia: só nomeia a personalização', evidencia: 'headline do render', cenario: 'leitor não reconhece verdade específica', severidade: 'bloqueante', confianca: 'confirmado', custoCorrecao: 'copy', alvo: 'headline' };
 const ARGS_TRAVADA = { estagio: 'produzir', rotasPath: 'rotas.md', perfil: 'maximo', python: '.venv/bin/python', hoje: DATA, headlineTravada: true };
-const HERMES = { plugin: 'hermes', arquivo: 'harness-criativo-fluxo.test.mjs', marcador: 'const nomesT' };
+const HERMES = { plugin: 'hermes' };
 
 test('Hermes real: confirmação de promessa da headline travada passa pelo bridge com o schema novo', async t => {
   for (const [promessaFalsa, status] of [[false, 'verde'], [true, 'bloqueado']]) {
@@ -186,20 +266,20 @@ test('Hermes real: confirmação de promessa da headline travada passa pelo brid
 });
 
 // Avança o replay com as fixtures até a primeira solicitação cujo label começa com o prefixo.
-async function ateSolicitacao(t, { plugin, arquivo, marcador, args, overrides = {} }, prefixo) {
+async function ateSolicitacao(t, { plugin, args, overrides = {} }, prefixo) {
   const dir = mkdtempSync(join(tmpdir(), `codex-controller-${plugin}-`));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const pacote = join(CODEX, 'plugins', plugin);
   const run = join(dir, 'run');
-  const fixtures = { ...fixturesExistentes(plugin, arquivo, marcador), ...overrides };
-  let saida = await iniciar(pacote, run, args);
+  const fixtures = { ...fixturesPorPlugin[plugin], ...overrides };
+  let saida = await iniciar(pacote, run, plugin === 'odin' ? argsComOrigemFixture(args) : args);
   for (let i = 0; saida.status === 'aguardando' && i < 100; i++) {
     const alvo = saida.solicitacoes.find(s => s.label.startsWith(prefixo));
     if (alvo) return { pacote, run, pedido: alvo };
     const pedido = saida.solicitacoes.at(-1);
     const chave = Object.keys(fixtures).find(k => pedido.label === k || (k.endsWith(':') && pedido.label.startsWith(k)));
     assert.ok(chave, `fixture ausente para ${pedido.label}`);
-    saida = await responder(pacote, run, pedido.id, { resultado: fixtures[chave](pedido), modeloEfetivo: 'fixture-sem-modelo' });
+    saida = await responder(pacote, run, pedido.id, { resultado: plugin === 'odin' && pedido.label === 'spec:ids' ? preflightDaFixture(fixtures[chave](pedido), pedido.prompt) : fixtures[chave](pedido), modeloEfetivo: 'fixture-sem-modelo' });
   }
   assert.fail(`o controlador não emitiu solicitação ${prefixo} (status ${saida.status})`);
 }

@@ -8,7 +8,7 @@ O repo é um **marketplace** que publica plugins e reúne nove no catálogo em d
 
 > **Migração v3**: as skills de voz (`escrever-como-autor`, `analisar-voz`, `gerenciar-personas`) saíram do plugin `hefesto` e agora vivem no plugin `bragir`. Se você as usava, rode `/plugin install bragir@hefesto`. O artefato de perfil de voz agora se chama `perfil-de-voz.md` (projetos com `voice-profile.md` legado continuam funcionando; a skill oferece renomear).
 
-> Snapshot 6.17.1: nove plugins, 68 skills Claude e 70 skills Codex, com Iris 0.1.2. A instalação por tag abaixo requer esta versão publicada no espelho. O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
+> Snapshot 7.0.0: nove plugins, 68 skills Claude e 70 skills Codex, com Iris 0.1.2. A instalação por tag abaixo requer esta versão publicada no espelho. O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
 
 ## Como instalar no Codex
 
@@ -19,12 +19,12 @@ codex plugin marketplace add sallzzbr/hefesto-publico --ref master
 codex plugin add hefesto@hefesto
 ```
 
-Para atualizar depois, rode `codex plugin marketplace upgrade` e abra uma nova sessão. O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositório, que aponta para os pacotes em `codex/plugins/`.
+Para atualizar depois, siga [Atualizar](#atualizar). O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositório, que aponta para os pacotes em `codex/plugins/`.
 
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v6.17.1 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v7.0.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto
@@ -56,7 +56,7 @@ A primeira linha registra o marketplace; as demais instalam os plugins que você
 | `criar-plugin` | Scaffolda um plugin novo num repo-marketplace (manifesto, README, registro no `marketplace.json`). Oferece scaffoldar o próprio marketplace se não existir. |
 | `criar-skill` | Scaffolda um SKILL.md com frontmatter válido, gatilhos concretos e corpo no padrão da casa. |
 | `validar-plugin` | Valida marketplace e plugins via script determinístico (`validar.mjs`): manifestos, versões em sincronia, frontmatter, portabilidade de paths. |
-| `versionar-plugin` | Bump semver sincronizado nos três lugares (plugin.json, entrada e metadata do marketplace.json). |
+| `versionar-plugin` | Bump semver dos pacotes Claude e Codex afetados, changelogs e checklist pós-merge. |
 
 Cada skill tem um command atalho homônimo: `/criar-plugin`, `/criar-skill`, `/validar-plugin`, `/versionar-plugin`.
 
@@ -303,7 +303,27 @@ daqui.
 
 ## Atualizar
 
-    /plugin marketplace update hefesto
+### Claude Code
+
+Atualize o catálogo com `/plugin marketplace update hefesto`. Em instalação antiga, confira
+se `iris@hefesto` está instalada e habilitada antes de atualizar a forja ou o Odin. Se
+estiver ausente, execute `/plugin install iris@hefesto`. Rode
+`/plugin update odin@hefesto` ou `/plugin update hefesto@hefesto` para cada plugin instalado
+que deseja atualizar. Abra uma nova sessão e confira o estado em `/plugin`.
+
+### Codex
+
+Antes de atualizar o Hefesto com Odin instalado, [confira se há um Loop pendente e siga o procedimento de recuperação se necessário](codex/README.md#atualizar-o-odin-com-um-loop-em-andamento).
+
+Confira com `codex plugin marketplace list` se o Hefesto aponta para o remoto e ref
+esperados. Rode `codex plugin marketplace upgrade` para atualizar fontes Git. Se o
+marketplace aponta para um checkout local, atualize esse checkout ou registre a fonte Git
+da seção de instalação. Confira a versão do plugin instalada, atualize-o no gerenciador
+se necessário e abra uma nova sessão.
+
+No Claude e no Codex, faça um smoke de uma skill instalada na sessão nova. Para Odin,
+confira a versão carregada e a revisão do harness pelo preflight de instalação documentado
+em `dev-loop` antes de iniciar uma execução.
 
 ## Desenvolvimento e espelho
 

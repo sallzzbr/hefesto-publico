@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.7 (2026-12-01)
+
+Acompanha a atualização do bridge compartilhado, com a fase das solicitações no relatório de execução.
+
+## 1.0.6
+
+- O runtime compartilhado preserva as respostas originais no histórico do replay.
+
+## 1.0.5
+
+- Sincroniza o bridge compartilhado com suporte aos tipos alternativos de agente do Odin.
+
 ## 1.0.4
 
 - Sincroniza o bridge compartilhado que vincula a evidência de retomada do Odin ao run.

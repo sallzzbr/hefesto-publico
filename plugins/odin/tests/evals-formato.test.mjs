@@ -37,12 +37,13 @@ test('cada frase da matriz tem exatamente um caso, e nenhum caso é órfão', ()
   assert.deepEqual([...numeros].sort((a, b) => a - b), frases.map((f) => f.n));
 });
 
-test('todo caso tem prompt.md não vazio e graders/criteria.md com Esperado, Score e a frase certa', () => {
+test('todo caso tem prompt.md não vazio e graders/criteria.md com frontmatter, Esperado, Score e a frase certa', () => {
   for (const caso of casos) {
     const n = numeroDoCaso(caso);
     const prompt = readFileSync(resolve(EVALS, caso, 'prompt.md'), 'utf8').trim();
     assert.ok(prompt.length > 10, `${caso}/prompt.md vazio`);
     const criteria = readFileSync(resolve(EVALS, caso, 'graders', 'criteria.md'), 'utf8');
+    assert.match(criteria, /^---\r?\ntype: llm\r?\nweight: 1\r?\n---\r?\n/, `${caso}: frontmatter do grader inválido`);
     assert.match(criteria, /^## Esperado/m, `${caso}: sem ## Esperado`);
     assert.match(criteria, /^## Score/m, `${caso}: sem ## Score`);
     assert.match(criteria, new RegExp(`frase ${n}\\b`), `${caso}: criteria não cita "frase ${n}"`);

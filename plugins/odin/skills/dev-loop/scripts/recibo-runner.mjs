@@ -60,7 +60,10 @@ try {
   } else {
     if (!executados || (proc.status !== 0) !== (falhas > 0)) throw new Error(`${formato}: contagem de casos ou código de saída incompatível com o recibo de ${arquivo}.`);
     if (formato !== 'pytest') process.stdout.write(json);
-    else if (proc.status === 0) process.stdout.write(proc.stdout);
+    else {
+      if (proc.status === 0) process.stdout.write(proc.stdout);
+      console.log(JSON.stringify({ casos: recibo.casos }));
+    }
     process.exitCode = falhas ? 1 : 0; // Mocha usa a quantidade de falhas como status
   }
 } catch (erro) {

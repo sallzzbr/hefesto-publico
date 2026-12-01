@@ -1,3 +1,4 @@
+import { SHA_ORIGEM_FIXTURE } from './support/fixtures-harness.mjs';
 // Fase Mutar do harness do dev-loop (odin 3.1.0), vista rodando: o corpo do `loop.mjs` é embrulhado
 // num AsyncFunction com agentes falsos por label (ver `support/mutar-fixtures.mjs`). O script real
 // de mutantes é medido em `mutantes.test.mjs`; aqui o agente falso do mecânico devolve o JSON dele,
@@ -9,13 +10,14 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { legacyDefaults, pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
+import { pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
+import { DEFAULTS as defaults } from './support/fixtures-harness.mjs';
 import {
   ARGS, SHA_BASE, TESTE, argumentosDoComandoMutar, medicoes, mutante, numerosDe, qtd, rodarMutar,
 } from './support/mutar-fixtures.mjs';
 
 const COMANDO_SPEC = `node --test --test-name-pattern=C1 ${TESTE}`;
-const repro = (path = TESTE) => ({ criterio: 'C1', path, tipo: 'reproducao', comando: COMANDO_SPEC, motivoFalha: 'falta implementação' });
+const repro = (path = TESTE) => ({ criterio: 'C1', path, casosPrevistos: ['C1'], tipo: 'reproducao', comando: COMANDO_SPEC, motivoFalha: 'falta implementação' });
 const IMPL_OK = { status: 'concluida', resumo: 'ok', escada: [{ item: 'fn', degrau: 7, porque: 'nada reusável' }], arquivosTocados: ['src/a.js'] };
 const REFORCO = 'tests/reforco-a.test.js';
 const COMANDO_REFORCO = `node --test ${REFORCO}`;
@@ -54,15 +56,15 @@ test('A1: perfil balanceado mede mutação depois da revisão, com um comando ú
   assert.equal(qtd(m.sobreviventes), 0);
 });
 
-test('A1: sem baseRef o comando usa HEAD', async () => {
+test('A1: a medição usa a origem aprovada quando baseRef é inferida', async () => {
   const { chamadas } = await rodarMutar({});
   assert.equal(medicoes(chamadas).length, 1, 'a fase Mutar roda no perfil balanceado');
-  assert.equal(argumentosDoComandoMutar(medicoes(chamadas)[0].prompt).base, 'HEAD');
+  assert.equal(argumentosDoComandoMutar(medicoes(chamadas)[0].prompt).base, SHA_ORIGEM_FIXTURE);
 });
 
 test('A1-controle: iteração que não fecharia verde não mede mutação', async () => {
   const { resultado, chamadas } = await rodarMutar({ overrides: {
-    'validar:': o => ({ ...legacyDefaults()['validar:'](o), verde: false, falhas: [{
+    'validar:': o => ({ ...defaults['validar:'](o), verde: false, falhas: [{
       comando: 'npm test', resumo: 'total incorreto', natureza: 'funcional', evidencia: 'AssertionError: 2 !== 3',
     }] }),
   } });
@@ -231,6 +233,22 @@ const rev = (label, resumo) => label === 'rev:corretude:i1'
   ? { findings: [{ arquivo: 'src/a.js', linha: 2, resumo, cenario: 'entrada nula', severidade: 'bloqueante', confianca: 'plausivel' }] }
   : { findings: [] };
 
+test('o Workflow preserva o diagnóstico do processo de Mutar e recolhe medição parcial misturada ao erro', async () => {
+  const falhaDoMedidor = { exitCode: 1, stderr: 'ERRO: diretório pai da cópia não existe\n' };
+  for (const misturada of [false, true]) {
+    const { resultado, chamadas } = await rodarMutar({
+      mutar: c => misturada && c.tentativa === 1 ? { ...c.evidencia({}), falhaDoMedidor } : { falhaDoMedidor },
+    });
+    assert.equal(resultado.status, 'verde');
+    assert.equal(resultado.validacaoFinal.verde, true);
+    assert.deepEqual(resultado.mutacao.falhaDoMedidor, falhaDoMedidor);
+    assert.equal(resultado.mutacao.status, 'nao-medida');
+    assert.equal(resultado.mutacao.fase, 'Mutar');
+    assert.equal(resultado.numeros.mutantes, null);
+    assert.equal(chamadas.some(c => c.label === 'recoleta:mutacao:i1'), misturada);
+  }
+});
+
 test('A8: verde traz paraConferir com no máximo três linhas, na prioridade da SPEC, e numeros', async () => {
   const { resultado } = await rodarMutar({
     overrides: { 'rev:': (o) => rev(o.label, 'falta checagem de nulo') },
@@ -320,15 +338,25 @@ test('A4: o sobrevivente real pendente vai em --prioridade na medição seguinte
   assert.deepEqual(pendente, { id: SOBREVIVENTE.id, path: SOBREVIVENTE.path, trecho: SOBREVIVENTE.trecho, operador: SOBREVIVENTE.operador, de: SOBREVIVENTE.de, para: SOBREVIVENTE.para });
 });
 
-test('A4: sobrevivente real que some da medição seguinte (linha mudou ou saiu da amostra) bloqueia até o teto', async () => {
-  const { resultado } = await rodarMutar({
-    mutar: c => c.evidencia({ candidatos: 5, amostrados: 1, mutantes: c.iteracao === 1 ? [SOBREVIVENTE] : [mutante(1)] }),
-    confirmarMutante: () => ({ real: true, porque: 'muda a saída' }),
-  });
-  assert.equal(resultado.status, 'escalado', textoDe(resultado));
-  const achados = resultado.historico.filter(h => h.iteracao > 1).flatMap(h => h.findings);
-  assert.ok(achados.some(f => f.natureza === 'mutacao' && textoDe(f).includes(SOBREVIVENTE.trecho)), textoDe(achados));
-  assert.match(resultado.acao, /não reapareceram/, 'a ação do escalado nomeia o pendente sem prova');
+test('A4: sobrevivente real ausente escala na primeira medição válida sem a troca', async () => {
+  for (const novaMedicao of [{ mutantes: [mutante(1)] }, { candidatos: 0, amostrados: 0, mutantes: [], controleOk: false }]) {
+    const { resultado, chamadas } = await rodarMutar({
+      mutar: c => c.evidencia(c.iteracao === 1 ? { mutantes: [SOBREVIVENTE] } : novaMedicao),
+      confirmarMutante: () => ({ real: true, porque: 'muda a saída' }),
+    });
+    assert.equal(resultado.status, 'escalado', textoDe(resultado));
+    assert.equal(resultado.fase, 'Mutar');
+    assert.equal(resultado.motivo, 'mutante-real-ausente');
+    assert.equal(resultado.iteracao, 2);
+    assert.equal(chamadas.some(c => c.label === 'validar:i3'), false);
+    assert.deepEqual(resultado.mutacao.naoReencontrados, ['src/a.js:4']);
+    assert.equal(resultado.detalhe[0].trecho, SOBREVIVENTE.trecho);
+    assert.equal(resultado.detalhe[0].de, SOBREVIVENTE.de);
+    assert.equal(resultado.detalhe[0].para, SOBREVIVENTE.para);
+    assert.equal(resultado.detalhe[0].porque, 'muda a saída');
+    assert.ok(resultado.historico.at(-1).findings.some(f => f.origem === 'mutacao-pendente'));
+    assert.match(resultado.acao, /prova de morte/);
+  }
 });
 
 test('A4: o reforço vale pela mesma troca mesmo quando o id muda de linha', async () => {
@@ -350,7 +378,9 @@ test('A4: com sobrevivente real pendente, medição nao-medida não fecha verde'
       : c.evidencia({ controleOk: false, mutantes: [], candidatos: 3, amostrados: 0 })),
     confirmarMutante: () => ({ real: true, porque: 'muda a saída' }),
   });
-  assert.notEqual(resultado.status, 'verde', textoDe(resultado));
+  assert.equal(resultado.status, 'escalado', textoDe(resultado));
+  assert.equal(resultado.fase, 'Loop');
+  assert.equal(resultado.mutacao.iteracao, 3);
 });
 
 test('A1: o pedido de medição manda rodar em segundo plano e esperar o fim, sem o timeout padrão do Bash', async () => {
@@ -377,7 +407,7 @@ test('a confirmação de um sobrevivente só se encerra com prova da morte da me
 test('a morte de uma troca nova no mesmo id posicional conserva o pedido original', async () => {
   const nova = { ...SOBREVIVENTE, trecho: 'if (outraEntrada >= b) {' };
   const { resultado } = await rodarMutar({
-    mutar: c => c.evidencia({ mutantes: [c.iteracao === 1 ? SOBREVIVENTE : c.iteracao === 2 ? nova : { ...nova, resultado: 'morto' }] }),
+    mutar: c => c.evidencia({ mutantes: [c.iteracao === 1 ? SOBREVIVENTE : { ...nova, resultado: 'morto' }] }),
     confirmarMutante: () => ({ real: true, porque: 'muda o retorno na igualdade' }),
   });
   assert.equal(resultado.status, 'escalado');

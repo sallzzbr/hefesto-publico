@@ -77,20 +77,27 @@ Na prática: **você (IA) NUNCA pede para o humano "levantar os dados"** — voc
 - **Tier expresso:** a mesma conversa segue até fechar o GATE E — problema observável, placar
   com régua fixada (baseline medido ou `AUSENTE` com plano; nunca inventado) e 1-2 hipóteses
   com evidência — gravando o dossiê mínimo (`../definir/references/dossie-template.md`,
-  variante expressa). GATE E fechado → `Fase → DELIVER` e **você mesmo fecha o GATE 4**
-  (a `desenvolver` é pulada no expresso): escrever o `plano.md` no formato canônico definido
-  na skill `desenvolver` (`../desenvolver/SKILL.md`, seção "Plano da rodada"), com critério de
-  sucesso E de abandono por entrega, e fazer a pergunta do GATE 4 antes de rotear pra
-  `entregar`. Promover a `completo` quando o desafio crescer: registrar na tabela de Decisões.
+  variante expressa). Marque o GATE E e registre a decisão na capa. **Mantenha DISCOVER
+  até o dono aprovar o plano no GATE 4**, conduzido pela própria `descobrir`: escreva ou recupere
+  `plano.md` no formato da skill `desenvolver` (`../desenvolver/SKILL.md`, "Plano da rodada"),
+  com sucesso e abandono por entrega, reaproveitando dossiê e rascunho existentes. Só depois
+  de gravar o plano aprovado e marcar o GATE 4, passe a DELIVER e encaminhe conforme o plano.
+  Para crescer a `completo`, peça decisão do dono e siga a promoção do contrato da capa.
 - **Baseline `AUSENTE` no expresso:** critério de sucesso que se compara a um baseline
   inexistente é inavaliável. Quando o placar nasce `AUSENTE`, a **primeira entrega do plano é
   a instrumentação/medição** que produz o baseline; as entregas que dependem dele vêm depois,
   com critério escrito em relação ao baseline que a primeira vai fixar.
 - **Bloco 📍 durante o GATE E:** o expresso não tem etapas 2-3 separadas. Imprimir
   `DIAMANTE 1 · GATE E (Etapa 1/5 — Descobrir e definir, tier expresso)` com
-  `Momento de: DIVERGIR e CONVERGIR na mesma conversa`; fechado o GATE E, a próxima impressão
-  já é `DIAMANTE 2 · DELIVER (Etapa 4/5 — Entregar)`.
-- **Desafio existente:** ler a capa e validar que a fase é DISCOVER. Fase adiante (DEFINE/DEVELOP/DELIVER) → oferecer rotear pra skill certa.
+  `Momento de: DIVERGIR e CONVERGIR na mesma conversa`. Entre os gates, imprima
+  `DIAMANTE 2 · GATE 4 (Etapa 3/5 — Aprovar o plano, tier expresso)`. Ambos fechados →
+  `DIAMANTE 2 · DELIVER (Etapa 4/5 — Entregar)`.
+- **Desafio existente:** no expresso, leia os dois gates antes de usar a fase gravada. GATE E
+  aberto → trate as decisões pendentes dele. Com GATE E fechado e GATE 4 aberto, retome na
+  decisão sobre o plano, inclusive se uma capa antiga já diz DELIVER. Preserve decisões
+  válidas, expectativas e pendências registradas. Ambos fechados → confira o plano aprovado
+  e siga a regra DELIVER da capa. No completo, valide DISCOVER e encaminhe fases posteriores
+  para a skill correspondente. ENCERRADO segue para consulta em `acompanhar`.
 
 ## 🚨 Diagnóstico de entrada (detector de tarefa disfarçada)
 

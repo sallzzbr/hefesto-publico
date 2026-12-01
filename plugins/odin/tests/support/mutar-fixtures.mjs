@@ -1,3 +1,4 @@
+import { argsComOrigemFixture, preflightDaFixture } from './fixtures-harness.mjs';
 // Apoio dos testes da fase Mutar (odin 3.1.0): o contrato do JSON de `mutantes.mjs medir` e um
 // agente falso que o devolve ao harness, sem rodar mutante nenhum.
 //
@@ -9,7 +10,8 @@
 //   - o mecânico devolve ao harness o JSON do script nos campos de topo da resposta.
 // O teste do script real (`mutantes.test.mjs`) confere a mesma definição contra a saída do script, então
 // o harness e o script não podem divergir sem um dos dois reprovar.
-import { agenteDoReplay, chaveDaResposta, hashDeApoio, legacyDefaults, pathsDoComandoDeHashes, completarHashesDeApoio } from './quality-fixtures.mjs';
+import { agenteDoReplay, chaveDaResposta, hashDeApoio, pathsDoComandoDeHashes, completarHashesDeApoio } from './quality-fixtures.mjs';
+import { DEFAULTS as defaults } from './fixtures-harness.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crc32 } from '../../skills/dev-loop/scripts/crc32.mjs';
@@ -74,7 +76,6 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 //   confirmarMutante(ctx)-> { real, porque } do sobrevivente (ctx.prompt, ctx.iteracao)
 //   hashDoReforco(iter)  -> letra do hash que a validação da iteração devolve para paths de reforço
 export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmarMutante, confirmarFinding, transporte, letraDoReforco = () => 'e' } = {}) {
-  const defaults = legacyDefaults();
   const chamadas = [];
   const apoio = new Set();
   const tentativas = new Map();
@@ -117,12 +118,13 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
       }
       resposta = { hashesDosTestes: Object.fromEntries(pedidos.map(p => [p, p === TESTE ? HASH_TESTE : hashDeApoio(p, 'e')])) };
     }
+    if (opts.label === 'spec:ids') resposta = preflightDaFixture(resposta, prompt);
     if (opts.label === 'tdd:portao') for (const p of resposta?.apoio || []) apoio.add(p);
     if (resposta && typeof resposta === 'object' && resposta.hashesDosTestes) completarHashesDeApoio(prompt, resposta, apoio);
     return resposta;
   }, inesperadas);
   if (transporte) {
-    const resultado = await transporte(args, agent);
+    const resultado = await transporte(argsComOrigemFixture(args), agent);
     assert.deepEqual(inesperadas, [], 'chamadas sem resposta declarada');
     return { resultado, chamadas };
   }
@@ -132,7 +134,7 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
   })();
   const parallel = async thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null)));
   const fases = [];
-  const resultado = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpo)(args, agent, parallel, nome => fases.push(nome), () => {});
+  const resultado = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpo)(argsComOrigemFixture(args), agent, parallel, nome => fases.push(nome), () => {});
   assert.deepEqual(inesperadas, [], 'chamadas sem resposta declarada');
   return { resultado, chamadas, fases };
 }

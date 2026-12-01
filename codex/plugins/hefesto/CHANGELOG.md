@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6 (2026-12-01)
+
+Aplica o contrato de versionamento às duas distribuições do Hefesto e documenta o checklist pós-merge.
+
 ## 0.2.5 (2026-11-10)
 
 Paridade com o hefesto 4.2.4: validador que dispensa, no inventário dos docs, o plugin que o inventário de publicação exclui da distribuição.

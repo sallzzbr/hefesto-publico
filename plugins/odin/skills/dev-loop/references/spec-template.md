@@ -24,6 +24,12 @@
 | A1 | **Dado** <contexto inicial>, **quando** <ação ou evento>, **então** <comportamento observável que hoje falta ou está errado> | reprodução | `src/.../X.test.ts` (a escrever no portão TDD) | snapshot / curl / preview, se aplicável |
 | A2 | **Dado** <contexto inicial>, **quando** <ação ou evento>, **então** <comportamento correto hoje que a mudança não pode quebrar> | preservação | `src/.../X.test.ts` | |
 
+## Testes existentes que esta entrega altera
+
+| Arquivo | Caso | Critério | Antes | Depois | Aprovado por |
+|---|---|---|---|---|---|
+| `tests/regra.test.js` | aceita entrada zero | A1 | rejeita zero | aceita zero | <pessoa que aprovou> |
+
 ## Non-goals (o que esta entrega NÃO faz)
 <corta escopo explicitamente — é aqui que a regra ponytail P1 (não escreva o que não precisa existir) age>
 
@@ -92,6 +98,15 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   `quality-contract.md`. Validar com `spec-ids.mjs <spec> --quality` antes do TDD. Perfis por
   área, convenções e decisões de decomposição são parte da aprovação, não checklist posterior.
   Nenhuma regra base omitida; dispensa só contextual e justificada; alvos relativos concretos.
+
+- **Declare testes existentes em toda SPEC de software nova.** Busque na suíte pelos
+  arquivos, símbolos e comportamentos da entrega. Rode os casos candidatos na base. Quando for possível antecipar o comportamento novo numa
+  cópia descartável, execute os candidatos nela também. Identifique quais expectativas
+  serão invalidadas. Registre caminho relativo
+  exato, nome do caso segundo o runner, critério, expectativa anterior e nova e quem aprovou.
+  Atribua o arquivo a uma única unidade que cobre o critério. Quando a lista estiver vazia,
+  substitua a tabela pela linha `Nenhum, conferido com <comando>`. SPECs antigas sem a seção
+  seguem válidas. Escreva a nova reprodução em arquivo separado dos testes legados a editar.
 
 - **Critério é um exemplo Dado/Quando/Então** (A9): cada linha da tabela escreve o contexto (**Dado**), a ação ou evento (**quando**) e o resultado observável (**então**). Se o dono descreve o critério em prosa, reescreva neste formato e confirme com ele. É convenção de leitura: SPEC antiga em prosa continua aceita pelo `spec-ids.mjs` e pelo harness, que só leem o `#` e a coluna `Tipo`.
 - **Critério não-verificável não entra.** "Ficar bonito" vira "passa no review visual

@@ -23,9 +23,17 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { agenteDoReplay, chaveDaResposta, completarHashesDeApoio, hashDeApoio, pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
+import {
+  TESTE, HASH_A, HASH_B, IMP_C, IMP_D, repro, controle, idsDoSchema,
+  execucao, ALTERACOES, LEGACY_QUALITY, LEGACY_INVENTORY, LEGACY_REVIEW, ID_EVIDENCIA, reciboSimulado, inventarioDoPedido, DEFAULTS,
+} from './support/fixtures-harness.mjs';
+
+import { estimar, revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'dev-loop', 'harness', 'loop.mjs');
 const FONTE = readFileSync(HARNESS, 'utf8');
+import { specification } from './support/quality-fixtures.mjs';
+import { argsComOrigemFixture, preflightDaFixture, SHA_ORIGEM_FIXTURE } from './support/fixtures-harness.mjs';
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 function corpoDoScript(src) {
@@ -37,85 +45,6 @@ function corpoDoScript(src) {
 
 // Respostas default: um run que fecha verde na primeira iteração. Cada teste sobrescreve só o
 // label que quer quebrar.
-const TESTE = 'tests/a.test.js';
-// Evidência no formato do script de hashes: `<sha256>-<conferência>`. As conferências (CRC-32 de
-// `path\nsha`) foram calculadas FORA do harness, com o zlib do Python — são vetores conhecidos,
-// não eco do algoritmo sob teste. Literais porque `codex/tests/controllers.test.mjs` avalia este
-// bloco sem os imports do arquivo.
-const HASH_A = `${'a'.repeat(64)}-e411bb3e`;
-const HASH_B = `${'b'.repeat(64)}-66d1a195`;
-// Impressões da worktree no formato de `hashes-testes.mjs --impressao`: `<sha256>-<conferência>`,
-// conferência = CRC-32 de `worktree\n<sha>`, também calculada com o zlib do Python.
-const IMP_C = `${'c'.repeat(64)}-5ab00257`;
-const IMP_D = `${'d'.repeat(64)}-fa0138d9`;
-// Teste da SPEC no contrato do portão 2.5.0: tipo (reprodução ou preservação) e comando próprio,
-// porque a execução independente roda um teste por vez. O controlador numera T1..Tn.
-const repro = (criterio, path = TESTE, caso = criterio) => ({ criterio, path, tipo: 'reproducao', comando: `node --test --test-name-pattern=${caso} ${path}`, motivoFalha: 'falta implementação' });
-const controle = (criterio, path = TESTE, caso = criterio) => ({ criterio, path, tipo: 'preservacao', comando: `node --test --test-name-pattern=${caso} ${path}`, motivoFalha: 'protege o comportamento atual' });
-// IDs que o controlador pôs no schema da execução (T1..Tn); chamada direta, sem schema, só T1.
-const idsDoSchema = (o) => o?.schema?.properties?.execucoes?.items?.properties?.teste?.enum ?? ['T1'];
-const execucao = (teste, exitZero, tipoFalha = exitZero ? 'nenhuma' : 'assercao', casos = 1) => ({ teste, exitZero, exitCode: exitZero ? 0 : 1, tipoFalha, casos, resumo: exitZero ? 'ok' : (tipoFalha === 'infra' ? 'Cannot find module' : 'AssertionError: falta implementação') });
-// Alterações antes da implementação no formato de `inspecionar-git.mjs alteracoes` (2.6.0): no run
-// normal só o teste da SPEC mudou, então não há implementação anterior detectada.
-const ALTERACOES = { comparadoCom: 'HEAD', alterados: [TESTE], adicionados: [TESTE] };
-const LEGACY_QUALITY = {
-  version: 1, profiles: ['base'],
-  conventions: [{ source: 'AGENTS.md', decision: 'Preserve legacy fixture behavior and inspect the existing project boundary.' }],
-  checks: ['Q-NAMES', 'Q-COMMENTS', 'Q-BOUNDARIES', 'Q-TESTABILITY', 'Q-COHESION', 'Q-ERRORS', 'Q-PROJECT'].map(id => ({ id, applicability: 'required', reason: 'The changed unit needs independent review.', paths: ['src/a.js'], verification: 'review', command: '' })),
-  decomposition: [],
-};
-const LEGACY_INVENTORY = { files: ['src/a.js', TESTE, 'docs/plans/spec.md'].map(path => ({ path, lines: 12, bytes: 240, status: 'text' })), uninspected: [], errors: [] };
-const LEGACY_REVIEW = LEGACY_QUALITY.checks.map(c => ({ id: c.id, status: 'satisfied', evidence: [{ path: 'src/a.js', line: 1, observation: 'Inspected the unit and its input validation against the project conventions.' }], finding: {} }));
-// 3.0.4: as medições cedo (`spec:inventario` e `tdd:inventario`) devolvem o inventário dos caminhos
-// que o comando do pedido leva, 12 linhas cada e sem erros. O prompt chega como terceiro parâmetro
-// (agente falso do Claude) ou em `pedido.prompt` (replays do Codex). Fica neste bloco, sem import,
-// porque `codex/tests` e `support/quality-fixtures.mjs` avaliam só o trecho entre `TESTE` e `responder`.
-// Somente fixtures que representam stdout medido recebem a conferência.
-const ID_EVIDENCIA = 'aaaaaaaa-bbbb-4ccc-addd-eeeeeeeeeeee';
-const reciboSimulado = (prompt, inv) => {
-  const m = /cd '([^\n]+?)' && node '[^\n]+?inspecionar-git\.mjs' quality --recibo '(\[[^'\n]*\])'(?: '([^'\n]+)')?/.exec(prompt);
-  if (!m) return inv;
-  const ordenar = v => Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])])) : v;
-  const { conferencia: anterior, ...conteudo } = inv;
-  return { ...conteudo, conferencia: crc32Local(JSON.stringify([/ --pedido '([^']+)'/.exec(prompt)?.[1], m[1].replaceAll("'\"'\"'", "'").replace(/\\/g, '/').replace(/\/+$/, ''), [JSON.parse(m[2]), ...(m[3] ? [m[3]] : [])], ordenar(conteudo)])) };
-};
-const inventarioDoPedido = prompt => {
-  const achado = /inspecionar-git\.mjs' quality(?: --recibo)? '(\[[^'\n]*\])'/.exec(String(prompt ?? ''));
-  const paths = achado ? JSON.parse(achado[1]) : [];
-  return reciboSimulado(prompt, { files: paths.map(path => ({ path, lines: 12, bytes: 240, status: 'text' })), uninspected: [], errors: [] });
-};
-// 3.1.0: a fase Mutar (balanceado e máximo) pede `mutar:medir`. O default devolve a medição sem candidato
-// (nao-medida, o run segue o desfecho que teria sem a fase), no formato do script e com a conferência
-// CRC-32 da serialização canônica calculada aqui, sem import, pelo mesmo motivo do bloco acima.
-const crc32Local = (texto) => { let c = 0xFFFFFFFF; for (let i = 0; i < texto.length; i++) { const u = texto.charCodeAt(i); for (const b of u < 256 ? [u] : [u & 0xFF, u >>> 8]) { c ^= b; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1)); } } return ((c ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0'); };
-const medicaoSemCandidato = (prompt) => {
-  const achado = /mutantes\.mjs'? medir '?([0-9a-fA-F]{40,64}|HEAD)'?/.exec(String(prompt ?? ''));
-  const e = { amostrados: 0, base: achado ? achado[1] : 'HEAD', candidatos: 0, controle: { execucoes: [], ok: false }, linhasAcrescentadas: {}, mutantes: [], removida: true, worktreeIntacta: true };
-  return { ...e, conferencia: crc32Local(JSON.stringify(e)) };
-};
-const DEFAULTS = {
-  'spec:ids': () => ({idEvidencia:ID_EVIDENCIA,quality:structuredClone(LEGACY_QUALITY),ok:true,ids:['C1'],erros:[],verificacoesComplementares:{},tipos:{C1:'reproducao'}}),
-  'spec:validar': () => ({
-    ok: true, pendenciasBloqueadoras: [], validacoesDaSpec: ['npm test'],
-    criterios: [{ id: 'C1', texto: 'faz X' }],
-    unidades: [{ id: 'U1', titulo: 'unidade 1', arquivos: 'src/a.js', criterios: ['C1'] }],
-  }),
-  'spec:inventario': (o, _c, prompt) => ({ qualityInventory: inventarioDoPedido(prompt ?? o?.prompt) }),
-  'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }),
-  'tdd:vermelho': (o) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: { [TESTE]: HASH_A }, alteracoes: ALTERACOES }),
-  'tdd:inventario': (o, _c, prompt) => ({ qualityInventory: inventarioDoPedido(prompt ?? o?.prompt) }),
-  'impl:': () => ({ status: 'concluida', resumo: 'ok', escada: [{ item: 'fn', degrau: 7, porque: 'nada reusável' }], arquivosTocados: ['src/a.js'] }),
-  'consulta:': () => ({ decisao: 'use A', porque: 'mais simples' }),
-  'impressao:': () => ({ impressao: IMP_C }),
-  'validar:': (o) => ({ qualityExecutions: [], qualityInventory: structuredClone(LEGACY_INVENTORY), verde: true, falhas: [], execucoes: idsDoSchema(o).map((t) => execucao(t, true)), hashesDosTestes: { [TESTE]: HASH_A } }),
-  // `linhasRemovidasAcumuladas` (3.0.3, required no schema da auditoria) só vai quando o schema do pedido o declara:
-  // o bridge Codex recusa campo extra, então a fixture acompanha o schema em vez de adivinhá-lo.
-  'ponytail:': (o) => ({ qualityReview: structuredClone(LEGACY_REVIEW), dependenciasNovas: [], duplicacoes: [], abstracoesUsoUnico: [], forasDeEscopo: [], linhasAdicionadasAcumuladas: 12, ...(o?.schema?.properties?.linhasRemovidasAcumuladas ? { linhasRemovidasAcumuladas: 0 } : {}) }),
-  'rev:': () => ({ findings: [] }),
-  'confirmar:': () => ({ real: false, porque: 'não reproduz' }),
-  'mutar:medir:': (o, _c, prompt) => medicaoSemCandidato(prompt ?? o?.prompt),
-};
-
 function responder(label, overrides) {
   const tabela = { ...DEFAULTS, ...overrides };
   const chave = chaveDaResposta(label, tabela, overrides);
@@ -139,7 +68,7 @@ const inventarioLiteral = inv => { INVENTARIO_LITERAL.add(inv); return inv; };
 const HASHES_LITERAIS = new WeakSet();
 const hashesLiterais = mapa => { HASHES_LITERAIS.add(mapa); return mapa; };
 
-async function rodar({ args, overrides = {}, atraso = 0, semResposta = [] }) {
+async function rodar({ args, overrides = {}, atraso = 0, semResposta = [], origemDaFixture = true }) {
   const chamadas = [];
   const inesperadas = [];
   const logs = [];
@@ -169,7 +98,8 @@ async function rodar({ args, overrides = {}, atraso = 0, semResposta = [] }) {
     ativos++; maxAtivos = Math.max(maxAtivos, ativos);
     if (atraso) await new Promise((r) => setTimeout(r, atraso));
     ativos--;
-    const response = fn(opts, chamadas, prompt);
+    let response = fn(opts, chamadas, prompt);
+    if (opts.label === 'spec:ids') response = preflightDaFixture(response, prompt);
     if (opts.label === 'spec:ids' && response && !response.idEvidencia) response.idEvidencia = DEFAULTS['spec:ids']().idEvidencia;
     if (opts.label === 'tdd:portao') {
       for (const item of response?.testes || []) addQualityPath(item.path);
@@ -186,8 +116,15 @@ async function rodar({ args, overrides = {}, atraso = 0, semResposta = [] }) {
   }, inesperadas);
   const parallel = async (thunks) => Promise.all(thunks.map((t) => Promise.resolve().then(t).catch(() => null)));
   const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpoDoScript(FONTE));
-  const resultado = await fn(args, agent, parallel, () => {}, (m) => logs.push(m));
+  const resultado = await fn(origemDaFixture ? argsComOrigemFixture(args) : args, agent, parallel, () => {}, (m) => logs.push(m));
   assert.deepEqual(inesperadas, [], 'chamadas sem resposta declarada');
+  const { agentes, duracaoMs } = resultado.numeros;
+  assert.equal(Object.values(agentes.porChamada).reduce((a, n) => a + n, 0), chamadas.length);
+  assert.equal(agentes.chamadas, chamadas.length);
+  assert.equal(Object.values(agentes.porFase).reduce((a, n) => a + n, 0), chamadas.length);
+  assert.equal(Object.values(agentes.porPapel).reduce((a, n) => a + n, 0), chamadas.length);
+  assert.equal(agentes.agentesDistintos, null);
+  assert.ok(Number.isFinite(duracaoMs) && duracaoMs >= 0);
   return { resultado, chamadas, maxAtivos, logs };
 }
 
@@ -375,6 +312,28 @@ test('caminho verde: uma iteração, relatório com modelo pedido por step e tes
   assert.match(resultado.modelos.nota, /pedido ao runtime/, 'o modelo registrado é o pedido, não o observado');
 });
 
+test('o perfil escolhe o modelo do mecânico e aceita um override explícito de validar', async () => {
+  const casos = [
+    ['econômico', undefined, 'haiku'],
+    ['Balanceado', undefined, 'sonnet'],
+    ['Máximo', undefined, 'sonnet'],
+    ['economico', 'sonnet', 'sonnet'],
+    ['maximo', 'haiku', 'haiku'],
+  ];
+  for (const [perfil, modelo, esperado] of casos) {
+    const tiering = modelo ? { modelos: { validar: modelo } } : undefined;
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, perfil, tiering } });
+    assert.equal(resultado.status, 'verde', perfil);
+    assert.equal(resultado.modelos.porStep.validar.modelo, esperado, perfil);
+    for (const label of ['spec:inventario', 'tdd:vermelho', 'tdd:inventario', 'validar:i1']) {
+      const { opts } = chamadaUnica(chamadas, label);
+      assert.equal(opts.agentType, 'odin:mecanico', label);
+      assert.equal(opts.model, esperado === 'sonnet' ? 'sonnet' : undefined, label);
+      assert.equal(opts.effort, 'low', label);
+    }
+  }
+});
+
 test('consulta promovida a fable que não retorna cai pro opus, desliga a promoção e o relatório registra a execução real', async () => {
   let vezes = 0;
   const { resultado } = await rodar({ args: ARGS, overrides: {
@@ -452,7 +411,7 @@ test('ID constructor não herda uma verificação manual do protótipo',async()=
  const {resultado}=await rodar({args:ARGS,overrides:{
   'spec:ids':()=>({ok:true,ids:['constructor'],erros:[],verificacoesComplementares:{},tipos:{constructor:'reproducao'}}),
   'spec:validar':()=>({...DEFAULTS['spec:validar'](),criterios:[{id:'constructor',texto:'faz X'}],unidades:[{id:'U1',titulo:'unidade',arquivos:'src/a.js',criterios:['constructor']}]}),
-  'tdd:portao':()=>({vermelhoConfirmado:true,testes:[repro('constructor')]}),
+  'tdd:portao':()=>({vermelhoConfirmado:true,testes:[repro('constructor', TESTE, 'C1')]}),
  }});
  assert.equal(resultado.status,'verde',JSON.stringify(resultado));
 });
@@ -489,7 +448,9 @@ test('comandos transportados executam os helpers reais com espaços e aspas no c
     comandos++;
     return JSON.parse(r.stdout);
   }
-  const { resultado } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir: resolve(dirname(HARNESS), '../scripts'), specPath }, overrides: {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const { resultado } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir: resolve(dirname(HARNESS), '../scripts'), specPath,
+    branch: git('branch', '--show-current'), origemBase: { avulsa: git('rev-parse', 'HEAD') } }, overrides: {
     'spec:ids': (_opts, _chamadas, prompt) => executar(prompt),
     'spec:inventario': (_opts, _chamadas, prompt) => ({ qualityInventory: executar(prompt) }),
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', path), comando: `node --test "${path}"` }] }),
@@ -569,7 +530,7 @@ test('OM-07: revisão inclui arquivo novo relatado sem encenar notas ou alterar 
     writeFileSync(resolve(dir, 'docs/pendencias.md'), 'NOTA_LOCAL_FORA_DO_ESCOPO\n');
     const before = readFileSync(resolve(dir, '.git/index'));
     let observed = '';
-    const { resultado } = await rodar({ args: { ...ARGS, workspaceRoot: dir, scriptsDir: resolve(HARNESS, '../../scripts') }, overrides: {
+    const { resultado } = await rodar({ args: { ...ARGS, workspaceRoot: dir, scriptsDir: resolve(HARNESS, '../../scripts'), origemBase: { avulsa: git('rev-parse', 'HEAD').trim() } }, overrides: {
       'impl:': () => ({ ...DEFAULTS['impl:'](), arquivosTocados: ['src/a.js', 'src/new.js'] }),
       'ponytail:': (opts, calls, prompt) => {
         // Receita antiga: duas chamadas literais que causavam o vazamento.
@@ -619,6 +580,38 @@ for (const arquivo of [TESTE, `/workspace/${TESTE}`, `./${TESTE}:54`]) {
     assert.deepEqual(resultado.ponytail.duplicacoesEAbstracoes, [], 'pendência não julgada não se passa por veredito');
   });
 }
+
+test('a lente em teste congelado escala somente após o confirmador demonstrar que a correção exige emenda', async () => {
+  const finding = { arquivo: `/workspace/${TESTE}:12`, linha: 12, resumo: 'fixture produz o efeito observado',
+    cenario: 'O caso passa com a regra desativada por causa da fixture.', severidade: 'bloqueante', confianca: 'confirmado' };
+  for (const [veredito, status, iteracoes] of [
+    [{ real: true, corrigivelSemEditarTeste: false, porque: 'a fixture do caso escreve o resultado' }, 'escalado', 1],
+    [{ real: true, corrigivelSemEditarTeste: true, porque: 'corrigir apenas a regra de produção' }, 'verde', 2],
+    [{ real: false, porque: 'o runner reinicia a fixture' }, 'verde', 1],
+    [{ real: true, porque: 'a causa ainda é incerta' }, 'erro', 1],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'rev:': o => ({ findings: o.label === 'rev:corretude:i1' ? [finding] : [] }),
+      'confirmar:': () => veredito,
+    } });
+    assert.equal(resultado.status, status, JSON.stringify(resultado));
+    assert.equal(chamadas.filter(c => c.label.startsWith('validar:')).length, iteracoes);
+    const pedidos = chamadas.filter(c => c.label.startsWith('confirmar:'));
+    assert.equal(pedidos.length, 1);
+    assert.ok(pedidos[0].opts.schema.properties.corrigivelSemEditarTeste);
+    if (status === 'escalado') {
+      assert.equal(resultado.fase, 'Revisar');
+      assert.equal(resultado.motivo, 'defeito-em-teste-congelado');
+      assert.equal(resultado.iteracao, 1);
+      assert.deepEqual(resultado.detalhe.criterios, ['C1']);
+      assert.equal(resultado.detalhe.path, TESTE);
+      assert.equal(resultado.detalhe.hashCongelado, 'a'.repeat(64));
+      assert.equal(resultado.detalhe.porque, veredito.porque);
+      assert.equal(resultado.tdd.vermelhoConfirmado, true);
+      assert.match(resultado.acao, /vermelhoNaBase: true/);
+    }
+  }
+});
 
 test('pendência em teste da SPEC não solta o sinal em arquivo de produção nem manda o operário editar o teste', async () => {
   const prompts = [];
@@ -967,7 +960,8 @@ test('C1f: sem autorização registrada o harness não presume exceção, e a au
   const depois = await rodar({ args: ARGS, overrides: comum });
   assert.equal(antes.resultado.status, 'bloqueado');
   assert.equal(autorizado.resultado.status, 'verde');
-  assert.deepEqual(depois.resultado, antes.resultado, 'a autorização não altera nem se estende a outro relatório');
+  const semDuracao = ({ numeros: { duracaoMs, ...numeros }, ...relatorio }) => ({ ...relatorio, numeros });
+  assert.deepEqual(semDuracao(depois.resultado), semDuracao(antes.resultado), 'a autorização não altera nem se estende a outro relatório');
 });
 
 test('C1f: autorização que não cobre todo o escopo bloqueia, listando o critério descoberto', async () => {
@@ -1597,7 +1591,7 @@ test('R10: validacaoFinal sem impressão é aceita como validacaoAnterior, sem r
 });
 
 test('R11: SPEC só de verificação manual não reporta vermelho confirmado, e o desfecho manual traz validacaoFinal', async () => {
-  const { resultado } = await rodar({ args: ARGS, overrides: {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
     'spec:ids': () => ({ ok: true, ids: ['C1'], erros: [], verificacoesComplementares: { C1: 'revisar a tela' }, tipos: { C1: 'reproducao' } }),
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [] }),
     'validar:': (o) => ({ verde: true, falhas: [], hashesDosTestes: {}, impressaoWorktree: IMP_D }),
@@ -1605,6 +1599,9 @@ test('R11: SPEC só de verificação manual não reporta vermelho confirmado, e 
   assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
   assert.equal(resultado.fase, 'VerificacaoManual');
   assert.equal(resultado.tdd.vermelhoConfirmado, false);
+  const custo = estimar({ perfil: ARGS.perfil, unidades: 1, iteracoes: 1, testesExecutaveis: false });
+  assert.deepEqual(chamadas.slice(0, custo.fixas.length).map(c => c.label), custo.fixas);
+  assert.equal(custo.chamadasAoFecharNaIteracao, chamadas.length);
   assert.deepEqual(resultado.validacaoFinal, { impressao: IMP_D, comandos: ['npm test'], verde: true, reaproveitada: false, excluidos: ['docs/plans/spec.md'], excluidosNaoRastreados: [] });
 });
 
@@ -1798,7 +1795,7 @@ test('pt1: recoleta só a declaração de tipo e mede os mesmos testes antes de 
 
 test('pt1: controle extra dentro de um critério de reprodução continua permitido', async () => {
   const { resultado } = await rodar({ args: ARGS, overrides: {
-    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C1', TESTE, 'C1-borda')] }),
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C1', TESTE, 'C2')] }),
     'tdd:vermelho': vermelhoCom([false], [true]),
   } });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
@@ -2063,7 +2060,7 @@ test('re7: helper de alterações que falhou deixa a detecção indeterminada, n
 });
 
 test('re7: a execução independente exige alterações no schema e roda o helper contra a base quando há baseRef', async () => {
-  for (const [args, esperado] of [[ARGS, /inspecionar-git\.mjs' alteracoes\n/], [{ ...ARGS, baseRef: SHA_BASE }, new RegExp(`inspecionar-git\\.mjs' alteracoes '${SHA_BASE}'`)]]) {
+  for (const [args, esperado] of [[ARGS, new RegExp(`inspecionar-git\\.mjs' alteracoes '${SHA_ORIGEM_FIXTURE}'`)], [{ ...ARGS, baseRef: SHA_BASE }, new RegExp(`inspecionar-git\\.mjs' alteracoes '${SHA_BASE}'`)]]) {
     let prompt = '';
     const { chamadas } = await rodar({ args, overrides: { 'tdd:vermelho': (o, _c, p) => { prompt = p; return DEFAULTS['tdd:vermelho'](o); } } });
     const v = chamadas.find((c) => c.label === 'tdd:vermelho');
@@ -2540,7 +2537,7 @@ test('recoleta do apoio na retomada não pode acrescentar caminhos, perder apoio
 });
 
 test('re9: vermelhoNaBase sem baseRef ou não booleano é erro de args antes de qualquer agente', async () => {
-  for (const args of [{ ...ARGS, vermelhoNaBase: true }, { ...ARGS, baseRef: SHA_BASE, vermelhoNaBase: 'sim' }]) {
+  for (const args of [{ ...ARGS, origemBase: null, vermelhoNaBase: true }, { ...ARGS, baseRef: SHA_BASE, vermelhoNaBase: 'sim' }]) {
     const { resultado, chamadas } = await rodar({ args });
     assert.equal(resultado.status, 'erro', JSON.stringify(args));
     assert.equal(resultado.fase, 'Args');
@@ -2603,7 +2600,7 @@ test('d24: baseRef que não é SHA completo é erro de Args antes de qualquer ag
       assert.ok(resultado.detalhe.includes(`recebi ${JSON.stringify(baseRef)}`), `${nome}: o detalhe nomeia o valor recebido (${resultado.detalhe})`);
       assert.match(resultado.detalhe, /SHA completo/, nome);
       assert.ok(resultado.acao.includes("git rev-parse --verify '<ref>^{commit}'"), `${nome}: a ação dá o comando do SHA (${resultado.acao})`);
-      assert.ok(resultado.acao.includes('git merge-base <branchBase> HEAD'), nome);
+      assert.ok(resultado.acao.includes('origem aprovada'), nome);
       assert.match(resultado.acao, /run novo/, nome);
     }
   }
@@ -2625,57 +2622,95 @@ test('d24: baseRef SHA completo de 40 ou 64 caracteres passa, e maiúsculas vale
   assert.ok(promptBase.includes(`criar '${SHA_BASE}'`), 'a cópia da base é criada com a forma minúscula');
 });
 
-test('re12: reprodução verde sem baseRef avisa que implementação commitada não aparece', async () => {
-  const sem = await rodar({ args: ARGS, overrides: { 'tdd:vermelho': vermelhoCom([true]) } });
-  assert.match(sem.resultado.acao, /Sem baseRef, implementação já commitada/);
-  const com = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { 'tdd:vermelho': vermelhoCom([true]) } });
-  assert.doesNotMatch(com.resultado.acao, /Sem baseRef/);
-  assert.match(com.resultado.acao, /rebaselineTdd/);
-});
-
-test('re13: com baseRef, auditoria e as três lentes leem o diff contra a base, inclusive commits', async () => {
+test('re13: auditoria e as três lentes pedem a origem registrada, inclusive sem baseRef explícita', async () => {
   const prompts = {};
   const guardar = (rotulo, padrao) => (o, _c, p) => { prompts[o.label] = p; return DEFAULTS[padrao](o); };
-  for (const args of [{ ...MAX, baseRef: SHA_BASE }, MAX]) {
-    await rodar({ args, overrides: { 'ponytail:': guardar('ponytail', 'ponytail:'), 'rev:': guardar('rev', 'rev:') } });
-    for (const l of ['ponytail:i1', 'rev:corretude:i1', 'rev:seguranca-bordas:i1', 'rev:ponytail-arquitetura:i1']) {
-      if (args.baseRef) {
-        assert.match(prompts[l], new RegExp(`inspecionar-git\\.mjs' diff '\\[.*\\]' '${SHA_BASE}'`), l);
-        assert.match(prompts[l], /inclusive commits da entrega/, l);
-      } else {
-        assert.doesNotMatch(prompts[l], new RegExp(SHA_BASE), l);
-        assert.match(prompts[l], /working tree contra HEAD/, l);
-      }
-    }
-    assert.match(prompts['ponytail:i1'], args.baseRef ? new RegExp(`toda a entrega desde a base ${SHA_BASE}`) : /trabalho já commitado na branch não aparece/);
+  const args = { ...MAX, origemBase: { branchSpec: SHA_BASE } };
+  const { resultado } = await rodar({ args, overrides: { 'ponytail:': guardar('ponytail', 'ponytail:'), 'rev:': guardar('rev', 'rev:') } });
+  assert.equal(resultado.status, 'verde');
+  for (const l of ['ponytail:i1', 'rev:corretude:i1', 'rev:seguranca-bordas:i1', 'rev:ponytail-arquitetura:i1']) {
+    assert.match(prompts[l], new RegExp(`inspecionar-git\\.mjs' diff '\\[.*\\]' '${SHA_BASE}'`), l);
+    assert.match(prompts[l], /inclusive commits da entrega/, l);
+  }
+  assert.match(prompts['ponytail:i1'], new RegExp(`toda a entrega desde a base ${SHA_BASE}`));
+});
+
+test('entrada direta recusa ausência da origem e base de PR divergente antes de despachar', async () => {
+  const configuracoes = [
+    ARGS,
+    { ...ARGS, baseRef: SHA_BASE },
+    { ...ARGS, origemBase: { step5: SHA_BASE, branchSpec: SHA_OUTRO } },
+    { ...ARGS, origemBase: { step5: SHA_BASE }, baseRef: SHA_OUTRO },
+  ];
+  for (const args of configuracoes) {
+    const { resultado, chamadas } = await rodar({ args, origemDaFixture: false });
+    assert.equal(resultado.status, 'erro');
+    assert.equal(resultado.fase, 'Args');
+    assert.deepEqual(chamadas, []);
+  }
+  for (const baseConferida of [null, SHA_OUTRO]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, origemBase: { step5: SHA_BASE } },
+      overrides: { 'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), baseConferida }) } });
+    assert.equal(resultado.status, 'bloqueado');
+    assert.match(resultado.detalhe, /conferência Git da origem/);
+    assert.deepEqual(chamadas.map(c => c.label), ['spec:ids']);
   }
 });
 
-test('re13: Git real: com baseRef, a receita da revisão mostra a implementação já commitada que contra HEAD some', async () => {
+test('re13: Git real: a revisão do Loop inclui o checkpoint Solo já integrado ao alvo', async () => {
   const dir = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-base-')));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' };
   const git = (...a) => { const r = spawnSync('git', a, { cwd: dir, env, encoding: 'utf8', timeout: 10000 }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
   const commit = (m) => git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', m);
   try {
-    git('init', '-q'); mkdirSync(resolve(dir, 'src'));
+    git('init', '-qb', 'principal'); mkdirSync(resolve(dir, 'src'));
     writeFileSync(resolve(dir, 'src/a.js'), 'export const a = 1;\n');
     git('add', '--', 'src/a.js'); commit('base');
     const base = git('rev-parse', 'HEAD');
-    writeFileSync(resolve(dir, 'src/a.js'), 'export const a = 1;\nexport const IMPLEMENTADO_COMMITADO = 2;\n');
+    git('switch', '-qc', 'entrega');
+    writeFileSync(resolve(dir, 'src/a.js'), 'export const a = 1;\nexport const CHECKPOINT_INTEGRADO = 2;\n');
     git('add', '--', 'src/a.js'); commit('checkpoint do Solo');
-    const vistos = {};
-    for (const baseRef of [undefined, base]) {
-      await rodar({ args: { ...ARGS, workspaceRoot: dir, scriptsDir: resolve(HARNESS, '../../scripts'), ...(baseRef ? { baseRef } : {}) }, overrides: {
+    git('branch', '-f', 'principal', 'HEAD');
+    writeFileSync(resolve(dir, 'src/b.js'), 'export const SEGUNDA_ETAPA = 3;\n');
+    git('add', '--', 'src/b.js'); commit('segundo checkpoint');
+    const scriptsDir = resolve(HARNESS, '../../scripts');
+    const helper = spawnSync(process.execPath, [resolve(scriptsDir, 'inspecionar-git.mjs'), 'base-loop', JSON.stringify({ step5: base })],
+      { cwd: dir, env, encoding: 'utf8', timeout: 10000 });
+    assert.equal(helper.status, 0, helper.stderr);
+    assert.equal(helper.stdout.trim(), base);
+    const basePr = git('merge-base', 'principal', 'HEAD');
+    assert.equal(git('diff', '--name-only', basePr, 'HEAD'), 'src/b.js');
+    writeFileSync(resolve(dir, 'spec.md'), specification(LEGACY_QUALITY));
+    const args = { ...ARGS, workspaceRoot: dir, branch: 'entrega', specPath: 'spec.md', scriptsDir, origemBase: { step5: base } };
+    const divergente = await rodar({ args: { ...args, baseRef: basePr } });
+    assert.equal(divergente.resultado.fase, 'Args');
+    assert.deepEqual(divergente.chamadas, []);
+    for (const branch of ['principal', 'entrega']) {
+      let lido;
+      const { resultado, chamadas } = await rodar({ args: { ...args, branch }, overrides: {
+        'spec:ids': (_o, _c, prompt) => {
+          const medicao = spawnSync('sh', ['-c', prompt.match(/```bash\n\s*(.*?)\n/)[1]], { cwd: dir, env, encoding: 'utf8', timeout: 10000 });
+          const preflight = JSON.parse(medicao.stdout);
+          assert.equal(medicao.status, branch === 'entrega' ? 0 : 1, medicao.stdout + medicao.stderr);
+          if (medicao.status === 0) assert.equal(preflight.baseConferida, base);
+          return preflight;
+        },
         'ponytail:': (_o, _c, prompt) => {
           const r = spawnSync('sh', ['-c', prompt.match(/```sh\n([\s\S]*?)\n```/)[1]], { cwd: dir, env, encoding: 'utf8', timeout: 10000 });
           assert.equal(r.status, 0, r.stderr);
-          vistos[baseRef ? 'base' : 'head'] = r.stdout;
+          lido = r.stdout;
           return DEFAULTS['ponytail:']();
         },
       } });
+      if (branch !== 'entrega') {
+        assert.equal(resultado.status, 'bloqueado');
+        assert.match(resultado.detalhe, /branch ativa difere/);
+        assert.deepEqual(chamadas.map(c => c.label), ['spec:ids']);
+        continue;
+      }
+      assert.match(lido, /CHECKPOINT_INTEGRADO/);
+      assert.match(lido, /SEGUNDA_ETAPA/);
     }
-    assert.ok(!vistos.head.includes('IMPLEMENTADO_COMMITADO'), 'contra HEAD o commit da entrega some');
-    assert.ok(vistos.base.includes('IMPLEMENTADO_COMMITADO'), 'contra a base a revisão vê o que já foi commitado');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -3177,9 +3212,12 @@ test('er8: o confirmador de finding de lente refaz a busca de chamadores; o do s
 });
 
 // args-relatorio-7: revisão de contratos do controlador.
-test('ar7: o harness registra a revisão de contratos 2026-11-02-r8 antes de qualquer agente', async () => {
-  const { logs, chamadas } = await rodar({ args: '{nao é json' });
-  assert.equal(logs[0], 'odin-dev-loop: revisão de contratos 2026-11-02-r8');
+test('ar7: o harness registra a revisão antes de qualquer agente e inclui a versão observada', async () => {
+  const versaoPlugin = JSON.parse(readFileSync(resolve(dirname(HARNESS), '../../../.claude-plugin/plugin.json'))).version;
+  const { logs, chamadas, resultado } = await rodar({ args: { versaoPlugin } });
+  const { revisao } = revisaoHarness(FONTE);
+  assert.deepEqual(logs.slice(0, 2), ['odin-dev-loop: revisão do harness ' + revisao, 'odin-dev-loop: versão do plugin ' + versaoPlugin]);
+  assert.deepEqual(resultado.harness, { revisao, versaoPlugin });
   assert.equal(chamadas.length, 0);
 });
 
@@ -3473,7 +3511,7 @@ test('arquivo novo criado e não relatado vira correção ao operário em vez de
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
     'impl:': () => ({ ...DEFAULTS['impl:'](), arquivosTocados: vezImpl++ === 0 ? ['src/a.js'] : ['src/a.js', 'src/novo.js'] }),
     'validar:': o => vezVal++ === 0
-      ? { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['src/novo.js'], errors: [] }) }
+      ? { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['src/novo.js'], errors: [], untrackedHashes: { 'src/novo.js': hashDeApoio('src/novo.js') } }) }
       : DEFAULTS['validar:'](o),
   } });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe));
@@ -3504,7 +3542,7 @@ test('controle: erro do inventário que não vem do relato do operário continua
 
 test('arquivo não relatado que reaparece depois da correção bloqueia como artefato, sem gastar o teto', async () => {
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
-    'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['.coverage'], errors: [] }) }),
+    'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['.coverage'], errors: [], untrackedHashes: { '.coverage': hashDeApoio('.coverage') } }) }),
   } });
   assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado.detalhe));
   assert.equal(resultado.fase, 'Validar');
@@ -3518,7 +3556,7 @@ test('a correção de arquivo não relatado nunca manda apagar arquivo que o ope
   let vezVal = 0;
   const { chamadas } = await rodar({ args: ARGS, overrides: {
     'validar:': o => vezVal++ === 0
-      ? { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['notas.md'], errors: [] }) }
+      ? { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['notas.md'], errors: [], untrackedHashes: { 'notas.md': hashDeApoio('notas.md') } }) }
       : DEFAULTS['validar:'](o),
   } });
   const correcao = chamadas.find(c => c.label === 'impl:U1' && c.prompt.includes('CORREÇÕES')).prompt;
@@ -3670,7 +3708,7 @@ test('A10: path do portão com sufixo ::caso ou :linha:coluna segue até a medi�
   for (const { path, limpo, comando } of casos) {
     const prompts = {};
     const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
-      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ criterio: 'C1', path, tipo: 'reproducao', comando, motivoFalha: 'falta implementação' }] }),
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ criterio: 'C1', path, casosPrevistos: ['C1'], tipo: 'reproducao', comando, motivoFalha: 'falta implementação' }] }),
       'tdd:vermelho': (o, _c, p) => { prompts.vermelho = p; return { ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes: hashesPedidos(p) }; },
       'validar:': (o, _c, p) => { prompts.validar = p; return { ...DEFAULTS['validar:'](o), hashesDosTestes: hashesPedidos(p), qualityInventory: inventarioLiteral(INVENTARIO_COM('src/a.js', limpo, 'docs/plans/spec.md')) }; },
     } });
@@ -4178,7 +4216,7 @@ test('304-A7: recusa do script e erro de caminho alheio não disparam recoleta; 
   let vezImpl2 = 0;
   const novoNaoRelatado = await rodar({ args: ARGS, overrides: {
     'impl:': () => ({ ...DEFAULTS['impl:'](), arquivosTocados: vezImpl2++ === 0 ? ['src/a.js'] : ['src/a.js', 'src/novo.js'] }),
-    'validar:': (o, c) => ({ ...DEFAULTS['validar:'](o), ...(c.filter(x => x.label.startsWith('validar:')).length === 1 ? { qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['src/novo.js'], errors: [] }) } : {}) }),
+    'validar:': (o, c) => ({ ...DEFAULTS['validar:'](o), ...(c.filter(x => x.label.startsWith('validar:')).length === 1 ? { qualityInventory: inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['src/novo.js'], errors: [], untrackedHashes: { 'src/novo.js': hashDeApoio('src/novo.js') } }) } : {}) }),
   } });
   assert.equal(novoNaoRelatado.resultado.status, 'verde', JSON.stringify(novoNaoRelatado.resultado.detalhe ?? novoNaoRelatado.resultado));
   assert.equal(novoNaoRelatado.resultado.iteracoes, 2);
@@ -4353,7 +4391,7 @@ test('304-A14: a fase Spec mede o inventário depois de spec:validar e antes de 
   assert.equal(medicao.opts.agentType, 'odin:mecanico');
   assert.deepEqual([...pathsDoPedidoDeInventario(medicao.prompt)].sort(), [SPEC_PATH, 'src/a.js'], 'os alvos required do contrato e a SPEC');
   assert.deepEqual(Object.keys(medicao.opts.schema.properties), ['qualityInventory']);
-  assert.ok(!comandoDeInventario(medicao.prompt).includes('HEAD'), 'sem baseRef e sem pendenciasPath o comando não leva referência');
+  assert.ok(comandoDeInventario(medicao.prompt).includes(SHA_ORIGEM_FIXTURE), 'o inventário usa a origem mesmo sem baseRef explícita');
   const comBase = await rodar({ args: { ...ARGS, baseRef: SHA_BASE } });
   assert.ok(comandoDeInventario(chamadaUnica(comBase.chamadas, 'spec:inventario').prompt).includes(SHA_BASE), 'com baseRef o comando leva a base');
   const comPendencias = await rodar({ args: { ...ARGS, pendenciasPath: 'docs/pendencias.md' } });
@@ -4417,13 +4455,14 @@ for (const cenario of ['preserva o rascunho do dono durante a correção funcion
     const alterado = conteudo.replace('dono', 'RUN!');
     criar(rascunho, conteudo);
     const scriptsDir = resolve(HARNESS, '../../scripts');
+    const origem = executar('git', ['rev-parse', 'HEAD']).trim();
     const inventario = prompt => {
       const paths = pathsDoPedidoDeInventario(prompt);
       assert.ok(paths, 'o agente recebeu o comando de inventário');
-      return inventarioLiteral(JSON.parse(executar(process.execPath, [resolve(scriptsDir, 'inspecionar-git.mjs'), 'quality', ...(prompt.includes(' --recibo') ? ['--recibo', JSON.stringify(paths), '--pedido', / --pedido '([^']+)'/.exec(prompt)[1]] : [JSON.stringify(paths)])])));
+      return inventarioLiteral(JSON.parse(executar(process.execPath, [resolve(scriptsDir, 'inspecionar-git.mjs'), 'quality', ...(prompt.includes(' --recibo') ? ['--recibo', JSON.stringify(paths), origem, '--pedido', / --pedido '([^']+)'/.exec(prompt)[1]] : [JSON.stringify(paths), origem])])));
     };
     let implementacoes = 0;
-    const { resultado, chamadas } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir }, overrides: {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, workspaceRoot: root, scriptsDir, origemBase: { step5: origem } }, overrides: {
       'spec:inventario': (_o, _c, p) => ({ qualityInventory: inventario(p) }),
       'tdd:portao': () => { criar(TESTE, '// caso da SPEC\n'); return DEFAULTS['tdd:portao'](); },
       'tdd:inventario': (_o, _c, p) => ({ qualityInventory: inventario(p) }),
@@ -4561,7 +4600,7 @@ test('304-A20: recusa de tdd:inventario por flag, teste ignorado ou não regular
   assert.ok(comandoDeInventario(recoleta.prompt) && comandoDeInventario(recoleta.prompt) === comandoDeInventario(promptDe(recolhido.chamadas, 'tdd:inventario')));
 });
 
-test('304-A21: arquivo de produção acima de 400 linhas na validação vira correção de natureza qualidade, e persistindo escala no teto', async () => {
+test('304-A21: arquivo de produção acima de 400 linhas na validação vira correção de natureza qualidade, e um lockfile persistente bloqueia na segunda medição', async () => {
   let vez = 0;
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'validar:': (o, _c, prompt) => ({ ...DEFAULTS['validar:'](o), ...(vez++ === 0 ? { qualityInventory: inventarioLiteral(inventarioComLinhas(prompt, { 'src/a.js': 450 })) } : {}) }) } });
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
@@ -4570,12 +4609,20 @@ test('304-A21: arquivo de produção acima de 400 linhas na validação vira cor
   const f = correcoesDoPrompt(promptDe(chamadas, 'impl:U1', 1)).findings.find(x => x.origem === 'inventario-quality' && x.natureza === 'qualidade');
   assert.ok(f, 'o operário recebe a correção automática');
   assert.ok(JSON.stringify(f).includes('src/a.js') && JSON.stringify(f).includes('450'), `a correção cita o arquivo e a contagem: ${JSON.stringify(f)}`);
-  const persistente = await rodar({ args: ARGS, overrides: { 'validar:': (o, _c, prompt) => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral(inventarioComLinhas(prompt, { 'src/a.js': 450 })) }) } });
-  assert.equal(persistente.resultado.status, 'escalado', JSON.stringify(persistente.resultado.detalhe ?? persistente.resultado));
-  assert.equal(persistente.resultado.fase, 'Loop');
-  assert.equal(persistente.resultado.resumoDaEscalada.somenteProcedimento, false);
-  assert.equal(persistente.resultado.resumoDaEscalada.bloqueantesPorNatureza.qualidade, 1);
-  assert.equal(persistente.chamadas.filter(c => c.label.startsWith('impl:')).length, 3);
+  const lock = 'package-lock.json';
+  const persistente = await rodar({ args: ARGS, overrides: {
+    'impl:': () => ({ ...DEFAULTS['impl:'](), arquivosTocados: ['src/a.js', lock] }),
+    'validar:': (o, _c, prompt) => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral(inventarioComLinhas(prompt, { [lock]: 5210 })) }),
+  } });
+  assert.equal(persistente.resultado.status, 'bloqueado', JSON.stringify(persistente.resultado));
+  assert.equal(persistente.resultado.fase, 'Validar');
+  assert.equal(persistente.resultado.motivo, 'decomposicao-pendente');
+  assert.match(persistente.resultado.detalhe, /package-lock\.json.*5210/);
+  assert.match(persistente.resultado.acao, /decomposition na SPEC.*run novo/);
+  assert.equal(persistente.chamadas.filter(c => c.label.startsWith('impl:')).length, 2);
+  assert.ok(!persistente.chamadas.some(c => c.label === 'ponytail:i2'));
+  const correcao = correcoesDoPrompt(promptDe(persistente.chamadas, 'impl:U1', 1)).findings.find(x => x.arquivo === lock);
+  assert.match(correcao.cenario, /saída gerada.*preserve o arquivo/);
 });
 
 test('304-A22: SPEC, teste ou apoio intactos acima de 400 linhas bloqueiam a fase Validar; teste alterado segue só como testes-intactos', async () => {
@@ -4702,6 +4749,7 @@ test('311-R2: texto livre em uninspected também na recoleta é erro nomeado (ca
 
 test('311-R3: nota em errors sem caminho correspondente em uninspected, ou entrada não textual em uninspected, dispara a recoleta e o run fecha verde', async () => {
   const variantes = [
+    ['nota sem dois-pontos', () => inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: ['Checks de revisão foram delegados ao auditor'], errors: [] }), 'Checks de revisão foram delegados ao auditor'],
     ['nota em errors', () => inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: [], errors: ['Checks de revisão não executados: dependem do auditor'] }), 'Checks de revisão não executados'],
     ['erro de caminho que não está em uninspected', () => inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: [], errors: ['outro/x.js: arquivo ausente ou ignorado: outro/x.js'] }), 'outro/x.js'],
     ['entrada não textual em uninspected', () => inventarioLiteral({ files: INVENTARIO_OK.map(linhaInventario), uninspected: [{ nota: 'Q-NAMES' }], errors: [] }), 'Q-NAMES'],
@@ -5094,6 +5142,39 @@ test('pytest confere os arquivos executados mesmo quando o ini amplia a coleta',
   }
 });
 
+test('recibo pytest atribui o teste herdado ao arquivo coletado e distingue erro de coleta', t => {
+  const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-pytest-herdado-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const arquivo = 'test_regra.py';
+  const nodeid = arquivo + '::TestRegra::test_valor';
+  writeFileSync(resolve(root, 'pytest.ini'), '[pytest]\n');
+  writeFileSync(resolve(root, 'regra_base.py'), "from pathlib import Path\nclass Base:\n    def test_valor(self): assert Path('valor').read_text() == '2'\n");
+  writeFileSync(resolve(root, arquivo), 'from regra_base import Base\nclass TestRegra(Base): pass\n');
+  const coleta = spawnSync(python, ['-m', 'pytest', '--collect-only', '-q', arquivo], { cwd: root, encoding: 'utf8' });
+  assert.ifError(coleta.error);
+  assert.equal(coleta.status, 0, coleta.stderr + coleta.stdout);
+  assert.deepEqual(coleta.stdout.split(/\r?\n/).filter(linha => linha.includes('::')), [nodeid]);
+  const recibo = (selecao = nodeid) => {
+    const script = resolve(dirname(HARNESS), '../scripts/recibo-runner.mjs');
+    const proc = spawnSync(process.execPath, [script, 'pytest', arquivo, '"' + python + '" -m pytest', '-q ' + selecao], { cwd: root, encoding: 'utf8' });
+    assert.ifError(proc.error);
+    return proc;
+  };
+  for (const [valor, status, outcome] of [['2', 0, 'passed'], ['1', 1, 'failed']]) {
+    writeFileSync(resolve(root, 'valor'), valor);
+    const proc = recibo();
+    assert.equal(proc.status, status, proc.stderr);
+    assert.deepEqual(JSON.parse(proc.stdout.trim().split(/\r?\n/).at(-1)), { casos: [{ nodeid, outcome }] });
+    if (status) assert.match(proc.stderr, /AssertionError/);
+  }
+  writeFileSync(resolve(root, arquivo), "raise RuntimeError('falha sintética de coleta')\n");
+  const proc = recibo(arquivo);
+  assert.equal(proc.status, 85, proc.stderr);
+  assert.equal(proc.stdout, '');
+  assert.match(proc.stderr, /RuntimeError: falha sintética de coleta/);
+});
+
 test('o agente falso acusa uma chamada sem resposta mesmo quando tentar absorve falhas', async () => {
   await assert.rejects(rodar({ args: ARGS, overrides: { 'rev:': undefined } }),
     error => error.code === 'ERR_ASSERTION' && error.actual.includes('rev:corretude:i1'));
@@ -5241,5 +5322,98 @@ test('retomada do inventário só abre TDD com stdout conferido do mesmo pedido'
   for (const a of [{}, { recuperacaoInventarioSpec: recuperacao }]) {
     const r = await rodar({ args: { ...ARGS, ...a }, overrides: { 'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), idEvidencia: outro }), 'spec:inventario': () => ({ qualityInventory }) } });
     assert.ok(!r.chamadas.some(c => c.label === 'tdd:portao'));
+  }
+});
+import { conferirCasos } from './support/casos-runner.mjs';
+for (const modo of ['ambiguo', 'parametrizado', 'troca']) {
+  test('identidade dos casos no Workflow com Node real: ' + modo, async t => {
+    await conferirCasos(t, overrides => rodar({ args: ARGS, overrides }), DEFAULTS,
+      specCom(['A1', 'A10'], modo === 'ambiguo' ? {} : preserva('A10')), modo);
+  });
+}
+
+test('Balanceado despacha duas revisões conforme o risco da SPEC', async t => {
+  for (const [tipo, lente] of [['regra-compartilhada', 'ponytail-arquitetura'], ['permissao', 'seguranca-bordas']]) {
+    const riscoRevisao = { tipo, justificativa: tipo === 'permissao' ? 'Somente o titular cancela.' : 'Prévia e cancelamento aplicam o mesmo prazo.' };
+    const args = { ...ARGS, perfil: 'balanceado', riscoRevisao };
+    const { resultado, chamadas } = await rodar({ args });
+    const revisoes = chamadas.filter(c => c.label.startsWith('rev:'));
+    assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+    assert.deepEqual(revisoes.map(c => c.label), ['rev:corretude:i1', 'rev:' + lente + ':i1']);
+    assert.deepEqual(resultado.quality.revisaoBalanceada, { ...riscoRevisao, despachos: [{ iteracao: 1, lente }] });
+    if (tipo === 'regra-compartilhada') assert.match(revisoes[1].prompt, /Quem usa a regra.*Qual teste verifica a concordância/);
+  }
+});
+
+test('mudança de prazo é observável na prévia e no reembolso registrado', () => {
+  const politica = prazo => (valor, horas) => horas >= prazo ? valor : Math.floor(valor / 2);
+  function reserva(prazo, previaAntiga = false) {
+    const calcular = politica(prazo);
+    const previa = previaAntiga ? politica(48) : calcular;
+    const registros = [];
+    const cancelar = () => registros.push({ reembolso: calcular(101, 60) });
+    const valorExibido = previa(101, 60);
+    cancelar();
+    return { previa: valorExibido, registrado: registros[0].reembolso };
+  }
+  function conferir(resultados, esperado) {
+    assert.equal(resultados.registrado, esperado, 'cancelamento registrado');
+    assert.equal(resultados.previa, esperado, 'prévia de cancelamento');
+  }
+  conferir(reserva(48), 101);
+  conferir(reserva(72), 50);
+  assert.throws(() => conferir(reserva(72, true), 50), /prévia de cancelamento/);
+});
+
+test('tipos alternativos recebem contrato do papel e piso de modelo, inclusive no fallback', async () => {
+  const papeis = { operario: 'autor', revisor: 'leitor', mecanico: 'medidor', arquiteto: 'consultor' };
+  const contratosPapeis = Object.fromEntries(Object.keys(papeis).map(p => [p, readFileSync(resolve(dirname(HARNESS), '../../../agents', p + '.md'), 'utf8')]));
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, papeis, contratosPapeis }, overrides: {
+    'validar:': o => o.agentType === 'medidor' ? null : DEFAULTS['validar:'](o),
+    'impl:': (o, chamadas) => chamadas.filter(c => c.label === o.label).length === 1
+      ? { status: 'bloqueada', resumo: 'Dúvida', consulta: { decisaoNecessaria: 'Qual regra?' } } : DEFAULTS['impl:'](o),
+    'consulta:': () => ({ furoNaSpec: false, decisao: 'Manter a regra', porque: 'Prevista na SPEC' }),
+  } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  for (const [papel, tipo] of Object.entries(papeis)) {
+    const pedidos = chamadas.filter(c => c.opts.agentType === tipo);
+    assert.ok(pedidos.length, papel);
+    assert.ok(pedidos.every(c => c.prompt.includes(contratosPapeis[papel]) && c.opts.model), papel);
+  }
+  assert.deepEqual(chamadas.filter(c => c.label.startsWith('validar:')).map(c => c.opts.agentType), ['medidor', 'autor']);
+  const invalido = await rodar({ args: { ...ARGS, papeis } });
+  assert.equal(invalido.resultado.fase, 'Args');
+  assert.equal(invalido.chamadas.length, 0);
+});
+
+test('nome com dois-pontos reportado pelo script bloqueia sem recoleta em cada fase de inventário', async () => {
+  const recusa = () => ({ qualityInventory: inventarioLiteral({ files: [], uninspected: [], errors: ['nome com dois-pontos não suportado pelo inventário: "src/saída:12.txt"'] }) });
+  for (const [chamada, fase] of [['spec:inventario', 'Spec'], ['tdd:inventario', 'TDD'], ['validar:', 'Validar']]) {
+    const enviar = chamada === 'spec:inventario' ? medicaoSintetica(recusa)
+      : chamada === 'validar:' ? o => ({ ...DEFAULTS[chamada](o), ...recusa() }) : recusa;
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { [chamada]: enviar } });
+    assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
+    assert.equal(resultado.fase, fase);
+    assert.equal(resultado.motivo, 'caminho-com-dois-pontos');
+    assert.match(resultado.detalhe, /src\/saída:12\.txt/);
+    assert.match(resultado.acao, /renomear.*ou.*ignorá/);
+    assert.equal(recoletasDe(chamadas).length, 0);
+  }
+});
+
+test('timeout de Git no inventário preserva o diagnóstico e indica o ajuste no executor', async () => {
+  const erro = 'git diff excedeu o limite de 15000 ms; ajuste ODIN_GIT_TIMEOUT_MS no ambiente do executor';
+  const recusa = () => ({ qualityInventory: inventarioLiteral({ files: [], uninspected: [], errors: [erro] }) });
+  const entradas = [
+    ['Spec', { 'spec:inventario': medicaoSintetica(recusa) }],
+    ['Validar', { 'validar:': o => ({ ...DEFAULTS['validar:'](o), ...recusa() }) }],
+  ];
+  for (const [fase, overrides] of entradas) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides });
+    assert.equal(resultado.status, 'bloqueado');
+    assert.equal(resultado.fase, fase);
+    assert.ok(resultado.detalhe.includes(erro));
+    assert.match(resultado.acao, /ODIN_GIT_TIMEOUT_MS.*ambiente/);
+    assert.equal(recoletasDe(chamadas).length, 0);
   }
 });

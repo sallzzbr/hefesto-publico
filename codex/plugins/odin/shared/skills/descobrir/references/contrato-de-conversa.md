@@ -63,8 +63,8 @@
    resposta sai de leitura ou comando e, se sai, verifique e informe em uma linha: branch
    principal (`references/patterns-por-projeto.md` da `entregar`, depois
    `git symbolic-ref refs/remotes/origin/HEAD`), comandos de validação (manifesto do projeto),
-   nome da branch desta entrega (convenção de branch), `baseRef` (o SHA completo de
-   `git merge-base <branchBase> HEAD` gravado no Log), os IDs da SPEC aprovada que entram em
+   nome da branch desta entrega (convenção de branch), `baseRef` (o SHA completo da origem aprovada,
+   conferido pelo [protocolo da base do Loop](../../entregar/references/steps-detalhados.md#base-da-entrega-no-loop) e gravado no Log), os IDs da SPEC aprovada que entram em
    `rebaselineTdd.criteriosAprovados`, o `validacaoFinal` do relatório anterior, a recoleta de
    hash e o tipo de falha de uma execução (asserção, infraestrutura, natureza de ambiente).
    Continua sendo pergunta o que pede julgamento do dono: escopo, custo ou perfil, semântica da

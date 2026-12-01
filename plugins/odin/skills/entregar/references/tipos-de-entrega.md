@@ -20,6 +20,24 @@
 Entrega mista (ex.: feature + dashboard) → uma entrega por artefato, cada uma com seu tipo,
 ou uma entrega com o tipo dominante e os demais como critérios de aceite.
 
+## Brief do arquiteto no Step 4c
+
+O despacho Claude e o papel de planejamento Codex recebem o **tipo de entrega do Step 1**,
+objetivo, restrições, evidência da exploração e o caminho da variante pertinente no pacote
+em uso. Escolha a variante antes de montar o brief:
+
+- **Software:** [SPEC de software](../../dev-loop/references/spec-template.md). Peça o mapa
+  critério–teste, os casos existentes afetados e o contrato de qualidade de software. Se
+  houver unidades paralelas, cada uma deve ser testável e ter arquivos disjuntos e contratos
+  explícitos; se dois trabalhos compartilham arquivo, agrupe-os ou defina quem produz e
+  quem consome conforme o template.
+- **Demais tipos:** [SPEC-lite](../../dev-loop/references/spec-template.md#variante-não-software-spec-lite).
+  Peça forma de verificação e evidência observável por critério. Para dashboard, por exemplo,
+  reconcilie um número pela régua e registre o resultado; para processo, obtenha o parecer
+  escrito de quem executa sobre os casos de aceite. Teste executável é opcional, assim como
+  fatiar em unidades quando o artefato pode ser verificado como um todo. Aplique apenas a
+  régua de qualidade pertinente ao artefato.
+
 ## Adaptação dos steps (não-software)
 
 Os steps do SKILL.md valem com estas substituições — os demais (0.5 portão de desafio, 1, 2,
@@ -28,7 +46,7 @@ Os steps do SKILL.md valem com estas substituições — os demais (0.5 portão 
 - **Step 0 (pré-requisitos):** `gh`/git/working tree só se o artefato viver no repo. Fora do
   repo, o pré-requisito vira acesso à ferramenta de destino (BI, warehouse, wiki).
 - **Step 3/6 (branch):** só quando o artefato é versionado no repo. Fora dele, registrar no
-  arquivo da entrega **onde o artefato vive** (URL/path) e como versioná-lo ou reverter.
+  arquivo da entrega **onde o artefato e seu fechamento ficam acessíveis** (URL/path compartilhado) e como versionar ou reverter o artefato.
 - **Step 7 (implementação):** sempre modo **Solo** — o `dev-loop` é **exclusivo de software**
   (portão TDD, testes executáveis, worktrees não se aplicam a um documento ou dashboard).
   O portão TDD vira o **portão de verificação**: antes de produzir o artefato, deixar escrito

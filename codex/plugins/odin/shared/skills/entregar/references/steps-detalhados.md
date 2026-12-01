@@ -32,6 +32,7 @@ Estrutura do arquivo:
 
 - `# Entrega: <título>`
 - Linha de vínculo — só em entrega de um desafio: `**Desafio:** <slug> · **Hipótese:** H<n> · **Métrica:** <do placar>`
+- Em entrega de issue, grave `**Tarefa:**` no cabeçalho e o retrato datado em seção própria conforme `fonte-de-tarefas.md`.
 - `**Tipo:** <software | prompt/skill/agente | script/consulta/automação | dashboard | documento/processo | experimento>` (taxonomia em `tipos-de-entrega.md`, nesta pasta)
 - `**Estado:** <planejado | em execução | implementado | validado | parcialmente validado | bloqueado | pronto para merge | pronto para produção | entregue>` — atualizar a cada mudança; `validado` exige evidência no log
 - `## SPEC` — formato canônico em `../../dev-loop/references/spec-template.md` (com gate de prontidão preenchido antes do OK; o arquivo completo — vínculo + SPEC + log — é o **Implementation Pack** da entrega)
@@ -101,13 +102,13 @@ diretórios, tipos especiais e pendência-link continuam recusados.
 - ✅ **Espaçamento/legibilidade:** conforme formatter e convenções resolvidas; sem comprimir passos distintos (`convencoes-formatacao.md`, nesta mesma pasta)
 - ✅ Reaproveita o que foi identificado na exploração do Step 4?
 
-## Registro de desvios (`docs/pendencias.md`)
+## Registro de desvios
 
-> O arquivo de desvios resolve pela regra única (`local_pendencias`, regra 7 do contrato da capa); `docs/pendencias.md` abaixo é o default ilustrativo.
+> O arquivo de desvios resolve pela regra única (`local_pendencias`, regra 7 do contrato da capa); use sempre o `<arquivoPendencias>` resolvido.
 
-Se durante a implementação aparecer algo **fora do padrão** ou um **problema** (débito técnico, bug pré-existente, inconsistência): anexar ao checklist `docs/pendencias.md` com problema, arquivo e sugestão. Esse arquivo **não é commitado** junto da feature — **nunca incluir no `git add`**. Para garantir que nunca seja versionado por engano sem mexer no `.gitignore` do repo, pode adicioná-lo ao `.git/info/exclude` **deste repo** (com OK do usuário; não usar o gitignore global — afetaria outros repos). Desvio fora do escopo fica para o futuro pela P14, sem perguntar; pergunte "agora ou depois" só quando o desvio impede um critério da SPEC.
+Se durante a implementação aparecer algo **fora do padrão** ou um **problema** (débito técnico, bug pré-existente, inconsistência): anexar ao checklist no `<arquivoPendencias>` resolvido com problema, arquivo e sugestão. Esse arquivo **não é commitado** junto da feature — **nunca incluir no `git add`**. Para garantir que nunca seja versionado por engano sem mexer no `.gitignore` do repo, pode adicioná-lo ao `.git/info/exclude` **deste repo** (com OK do usuário; não usar o gitignore global — afetaria outros repos). Desvio fora do escopo fica para o futuro pela P14, sem perguntar; pergunte "agora ou depois" só quando o desvio impede um critério da SPEC.
 
-**Divisão com a capa (não vaze pendência pro lugar errado):** `docs/pendencias.md` é só pra **débito técnico local do repo** (código, teste frouxo, inconsistência achada de passagem). Pendência ou risco **do desafio** — algo que bloqueia gate, decisão em aberto, dependência externa, item do gate de prontidão — vai pra tabela `Pendências e riscos abertos` da capa (`desafio.md`), que é commitada e visível em qualquer máquina. Na dúvida: se perder o item trava o desafio, é na capa.
+**Divisão com a capa:** o arquivo de pendências resolvido é só pra **débito técnico local do repo** (código, teste frouxo, inconsistência achada de passagem). Pendência ou risco **do desafio** — algo que bloqueia gate, decisão em aberto, dependência externa, item do gate de prontidão — vai pra tabela `Pendências e riscos abertos` da capa (`desafio.md`), que é commitada e visível em qualquer máquina. Na dúvida: se perder o item trava o desafio, é na capa.
 
 ## FUPs de implementação — log da entrega
 
@@ -130,13 +131,14 @@ Sem opt-in — é local e barato: o rastro da implementação vai direto para a 
 📓 **FUP — dev-loop concluído**
 - Critérios automatizados verificados: IDs e evidências. Em `VerificacaoManual`, liste cada ID pendente e sua verificação.
 - Conferência do operador: `paraConferir`, `numeros`, `mutacao` e `findingsNaoBloqueantes` do relatório.
+- Em todo desfecho, registre revisão do harness, versão carregada, chamadas por fase e papel, duração observada e diferença para a estimativa aprovada. Se faltar medida, identifique o campo indisponível.
 - [Step 7] Verificação humana: <ID> · <verificação> · <pendente, aprovado ou reprovado> · <observação humana ou referência> · <próximo passo>.
 - 🔴→🟢 TDD: <N> testes escritos no portão; <vermelho confirmado por execução independente | vermelho medido na base <baseRef> | sem vermelho, continuidade por <rebaseline | autorização de <autor> em <data>> (tdd.continuidade)> → verde final
 - Vermelho medido (tdd.execucoes): <teste · critério · tipo · exit/tipoFalha · resumo, 1 linha por teste>
 - Declaração do operário (tdd.declaracaoDoOperario, só quando disse não ou deixou ressalva): <problemas>
 - 🔁 Iterações: <N> rodadas (<findings confirmados vs descartados>)
 - 🆘 Consultas: <N> — <decisão de arquitetura em 1 linha cada, se houver>
-- 📊 Diff: <arquivos tocados, +/− linhas>; baseRef: <SHA completo do merge-base>
+- 📊 Diff: <arquivos tocados, +/− linhas>; baseRef: <SHA completo da origem aprovada>
 - validacaoFinal: <impressao> · comandos <lista> · excluidos <lista> · excluidosNaoRastreados <lista> (o Step 8 e a próxima retomada recalculam com as duas)
 ```
 
@@ -144,12 +146,12 @@ Sem opt-in — é local e barato: o rastro da implementação vai direto para a 
 (rebaseline ou `autorizacoesTdd`) registra a continuidade e quem a autorizou, nunca vermelho
 confirmado.
 
-**Template — FUP de desvio/pendência** (Step 7, junto do registro em `docs/pendencias.md`):
+**Template — FUP de desvio/pendência** (Step 7, junto do registro no `<arquivoPendencias>` resolvido):
 
 ```markdown
 ⚠️ **FUP — desvio/pendência**
 - Problema: <1-2 frases> (<arquivo>)
-- Decisão: <corrigido agora | registrado para depois em docs/pendencias.md>
+- Decisão: <corrigido agora | registrado para depois no arquivo de pendências resolvido>
 ```
 
 Cada entrada é acrescentada ao `## Log de execução` na hora — vira uma entrada no log, não um comentário à parte.
@@ -159,8 +161,9 @@ Cada entrada é acrescentada ao `## Log de execução` na hora — vira uma entr
 Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entrega:
 
 1. **Localizar a entrega:** varrer `<dirDesafios>/*/entregas/*.md` e
-   `<dirSpecs>/*-spec.md` por `**Estado:**` não-terminal; 1 match → é essa; 2+ → perguntar
-   qual; nenhum → não é retomada, é entrega nova. Buscar no default literal quando o
+   `<dirSpecs>/*-spec.md` pela entrega do pedido. Considere aberta uma entrega ainda não
+   concluída ou cujo fechamento esteja por confirmar no destino escolhido; 1 match → é essa;
+   2+ → perguntar qual; nenhum → não é retomada, é entrega nova. Buscar no default literal quando o
    workspace resolveu outro diretório é o que faz a retomada virar entrega duplicada.
 2. **Reconstituir a posição lendo, nunca assumindo:** abrir o arquivo da entrega; o campo
    `**Estado:**` + a última entrada `[Step N]` do Log dizem onde parou (divergindo entre si,
@@ -168,7 +171,7 @@ Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entr
    desafio (tier, fase) e imprimir o bloco 📍. Cruzar com o estado real do repo:
    `git branch --show-current`, `git log --oneline <branch> -20`, `git status --short`,
    e, quando o destino inclui PR, consulte o remoto de entrega e a branch que constam no Log
-   com `git ls-remote --exit-code --heads <remotoDaEntrega> refs/heads/<branchDaEntrega>`.
+   com `git ls-remote --exit-code --heads <remotoDaEntrega> refs/heads/<branchTrabalho>`.
    Exit 0 com SHA esperado confirma a presença do commit na ponta remota, inclusive num push
    por SHA sem upstream local. Exit 2 indica ref ausente. Outro erro deixa o estado desconhecido;
    SHA diferente exige reconciliação. Consulte também o PR no repositório alvo pelo head
@@ -183,7 +186,8 @@ Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entr
 4. **Working tree sujo é esperado numa retomada** (é o trabalho parcial), não a anomalia que o
    Step 0 trata: não pare por causa dele — reportar o que está sujo e seguir. A regra do Step 0
    vale pra entrega nova, antes de criar branch.
-5. **Registrar a retomada:** uma entrada `[retomada]` no Log — "retomando do Step N: <como a
+5. **Registrar a retomada:** para os Steps 9–11, use o recibo idempotente descrito em
+   [Fechamento versionado](#fechamento-versionado-steps-911). Nos demais passos, uma entrada `[retomada]` no Log — "retomando do Step N: <como a
    posição foi confirmada>" — e seguir do step aberto. Antes de seguir, `[pendente]` sem resposta (ou linha da capa com a Decisão vazia): reapresente a pergunta, nunca presuma a resposta. `[autorização]` registrada vale para a mesma ação, escopo e custo igual ou menor, sem perguntar de novo, salvo mutação externa (item 6). Não duplicar: se a última entrada já
    registra o evento que seria gravado, não gravar de novo; e retomada sem nenhum progresso
    desde a `[retomada]` anterior não gera entrada nova.
@@ -202,7 +206,8 @@ Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entr
      trabalho perdido e perguntar (refazer / abandonar / investigar mais); nunca refazer
      silenciosamente.
    - **Repo mostra, Log não registra** (sessão morreu antes de gravar): reconciliar é
-     permitido e é o certo — acrescentar a entrada `[Step N]` faltante marcada
+     permitido. Para fechamento, siga o protocolo abaixo; nos demais passos, acrescente a
+     entrada `[Step N]` faltante marcada
      `(reconciliada na retomada)` com a evidência real (hash do commit, URL do PR), e seguir.
      Isso não é "reabrir o aprovado": é registrar o que já aconteceu.
    - Dono também não sabe explicar a divergência → não force: registre o item na tabela
@@ -210,14 +215,57 @@ Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entr
 8. **Steps sem mutação externa** (validações, leituras, self-review): re-executar é barato e
    seguro — na dúvida sobre a integridade do resultado anterior, rode de novo.
 
+## Fechamento versionado (Steps 9–11)
+
+O **arquivo da entrega**, no destino escolhido, é a fonte de Estado e do Log. Quando houver
+desafio, o plano projeta a conclusão na checklist e a capa mostra o mesmo estado na linha
+da entrega. Atualize esses documentos juntos, nos paths já resolvidos. Preserve itens
+alheios e siga o checklist da capa só para fatos e decisões desta entrega. Uma entrega
+avulsa usa apenas seu arquivo. Artefato e registro fora do Git seguem o destino compartilhado
+acordado no Step 3 e o recibo da publicação ou aceite aplicável.
+
+| Quando | O que gravar no destino escolhido |
+|---|---|
+| Entrega validada destinada a PR | Evidência do Step 8, Estado `validado` e registro `[Step 9 · destino]` com remoto e proprietário do head, `branchTrabalho`, repo base e branch alvo. O commit de entrega já contém esses dados, checklist aberta e capa atualizada quando aplicável. O próprio commit é a prova do SHA que contém o registro. |
+| Entrega validada em `commit-local` | O diff autorizado do Step 9 já contém a evidência do Step 8, o destino, Estado `entregue`, checklist marcada, capa atualizada e `[Step 11 · fechamento] commit-local`. Confirme a gravação em HEAD antes de reportar. Alteração só no diretório de trabalho é fechamento local pendente. |
+| PR aberto e conferido | A branch autorizada recebe um commit documental com Estado `entregue`, checklist marcada, capa atualizada e `[Step 11 · fechamento]` com URL, repo/head/base e SHA do commit de entrega conferido. `entregue` aqui significa entregue para revisão pelo PR, antes de merge ou publicação. |
+
+**Após a criação do PR:** confira a URL e o evento por leitura. Use o Step 9 para mostrar o
+diff documental e obter autorização de commit e o Step 10 para autorizar o envio do novo SHA
+ao mesmo head do PR. Antes do push, reaplique o Step 9b se a revisão estiver ligada; o
+parecer anterior continua registrado no intervalo original. Faça push normal para o
+mesmo PR e confira a ponta do remoto e `headRefOid` após o envio.
+
+**Retomada:**
+1. Leia o destino registrado e verifique o commit local, a branch remota e o PR pelo
+   repo/head/base, inclusive se o Log ainda não tiver URL. Compare o head com o commit de
+   entrega; um descendente só comprova fechamento se contiver os registros esperados e
+   o PR corresponder. Consulte o commit que contém a evidência, além dos arquivos locais.
+2. Push confirmado e PR ausente → confira o Step 9b se aplicável e abra somente o PR,
+   com autorização corrente.
+   PR existente no head esperado → recupere a URL e prepare só o fechamento documental.
+   Commit de fechamento já existe localmente → confira o diff e só envie com autorização,
+   se ainda faltar no remoto. Commit de fechamento já confirmado no destino → apenas reporte.
+   Para fechamento local, só faça o commit se ele ainda faltar e estiver autorizado.
+3. Use uma entrada de destino e uma de fechamento por entrega. Procure o marcador e a
+   evidência no Log inteiro, no diff local e nos commits aplicáveis antes de gravar. Reuse
+   o recibo já confirmado e complete apenas o que falta. Em retomada, preencha o recibo
+   faltante com as evidências recuperadas. Quando o commit de fechamento já estiver no
+   destino, a conferência é só leitura.
+4. Com remoto ou PR divergente ou consulta inconclusiva, registre a pendência. Se o PR foi
+   fechado ou mergeado antes de persistir o fechamento, consulte o PR no destino e confira
+   se a branch alvo recebeu os registros. Se faltarem, peça decisão para a reconciliação
+   documental. Preserve a branch alvo e outros PRs. Aguarde autorização
+   corrente para qualquer mutação faltante; a consulta pode ser feita na retomada.
+
 ## Reporte final (Step 11) — template completo
 
 Reportar com URLs clicáveis:
 
-- ✅ **PR aberto:** `<gh-pr-url>`
+- ✅ **Destino confirmado:** commit local, PR com URL ou recibo do artefato compartilhado
 - ✅ **Entrega:** `<dirDesafios>/<slug>/entregas/<entrega-slug>.md` (log atualizado, checklist do `plano.md` marcada)
 - 🧭 **Desafio (se aplicável):** qual hipótese essa entrega testa e qual métrica observar a partir de agora — sugerir agendar o `/acompanhar`
-- 📋 **Pendências registradas** em `docs/pendencias.md` (se houver) — relembrar de tratar
+- 📋 **Pendências registradas** no `<arquivoPendencias>` resolvido (se houver)
 - 📸 Relembrar de adicionar screenshots ao PR se for feature de UI
 - 📋 Resumo do que mudou (1-3 bullets)
 
@@ -237,12 +285,50 @@ Antes de cada step principal, anunciar em 1 frase — curto, específico, escane
 
 ## Branch local no planejamento /spec
 
-Para artefatos versionados no repo, em `/spec` ou pedido de gerar SPEC sem implementar, antecipar a preparação da branch para antes de gravar o arquivo da entrega/SPEC do Step 2. Isso não autoriza implementação, opt-in de execução, commit, push ou PR. Preservar a exceção de `tipos-de-entrega.md` para artefatos fora de Git: registrar destino/versionamento, sem inventar branch ou inicializar repositório.
+O Step 6 da entrega direta usa esta mesma preparação. Para artefatos versionados no repo, em `/spec` ou pedido de gerar SPEC sem implementar, antecipar a preparação da branch para antes de gravar o arquivo da entrega/SPEC do Step 2. Isso não autoriza implementação, opt-in de execução, commit, push ou PR. Preservar a exceção de `tipos-de-entrega.md` para artefatos fora de Git: registrar destino/versionamento, sem inventar branch ou inicializar repositório.
 
-1. Ler Estado e Log existentes antes de escrever. Inspecionar `git status --short` e a branch atual. Entrega nova exige árvore limpa; não trocar de branch com alterações pendentes. Na retomada, alterações da própria entrega podem permanecer na branch correta; se seria necessário trocar de branch, parar e pedir decisão. Prosseguir sem stash, reset ou pull automáticos.
-2. Resolver `branchBase` pelo Step 3, somente por leitura. Um candidato inequívoco é anunciado; múltiplos candidatos ou detecção falha exigem uma pergunta. Não escolher silenciosamente outra base nem criar repositório quando Git não estiver disponível.
-3. Propor `branchTrabalho` legível pela `convencao_branch` (default `feat/<entrega-slug>`). Validar com `git check-ref-format --branch`. Apresentar nome e base e obter OK para criar/entrar na branch antes de gravar a SPEC. Uma pergunta por vez; reutilizar autorização da sessão para a mesma ação e entrega.
-4. Branch inexistente: criar diretamente a partir da base local conferida, `git switch -c <branchTrabalho> <branchBase>`, sem atualizar ou trocar previamente a branch base. Conferir o resultado com `git branch --show-current`. Falha interrompe a escrita da SPEC; não registrar criação como realizada se o comando falhar.
-5. Branch existente: conferir o Log, o path da SPEC e o estado real. Associação inequívoca à mesma entrega permite reutilizar sem recriar, renomear ou repetir autorização já registrada. Se pertencer a outra entrega ou a associação estiver ausente/ambígua, perguntar antes de reutilizar ou escolher outro nome; nunca sobrescrever, deletar ou acrescentar sufixo automaticamente. Se estiver ocupada em outra worktree, informar onde está e pedir decisão, sem forçar a troca.
-6. Já na branch correta, gravar SPEC e uma entrada `[branch-spec]` no Log com `branchBase`, `branchTrabalho`, path da SPEC e autorização usada. Registrar aprovação da SPEC no Step 4, mesmo sem Step 5. Manter Estado de planejamento até aprovação. Sem commit automático: arquivos não commitados pertencem à árvore de trabalho, não ficam isolados na branch por si só; informar esse estado ao dono.
+1. Ler Estado e Log existentes antes de escrever. Inspecionar `git status --short` e a branch atual. Entrega nova exige árvore limpa no início. No Step 6 direto, identificar também as alterações de planejamento desta entrega já autorizadas nos Steps 2–5. Alteração alheia ou de origem incerta exige decisão antes de qualquer troca; não trocar de branch com alterações pendentes. Na retomada, alterações da própria entrega podem permanecer na branch correta; se seria necessário trocar de branch, parar e pedir decisão. Prosseguir sem stash, reset ou pull automáticos.
+2. Resolver `branchBase` pelo Step 3, somente por leitura. Obter o SHA completo da branch local com `git rev-parse --verify "refs/heads/${branchBase}^{commit}"` e guardá-lo em `shaBaseAprovado`. Falha encerra a preparação. Um candidato inequívoco é anunciado; múltiplos candidatos ou detecção falha exigem uma pergunta. Não escolher silenciosamente outra base nem criar repositório quando Git não estiver disponível.
+3. Propor `branchTrabalho` legível pela `convencao_branch` (default `feat/<entrega-slug>`; com issue, propor `feat/<N>-<entrega-slug>` pelo vínculo). Validar com `git check-ref-format --branch`. Apresentar nome, base e SHA e obter OK para criar/entrar na branch antes de gravar a SPEC. Uma pergunta por vez; reutilizar autorização da sessão para a mesma ação e entrega.
+4. Branch inexistente: executar o bloco abaixo com os valores já aprovados, na worktree da entrega. A base pode estar aberta em outra worktree. Se a referência local avançou desde a aprovação, parar e resolver a revisão com o dono. Qualquer falha interrompe a escrita da SPEC e o Step 7; conservar a árvore e registrar o diagnóstico.
+
+   ```bash
+   git check-ref-format --branch "$branchTrabalho" &&
+   shaLocal=$(git rev-parse --verify "refs/heads/${branchBase}^{commit}") &&
+   test "$shaLocal" = "$shaBaseAprovado" &&
+   git switch -c "$branchTrabalho" "$shaBaseAprovado" &&
+   test "$(git branch --show-current)" = "$branchTrabalho" &&
+   test "$(git rev-parse --verify HEAD)" = "$shaBaseAprovado"
+   ```
+5. Branch existente: conferir o Log, o path da SPEC e o estado real. Associação inequívoca à mesma entrega permite reutilizar sem recriar, renomear ou repetir autorização já registrada. Conferir o nome da branch ativa e, com origem registrada, executar `git merge-base --is-ancestor "$shaBaseAprovado" HEAD` depois de entrar nela. Falha interrompe a retomada; os commits posteriores à criação podem existir. Se pertencer a outra entrega ou a associação estiver ausente/ambígua, perguntar antes de reutilizar ou escolher outro nome; nunca sobrescrever, deletar ou acrescentar sufixo automaticamente. Se estiver ocupada em outra worktree, informar onde está e pedir decisão, sem forçar a troca.
+6. Já na branch correta, gravar SPEC e uma entrada `[branch-spec]` no Log com `branchBase`, `shaBaseAprovado`, `branchTrabalho`, path da SPEC e autorização usada. Registrar aprovação da SPEC no Step 4, mesmo sem Step 5. Manter Estado de planejamento até aprovação. Sem commit automático: arquivos não commitados pertencem à árvore de trabalho, não ficam isolados na branch por si só; informar esse estado ao dono.
 7. Ao pedir implementação depois, reaproveitar SPEC aprovada e `[branch-spec]`; completar modo/perfil e contrato do Step 5 sem mudar a associação. Step 6 apenas verifica a branch já preparada. SPEC legada sem branchBase ou branchTrabalho exige resolver os campos ausentes e obter autorização antes de criar/trocar branch; registrar a associação somente após conferir a branch correta, sem refazer planejamento aprovado. Não confundir branchBase (nome da base) com baseRef (SHA completo exigido pelo dev-loop).
+
+## Base da entrega no Loop
+
+Antes de iniciar um run novo, inclusive o primeiro depois do Solo, confira a worktree,
+a branch de trabalho ativa e a associação com a mesma SPEC. Leia no Log o
+`shaBaseAprovado` do Step 5 e de `[branch-spec]`, e o `baseRef` do Loop se já houver.
+Passe ao comando `inspecionar-git.mjs base-loop` um objeto JSON com os valores existentes:
+`step5` e `branchSpec` para cada registro de origem, e `baseRef` para a base já registrada.
+Omita a chave de um registro ausente. Passe esse mesmo objeto como `origemBase` nos args do Loop.
+
+O comando exige pelo menos um registro da origem, resolve o SHA completo (40 ou 64 hex)
+do commit, exige concordância entre os registros fornecidos e verifica se o commit é
+ancestral de `HEAD`. Com saída válida, registre o SHA completo como `baseRef` no Log e
+use-o na cópia de reprodução e no diff acumulado das auditorias e lentes. O preflight do Loop exige os registros, confirma a branch ativa e repete a conferência Git antes de liberar as demais fases. Isso vale
+também para uma entrega nova, em que a branch parte diretamente do commit aprovado.
+
+Num Log legado, um dos dois registros de origem basta se for inequívoco. Se a origem
+faltar, se os registros divergirem ou se o histórico tiver sido reescrito, interrompa
+antes da cópia, auditoria ou chamada do Loop. Recupere o SHA da fonte de autorização
+original e associe a referência ao Log quando ela resolver a lacuna. Se faltar fonte
+inequívoca, o commit estiver indisponível ou já não for ancestral, peça ao dono que
+decida como reconciliar a origem e a branch. Registre a decisão e a evidência que
+justifica qualquer correção em nova entrada. Preserve os relatórios e estados
+anteriores e só prossiga depois de repetir a conferência com os registros reconciliados.
+O merge-base com a branch atual, o reflog isolado e um `baseRef` histórico sem fonte
+de aprovação não provam qual origem foi autorizada.
+
+A revisão pré-PR continua calculando seu próprio intervalo com o alvo remoto
+atual e a cabeça da entrega, conforme o Step 9b.

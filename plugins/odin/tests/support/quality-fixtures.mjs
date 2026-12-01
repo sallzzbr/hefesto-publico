@@ -1,7 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { argsComOrigemFixture, preflightDaFixture } from './fixtures-harness.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { DEFAULTS as defaults } from './fixtures-harness.mjs';
 
 export const root = fileURLToPath(new URL('../../../../', import.meta.url));
 export const baseIds = ['Q-NAMES', 'Q-COMMENTS', 'Q-BOUNDARIES', 'Q-TESTABILITY', 'Q-COHESION', 'Q-ERRORS', 'Q-PROJECT'];
@@ -25,10 +28,6 @@ export const inventory = (quality = contract()) => {
 };
 export const executions = quality => quality.checks.filter(c => c.applicability === 'required' && c.verification === 'command').map(c => ({ id: c.id, command: c.command, paths: [...c.paths], exitCode: 0, output: 'tests/a.test.js: input boundary rejects malformed data; 3 cases passed.' }));
 export const review = quality => quality.checks.map(c => ({ id: c.id, status: c.applicability === 'required' ? 'satisfied' : 'not-applicable', evidence: [{ path: c.applicability === 'required' ? 'src/a.js' : 'docs/plans/spec.md', line: 1, observation: c.applicability === 'required' ? 'Inspected input rejection and explicit error handling at the public boundary.' : c.reason }], finding: {} }));
-export function legacyDefaults() {
-  const source = readFileSync(new URL('../harness-dev-loop.test.mjs', import.meta.url), 'utf8');
-  return new Function(source.slice(source.indexOf('const TESTE'), source.indexOf('function responder(label, overrides)')) + '\nreturn DEFAULTS;')();
-}
 // As três fixtures compartilham o vocabulário das famílias com resposta genérica.
 // Um novo tipo de pedido precisa de uma resposta declarada antes de entrar no replay.
 const familiasPorIteracao = {
@@ -73,7 +72,6 @@ export function agenteDoReplay(responder, inesperadas) {
   };
 }
 export function responses(quality = contract()) {
-  const defaults = legacyDefaults();
   return {
     ...defaults,
     'recoleta:quality-executions:i1': () => null,
@@ -120,13 +118,23 @@ export async function runHarness({ quality = contract(), overrides = {}, options
     calls.push({ ...opts, prompt });
     const key = chaveDaResposta(opts.label, table, overrides);
     if (!key) { unexpected.push(opts.label); return null; }
-    const response = table[key](opts, calls, prompt);
+    let response = table[key](opts, calls, prompt);
+    if (opts.label === 'spec:ids') response = preflightDaFixture(response, prompt);
     if (opts.label === 'tdd:portao') for (const path of response?.apoio || []) apoio.add(path);
     completarHashesDeApoio(prompt, response, apoio);
     return response;
   }, unexpected);
+  const entrada = { ...args, ...options };
+  // Casos que executam os helpers contra um Git descartável usam a origem real da
+  // fixture. Os casos que só exercitam a orquestração continuam com SHA sintético.
+  if (options.workspaceRoot && !entrada.origemBase && entrada.baseRef === undefined) {
+    const git = spawnSync('git', ['-c', 'core.fsmonitor=false', 'rev-parse', '--verify', 'HEAD'], {
+      cwd: options.workspaceRoot, encoding: 'utf8', timeout: 10000,
+    });
+    if (git.status === 0) entrada.origemBase = { step5: git.stdout.trim() };
+  }
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  const result = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', body)({ ...args, ...options }, agent, thunks => Promise.all(thunks.map(fn => Promise.resolve().then(fn).catch(() => null))), () => {}, () => {});
+  const result = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', body)(argsComOrigemFixture(entrada), agent, thunks => Promise.all(thunks.map(fn => Promise.resolve().then(fn).catch(() => null))), () => {}, () => {});
   assert.deepEqual(unexpected, [], 'undeclared agent calls');
   return { result, calls };
 }

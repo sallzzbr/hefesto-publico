@@ -13,3 +13,5 @@ Mostre ou atualize `~/.claude/odin/defaults.md` sem iniciar nenhum fluxo de entr
 
 Nunca salve tokens, credenciais ou PII. Se alterar algum campo, confirme o valor com o usuário
 antes de gravar.
+
+`fonte_tarefas` aceita `local` (padrão) ou `github`.

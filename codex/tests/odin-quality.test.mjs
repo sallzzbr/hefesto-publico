@@ -1,5 +1,7 @@
+import { argsComOrigemFixture, preflightDaFixture } from '../../plugins/odin/tests/support/fixtures-harness.mjs';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, existsSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,12 +14,12 @@ const packagePath = fileURLToPath(new URL('../plugins/odin', import.meta.url));
 // responde com a MESMA evidência incompleta da primeira resposta (a mutação vale de novo); com `'valida'`,
 // com a evidência boa do contrato.
 const CAMPOS_DA_RECOLETA = { 'quality-executions': ['qualityExecutions', 'validar:'], 'quality-review': ['qualityReview', 'ponytail:'] };
-async function replay(t, mutate, { recoleta = 'repete' } = {}) {
+async function replay(t, mutate, { recoleta = 'repete', interromperRecoleta = false } = {}) {
   const temporary = mkdtempSync(join(tmpdir(), 'odin-quality-bridge-'));
   const directory = join(temporary, 'run');
   t.after(() => rmSync(temporary, { recursive: true, force: true }));
   const quality = contract(); const table = responses(quality); const calls = [];
-  let state = await iniciar(packagePath, directory, { ...args, perfil: 'maximo' });
+  let state = await iniciar(packagePath, directory, argsComOrigemFixture({ ...args, perfil: 'maximo' }));
   while (state.status === 'aguardando') {
     assert.ok(calls.length < 100, 'Replay must converge');
     const request = state.solicitacoes.at(-1); calls.push(request);
@@ -32,6 +34,10 @@ async function replay(t, mutate, { recoleta = 'repete' } = {}) {
     if (request.label.startsWith('ponytail:')) assert.ok(request.schema.properties.qualityReview);
     let value;
     if (request.label.startsWith('recoleta:')) {
+      if (interromperRecoleta) {
+        state = await responder(packagePath, directory, request.id, { erro: 'executor interrompido na recoleta' });
+        continue;
+      }
       const [, campo, escopo] = request.label.split(':');
       const [nome, origem] = CAMPOS_DA_RECOLETA[campo] ?? [];
       assert.ok(nome, `recoleta sem campo conhecido: ${request.label}`);
@@ -45,7 +51,8 @@ async function replay(t, mutate, { recoleta = 'repete' } = {}) {
       value = table[key](request);
       if (mutate) mutate(value, request);
     }
-    try { state = await responder(packagePath, directory, request.id, { resultado: value, modeloEfetivo: 'fixture-independent-review' }); }
+    try { if (request.label === 'spec:ids') value = preflightDaFixture(value, request.prompt);
+    state = await responder(packagePath, directory, request.id, { resultado: value, modeloEfetivo: 'fixture-independent-review' }); }
     catch (error) {
       if (mutate && /schema/.test(error.message)) return { result: { status: 'erro', evidence: error.message }, calls };
       throw error;
@@ -60,6 +67,8 @@ test('A5 full quality contract traverses real Codex bridge with validated schema
   assertQualityReport(result, contract());
   assert.equal(result.modelos.runtime, 'codex');
   assert.equal(result.modelos.execucoes.length, calls.length);
+  assert.deepEqual(result.recoletas, []);
+  assert.equal(result.fallbacks, undefined);
 });
 test('A5 Codex bridge refuses incomplete command and review coverage', async t => {
   for (const mutate of [
@@ -82,6 +91,16 @@ test('304-A28: qualityExecutions incompleto em validar:i1 vira o pedido recoleta
   assert.deepEqual(Object.keys(recoletas[0].schema.properties), ['qualityExecutions']);
   assertQualityReport(result, contract());
   assert.deepEqual(result.quality.iterations[0].executions, executions(contract()), 'o relatório guarda a execução recolhida');
+  assert.equal(result.status, 'verde');
+  assert.deepEqual(result.recoletas.map(({ fase, chamada }) => [fase, chamada]), [['Validar', recoletas[0].label]]);
+  assert.match(result.recoletas[0].causa, /evidência de qualityExecutions não conferiu.*Q-TESTABILITY: sem execução/);
+  assert.equal(result.fallbacks, undefined);
+  assert.equal(result.modelos.runtime, 'codex');
+  assert.ok(result.modelos.execucoes.some(e => e.label === recoletas[0].label && e.modelo === 'fixture-independent-review'));
+  const interrompido = await replay(t, incompleto, { interromperRecoleta: true });
+  assert.equal(interrompido.result.status, 'erro');
+  assert.deepEqual(interrompido.result.recoletas, result.recoletas);
+  assert.equal(interrompido.result.falhasOperacionais[0].label, recoletas[0].label);
 });
 test('A5 both distributions contain byte-identical canonical quality resources', () => {
   const source = new URL('../../plugins/odin/skills/dev-loop/', import.meta.url);
@@ -119,6 +138,55 @@ test('A11 the mutation script, the harness and the Mutar phase reach both distri
     assert.ok(entries.includes(`plugins/odin/skills/dev-loop/${from}`) && entries.includes(`plugins/odin/shared/skills/dev-loop/${to}`), `resources.json without ${from}`);
   }
   assert.ok(/mutar:medir/.test(readFileSync(new URL('harness/loop.mjs', target), 'utf8')), 'the Codex harness copy carries the Mutar phase');
+});
+test('A11 runs the packaged mutation meter and preserves the original tree on success and process failure', t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'odin-codex-mutantes-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  const arquivo = join(root, 'regra.cjs');
+  writeFileSync(arquivo, 'module.exports = 10;\n');
+  git('add', 'regra.cjs');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  const fonte = 'module.exports = 10 === 10;\n';
+  writeFileSync(arquivo, fonte);
+  const teste = 'regra.test.cjs';
+  const assercao = "require('node:test')('regra aceita dez', () => require('node:assert/strict').equal(require('./regra.cjs'), true));\n";
+  writeFileSync(join(root, teste), assercao);
+  const estado = git('status', '--porcelain');
+  const indice = readFileSync(join(root, '.git/index'));
+  const comando = 'node --test ' + teste;
+  const script = join(packagePath, 'shared/skills/dev-loop/scripts/mutantes.mjs');
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+  delete env.NODE_TEST_CONTEXT;
+  const medir = (...extra) => {
+    const proc = spawnSync(process.execPath, [script, 'medir', base, JSON.stringify([teste]), JSON.stringify([comando]), ...extra], { cwd: root, env, encoding: 'utf8' });
+    assert.ifError(proc.error);
+    return proc;
+  };
+  const ok = medir();
+  assert.equal(ok.status, 0, ok.stderr);
+  const relatorio = JSON.parse(ok.stdout);
+  assert.equal(relatorio.base, base);
+  assert.equal(relatorio.candidatos, 1);
+  assert.equal(relatorio.amostrados, 1);
+  assert.deepEqual(relatorio.controle, { ok: true, execucoes: [{ comando, exitCode: 0 }] });
+  assert.deepEqual(relatorio.mutantes.map(({ path, de, para, resultado, mortoPor }) => ({ path, de, para, resultado, mortoPor })), [
+    { path: 'regra.cjs', de: '===', para: '!==', resultado: 'morto', mortoPor: comando },
+  ]);
+  assert.equal(relatorio.worktreeIntacta, true);
+  assert.equal(relatorio.removida, true);
+  const impossivel = join(root, 'temporario-ausente');
+  const erro = medir('--pai', impossivel);
+  assert.equal(erro.status, 1);
+  assert.equal(erro.stdout, '');
+  assert.match(erro.stderr, /^ERRO: diretório pai da cópia não existe:/);
+  assert.ok(erro.stderr.includes(impossivel));
+  assert.equal(readFileSync(arquivo, 'utf8'), fonte);
+  assert.equal(readFileSync(join(root, teste), 'utf8'), assercao);
+  assert.equal(git('status', '--porcelain'), estado);
+  assert.deepEqual(readFileSync(join(root, '.git/index')), indice);
 });
 test('A11 the Codex execution reference describes the Mutar phase and its report fields', () => {
   const execution = readFileSync(new URL('../plugins/odin/skills/dev-loop/references/execucao.md', import.meta.url), 'utf8');

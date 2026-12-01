@@ -23,7 +23,7 @@ function diagnosticoEscrita(e, alvo, orientacao) {
   return erro;
 }
 function pacote(root) {
-  const name = ler(join(root, '.codex-plugin/plugin.json')).name;
+  const { name, version } = ler(join(root, '.codex-plugin/plugin.json'));
   if (!Object.hasOwn(HARNESSES, name)) throw new Error('plugin sem controlador suportado');
   const files = [];
   function varrer(dir) {
@@ -37,8 +37,10 @@ function pacote(root) {
     }
   }
   for (const dir of ['shared', 'runtime']) varrer(join(root, dir));
+  if (name === 'odin') files.push(['.codex-plugin/plugin.json', hash(readFileSync(join(root, '.codex-plugin/plugin.json')))]);
   const papeis = files.filter(([p]) => /^shared\/agents\/[^/]+\.md$/.test(p)).map(([p]) => `${name}:${p.slice('shared/agents/'.length, -3)}`);
-  return { name, papeis, files, fingerprint: hash(JSON.stringify(files)), source: readFileSync(join(root, 'shared', HARNESSES[name]), 'utf8') };
+  const contratos = name === 'odin' ? Object.fromEntries(papeis.map(p => [p, readFileSync(join(root, 'shared/agents', p.slice(5) + '.md'), 'utf8')])) : {};
+  return { name, version, papeis, contratos, files, fingerprint: hash(JSON.stringify(files)), source: readFileSync(join(root, 'shared', HARNESSES[name]), 'utf8') };
 }
 function preferencias(args, bundle) {
   if (!Object.hasOwn(args, 'execucaoCodex')) return {};
@@ -103,34 +105,71 @@ async function avaliar(state, bundle) {
     const id = hash(JSON.stringify([state.runId, chave, ocorrencia]));
     const pref = Object.hasOwn(prefs, opts.agentType) ? prefs[opts.agentType] : {};
     const solicitacao = { id, label: opts.label, papel: opts.agentType, prompt, schema: opts.schema || {}, modeloSolicitado: pref.modelo || null, effort: pref.effort || null, fase: opts.phase || fase };
+    if (bundle.name === 'odin' && state.args.papeis) {
+      const papel = opts.agentType.slice('odin:'.length);
+      if (Object.hasOwn(state.args.papeis, papel)) solicitacao.tipoAgente = state.args.papeis[papel];
+    }
     const resposta = state.respostas[id];
     if (resposta) {
-      execucoes.push({ id, label: opts.label, papel: opts.agentType, modeloSolicitado: solicitacao.modeloSolicitado, effortSolicitado: solicitacao.effort, modelo: resposta.modeloEfetivo || 'não informado pelo executor', erro: resposta.erro || null });
+      execucoes.push({ id, label: opts.label, papel: opts.agentType, fase: solicitacao.fase, modeloSolicitado: solicitacao.modeloSolicitado, effortSolicitado: solicitacao.effort, modelo: resposta.modeloEfetivo || 'não informado pelo executor', erro: resposta.erro || null, ...(resposta.agenteId ? { agenteId: resposta.agenteId } : {}) });
       if (Object.hasOwn(resposta, 'erro')) {
         falhasOperacionais.push({ ...solicitacao, erro: resposta.erro });
         // Não devolver null nem lançar: wrappers legados convertem ambos em fallback.
         return new Promise(() => {});
       }
+      // O replay pode reconciliar dados do domínio; o envelope persistido guarda a resposta recebida.
+      const resultadoRecebido = structuredClone(resposta.resultado);
       // Identidade criada pelo bridge na abertura, independente da transcrição do executor.
-      if (bundle.name === 'odin' && opts.label === 'spec:ids') return Promise.resolve({ ...resposta.resultado, idEvidencia: state.runId });
-      return Promise.resolve(resposta.resultado);
+      if (bundle.name === 'odin' && opts.label === 'spec:ids') return Promise.resolve({ ...resultadoRecebido, idEvidencia: state.runId });
+      return Promise.resolve(resultadoRecebido);
     }
     pendentes.push(solicitacao);
     return new Promise(() => {});
   };
   const parallel = thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null)));
-  const unidadesDaFase = [];
+  const unidadesDaFase = [], recoletas = [];
   const mudarFase = p => { fase = p; unidadesDaFase.length = 0; };
   const registrarUnidade = (indice, desfecho) => { unidadesDaFase[indice] = desfecho; };
-  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'registrarUnidade', 'registrarContinuacao', linhas.slice(fimMeta + 1).join('\n'));
+  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'registrarUnidade', 'registrarContinuacao', 'registrarRecoleta', 'registrarRevisao', linhas.slice(fimMeta + 1).join('\n'));
   const { execucaoCodex: _config, ...argsDominio } = state.args;
   if (bundle.name === 'odin') {
+    if (Object.hasOwn(argsDominio, 'contratosPapeis')) throw new Error('no Codex o contrato do papel vem do pacote');
+    if (Object.hasOwn(argsDominio, 'papeis')) {
+      const mapa = argsDominio.papeis;
+      if (!mapa || typeof mapa !== 'object' || Array.isArray(mapa)) throw new Error('papeis exige mapa de tipos disponíveis');
+      argsDominio.papeis = {};
+      argsDominio.contratosPapeis = {};
+      for (const [papel, tipo] of Object.entries(mapa)) {
+        const canonico = 'odin:' + papel;
+        if (!bundle.papeis.includes(canonico) || typeof tipo !== 'string' || !/^[a-zA-Z0-9_-]+(?::[a-zA-Z0-9_-]+)?$/.test(tipo)) throw new Error('papel ou tipo de agente inválido');
+        argsDominio.papeis[papel] = canonico;
+        argsDominio.contratosPapeis[papel] = bundle.contratos[canonico];
+      }
+    }
+    argsDominio.versaoPlugin = bundle.version;
     argsDominio.vinculoExecucaoTdd = state.vinculoExecucaoTdd;
     delete argsDominio.recuperacaoInventarioSpec;
   }
-  fn(argsDominio, agent, parallel, mudarFase, () => {}, registrarUnidade, registro => { continuacao = registro; }).then(r => { resultado = r; concluido = true; }, e => { falha = e; concluido = true; });
+  let revisao;
+  fn(argsDominio, agent, parallel, mudarFase, () => {}, registrarUnidade, registro => { continuacao = registro; }, registro => recoletas.push(registro), valor => { revisao = valor; }).then(r => { resultado = r; concluido = true; }, e => { falha = e; concluido = true; });
   // Flush do trabalho síncrono e das microtasks: agent pendente não mantém processo vivo.
   await new Promise(setImmediate);
+  let telemetriaOdin = {};
+  if (bundle.name === 'odin' && (concluido || falhasOperacionais.length)) {
+    const duracaoMs = Number.isFinite(state.iniciadoEm)
+      ? Math.max(0, (state.terminadoEm ??= Date.now()) - state.iniciadoEm) : null;
+    const agentesDistintos = execucoes.every(e => e.agenteId) ? new Set(execucoes.map(e => e.agenteId)).size : null;
+    const agentes = { chamadas: execucoes.length, porFase: {}, porPapel: {}, porChamada: {}, agentesDistintos };
+    for (const { fase, papel, label } of execucoes) {
+      const nome = papel?.replace(/^odin:/, '') || 'desconhecido';
+      const etapa = fase || 'desconhecida';
+      agentes.porChamada[label] = (agentes.porChamada[label] || 0) + 1;
+      agentes.porFase[etapa] = (agentes.porFase[etapa] || 0) + 1;
+      agentes.porPapel[nome] = (agentes.porPapel[nome] || 0) + 1;
+    }
+    if (falhasOperacionais.length) agentes.interrompidosSemResposta = pendentes.length;
+    telemetriaOdin = { recoletas, harness: { revisao: revisao ?? null, versaoPlugin: bundle.version ?? null }, numeros: { agentes, duracaoMs } };
+  }
   if (falhasOperacionais.length) {
     const unidades = unidadesDaFase.filter(Boolean);
     const escalado = unidades.some(u => u.status === 'escalada');
@@ -142,6 +181,7 @@ async function avaliar(state, bundle) {
       ...(unidades.length || continuacao ? { fase } : {}),
       ...(unidades.length ? { unidades } : {}),
       ...(continuacao ? { continuacao } : {}),
+      ...telemetriaOdin,
       falhasOperacionais, solicitacoesInterrompidas: pendentes, modelos: { runtime: 'codex', execucoes },
     } };
   }
@@ -151,6 +191,10 @@ async function avaliar(state, bundle) {
     // O controlador sabe tiers Claude; só o executor sabe qual modelo Codex rodou.
     resultado.modelos = { runtime: 'codex', execucoes };
     delete resultado.fallbacks;
+    if (bundle.name === 'odin') {
+      const numeros = { ...resultado.numeros, ...telemetriaOdin.numeros };
+      Object.assign(resultado, telemetriaOdin, { numeros });
+    }
     return { status: 'concluido', resultado };
   }
   if (!pendentes.length) throw new Error('controlador suspenso sem solicitação conhecida');
@@ -168,7 +212,7 @@ export async function iniciar(root, dir, args) {
   try { accessSync(pai, constants.W_OK); }
   catch (e) { throw new Error(`diretório pai do run não é gravável: ${pai} (${e.code}). Isto é ambiente: escolha um diretório gravável dentro do workspace.`); }
   const bundle = pacote(root);
-  const state = { version: 1, runId: randomUUID(), plugin: bundle.name, fingerprint: bundle.fingerprint, arquivos: bundle.files, args, argsHash: hash(JSON.stringify(args)), respostas: {} };
+  const state = { version: 1, runId: randomUUID(), plugin: bundle.name, fingerprint: bundle.fingerprint, arquivos: bundle.files, args, argsHash: hash(JSON.stringify(args)), respostas: {}, ...(bundle.name === 'odin' ? { iniciadoEm: Date.now() } : {}) };
   const out = await avaliar(state, bundle);
   try { mkdirSync(dir, { recursive: false, mode: 0o700 }); }
   catch (e) { throw diagnosticoEscrita(e, dir, 'escolha um diretório de run gravável dentro do workspace.'); }
@@ -195,11 +239,14 @@ export async function responder(root, dir, id, resposta) {
     const { state, bundle } = estado(root, dir), atual = await avaliar(state, bundle);
     const pedido = atual.solicitacoes?.find(s => s.id === id);
     if (!pedido) throw new Error('solicitação não está pendente neste run');
-    if (!resposta || typeof resposta !== 'object' || Array.isArray(resposta) || Object.keys(resposta).some(k => !['resultado','erro','modeloEfetivo','execucaoDaCopia'].includes(k))) throw new Error('envelope de resposta inválido');
+    if (!resposta || typeof resposta !== 'object' || Array.isArray(resposta) || Object.keys(resposta).some(k => !['resultado','erro','modeloEfetivo','execucaoDaCopia','agenteId'].includes(k))) throw new Error('envelope de resposta inválido');
     if (Object.hasOwn(resposta, 'resultado') === Object.hasOwn(resposta, 'erro')) throw new Error('forneça resultado ou erro, exclusivamente');
     if (resposta.modeloEfetivo !== undefined && (typeof resposta.modeloEfetivo !== 'string' || !resposta.modeloEfetivo.trim())) throw new Error('modeloEfetivo deve ser texto não vazio');
     if (Object.hasOwn(resposta, 'erro')) { if (typeof resposta.erro !== 'string' || !resposta.erro.trim()) throw new Error('erro deve ser texto não vazio'); }
     else validarSchema(resposta.resultado, pedido.schema);
+    if (resposta.agenteId !== undefined && (bundle.name !== 'odin' || typeof resposta.agenteId !== 'string' || !resposta.agenteId.trim() || resposta.agenteId !== resposta.agenteId.trim())) {
+      throw new Error('agenteId exige o identificador observado no executor Odin');
+    }
     if (resposta.execucaoDaCopia !== undefined) {
       const v = resposta.execucaoDaCopia;
       if (bundle.name !== 'odin' || pedido.label !== 'tdd:vermelho' || !resposta.resultado || !v || ![v.dir, v.sha, v.origem].every(x => typeof x === 'string' && x.trim())) throw new Error('execucaoDaCopia exige observação do executor no pedido tdd:vermelho');

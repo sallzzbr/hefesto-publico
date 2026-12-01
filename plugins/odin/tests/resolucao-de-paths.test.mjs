@@ -11,7 +11,7 @@ import test from 'node:test';
 const PLUGIN_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Verbos que caracterizam passo imperativo — é aqui que o literal causa dano.
-const IMPERATIVO = /\b(?:grave|gravar|salve|salvar|crie|criar|criar\/abrir|varrer|varra|liste|listar|escreva|escrever|localize|localizar|procure|procurar)\b/i;
+const IMPERATIVO = /\b(?:grave|gravar|salve|salvar|crie|criar|criar\/abrir|varrer|varra|liste|listar|escreva|escrever|localize|localizar|procure|procurar|registre|registrar|inclua|incluir|commite|commitar)\b/i;
 // Onde o literal continua legítimo: linha que o apresenta COMO default, ou comentário de exemplo.
 const APRESENTA_COMO_DEFAULT = /\bdefaults?\b|ilustrativ|\/\/|legad[ao]/i;
 

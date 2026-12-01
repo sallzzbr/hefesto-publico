@@ -14,7 +14,7 @@ O checkout em desenvolvimento reúne nove plugins e 70 skills nativas Codex dest
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 6.17.1: nove plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
+> Snapshot 7.0.0: nove plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
 
 ## Instalação
 
@@ -25,12 +25,12 @@ codex plugin marketplace add sallzzbr/hefesto-publico --ref master
 codex plugin add hefesto@hefesto
 ```
 
-O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositório, derivado do manifesto desta pasta, com paths para `codex/plugins/<nome>`. Para atualizar, rode `codex plugin marketplace upgrade` e abra uma nova sessão: o Codex busca o commit novo e atualiza os plugins instalados.
+O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositório, derivado do manifesto desta pasta, com paths para `codex/plugins/<nome>`. Para atualizar, siga [Atualizar o Odin com um Loop em andamento](#atualizar-o-odin-com-um-loop-em-andamento) antes de rodar `codex plugin marketplace upgrade hefesto`. Em seguida, confirme a versão instalada e abra uma nova sessão.
 
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v6.17.1 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v7.0.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto
@@ -39,6 +39,102 @@ codex plugin add hefesto@hefesto
 Troque o nome antes de `@` por outro plugin da tabela. Instale Bragir junto de Mimyr para cumprir a dependência de voz. Abra uma nova sessão para carregar as skills instaladas. O registro por git, a atualização e a instalação a partir da raiz foram verificados com `codex-cli 0.155.1`.
 
 A instalação usa a configuração de quem executar os comandos. Os testes de distribuição usam somente perfis descartáveis. Com a instalação por tag, ao atualizar, obtenha a nova release e repita o registro e a instalação a partir dela; preserve os dados do seu workspace fora do checkout de distribuição.
+
+## Atualizar o Odin com um Loop em andamento
+
+Antes do upgrade, consulte o Log da entrega e localize o diretório do run que contém
+`state.json`. Registre a raiz física do workspace, o caminho do run, a raiz e a
+versão do pacote carregado, o `scriptsDir` dos argumentos salvos e a referência
+exata do snapshot de instalação (tag e commit, se instalado por git). Quando o
+preflight estiver disponível, registre também a `revisao` que ele reporta. Para instalações
+anteriores que não reportam essa revisão, use o registro da instalação ou do checkout
+de origem.
+
+Da raiz original do workspace consulte o run com o pacote em uso:
+
+```sh
+node "<raiz-do-pacote-Odin>/runtime/bridge.mjs" proximo "<diretório-do-run>"
+```
+
+Se retornar `aguardando`, continue com esse pacote. Confira os IDs das solicitações
+e reconcilie efeitos externos de pedidos que ficaram sem resposta antes de repeti-los.
+Registre o resultado final do Loop no Log quando o bridge retornar `concluido`.
+Com o run encerrado, ou sem run pendente, faça o upgrade e inicie novos runs em uma
+nova sessão.
+
+Se o upgrade já aconteceu e `proximo` recusar por mudança na fonte do pacote:
+
+1. Preserve o diretório do run e o workspace originais. Confira no Log a versão,
+   a revisão do pacote e o snapshot de origem registrados. Obtenha o checkout desse
+   snapshot exato. Para a v6.17.1, use a tag `v6.17.1` do Hefesto público e confira
+   que o manifesto do Odin Codex contém `1.2.1`. Para outras versões, confira a tag
+   ou commit e a versão registrados. Se a origem exata estiver incerta, recupere-a
+   antes de continuar.
+2. Antes de remover o cadastro, leia a seção `[marketplaces.hefesto]` do
+   `config.toml` do perfil ativo (`$CODEX_HOME/config.toml` ou
+   `~/.codex/config.toml`). Anote localmente `source_type` e `source`. Para Git, guarde
+   o remoto e a `ref` configurados, incluindo os caminhos de checkout esparso, se
+   houver. Para fonte local, guarde o caminho do checkout externo. A raiz exibida
+   por `codex plugin marketplace list` para fonte Git é um cache que o comando
+   `remove` apaga. Não compartilhe URLs privadas ou o arquivo de configuração.
+   Rode `codex plugin list --marketplace hefesto --json` e anote os IDs instalados,
+   versões e valores de `enabled`. Se o pacote anterior saiu do cache, troque
+   temporariamente o cadastro no perfil que abriu o run e reinstale o Odin.
+
+   ```sh
+   codex plugin marketplace remove hefesto
+   codex plugin marketplace add "<checkout-do-snapshot-original>"
+   codex plugin add odin@hefesto --json
+   ```
+
+3. Confira que `installedPath` corresponde à raiz anterior e que o `scriptsDir`
+   salvo existe sob ela. Quando o preflight estiver disponível, compare a `revisao` do pacote
+   à registrada. Da raiz física original do workspace, rode `proximo` com a raiz do
+   pacote recuperada e com o mesmo diretório do run. Confira o ID do pedido pendente
+   com o registro anterior e continue pelo protocolo do bridge. Preserve `state.json`
+   e o fingerprint originais. Se a versão, a revisão, os caminhos ou o pedido
+   divergirem, interrompa para reconciliar.
+4. Depois de concluir, remova o cadastro temporário com
+   `codex plugin marketplace remove hefesto`. Refaça o original conforme o tipo
+   anotado.
+
+   - Fonte Git. Rode `codex plugin marketplace add "<remoto-original>" --ref "<ref-original>"`.
+     Omita `--ref` se estava ausente e repita cada opção `--sparse` anotada.
+   - Fonte local. Rode `codex plugin marketplace add "<checkout-local-original>"`.
+     Para atualizar essa fonte depois, atualize o checkout externo e reinstale
+     os plugins que deseja atualizar. O comando `marketplace upgrade` atualiza
+     fontes Git.
+
+   Confira o tipo, o `source` e a `ref` no `config.toml`. Reinstale a versão do
+   Odin oferecida pela fonte restaurada com `codex plugin add odin@hefesto --json`.
+   Confira a versão instalada e compare os IDs e os valores de `enabled` com
+   o inventário anterior. Se algum plugin tiver desaparecido, reinstale apenas
+   esse ID. Se algum valor de `enabled` tiver mudado, restaure-o na entrada
+   correspondente de `[plugins]` no perfil ativo. Abra uma nova sessão.
+
+Ensaio técnico em macOS arm64, com Codex CLI 0.171.0 e Node.js 22.23.2. Restauramos
+uma fonte Git com ref não padrão e uma fonte local em perfis descartáveis. O upgrade
+de 1.2.1 para 2.0.0 removeu a versão anterior do cache. O bridge atualizado
+recusou o run pendente e preservou o estado. A reinstalação do snapshot original
+recuperou o mesmo pedido. A troca de cadastro preservou os plugins instalados e
+seus estados de habilitação. Reinstalamos a versão atual do Odin após restaurar
+o cadastro e verificamos uma nova atualização pelos caminhos acima.
+
+### Migrar chamadas diretas do bridge para Odin 2.0
+
+Para um run novo, copie para `origemBase.step5` ou `origemBase.branchSpec` o SHA
+aprovado para a mesma entrega no Log. Informe ambos se existirem e inclua a
+`origemBase.baseRef` registrada, quando houver. Em SPEC avulsa, use
+`origemBase.avulsa` com o SHA autorizado no relatório. O controlador resolve
+`baseRef` a partir desses registros e confere a branch ativa e o histórico Git.
+
+Se o integrador passava só `baseRef`, recupere a fonte de autorização antes de
+iniciar outro run. Uma base de PR ou um SHA inferido da branch atual podem deixar
+checkpoints fora da revisão. Se a fonte estiver ausente, conflitante ou fora do
+histórico, interrompa e peça ao dono que decida como reconciliar. Uma entrega nova
+pode usar o `HEAD` inicial aprovado. Para continuar um run já gravado, use
+`proximo` com a versão e a revisão exatas do pacote original e o mesmo diretório.
+
 
 ## Uso e dependências
 

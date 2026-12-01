@@ -33,7 +33,7 @@ Esforço/custo ainda importa, mas como restrição operacional: tamanho da apost
 5. Existe um protótipo, fake, piloto ou flag que aprende quase o mesmo com reversibilidade maior?
 6. Qual data e métrica encerram a aposta?
 
-## Como registrar no dossiê (`docs/desafios/<slug>/alavancas.md`, consolidado no §5 do `dossie.md`)
+## Como registrar no dossiê (`<dirDesafios>/<slug>/alavancas.md`, consolidado no §5 do `dossie.md`)
 
 Cada alavanca precisa declarar:
 

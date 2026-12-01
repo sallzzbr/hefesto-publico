@@ -44,9 +44,12 @@ ilustrativos do default, não hardcode.
 ### 1. Recuperar o desafio e reportar a posição
 
 Listar `<dirDesafios>/*/desafio.md` no projeto. Se o pedido cita o desafio (ou só há um ativo)
-→ abrir a capa + `dossie.md` + `plano.md`; ambíguo → perguntar qual. Sem capa/dossiê → o
-desafio nunca foi estruturado; não inventar checkpoint — oferecer rotear para
-`descobrir`/`definir`.
+→ ler a capa e os arquivos `dossie.md` e `plano.md` que existirem; ambíguo → perguntar qual.
+Para consulta de posição, a capa basta: informe fase, confiança, gates pendentes e próxima
+decisão com os dados disponíveis. No expresso, os dois gates definem a posição efetiva.
+Sem capa, ofereça `descobrir`. Sem dossiê/régua, informe a limitação da medição e, se o dono
+quiser avançar, encaminhe para a etapa pendente. Termine a consulta de posição aqui, salvo
+se o pedido incluir medição ou revisão.
 
 Reportar a posição com o bloco 📍 (formato na reference). Se o trabalho real não bate com a fase registrada (ex.: capa diz DELIVER mas as entregas não testam hipótese), isso é achado do checkpoint — reportar.
 
@@ -68,25 +71,30 @@ Sinais de que o desafio degenerou em lista de tarefas:
 
 - Entregas saíram, mas **nenhuma estava ligada a hipótese**
 - O placar **não é medido** desde o último checkpoint
-- O trabalho da quinzena foi definido por **pedidos recebidos**, não pelo ranking de alavancas
+- O trabalho da quinzena foi definido por **pedidos recebidos**, fora do plano aprovado
 - Apoio virou **espera por terceiros** ("tô esperando X" há 2 checkpoints)
 - Ninguém consegue dizer **o que aprendemos** desde o último checkpoint
 
-Se ≥2 sinais: dizer explicitamente, com os sinais encontrados, e propor o caminho de volta (geralmente: re-ranquear alavancas — skill `desenvolver`, §5 do dossiê).
+Se ≥2 sinais: dizer explicitamente, com os sinais encontrados, e propor o caminho de volta (no completo, re-ranquear alavancas pela skill `desenvolver`; no expresso, rever o gate aplicável pela skill `descobrir`).
 
 ### 5. Decisão de arquiteto
 
 Apresentar o quadro e pedir a decisão do humano — cada decisão tem uma tradução espacial no diamond:
 
-- **Perseverar** — placar reagindo ou hipóteses ainda com gás → seguir no DELIVER: próxima entrega do `plano.md` (skill `entregar`)
-- **Pivotar** — hipóteses fortes refutadas → voltar ao **DEFINE** (skill `definir`, re-hipotetizar com o que foi aprendido) ou ao **DEVELOP** (skill `desenvolver` — hipóteses de pé, alavancas erradas)
+- **Perseverar** — com plano aprovado, seguir no DELIVER pela próxima entrega; antes disso, concluir o gate pendente.
+- **Pivotar no completo** — voltar ao **DEFINE** (skill `definir`) para rever problema/hipóteses ou ao **DEVELOP** (skill `desenvolver`) para rever as alavancas.
+- **Pivotar no expresso** — reabrir no `descobrir` o GATE E e o GATE 4 quando mudar problema, régua ou hipóteses, ou só o GATE 4 se a mudança for de plano. Quando o escopo crescer, ofereça promoção ao completo conforme a capa e aguarde a aprovação.
 - **Encerrar** — alvo atingido, problema deixou de existir, ou custo > retorno → sair do diamond consolidando o aprendizado
 
 ### 6. Registrar
 
 1. Executar o **checklist de saída de fase** do `capa-template.md` (gate/confiança, artefatos, pendências, decisões, `Atualizada em`, bloco 📍) — no checkpoint ele vale mesmo sem mudança de fase: revisar a `Confiança da etapa` e as pendências é obrigatório.
-2. **Pivotar dispara a cascata de invalidação (regra 5 da capa):** voltar a DEFINE ou DEVELOP muda problema/hipóteses/alavancas → marcar AGORA `alavancas.md`, `plano.md` e as entregas abertas como `⚠️ desatualizado` na tabela de Artefatos, registrando qual decisão invalidou. Sem essa marcação, a próxima sessão executa o plano que o pivô acabou de invalidar.
-3. Registrar a medição no Diário do placar do dossiê (§8).
+2. **Pivô aprovado:** aplique a cascata da capa. No completo, marque os artefatos posteriores
+   afetados em `⚠️ desatualizado` (`alavancas.md`, `plano.md` e entregas abertas, conforme o caso).
+   No expresso, registre a reabertura e a fase DISCOVER, ou a promoção aprovada. Marque apenas
+   artefatos existentes e afetados, preservando entregas fechadas. Registre qual decisão
+   invalidou cada artefato.
+3. Registrar a medição no Diário do placar do dossiê (§8) quando existir dossiê e houver medição.
 4. Desafio encerrado → fase ENCERRADO na capa + seção `## Post-mortem` no `desafio.md`: o que moveu o placar, o que não moveu, o que fica pro próximo desafio no tema.
 
 ## NUNCA fazer

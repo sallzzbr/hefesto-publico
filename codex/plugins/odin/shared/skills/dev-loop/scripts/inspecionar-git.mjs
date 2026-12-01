@@ -15,11 +15,41 @@ import { dirname, isAbsolute, posix, relative, resolve } from 'node:path';
 import { crc32 } from './crc32.mjs';
 import { validateQualityPath } from './quality-contract.mjs';
 const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
-const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], {
-  env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'],
-});
+const VAR_TIMEOUT_GIT = 'ODIN_GIT_TIMEOUT_MS';
+function timeoutGit() {
+  const valor = env[VAR_TIMEOUT_GIT] ?? '15000';
+  if (!/^\d+$/.test(valor) || Number(valor) < 1 || Number(valor) > 2147483647) {
+    throw new Error(`${VAR_TIMEOUT_GIT} deve ser um inteiro entre 1 e 2147483647 (milissegundos)`);
+  }
+  return Number(valor);
+}
+function conferirTimeout(error, args, timeout) {
+  if (error?.code === 'ETIMEDOUT') {
+    const comando = args[0] === 'sparse-checkout' ? args.slice(0, 2).join(' ') : args[0];
+    throw new Error(`git ${comando} excedeu o limite de ${timeout} ms; ajuste ${VAR_TIMEOUT_GIT} no ambiente do executor`, { cause: error });
+  }
+}
+function gitComOpcoes(args, extras = {}) {
+  const timeout = timeoutGit();
+  try {
+    return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], {
+      env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout, stdio: ['ignore', 'pipe', 'pipe'], ...extras,
+    });
+  } catch (error) {
+    conferirTimeout(error, args, timeout);
+    throw error;
+  }
+}
+const git = (...args) => gitComOpcoes(args);
+function gitSparse(subcomando, args, input) {
+  const timeout = timeoutGit();
+  const comando = ['sparse-checkout', subcomando, ...args];
+  const resultado = spawnSync('git', comando, { env: { ...env, LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout, input });
+  conferirTimeout(resultado.error, comando, timeout);
+  return resultado;
+}
 const list = text => text.split('\0').filter(Boolean);
-const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base]';
+const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base] | base-loop <registros JSON da origem> [branch]';
 // Base opcional = commit anterior à implementação. Sem ela, compara com HEAD. A ref é validada
 // antes de chegar ao git: opção ('-x'), intervalo ('a..b') e texto com espaço não são commit.
 function resolverBase(ref) {
@@ -29,15 +59,49 @@ function resolverBase(ref) {
   if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`base não resolve para commit: ${ref}`);
   return { ref, sha };
 }
+// Os campos vêm de registros de autorização da mesma entrega, conferidos pela sessão.
+function baseDoLoop(texto, branch) {
+  const registros = JSON.parse(texto);
+  const campos = ['step5', 'branchSpec', 'avulsa', 'baseRef'];
+  if (!registros || typeof registros !== 'object' || Array.isArray(registros) ||
+      Object.keys(registros).some(campo => !campos.includes(campo))) throw new Error(USO);
+  const shas = campos.filter(campo => Object.hasOwn(registros, campo)).map(campo => {
+    const sha = registros[campo];
+    if (typeof sha !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(sha)) {
+      throw new Error(`${campo} exige o SHA completo do commit`);
+    }
+    return sha.toLowerCase();
+  });
+  if (!['step5', 'branchSpec', 'avulsa'].some(k => Object.hasOwn(registros, k))) {
+    throw new Error('origem aprovada ausente no Log da entrega');
+  }
+  const [sha] = shas;
+  if (shas.some(registrado => registrado !== sha)) throw new Error('registros de base do Loop divergem no Log da entrega');
+
+  if (branch !== undefined && (!branch || git('branch', '--show-current').trim() !== branch)) {
+    throw new Error('a branch ativa difere da branch de trabalho do Loop');
+  }
+  let commit;
+  try { commit = resolverBase(sha).sha; }
+  catch (e) {
+    if (e.status !== 1) throw e;
+    throw new Error('commit indisponível para a origem aprovada do Loop', { cause: e });
+  }
+  if (commit !== sha) throw new Error('a origem aprovada exige o SHA completo do commit');
+  try { git('merge-base', '--is-ancestor', sha, 'HEAD'); }
+  catch (e) {
+    if (e.status !== 1) throw e;
+    throw new Error('a origem aprovada não é ancestral do HEAD da entrega', { cause: e });
+  }
+  return sha;
+}
 // diff da worktree pode invocar clean/process, mesmo com --no-textconv. Falhar antes
 // de qualquer diff quando um filtro ativo cobre um arquivo rastreado; check-attr apenas lê
 // atributos. Inclui paths da base que já saíram do índice.
 function recusarFiltros(base) {
   const paths = [...new Set([...list(git('ls-files', '--cached', '-z')), ...list(git('ls-tree', '-r', '--name-only', '-z', base))])];
   if (!paths.length) return;
-  const atributos = execFileSync('git', ['-c', 'core.fsmonitor=false', 'check-attr', '-z', '--stdin', 'filter'], {
-    env, input: paths.join('\0') + '\0', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15000,
-  }).split('\0');
+  const atributos = gitComOpcoes(['check-attr', '-z', '--stdin', 'filter'], { input: paths.join('\0') + '\0', stdio: ['pipe', 'pipe', 'pipe'] }).split('\0');
   const drivers = new Map();
   for (let i = 0; i + 2 < atributos.length; i += 3) {
     const filtro = atributos[i + 2];
@@ -87,8 +151,7 @@ function validateGitAncestors(path, root) {
 }
 function sparseExcludedPaths(paths, ignoreCase) {
   if (!paths.length) return new Set();
-  const options = { env: { ...env, LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15000 };
-  const checked = spawnSync('git', ['sparse-checkout', 'check-rules', '-z'], { ...options, input: paths.join('\0') + '\0' });
+  const checked = gitSparse('check-rules', ['-z'], paths.join('\0') + '\0');
   if (checked.error || checked.signal) throw checked.error ?? new Error(`sparse check-rules interrompido: ${checked.signal}`);
   if (checked.status === 0) {
     const included = checked.stdout === '' ? [] : checked.stdout.slice(0, -1).split('\0');
@@ -107,7 +170,7 @@ function sparseExcludedPaths(paths, ignoreCase) {
   try { cone = git('config', '--bool', '--get', 'core.sparseCheckoutCone').trim() === 'true'; }
   catch (error) { if (error.status !== 1) throw error; }
   if (!cone) throw new Error('sparse não-cone exige Git com check-rules; subcomando indisponível');
-  const listed = spawnSync('git', ['sparse-checkout', 'list'], options);
+  const listed = gitSparse('list', []);
   if (listed.error || listed.signal || listed.status !== 0 || listed.stderr) {
     throw listed.error ?? new Error(`sparse list sem prova válida: ${listed.stderr || listed.signal || listed.status}`);
   }
@@ -261,9 +324,7 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
     const executable = (stat.mode & 0o111) !== 0;
     if (executable !== (indexedEntry.mode === '100755')) throw new Error(`${diagnostic}: modo alterado`);
     const bytes = readFileSync(resolve(root, path));
-    const indexedBytes = execFileSync('git', ['cat-file', 'blob', indexedEntry.object], {
-      env, maxBuffer: 64 * 1024 * 1024, timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const indexedBytes = gitComOpcoes(['cat-file', 'blob', indexedEntry.object], { encoding: 'buffer' });
     if (!bytes.equals(indexedBytes)) throw new Error(`${diagnostic}: bytes alterados`);
   }
   const sparseExcluded = sparseExcludedPaths([...new Set(sparseCandidates)], ignoreCase);
@@ -272,6 +333,10 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   }
   const changed = list(git('diff', '--no-ext-diff', '--no-textconv', '--name-only', '--no-renames', '-z', base.sha, '--'));
   const untracked = new Set(list(git('ls-files', '--others', '--exclude-standard', '-z')));
+  // Git em POSIX aceita dois-pontos, mas o Odin reserva a sintaxe para referências
+  // arquivo:linha e mantém os caminhos portáveis. Reporte como recusa do script, não como item.
+  const comDoisPontos = [...changed, ...untracked].find(path => path.includes(':'));
+  if (comDoisPontos) throw new Error(`nome com dois-pontos não suportado pelo inventário: ${JSON.stringify(comDoisPontos)}`);
   const result = { files: [], uninspected: [...untracked].filter(path => !paths.has(path) && path !== excludedPending).sort(), errors: [] };
   if (result.uninspected.length) {
     result.untrackedHashes = Object.create(null);
@@ -334,7 +399,7 @@ function emitirInventario(inventario) {
   console.log(JSON.stringify(inventario));
 }
 try {
-  const aridade = { diff: [1, 2], quality: [1, 3], staged: [1, 1], alteracoes: [0, 1] }[mode];
+  const aridade = { diff: [1, 2], quality: [1, 3], staged: [1, 1], alteracoes: [0, 1], 'base-loop': [1, 2] }[mode];
   if (!aridade || resto.length < aridade[0] || resto.length > aridade[1]) throw new Error(USO);
   if (comRecibo) {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pedido ?? '')) throw new Error('--recibo exige --pedido <UUID> do run');
@@ -342,6 +407,15 @@ try {
   }
   const root = realpathSync(git('rev-parse', '--show-toplevel').trim());
   if (root !== realpathSync(process.cwd())) throw new Error('execute da raiz física do workspace');
+  if (mode === 'base-loop') console.log(baseDoLoop(...resto));
+  else inspecionar(root);
+} catch (e) {
+  if (mode === 'quality') emitirInventario({ files: [], uninspected: [], errors: [e.message] });
+  console.error(`ERRO: ${e.message}`);
+  process.exitCode = 1;
+}
+
+function inspecionar(root) {
   let paths;
   if (mode === 'quality') {
     const input = JSON.parse(resto[0]);
@@ -400,8 +474,4 @@ try {
       novos, declaradosNaoInspecionados, novosNaoIncluidos: untracked.filter(p => !paths.has(p)),
     }));
   }
-} catch (e) {
-  if (mode === 'quality') emitirInventario({ files: [], uninspected: [], errors: [e.message] });
-  console.error(`ERRO: ${e.message}`);
-  process.exitCode = 1;
 }

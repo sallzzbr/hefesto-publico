@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { contract, executions, inventory, review, responses, runHarness, assertQualityReport } from './support/quality-fixtures.mjs';
+import { contract, executions, hashDeApoio, inventory, review, responses, runHarness, assertQualityReport } from './support/quality-fixtures.mjs';
 const profiles = ['economico', 'balanceado', 'maximo'];
 function blocked(result, status, phase, cause, detail) {
   assert.equal(result.status, status);
@@ -71,7 +71,7 @@ test('A3 incomplete inventory and invented textual evidence cannot approve quali
   const cases = [
     [value => { delete value.qualityInventory; }, 'erro', 'Validar', 'qualityInventory', /ausentes do inventário/],
     [value => { value.qualityInventory.files = []; }, 'erro', 'Validar', 'qualityInventory', /ausentes do inventário/],
-    [value => { value.qualityInventory.uninspected = ['src/new.js']; }, 'bloqueado', 'Validar', 'artefato-nao-rastreado', /src\/new.js/],
+    [value => { value.qualityInventory.uninspected = ['src/new.js']; value.qualityInventory.untrackedHashes = { 'src/new.js': hashDeApoio('src/new.js') }; }, 'bloqueado', 'Validar', 'artefato-nao-rastreado', /src\/new.js/],
     [value => { value.qualityInventory.errors = ['permission denied']; }, 'erro', 'Validar', 'qualityInventory', /permission denied/],
     [value => { value.qualityInventory.files[0].status = 'binary'; value.qualityInventory.files[0].lines = 0; }, 'erro', 'Auditar', 'qualityReview', /não consta como texto/],
     [value => { Object.assign(value.qualityInventory.files[0], { status: 'deleted', lines: 0, bytes: 0 }); }, 'erro', 'Auditar', 'qualityReview', /não consta como texto/],
@@ -82,12 +82,13 @@ test('A3 incomplete inventory and invented textual evidence cannot approve quali
     blocked(result, ...expected);
   }
 });
-// 3.0.4: arquivo de produção acima de 400 linhas sem decisão deixa de ser `erro` na validação: vira correção de natureza qualidade e o ramo sem decisão sai `escalado` no teto.
+// O arquivo grande recebe uma correção. Se persistir, a SPEC precisa da decisão do dono.
 test('A3 large cohesive files need an explicit decomposition decision rather than automatic rejection', async () => {
   const quality = contract(); const table = responses(quality);
   const large = opts => { const value = table['validar:'](opts); value.qualityInventory.files[0].lines = 401; value.qualityInventory.files[0].bytes = 9000; return value; };
   const missing = await runHarness({ quality, overrides: { 'validar:': large } });
-  blocked(missing.result, 'escalado', 'Loop', null, /iterações sem fechar/);
+  blocked(missing.result, 'bloqueado', 'Validar', 'decomposicao-pendente', /src\/a.js.*401/);
+  assert.equal(missing.result.iteracao, 2);
   assert.match(missing.result.historico.at(-1).findings[0].resumo, /src\/a.js tem 401 linhas/);
   quality.decomposition = [{ path: 'src/a.js', trigger: '401 lines of one cohesive protocol state machine.', decision: 'Keep the state machine together; extracting its transitions would obscure the single invariant. Parsing is already outside this file.', verification: 'Independent review traces transitions and checks separate parsing boundary.' }];
   const justified = await runHarness({ quality, overrides: { 'validar:': large } });

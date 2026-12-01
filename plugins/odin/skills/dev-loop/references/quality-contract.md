@@ -123,7 +123,7 @@ inteiro. Generated/vendored/binary exigem classificação e motivo, nunca divis�
 
 Exemplo sintético: um módulo de 430 linhas mistura parsing e envio. Extrair o parser puro
 com seu contrato pode permitir teste independente; manter um catálogo gerado de 430 linhas
-pode ser correto. A contagem inicia a análise, não escolhe a arquitetura.
+pode ser correto. A contagem inicia a análise, não escolhe a arquitetura. Na validação, um arquivo de produção sem decisão recebe uma correção. Se o mesmo caminho continuar acima do limite, o loop bloqueia e pede a decisão do dono na SPEC antes de um novo run. Preserve saídas geradas e vendorizadas e registre como verificar a geração ou a origem.
 
 ## Recoleta de evidência com falha de formato
 
@@ -135,11 +135,12 @@ Evidência de `qualityReview`, `qualityExecutions`, `qualityInventory` ou `execu
 A validação independente usa `inspecionar-git.mjs quality <paths-json> [base [pendenciasPath]]` e devolve a saída
 literal em `qualityInventory`: `{files: [{path, lines, bytes, status}], uninspected, errors}`, com `untrackedHashes` quando há extras não rastreados. Esse mapa associa cada caminho medido à impressão do tipo e dos bytes do arquivo, ou do texto do link simbólico. O helper transmite SHA-256 com conferência por caminho. A comparação vale para o extra que reaparece nos dois inventários. A ausência do caminho pode decorrer de remoção ou das regras do Git.
 `uninspected` e `errors` são copiados como o script os emite, sem nota do agente: checks `review` são do auditor e não entram em `qualityInventory` nem em `qualityExecutions`. Entrada de `uninspected` que não é caminho, ou erro que não começa por `<caminho>: ` de um caminho de `uninspected` (fora da recusa global), é transcrição e dispara a recoleta.
+Fora do recibo inicial conferido, cada caminho em `uninspected` precisa da sua impressão de extra ou de um erro do script para o mesmo caminho. Uma nota sem dois-pontos também é falha de transcrição. Nome com dois-pontos que aparece no diff ou entre os não rastreados bloqueia na fase em que o Git o lista: renomeie o arquivo ou, quando for uma saída descartável não rastreada, ignore-o no Git e inicie um novo run.
 Status `text`, `binary`, `deleted` ou `symlink`; excluídos têm linhas/bytes zero.
 Symlink interno para arquivo regular tem `lines: 0` e `bytes` positivos dos bytes reais
 de `readlink`, sem ler conteúdo do alvo. Diretório, dangling, loop, tipo especial, fuga
 e metadados Git continuam recusados; pendência-link nunca recebe dispensa. Reconcilie todos os
-arquivos relatados e novos autorizados; erro ou arquivo não inspecionado impede verde.
+arquivos relatados e novos autorizados; erro ou arquivo não inspecionado impede verde. Cada comando Git do helper tem 15.000 ms por padrão. Se o diagnóstico nomear um comando que excedeu o limite em um repositório grande ou armazenamento lento, ajuste `ODIN_GIT_TIMEOUT_MS` para um inteiro positivo no ambiente do executor e inicie um novo run.
 O comando inclui alvos, arquivos relatados, testes protegidos, apoio TDD e a SPEC autorizada
 quando ela está dentro do workspace. A cobertura do inventário deve incluir todos os caminhos
 solicitados, sem omitir testes ou apoio. Alvo `required` ausente ou ignorado nesse inventário volta como correção ao operário, não como `erro`. SPEC externa continua disponível ao preflight, mas

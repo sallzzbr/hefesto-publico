@@ -1,7 +1,7 @@
 // Portão TDD do odin 2.5.0 e do porte 2.6.0 na distribuição Codex: o controlador é a cópia sincronizada, então o
 // que se prova aqui é que o bridge transporta os args novos, valida os schemas novos e devolve o
 // relatório com a continuidade registrada; e que a skill nativa ensina a montar esses args.
-// Fixtures reaproveitadas da suíte Claude (mesmo bloco que controllers.test.mjs avalia).
+// As mesmas fixtures alimentam o replay e a suíte Claude.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,20 +10,36 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { entrega } from '../../plugins/odin/tests/support/entrega-mutacao.mjs';
-import { iniciar, proximo, responder } from '../runtime/bridge.mjs';
+import * as odinFixtures from '../../plugins/odin/tests/support/fixtures-harness.mjs';
+import { specification } from '../../plugins/odin/tests/support/quality-fixtures.mjs';
+import { iniciar as iniciarBridge, proximo, responder as responderBridge } from '../runtime/bridge.mjs';
 
 const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = resolve(CODEX, '..');
 const PACOTE = join(CODEX, 'plugins', 'odin');
 const ler = (rel) => readFileSync(join(PACOTE, rel), 'utf8');
 
+const iniciar = (root, run, args) => iniciarBridge(root, run, odinFixtures.argsComOrigemFixture(args));
+async function responder(root, run, id, envelope) {
+  if (envelope.resultado?.ok && Array.isArray(envelope.resultado.ids) && !Object.hasOwn(envelope.resultado, 'baseConferida')) {
+    const atual = await proximo(root, run);
+    const pedido = atual.solicitacoes?.find(p => p.id === id && p.label === 'spec:ids');
+    if (pedido) envelope = { ...envelope, resultado: odinFixtures.preflightDaFixture(envelope.resultado, pedido.prompt) };
+  }
+  return responderBridge(root, run, id, envelope);
+}
+
 function fixtures(args = ARGS) {
-  const fonte = readFileSync(join(REPO, 'plugins', 'odin', 'tests', 'harness-dev-loop.test.mjs'), 'utf8');
-  const inicio = fonte.indexOf('const TESTE');
-  const fim = fonte.indexOf('function responder(label, overrides)');
-  assert.ok(inicio >= 0 && fim > inicio, 'bloco de fixtures da suíte Claude não encontrado');
   const specPath = args.specPath.startsWith(`${args.workspaceRoot}/`) ? args.specPath.slice(args.workspaceRoot.length + 1) : args.specPath;
-  return new Function('specPath', `${fonte.slice(inicio, fim)}\nLEGACY_INVENTORY.files.find(file => file.path === 'docs/plans/spec.md').path = specPath;\nreturn { DEFAULTS, repro, controle, idsDoSchema, execucao, TESTE, HASH_A, HASH_B, IMP_C, ALTERACOES };`)(specPath);
+  const defaults = {
+    ...odinFixtures.DEFAULTS,
+    'validar:': pedido => {
+      const resultado = odinFixtures.DEFAULTS['validar:'](pedido);
+      const spec = resultado.qualityInventory.files.find(file => file.path === 'docs/plans/spec.md');
+      spec.path = specPath;
+      return resultado;
+    },
+  };
+  return { ...odinFixtures, DEFAULTS: defaults };
 }
 
 // Recusa do bridge (schema) sem virar falha do replay: para provar que o schema novo é imposto.
@@ -262,6 +278,33 @@ test('replay Codex: o bridge impõe o schema novo do preflight (tipos) e da exec
   await recusa(t, ARGS, { 'tdd:vermelho': (o) => { const r = DEFAULTS['tdd:vermelho'](o); delete r.alteracoes; return r; } }, 'tdd:vermelho');
 });
 
+test('bridge Odin recusa base do PR divergente e origem ausente antes de qualquer pedido', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'codex-odin-origem-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [i, args] of [
+    ARGS,
+    { ...ARGS, baseRef: 'a'.repeat(40) },
+    { ...ARGS, origemBase: { step5: 'a'.repeat(40), baseRef: 'b'.repeat(40) } },
+    { ...ARGS, origemBase: { step5: 'a'.repeat(40) }, baseRef: 'b'.repeat(40) },
+  ].entries()) {
+    const out = await iniciarBridge(PACOTE, join(dir, String(i)), args);
+    assert.equal(out.status, 'concluido');
+    assert.equal(out.resultado.fase, 'Args');
+    assert.equal(out.resultado.numeros.agentes.chamadas, 0);
+  }
+  for (const [i, retorno] of [{}, { baseConferida: 'b'.repeat(40) }].entries()) {
+    const run = join(dir, `preflight-${i}`);
+    const out = await iniciarBridge(PACOTE, run, { ...ARGS, origemBase: { step5: 'a'.repeat(40) } });
+    assert.equal(out.status, 'aguardando');
+    const [pedido] = out.solicitacoes;
+    assert.equal(pedido.label, 'spec:ids');
+    const final = await responderBridge(PACOTE, run, pedido.id, { resultado: { ...odinFixtures.DEFAULTS['spec:ids'](), ...retorno } });
+    assert.equal(final.status, 'concluido');
+    assert.equal(final.resultado.status, 'bloqueado');
+    assert.match(final.resultado.detalhe, /conferência Git da origem/);
+  }
+});
+
 test('replay Codex: declaração recolhida uma vez e hashes dos helpers reais permitem retomar com a worktree intacta', async (t) => {
   const pai = realpathSync(mkdtempSync(join(tmpdir(), 'codex-odin-apoio-')));
   t.after(() => rmSync(pai, { recursive: true, force: true }));
@@ -271,18 +314,37 @@ test('replay Codex: declaração recolhida uma vez e hashes dos helpers reais pe
   const opts = { cwd: workspace, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } };
   delete opts.env.NODE_TEST_CONTEXT;
   const git = (...args) => execFileSync('git', args, opts).trim();
-  const script = (nome, ...args) => JSON.parse(execFileSync(process.execPath, [join(PACOTE, 'shared/skills/dev-loop/scripts', nome), ...args], opts));
+  const scriptsDir = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  const node = (nome, ...args) => execFileSync(process.execPath, [join(scriptsDir, nome), ...args], opts);
+  const script = (nome, ...args) => JSON.parse(node(nome, ...args));
+  const commit = mensagem => git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', mensagem);
   const { DEFAULTS, repro, TESTE } = fixtures();
   const apoio = 'tests/valor.json', producao = 'src/a.js';
-  git('init', '-q');
+  git('init', '-qb', 'principal');
   writeFileSync(join(workspace, producao), 'module.exports = 1;\n');
-  git('add', producao);
-  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base');
-  const sha = git('rev-parse', 'HEAD');
+  writeFileSync(join(workspace, 'spec.md'), specification(DEFAULTS['spec:ids']().quality));
+  git('add', producao, 'spec.md');
+  commit('base');
+  const aprovado = git('rev-parse', 'HEAD');
+  git('switch', '-qc', 'entrega');
   writeFileSync(join(workspace, producao), 'module.exports = 2;\n');
+  git('add', producao); commit('checkpoint do Solo');
+  git('branch', '-f', 'principal', 'HEAD');
+  const segundo = 'src/b.js';
+  writeFileSync(join(workspace, segundo), 'module.exports = 3;\n');
+  git('add', segundo); commit('segundo checkpoint');
+  const sha = node('inspecionar-git.mjs', 'base-loop', JSON.stringify({ step5: aprovado })).trim();
+  assert.equal(sha, aprovado);
+  const basePr = git('merge-base', 'principal', 'HEAD');
+  assert.equal(git('diff', '--name-only', basePr, 'HEAD'), segundo);
   writeFileSync(join(workspace, apoio), '2\n');
   writeFileSync(join(workspace, TESTE), "require('node:test')('C1', () => require('node:assert/strict').equal(require('../src/a.js'), require('./valor.json')));\n");
-  const args = { ...ARGS, workspaceRoot: workspace, baseRef: sha, vermelhoNaBase: true };
+  const args = { ...ARGS, workspaceRoot: workspace, scriptsDir, branch: 'entrega', origemBase: { step5: sha }, vermelhoNaBase: true };
+  const divergente = await iniciarBridge(PACOTE, join(pai, 'pr-divergente'), { ...args, baseRef: basePr });
+  assert.equal(divergente.status, 'concluido');
+  assert.equal(divergente.resultado.fase, 'Args');
+  assert.equal(divergente.resultado.numeros.agentes.chamadas, 0);
   const statusInicial = git('status', '--porcelain=v1');
   const diffInicial = git('diff', sha);
   const hashes = () => script('hashes-testes.mjs', JSON.stringify([TESTE, apoio]));
@@ -304,10 +366,21 @@ test('replay Codex: declaração recolhida uma vez e hashes dos helpers reais pe
     const soMapaTrocado = caso.local === 'A' && caso.mapa === 'B';
     let registroDaCopia, execucaoDaCopia;
     const { resultado, chamadas } = await replay(t, args, {
+      'spec:ids': o => {
+        const cmd = o.prompt.match(/```bash\n\s*(.*?)\n/)[1];
+        const medicao = spawnSync('sh', ['-c', cmd], opts);
+        assert.equal(medicao.status, 0, medicao.stdout + medicao.stderr);
+        const preflight = JSON.parse(medicao.stdout);
+        assert.equal(preflight.baseConferida, aprovado);
+        return preflight;
+      },
       'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')], apoio: [apoio, producao] }),
       'recoleta:apoio:tdd': () => ({ apoio: [apoio] }),
       'tdd:vermelho': o => {
-        const copia = script('copia-base.mjs', 'criar', sha, JSON.stringify([TESTE]), '--apoio', JSON.stringify([apoio]), '--pai', pai, '--recibo', 'original');
+        const basePedida = /copia-base\.mjs' criar '([0-9a-f]+)'/.exec(o.prompt)?.[1];
+        assert.equal(basePedida, aprovado);
+        const copia = script('copia-base.mjs', 'criar', basePedida, JSON.stringify([TESTE]), '--apoio', JSON.stringify([apoio]), '--pai', pai, '--recibo', 'original');
+        assert.equal(copia.sha, aprovado);
         registroDaCopia = copia.dir + '.recibo.json';
         assert.deepEqual(Object.keys(copia.hashesDosTestes), [TESTE]);
         const vermelho = medir(copia.dir);
@@ -331,6 +404,13 @@ test('replay Codex: declaração recolhida uma vez e hashes dos helpers reais pe
         const { dir, sha, hashesDosTestes } = JSON.parse(readFileSync(registroDaCopia, 'utf8'));
         return { dir, sha, hashesDosTestes };
       },
+      'ponytail:': o => {
+        const basePedida = /inspecionar-git\.mjs' diff '\[[^'\n]*\]' '([0-9a-f]+)'/.exec(o.prompt)?.[1];
+        assert.equal(basePedida, aprovado);
+        const diff = script('inspecionar-git.mjs', 'diff', '[]', basePedida);
+        assert.deepEqual([...diff.rastreados.matchAll(/^diff --git a\/(.*?) b\//gm)].map(m => m[1]), [producao, segundo]);
+        return DEFAULTS['ponytail:'](o);
+      },
       'validar:': o => {
         assert.equal(medir(workspace).status, 0);
         const r = DEFAULTS['validar:'](o);
@@ -350,7 +430,7 @@ test('replay Codex: declaração recolhida uma vez e hashes dos helpers reais pe
     assert.match(resultado.tdd.copia.origemDosHashes, /cwd do spawn de T1/);
     assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
     assert.deepEqual(resultado.tdd.apoio, [apoio]);
-    assert.deepEqual(resultado.tdd.implementacaoPreexistente.arquivos, [producao]);
+    assert.deepEqual(resultado.tdd.implementacaoPreexistente.arquivos, [producao, segundo]);
     assert.equal(chamadas.filter(c => c.label === 'recoleta:apoio:tdd').length, 1);
     assert.equal(chamadas.filter(c => c.label === 'tdd:vermelho').length, 1);
     assert.deepEqual(hashes(), hashesIniciais);
@@ -400,7 +480,7 @@ test('replay Codex: baseRef que não é SHA completo encerra em Args sem pedir t
     assert.equal(saida.resultado.fase, 'Args', JSON.stringify(baseRef));
     assert.ok(saida.resultado.detalhe.includes(`recebi ${JSON.stringify(baseRef)}`), saida.resultado.detalhe);
     assert.ok(saida.resultado.acao.includes("git rev-parse --verify '<ref>^{commit}'"), saida.resultado.acao);
-    assert.ok(saida.resultado.acao.includes('git merge-base <branchBase> HEAD'), saida.resultado.acao);
+    assert.ok(saida.resultado.acao.includes('origem aprovada'), saida.resultado.acao);
   }
   for (const baseRef of [sha, '0123456789abcdef'.repeat(4)]) {
     const saida = await iniciar(PACOTE, join(dir, `ok-${baseRef.length}`), { ...ARGS, baseRef, vermelhoNaBase: true });
@@ -546,7 +626,7 @@ test('decisão 12: dev-loop nativa e execução separam o harness (maximo ou err
   assert.match(solo, /bloqueada no portão/);
   assert.match(solo, /Vale por fase, critério a critério, mesmo ao lado de outras reproduções vermelhas/);
   assert.match(solo, /fases já implementadas no Solo[^.]*`baseRef` \+ `vermelhoNaBase: true`[^.]*só os critérios sem vermelho/);
-  assert.match(plano(ler('skills/dev-loop/references/execucao.md')), /`vermelhoNaBase: true` \(exige `baseRef`\): retomada com a implementação já na worktree, inclusive fases já implementadas no Solo quando a entrega passa para o Loop/);
+  assert.match(plano(ler('skills/dev-loop/references/execucao.md')), /`vermelhoNaBase: true` \(usa a `baseRef` conferida\): retomada com a implementação já na worktree, inclusive fases já implementadas no Solo quando a entrega passa para o Loop/);
 });
 
 test('decisão 12: a cópia em shared do resumo canônico separa os modos', () => {
@@ -625,10 +705,12 @@ for (const alterado of [false, true]) {
     writeFileSync(join(workspace, 'src/a.js'), 'export const a = 1;\n');
     git('add', '--', args.specPath, 'src/a.js');
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
+    const origem = git('rev-parse', 'HEAD').trim();
+    args.origemBase = { step5: origem };
     writeFileSync(join(workspace, rascunho), 'inicial\n');
     const inventario = p => {
       const pathsJson = /inspecionar-git\.mjs' quality(?: --recibo)? '(\[[^'\n]*\])'/.exec(p.prompt)[1];
-      return JSON.parse(execFileSync(process.execPath, [join(scriptsDir, 'inspecionar-git.mjs'), 'quality', ...(p.prompt.includes(' --recibo') ? ['--recibo', pathsJson, '--pedido', / --pedido '([^']+)'/.exec(p.prompt)[1]] : [pathsJson])], opcoes));
+      return JSON.parse(execFileSync(process.execPath, [join(scriptsDir, 'inspecionar-git.mjs'), 'quality', ...(p.prompt.includes(' --recibo') ? ['--recibo', pathsJson, origem, '--pedido', / --pedido '([^']+)'/.exec(p.prompt)[1]] : [pathsJson, origem])], opcoes));
     };
     let implementacoes = 0;
     const { resultado, chamadas } = await replay(t, args, {
@@ -701,6 +783,7 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
     const linhas = saida.trim().split(/\r?\n/);
     const resumo = proc.status === 0 ? linhas.at(-1) : linhas.find(linha => linha.startsWith('AssertionError:'));
     return { teste: id, exitCode: proc.status, exitZero: proc.status === 0, tipoFalha: proc.status === 0 ? 'nenhuma' : 'assercao', casos: 1, resumo,
+      resultadosDosCasos: [{ nome: comando === comandoControle ? modulo : 'tests.test_valor.Valor.test_novo', resultado: proc.status ? 'assercao' : 'passou' }],
       ...(comando === comandoControle ? { resultadoUnittest: linhas[0] } : {}) };
   }
   git('init', '-q');
@@ -712,8 +795,8 @@ async function replayMedicaoParcial(t, testeAlteraProducao) {
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base');
   const testes = [
-    { ...repro('C1', caminho), comando: comandoRepro },
-    { ...controle('C2', caminho), comando: python + ' -m unittest ' + modulo },
+    { ...repro('C1', caminho), casosPrevistos: ['tests.test_valor.Valor.test_novo'], comando: comandoRepro },
+    { ...controle('C2', caminho), casosPrevistos: [modulo], comando: python + ' -m unittest ' + modulo },
   ];
   const { resultado, chamadas, runDir } = await replay(t, args, {
     ...specCom(DEFAULTS, ['C1', 'C2'], ['C2']),
@@ -808,10 +891,11 @@ test('o mecânico mede somente o argumento de arquivo protegido e retoma o pedid
       const recebido = /- T1 \([^\n)]+\): `([^`\n]+)`/.exec(pedido.prompt)?.[1];
       assert.equal(recebido, comando);
       const saida = spawnSync(recebido, opts);
-      return [execucao('T1', saida.status === 0)];
+      assert.match(saida.stdout, /a\.test\.js raiz/);
+      return [{ ...execucao('T1', saida.status === 0), resultadosDosCasos: [{ nome: 'a.test.js raiz', resultado: saida.status ? 'assercao' : 'passou' }] }];
     };
     const { resultado, chamadas } = await replay(t, args, {
-      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ criterio: 'C1', tipo: 'reproducao', path: arquivo, comando, motivoFalha: 'o valor deveria ser verdadeiro' }] }),
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ criterio: 'C1', casosPrevistos: ['a.test.js raiz'], tipo: 'reproducao', path: arquivo, comando, motivoFalha: 'o valor deveria ser verdadeiro' }] }),
       'tdd:vermelho': p => ({ execucoes: executarPedido(p), hashesDosTestes: hashes(), alteracoes: { comparadoCom: 'HEAD', alterados: [arquivo], adicionados: [arquivo] } }),
       'impl:': () => { writeFileSync(join(root, 'valor.js'), 'module.exports = true;\n'); return DEFAULTS['impl:'](); },
       'validar:': p => ({ ...DEFAULTS['validar:'](p), hashesDosTestes: hashes(), execucoes: executarPedido(p), qualityInventory: DEFAULTS['spec:inventario'](p).qualityInventory }),
@@ -900,6 +984,270 @@ for (const interromper of [false, true]) test('retomada em outro processo preser
   assert.deepEqual(resultado.continuacao.fases, ['Implementar', 'Validar', 'Auditar', 'Revisar', 'Mutar']);
 });
 
+test('bridge escala a primeira ausência da troca real medida após reescrita, inclusive com zero candidatos', async t => {
+  const raiz = mkdtempSync(join(tmpdir(), 'odin-mutante-ausente-'));
+  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  for (const [nome, reescrita] of [['outra-troca', 'module.exports = n => n !== -1;\n'], ['sem-candidatos', 'module.exports = Boolean;\n']]) {
+    const run = join(raiz, nome);
+    const transporte = async (args, agente) => {
+      let estado = await iniciar(PACOTE, run, args);
+      while (estado.status === 'aguardando') {
+        const p = estado.solicitacoes[0];
+        estado = await responder(PACOTE, run, p.id, { resultado: await agente(p.prompt, p) });
+      }
+      assert.deepEqual(await proximo(PACOTE, run), estado);
+      return estado.resultado;
+    };
+    const { resultado, medidas, chamadas, root } = await entrega(t, {
+      diretorioScripts: join(PACOTE, 'shared/skills/dev-loop/scripts'), transporte, reforcar: false,
+      intervir: { implementacao({ unidade, rodada, escrever, arquivosTocados }) {
+        if (unidade === 'U1' && rodada === 2) {
+          escrever('src/a.js', reescrita);
+          arquivosTocados.push('src/a.js');
+        }
+      } },
+    });
+    assert.equal(medidas.length, 2);
+    const original = medidas[0].mutantes.find(m => m.de === '>=');
+    assert.equal(original.resultado, 'sobrevivente');
+    assert.equal(medidas[1].mutantes.some(m => m.de === '>='), false);
+    assert.equal(medidas[1].candidatos === 0, nome === 'sem-candidatos');
+    assert.equal(medidas[1].worktreeIntacta, true);
+    assert.equal(readFileSync(join(root, 'src/a.js'), 'utf8'), reescrita);
+    assert.equal(resultado.status, 'escalado');
+    assert.equal(resultado.motivo, 'mutante-real-ausente');
+    assert.equal(resultado.iteracao, 2);
+    assert.equal(resultado.detalhe[0].id, original.id);
+    assert.equal(resultado.mutacao.mortos ?? 0, 0);
+    assert.equal(chamadas.some(c => c.label === 'validar:i3' || c.label === 'confirmar:mutante:i2'), false);
+  }
+});
+
+test('bridge preserva o veredito que exige emenda humana do teste congelado e encerra na primeira revisão', async t => {
+  const { TESTE } = fixtures();
+  const resultadoDaLente = { arquivo: TESTE, linha: 5, resumo: 'fixture antecipa o efeito', cenario: 'O teste passa com a produção removida.',
+    severidade: 'bloqueante', confianca: 'confirmado' };
+  const veredito = { real: true, corrigivelSemEditarTeste: false, porque: 'A fixture escreve o resultado antes do comando de produção.' };
+  const { resultado, chamadas, runDir } = await replay(t, ARGS, {
+    'rev:': () => ({ findings: [resultadoDaLente] }),
+    'confirmar:': p => {
+      assert.match(p.prompt, /preservando os bytes do teste/);
+      return veredito;
+    },
+  }, p => p.label === 'confirmar:i1');
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.fase, 'Revisar');
+  assert.equal(resultado.motivo, 'defeito-em-teste-congelado');
+  assert.equal(resultado.iteracao, 1);
+  assert.equal(resultado.detalhe.path, TESTE);
+  assert.equal(resultado.detalhe.porque, veredito.porque);
+  assert.equal(resultado.detalhe.hashCongelado, 'a'.repeat(64));
+  assert.match(resultado.acao, /run novo.*baseRef.*vermelhoNaBase: true/);
+  const pedido = chamadas.find(p => p.label === 'confirmar:i1');
+  const estado = JSON.parse(readFileSync(join(runDir, 'state.json'), 'utf8'));
+  assert.deepEqual(estado.respostas[pedido.id].resultado, veredito);
+  assert.equal(chamadas.some(p => p.label === 'validar:i2'), false);
+});
+
+test('Mutar distingue medidor indisponível de falha do agente sem perder a evidência da entrega', async t => {
+  const temporary = mkdtempSync(join(tmpdir(), 'odin-bridge-medidor-'));
+  t.after(() => rmSync(temporary, { recursive: true, force: true }));
+  const scripts = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  const finais = {};
+  for (const caso of ['mediu', 'processo', 'agente', 'pendente']) {
+    const run = join(temporary, caso);
+    const falhasDoMedidor = [];
+    async function transporte(args, agente) {
+      let saida = await iniciar(PACOTE, run, args);
+      while (saida.status === 'aguardando') {
+        const p = saida.solicitacoes[0];
+        const envelope = caso === 'agente' && p.label === 'mutar:medir:i1'
+          ? { erro: 'executor interrompido antes de chamar o medidor' }
+          : { resultado: await agente(p.prompt, p) };
+        saida = await responder(PACOTE, run, p.id, envelope);
+      }
+      const cli = execFileSync(process.execPath, [join(PACOTE, 'runtime/bridge.mjs'), 'proximo', run], { encoding: 'utf8' });
+      assert.deepEqual(JSON.parse(cli), saida);
+      return saida.resultado;
+    }
+    const { resultado, medidas } = await entrega(t, {
+      diretorioScripts: scripts, transporte, reforcar: caso === 'mediu',
+      intervir: { medicao(c, { root, env }) {
+        if (caso !== 'processo' && !(caso === 'pendente' && c.iteracao > 1)) return;
+        const cmd = c.prompt.match(/\x60\x60\x60bash\n\s*(.*?)\n/)[1];
+        const pai = join(root, 'temporario-ausente');
+        const shellQuote = process.platform === 'win32' ? '"' + pai + '"' : "'" + pai.replaceAll("'", "'\\''") + "'";
+        const proc = spawnSync(cmd + ' --pai ' + shellQuote, { cwd: root, env, shell: true, encoding: 'utf8' });
+        assert.ifError(proc.error);
+        assert.equal(proc.status, 1);
+        assert.equal(proc.stdout, '');
+        assert.match(proc.stderr, /^ERRO: diretório pai da cópia não existe:/);
+        const falhaDoMedidor = { exitCode: proc.status, stderr: proc.stderr };
+        falhasDoMedidor.push(falhaDoMedidor);
+        return { falhaDoMedidor };
+      } },
+    });
+    finais[caso] = resultado;
+    if (caso === 'processo' || caso === 'pendente') {
+      assert.deepEqual(resultado.mutacao.falhaDoMedidor, falhasDoMedidor.at(-1));
+      assert.equal(resultado.mutacao.fase, 'Mutar');
+      assert.equal(resultado.mutacao.status, 'nao-medida');
+      assert.match(resultado.mutacao.causa, /diretório pai da cópia não existe/);
+      assert.equal(resultado.numeros.mutantes, null);
+      assert.ok(resultado.tdd.vermelhoConfirmado);
+      assert.ok(resultado.quality.iterations.length);
+      assert.ok(resultado.modelos.execucoes.every(e => e.erro === null));
+    }
+    if (caso === 'pendente') {
+      assert.equal(medidas.length, 1);
+      assert.equal(resultado.status, 'escalado');
+      assert.equal(resultado.historico[0].findings[0].origem, 'mutacao');
+      assert.ok(resultado.historico.at(-1).findings.some(f => f.origem === 'mutacao-pendente'));
+    }
+  }
+  assert.equal(finais.mediu.status, 'verde');
+  assert.equal(finais.mediu.mutacao.status, 'medida');
+  assert.equal(finais.mediu.mutacao.mortos, 1);
+  assert.equal(finais.processo.status, 'verde');
+  assert.equal(finais.processo.validacaoFinal.verde, true);
+  assert.ok(finais.processo.ponytail);
+  assert.ok(finais.processo.findingsNaoBloqueantes.length);
+  assert.equal(finais.agente.status, 'erro');
+  assert.equal(finais.agente.falhasOperacionais[0].fase, 'Mutar');
+  assert.match(finais.agente.falhasOperacionais[0].erro, /executor interrompido/);
+});
+
+test('histórico do bridge preserva a resposta aninhada da SPEC enquanto a verificação original segue no despacho', async t => {
+  const { DEFAULTS } = fixtures();
+  const instrucao = 'Conferir a nitidez do texto na revisão visual.';
+  for (const informado of [false, true]) {
+    const spec = DEFAULTS['spec:validar']();
+    const C2 = { id: 'C2', texto: 'Texto legível', ...(informado ? { verificacaoComplementar: 'Texto interpretado pelo agente.' } : {}) };
+    spec.criterios.push(C2);
+    spec.unidades[0].criterios.push('C2');
+    const original = structuredClone(spec);
+    const { resultado, chamadas, runDir } = await replay(t, ARGS, {
+      'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), ids: ['C1', 'C2'], tipos: { C1: 'reproducao', C2: 'reproducao' }, verificacoesComplementares: { C2: instrucao } }),
+      'spec:validar': () => spec,
+    }, p => p.label === 'tdd:portao');
+    const pedido = chamadas.find(p => p.label === 'spec:validar');
+    const portao = chamadas.find(p => p.label === 'tdd:portao');
+    assert.deepEqual(resultado.verificacoesManuaisPendentes, [{ criterio: 'C2', verificacao: instrucao }]);
+    const terminal = JSON.parse(execFileSync(process.execPath, [join(PACOTE, 'runtime/bridge.mjs'), 'proximo', runDir], { encoding: 'utf8' }));
+    assert.deepEqual(terminal.resultado, resultado);
+    const estado = JSON.parse(readFileSync(join(runDir, 'state.json'), 'utf8'));
+    assert.deepEqual(estado.respostas[pedido.id].resultado, original);
+    assert.ok(portao.prompt.includes(instrucao));
+    assert.match(portao.prompt, /texto nos nomes dos casos e mensagens de asserção/);
+    assert.deepEqual(spec, original);
+  }
+});
+
+test('teste legado aprovado muda com hashes de ambos os estados e conflito fora da lista escala na primeira validação', async t => {
+  const { DEFAULTS } = fixtures();
+  const scriptDir = join(PACOTE, 'shared/skills/dev-loop/scripts');
+  const arquivo = 'tests/legado.test.cjs';
+  const caso = 'decisão para zero';
+  const comando = 'node --test ' + arquivo;
+  const fonte = 'src/a.js';
+  const legado = aceita => `require('node:test')('${caso}', () => require('node:assert/strict').equal(require('../src/a.js'), ${aceita}));\n`;
+  for (const cenario of ['aprovado', 'vermelho-sem-aprovacao', 'editado-sem-aprovacao']) {
+    const aprovado = cenario === 'aprovado';
+    const editado = cenario !== 'vermelho-sem-aprovacao';
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'odin-teste-legado-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+    delete env.NODE_TEST_CONTEXT;
+    const opts = { cwd: root, env, encoding: 'utf8' };
+    const git = (...args) => execFileSync('git', args, opts).trim();
+    const escrever = (path, valor) => writeFileSync(join(root, path), valor);
+    mkdirSync(join(root, 'tests'));
+    mkdirSync(join(root, 'src'));
+    escrever(fonte, 'module.exports = false;\n');
+    escrever(arquivo, legado(false));
+    escrever('spec.md', specification(DEFAULTS['spec:ids']().quality) + '\n## Testes existentes que esta entrega altera\n' + (aprovado
+      ? '| Arquivo | Caso | Critério | Antes | Depois | Aprovado por |\n|---|---|---|---|---|---|\n' +
+        `| ${arquivo} | ${caso} | C1 | recusa zero | aceita zero | Responsável |\n`
+      : 'Nenhum, conferido com `rg fonte tests`.\n'));
+    git('init', '-q');
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
+    const baseRef = git('rev-parse', 'HEAD');
+    const script = (nome, ...argv) => JSON.parse(execFileSync(process.execPath, [join(scriptDir, nome + '.mjs'), ...argv], opts));
+    const teste = () => spawnSync(process.execPath, ['--test', arquivo], opts);
+    assert.equal(teste().status, 0);
+    const antes = script('hashes-testes', JSON.stringify([arquivo]))[arquivo].split('-')[0];
+    const medirBase = p => {
+      assert.match(p.prompt, /hashes-testes\.mjs.*--base/);
+      assert.ok(p.prompt.includes(baseRef));
+      return { hashesDosTestes: script('hashes-testes', '--base', baseRef, JSON.stringify([arquivo])) };
+    };
+    const { resultado, chamadas } = await replay(t, { ...ARGS, workspaceRoot: root, scriptsDir: scriptDir, baseRef, validacoes: [comando] }, {
+      'spec:ids': () => script('spec-ids', 'spec.md', '--quality'),
+      'spec:validar': () => {
+        const spec = DEFAULTS['spec:validar']();
+        spec.unidades[0].arquivos += ' ' + arquivo;
+        return spec;
+      },
+      'spec:hashes-legados': medirBase,
+      'tdd:vermelho': p => ({ ...DEFAULTS['tdd:vermelho'](p), alteracoes: { comparadoCom: baseRef, sha: baseRef, alterados: [], adicionados: [] } }),
+      'impl:': p => {
+        escrever(fonte, 'module.exports = true;\n');
+        const resposta = DEFAULTS['impl:'](p);
+        if (aprovado) assert.ok(p.prompt.includes('aceita zero') && p.prompt.includes(arquivo));
+        if (editado) {
+          escrever(arquivo, legado(true));
+          resposta.arquivosTocados = [fonte, arquivo];
+        }
+        return resposta;
+      },
+      'validar:': p => {
+        const proc = teste();
+        assert.equal(proc.status, editado ? 0 : 1, proc.stdout);
+        const resposta = { ...DEFAULTS['validar:'](p), ...DEFAULTS['spec:inventario'](p) };
+        if (aprovado) Object.assign(resposta.hashesDosTestes, script('hashes-testes', JSON.stringify([arquivo])));
+        if (!editado) {
+          assert.match(proc.stdout, /ERR_ASSERTION/);
+          resposta.verde = false;
+          resposta.falhas = [{ comando, resumo: 'O caso antigo rejeita o comportamento de C1', natureza: 'funcional',
+            evidencia: proc.stdout, testeLegado: { path: arquivo, caso, criterio: 'C1' } }];
+        }
+        return resposta;
+      },
+      'ponytail:': p => {
+        const resposta = DEFAULTS['ponytail:'](p);
+        if (editado && !aprovado) {
+          const diff = git('diff', baseRef, '--', arquivo);
+          assert.ok(diff.includes(legado(true).trim()));
+          resposta.forasDeEscopo = [{ arquivo, oQue: diff, testeLegado: { path: arquivo, caso, criterio: 'C1' } }];
+        }
+        return resposta;
+      },
+      'legados:conflito:': medirBase,
+      'legados:auditoria:': medirBase,
+    }, p => p.label === 'spec:hashes-legados' || p.label.startsWith('legados:'));
+    assert.equal(chamadas.filter(p => p.label === 'validar:i1').length, 1);
+    assert.ok(!chamadas.some(p => p.label === 'validar:i2'));
+    if (aprovado) {
+      assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+      const depois = script('hashes-testes', JSON.stringify([arquivo]))[arquivo].split('-')[0];
+      assert.notEqual(antes, depois);
+      assert.deepEqual(resultado.tdd.testesLegados.map(({ path, hashAntes, hashDepois, aprovadoPor }) => [path, hashAntes, hashDepois, aprovadoPor]), [[arquivo, antes, depois, 'Responsável']]);
+    } else if (!editado) {
+      assert.equal(resultado.status, 'escalado');
+      assert.equal(resultado.fase, 'Validar');
+      assert.equal(resultado.motivo, 'teste-legado-em-conflito');
+      assert.deepEqual(resultado.detalhe.map(f => f.testeLegado), [{ path: arquivo, caso, criterio: 'C1' }]);
+      assert.equal(readFileSync(join(root, arquivo), 'utf8'), legado(false));
+    } else {
+      assert.equal(resultado.status, 'escalado');
+      assert.equal(resultado.fase, 'Auditar');
+      assert.equal(resultado.motivo, 'teste-legado-editado-sem-aprovacao');
+      assert.deepEqual(resultado.detalhe.map(f => f.testeLegado), [{ path: arquivo, caso, criterio: 'C1' }]);
+    }
+  }
+});
+
 test('o bridge fecha inventário sem histórico, negado ou de outro run e só abre com stdout do próprio pedido', async t => {
   const pai = realpathSync(mkdtempSync(join(tmpdir(), 'odin-pedidos-')));
   t.after(() => rmSync(pai, { recursive: true, force: true }));
@@ -912,11 +1260,12 @@ test('o bridge fecha inventário sem histórico, negado ou de outro run e só ab
   execFileSync('git', ['add', '.'], opts);
   execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base'], opts);
   const { DEFAULTS } = fixtures();
+  const origem = execFileSync('git', ['rev-parse', 'HEAD'], opts).trim();
   const paths = JSON.stringify(['src/a.js', 'spec.md']);
   let anterior;
   for (const caso of ['zero', 'negado', 'valido', 'inacessivel', 'trocado', 'atualizado', 'outro-workspace']) {
     const run = join(pai, caso);
-    let r = await iniciar(PACOTE, run, { ...ARGS, workspaceRoot: workspace + '/', scriptsDir: scripts });
+    let r = await iniciar(PACOTE, run, { ...ARGS, workspaceRoot: workspace + '/', scriptsDir: scripts, origemBase: { step5: origem } });
     for (const label of ['spec:ids', 'spec:validar']) {
       const p = r.solicitacoes[0];
       assert.equal(p.label, label);
@@ -936,7 +1285,7 @@ test('o bridge fecha inventário sem histórico, negado ou de outro run e só ab
     let envelope;
     if (caso === 'zero') {
       t.after(() => rmSync(join(tmpdir(), 'odin-inventario-' + pedido + '.json'), { force: true }));
-      envelope = { resultado: { qualityInventory: medir('recuperar-inventario.mjs', [paths]) } };
+      envelope = { resultado: { qualityInventory: medir('recuperar-inventario.mjs', [paths, origem]) } };
     } else if (caso === 'negado' || caso === 'inacessivel') {
       const causa = caso === 'negado' ? '1 chamada; permissão negada pela ferramenta' : 'histórico inacessível; contagem desconhecida';
       envelope = { erro: p.id + ' ' + causa };
@@ -944,7 +1293,7 @@ test('o bridge fecha inventário sem histórico, negado ou de outro run e só ab
       writeFileSync(join(workspace, 'src/a.js'), '1\n'.repeat(450));
       envelope = { resultado: { qualityInventory: anterior } };
     } else {
-      anterior = medir('inspecionar-git.mjs', ['quality', '--recibo', paths]);
+      anterior = medir('inspecionar-git.mjs', ['quality', '--recibo', paths, origem]);
       envelope = { resultado: { qualityInventory: anterior } };
     }
     r = await responder(PACOTE, run, p.id, envelope);
@@ -956,4 +1305,39 @@ test('o bridge fecha inventário sem histórico, negado ou de outro run e só ab
       else assert.match(r.resultado.detalhe, /450 linhas/);
     }
   }
+});
+import { conferirCasos } from '../../plugins/odin/tests/support/casos-runner.mjs';
+for (const modo of ['ambiguo', 'parametrizado', 'troca']) {
+  test('identidade dos casos no bridge com Node real: ' + modo, async t => {
+    const { DEFAULTS } = fixtures();
+    await conferirCasos(t, overrides => replay(t, ARGS, overrides), DEFAULTS,
+      specCom(DEFAULTS, ['A1', 'A10'], modo === 'ambiguo' ? [] : ['A10']), modo);
+  });
+}
+
+test('Balanceado despacha duas revisões conforme o risco da SPEC', async t => {
+  for (const [tipo, lente] of [['regra-compartilhada', 'ponytail-arquitetura'], ['permissao', 'seguranca-bordas']]) {
+    const riscoRevisao = { tipo, justificativa: tipo === 'permissao' ? 'Somente o titular cancela.' : 'Prévia e cancelamento aplicam o mesmo prazo.' };
+    const args = { ...ARGS, perfil: 'balanceado', riscoRevisao };
+    const { resultado, chamadas } = await replay(t, args);
+    const revisoes = chamadas.filter(c => c.label.startsWith('rev:'));
+    assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+    assert.deepEqual(revisoes.map(c => c.label), ['rev:corretude:i1', 'rev:' + lente + ':i1']);
+    assert.deepEqual(resultado.quality.revisaoBalanceada, { ...riscoRevisao, despachos: [{ iteracao: 1, lente }] });
+    if (tipo === 'regra-compartilhada') assert.match(revisoes[1].prompt, /Quem usa a regra.*Qual teste verifica a concordância/);
+  }
+});
+
+test('bridge remapeia tipo disponível preservando identidade, contrato canônico e preferência do papel', async t => {
+  const { resultado, chamadas } = await replay(t, { ...ARGS, papeis: { revisor: 'leitor' }, execucaoCodex: { papeis: { 'odin:revisor': { effort: 'high' } } } });
+  assert.equal(resultado.status, 'verde');
+  const revisoes = chamadas.filter(c => c.papel === 'odin:revisor');
+  assert.ok(revisoes.length);
+  for (const c of revisoes) {
+    assert.equal(c.tipoAgente, 'leitor');
+    assert.equal(c.effort, 'high');
+    assert.equal(c.modeloSolicitado, null);
+    assert.ok(c.prompt.includes(ler('shared/agents/revisor.md')));
+  }
+  assert.ok(chamadas.filter(c => c.papel !== 'odin:revisor').every(c => !c.tipoAgente));
 });

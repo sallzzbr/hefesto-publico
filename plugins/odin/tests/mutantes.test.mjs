@@ -129,6 +129,57 @@ test('A3: mesma entrada, mesma saída (mutantes, ordem, ids e conferência)', t 
   assert.deepEqual(a, b);
 });
 
+test('medição Python lê o mutante mesmo com um pyc válido para o tamanho e mtime do controle', t => {
+  const r = repo(t);
+  const pai = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-mut-pyc-')));
+  t.after(() => rmSync(pai, { recursive: true, force: true }));
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  r.escrever('.gitignore', 'node_modules/\n__pycache__/\n');
+  r.escrever('regra.py', 'aceita = 10 == 10\n');
+  r.escrever('check/testar.py', [
+    'import os, py_compile, sys',
+    'from pathlib import Path',
+    'sys.path.insert(0, str(Path.cwd()))',
+    'fonte = Path("regra.py")',
+    'timestamp = 1_700_000_000',
+    'os.utime(fonte, (timestamp, timestamp))',
+    'cache = Path("__pycache__") / ("regra." + sys.implementation.cache_tag + ".pyc")',
+    'if not cache.exists():',
+    '    py_compile.compile(str(fonte), cfile=str(cache), doraise=True,',
+    '                       invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)',
+    'cabecalho = cache.read_bytes()[:16]',
+    'if (cabecalho[4:8] != bytes(4) or',
+    '        int.from_bytes(cabecalho[8:12], "little") != timestamp or',
+    '        int.from_bytes(cabecalho[12:16], "little") != fonte.stat().st_size):',
+    '    sys.exit(85)',
+    'from regra import aceita',
+    'assert aceita is True',
+    '',
+  ].join('\n'));
+  // Controle também na árvore real. Seu cache continua lá e os bytes devem ficar intactos.
+  const controle = spawnSync(python, ['check/testar.py'], { cwd: r.root, env, encoding: 'utf8' });
+  assert.equal(controle.status, 0, controle.stderr);
+  const dirCache = join(r.root, '__pycache__');
+  const caches = readdirSync(dirCache).map(p => [p, readFileSync(join(dirCache, p))]);
+  const antes = r.git('status', '--porcelain');
+  const comando = '"' + python + '" check/testar.py';
+  const rodadas = [];
+  for (let i = 0; i < 2; i++) {
+    const out = saida(medir(r.root, r.base, ['check/testar.py'], [comando], '--pai', pai));
+    assert.deepEqual(out.controle, { ok: true, execucoes: [{ comando, exitCode: 0 }] });
+    const troca = out.mutantes.find(m => m.path === 'regra.py' && m.de === '==' && m.para === '!=');
+    assert.equal(troca?.mortoPor, comando, JSON.stringify(out.mutantes));
+    assert.equal(troca.resultado, 'morto');
+    assert.equal(out.worktreeIntacta, true);
+    assert.equal(out.removida, true);
+    rodadas.push(out);
+  }
+  assert.deepEqual(rodadas[0], rodadas[1]);
+  assert.deepEqual(readdirSync(pai), []);
+  assert.equal(r.git('status', '--porcelain'), antes);
+  assert.deepEqual(readdirSync(dirCache).map(p => [p, readFileSync(join(dirCache, p))]), caches);
+});
+
 test('A3: no máximo 20 por run, cota em rodízio por arquivo, um por linha espalhado do começo ao fim, sem fingir cobertura total', t => {
   const r = repo(t);
   r.escrever('src/b1.js', SEQUENCIA('x')); r.escrever('src/b2.js', SEQUENCIA('y'));
