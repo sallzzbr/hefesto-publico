@@ -1,5 +1,12 @@
 # Changelog — odin
 
+## 4.0.1 (2026-12-02)
+
+O portão TDD do dev-loop vincula testes de pacotes de monorepo pnpm com o runner instalado só
+no pacote: `pnpm -C <dir> exec <runner>` (ou `--dir`) roda dentro do pacote com o alvo relativo
+a ele, e o portão confere `<dir>/<alvo>` contra o arquivo protegido. Diretório fora do workspace,
+alvo duplo ou de outro pacote seguem recusados, assim como `--filter`.
+
 ## 4.0.0 (2026-12-01)
 
 O Loop usa a origem aprovada da entrega para a cópia de reprodução e a revisão

@@ -13,7 +13,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:4850e0ed50601fd98134bb494fca71c58f5e177c13a0858388826951f2eb9cd8'
+const REVISAO_HARNESS = 'sha256:3d31854701f7c63d61a8112617403dba5ec00bcecb55acb5b9934caefa7d3813'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -1251,6 +1251,9 @@ const declaracaoTdd = await chamarOperario('tdd',
   pode confirmar uma emenda em leitura antes da medição; se o vínculo for ambíguo, o portão bloqueia.
   Exemplos: node --test --test-name-pattern=caso tests/x.test.js; pytest tests/x.py::caso;
   python -m unittest tests/x.py -k Classe.caso (caminho sem ./ na frente).
+  Em monorepo pnpm com o runner instalado só no pacote, rode dentro dele com o caminho relativo
+  ao pacote: pnpm -C apps/app exec jest src/x.test.ts -t caso protege apps/app/src/x.test.ts.
+  O --filter não é aceito, porque o nome do pacote não fixa o diretório.
   Em testes[].motivoFalha: na reprodução, por que falha agora; no controle, que regressão ele pega.
   Verificação que não é teste (lint, revisão, preview) vai em complementares[] com critério e
   motivo; ela nunca conta como teste.
@@ -1334,6 +1337,10 @@ function vincularTeste(comando, arquivo) {
   const argv = literais.map(s => s.replace(/'([^']*)'|"([^"]*)"/g, (_, simples, duplas) => simples ?? duplas))
   let i = argv[0] === 'NODE_OPTIONS=--experimental-vm-modules' ? 1 : 0
   let ajustado = false
+  // Monorepo (issue 227): `pnpm -C <dir>` roda o runner dentro do pacote, que resolve o alvo
+  // relativo ao diretório. O vínculo passa a ser <dir>/<alvo>; o diretório não sai do workspace.
+  let pacote = ''
+  let opcaoDoPacote = null
   const prefixo = argv[i]
   if (['uv', 'poetry'].includes(prefixo) && argv[i + 1] === 'run') {
     i += 2
@@ -1342,6 +1349,15 @@ function vincularTeste(comando, arquivo) {
   else if (['npx', 'pnpm', 'yarn'].includes(prefixo)) {
     const modo = prefixo === 'npx' ? '--no-install' : 'exec'
     i++
+    if (prefixo === 'pnpm' && (['-C', '--dir'].includes(argv[i]) || argv[i]?.startsWith('--dir='))) {
+      const tamanho = argv[i].includes('=') ? 1 : 2
+      const dir = tamanho === 1 ? argv[i].slice('--dir='.length) : argv[i + 1]
+      const partes = typeof dir === 'string' ? dir.split('/') : []
+      if (!dir || /[\x00-\x1f\\:*?[\]{}~$]/.test(dir) || /^[-/@]/.test(dir) || partes.some(x => x === '..' || x === '.git') || !pathCanonico(dir)) return null
+      pacote = pathCanonico(dir)
+      opcaoDoPacote = { inicio: i, tamanho }
+      i += tamanho
+    }
     if (argv[i] !== modo) {
       // Resolva o binário do projeto. Um script homônimo em package.json pode rodar outra suíte.
       literais.splice(i, 0, modo); argv.splice(i, 0, modo); ajustado = true
@@ -1414,6 +1430,9 @@ function vincularTeste(comando, arquivo) {
   }
   if (alvo === null) return null
   argv[alvo] = argv[alvo].replace(/^(?:\.\/)+/, '')
+  // Com diretório, a identidade usa o alvo relativo à raiz: `-C apps/app … src/x` e `-C apps … app/src/x`
+  // rodam o mesmo arquivo e contam como o mesmo comando (antes das inserções, que deslocam o índice).
+  if (opcaoDoPacote) argv[alvo] = pathCanonico(arquivo)
   const locais = [...literais]
   const parametros = { comando: texto }
   if (runner === 'bun-test') {
@@ -1440,10 +1459,13 @@ function vincularTeste(comando, arquivo) {
     const modo = runner === 'vitest' && !vitestEmModoRun ? ['run'] : []
     parametros.comandoMedido = `node ${shellQuote(ARGS.scriptsDir + '/recibo-runner.mjs')} ${runner} ${shellQuote(pathCanonico(arquivo))} ${shellQuote([...locais.slice(0, inicioDasOpcoes), ...modo].join(' '))} ${shellQuote(locais.slice(inicioDasOpcoes).join(' '))}`
   }
-  return { ...parametros, exigeExitCode: ['unittest', 'vitest', 'mocha', 'pytest'].includes(runner), chave: JSON.stringify(argv) }
+  // A chave compara comandos entre testes: grafias do mesmo diretório (-C, --dir, --dir=, ./) são uma só.
+  const identidade = opcaoDoPacote ? argv.filter((_, k) => k < opcaoDoPacote.inicio || k >= opcaoDoPacote.inicio + opcaoDoPacote.tamanho) : argv
+  return { ...parametros, exigeExitCode: ['unittest', 'vitest', 'mocha', 'pytest'].includes(runner), chave: JSON.stringify(identidade) }
 
   function alvoLiteral(arg) {
-    return !!arg && !/^(?:[-/@])|[*?[\]{}]/.test(arg) && pathCanonico(arg) === pathCanonico(arquivo)
+    return !!arg && !/^(?:[-/@])|[*?[\]{}]/.test(arg) && !arg.split('/').includes('..') && !!pathCanonico(arg)
+      && pathCanonico(pacote ? pacote + '/' + arg : arg) === pathCanonico(arquivo)
   }
 }
 const comandosVinculados = new Map(tdd.testes.map(t => [t, vincularTeste(t.comando, t.path)]))
@@ -1451,7 +1473,7 @@ const semVinculo = tdd.testes.filter(t => !comandosVinculados.get(t))
 const casosUnittestReconciliados = new Map()
 if (semVinculo.length > 0) {
   const detalhe = `comando que não roda o próprio arquivo protegido por hash: ${semVinculo.map(t => `${t.path} (comando: ${t.comando.trim()})`).join('; ')}`
-  const bloquear = motivo => bloqueioTdd({ detalhe: `${detalhe}. ${motivo}`, acao: 'Preserve a worktree e confira a declaração: use o arquivo protegido como único alvo do runner, por exemplo node --test <path>, pytest <path>::<caso> ou python -m unittest <path> -k <caso>. Para módulo pontilhado, confira também classe e método.' })
+  const bloquear = motivo => bloqueioTdd({ detalhe: `${detalhe}. ${motivo}`, acao: 'Preserve a worktree e confira a declaração: use o arquivo protegido como único alvo do runner, por exemplo node --test <path>, pytest <path>::<caso> ou python -m unittest <path> -k <caso>. Em monorepo com o runner só no pacote, use pnpm -C <dir do pacote> exec <runner> <path relativo ao pacote>; --filter não é aceito. Para módulo pontilhado, confira também classe e método.' })
   // Só a invocação simples de um método no módulo correspondente ao arquivo tem
   // equivalente inequívoco. O glob tem fim exato: test_soma não inclui test_soma_extra.
   const ajustes = []
@@ -1775,7 +1797,7 @@ if (testesNumerados.length > 0) {
     ${comandoCopiaBase}
     \`\`\`
     Em repositório grande, rode a criação em segundo plano (run_in_background) e espere o término antes de ler o stdout. Evite o timeout do Bash e não inicie outra cópia enquanto esta roda.
-    Se o runner precisar das dependências do projeto, acrescente desde o início --vincular '["<dir de dependências>"]' (ex.: node_modules ou .venv). Diretório temporário sem escrita: acrescente --pai <dir gravável fora do workspace>. Rode o comando de CADA teste abaixo, sem mudá-lo, DENTRO do diretório "dir" devolvido, e confira que o código importado vem da cópia (install editável ou pacote de workspace apontam para a implementação). Na base, módulo NOVO desta entrega ainda não existe: quando o teste falha porque um import não acha um arquivo, use tipoFalha "infra" e ponha em moduloAusente o path desse arquivo relativo à raiz do workspace; o controlador confere se a entrega o cria. Depois remova a cópia com "remover <dir>" do mesmo script e copie em copiaBase: sha e hashesDosTestes do JSON da cópia, vinculados, e removida=true só se a remoção saiu 0.` : ''
+    Se o runner precisar das dependências do projeto, acrescente desde o início --vincular '["<dir de dependências>"]' (ex.: node_modules ou .venv; em monorepo, também o do pacote que o comando usa com pnpm -C, como apps/app/node_modules). Diretório temporário sem escrita: acrescente --pai <dir gravável fora do workspace>. Rode o comando de CADA teste abaixo, sem mudá-lo, DENTRO do diretório "dir" devolvido, e confira que o código importado vem da cópia (install editável ou pacote de workspace apontam para a implementação). Na base, módulo NOVO desta entrega ainda não existe: quando o teste falha porque um import não acha um arquivo, use tipoFalha "infra" e ponha em moduloAusente o path desse arquivo relativo à raiz do workspace; o controlador confere se a entrega o cria. Depois remova a cópia com "remover <dir>" do mesmo script e copie em copiaBase: sha e hashesDosTestes do JSON da cópia, vinculados, e removida=true só se a remoção saiu 0.` : ''
   const imprimirPortao = comandoImpressao([], [])
   const vermelho = await chamarOperario('validar',
     `Execução INDEPENDENTE do portão TDD na branch ${ARGS.branch}: rode CADA teste da SPEC
@@ -2171,7 +2193,7 @@ const pedidoDeMutacao = (n, base, excluidos, comandos, prioridade, falha = null)
     \`\`\`
     A medição roda o controle e até 20 mutantes, cada um com todos os comandos: leva minutos, e o timeout padrão do Bash (2 minutos) a interromperia. Rode o comando em segundo plano (run_in_background) e espere a notificação de término antes de ler a saída; não repita o comando enquanto ele roda.
     Copie o JSON literal do stdout nos campos de topo da resposta (arvore, arvoreComIndice, base, candidatos, amostrados, linhasAcrescentadas, controle, mutantes, removida, worktreeIntacta, conferencia), caractere por caractere, sem reordenar, resumir nem acrescentar campo: o controlador recalcula a conferência (CRC-32) e recusa transcrição errada. Se o processo do medidor terminar com código não zero e stderr, sem JSON, devolva apenas { falhaDoMedidor: { exitCode, stderr } }, copiando o stderr literal. Falha do executor antes de observar o processo segue o tratamento de erro do executor. Não invente valores.
-    Se os comandos precisarem das dependências do projeto (node_modules, .venv), repita o comando acrescentando --vincular com a lista JSON desses diretórios entre aspas simples; diretório temporário sem escrita: acrescente --pai com um diretório gravável fora do workspace.${falha ? `
+    Se os comandos precisarem das dependências do projeto (node_modules, .venv; em monorepo, também o node_modules do pacote usado com pnpm -C), repita o comando acrescentando --vincular com a lista JSON desses diretórios entre aspas simples; diretório temporário sem escrita: acrescente --pai com um diretório gravável fora do workspace.${falha ? `
     A resposta anterior não serviu: ${falha}` : ''}`
 // Mede uma vez. Recolhe uma transcrição inválida, mas preserva a falha observada do processo.
 async function medirMutacao(n, base, excluidos, comandos, prioridade) {

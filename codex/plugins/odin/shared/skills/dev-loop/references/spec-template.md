@@ -129,6 +129,10 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   mesmo arquivo, ou viram uma, ou o contrato define quem cria e quem consome.
 - **A tabela `critério ↔ teste` é viva:** o portão TDD a atualiza com os paths reais dos testes
   escritos; critério sem teste = portão aberto = implementação não começa.
+- **Path da tabela é relativo à raiz do workspace**, inclusive em monorepo: é o arquivo protegido
+  por hash. Com o runner instalado só num pacote pnpm, o comando do portão roda dentro dele e cita
+  o alvo relativo ao pacote: `pnpm -C apps/app exec jest src/x.test.ts -t caso` para
+  `apps/app/src/x.test.ts`. O `--filter` não é aceito.
 
 ## Variante não-software (SPEC-lite)
 

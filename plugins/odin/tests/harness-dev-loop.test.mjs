@@ -5106,6 +5106,105 @@ test('o portão preserva scripts diretos e opções de runner sem usar o valor c
   }
 });
 
+// Issue 227: em monorepo pnpm com o runner instalado só no pacote, `pnpm exec jest` na raiz não acha
+// o binário. `pnpm -C <dir> exec <runner>` roda dentro do pacote, onde o runner resolve o alvo relativo
+// ao diretório: o portão vincula `<dir>/<alvo>` ao arquivo protegido e recusa o que sai do workspace.
+const ARQUIVO_PACOTE = 'apps/mobile/src/feature/__tests__/x.test.ts';
+const medirNoPacote = async comando => {
+  const { resultado, chamadas } = await rodar({ semResposta: ['tdd:hashes'], args: ARGS, overrides: {
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', ARQUIVO_PACOTE), comando }] }),
+  } });
+  const medicao = chamadas.find(c => c.label === 'tdd:vermelho');
+  return { resultado, medido: medicao?.prompt.match(/- T1 \([^\n)]+\): `([^`\n]+)`/)[1] ?? null };
+};
+
+test('227: teste de pacote do monorepo roda com pnpm -C <dir> e alvo relativo ao pacote', async () => {
+  for (const [comando, esperado] of [
+    ["pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts -t '^A1 caso'", "pnpm -C apps/mobile exec jest --runTestsByPath src/feature/__tests__/x.test.ts -t '^A1 caso'"],
+    ['pnpm --dir apps/mobile exec jest --config jest.config.js src/feature/__tests__/x.test.ts', 'pnpm --dir apps/mobile exec jest --runTestsByPath --config jest.config.js src/feature/__tests__/x.test.ts'],
+    ['pnpm --dir=apps/mobile exec jest --runTestsByPath ./src/feature/__tests__/x.test.ts', null],
+    ['pnpm -C ./apps/mobile/ jest src/feature/__tests__/x.test.ts', 'pnpm -C ./apps/mobile/ exec jest --runTestsByPath src/feature/__tests__/x.test.ts'],
+    ["pnpm -C 'apps/mobile' exec jest 'src/feature/__tests__/x.test.ts' -i", "pnpm -C 'apps/mobile' exec jest --runTestsByPath 'src/feature/__tests__/x.test.ts' -i"],
+    ['NODE_OPTIONS=--experimental-vm-modules pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts', 'NODE_OPTIONS=--experimental-vm-modules pnpm -C apps/mobile exec jest --runTestsByPath src/feature/__tests__/x.test.ts'],
+    ['pnpm -C apps exec jest mobile/src/feature/__tests__/x.test.ts', 'pnpm -C apps exec jest --runTestsByPath mobile/src/feature/__tests__/x.test.ts'],
+  ]) {
+    const { resultado, medido } = await medirNoPacote(comando);
+    assert.ok(medido, `${comando}: ${resultado.detalhe}`);
+    assert.equal(medido, esperado ?? comando, comando);
+  }
+  const { medido } = await medirNoPacote('pnpm -C apps/mobile exec vitest run src/feature/__tests__/x.test.ts -t caso');
+  assert.match(medido, /recibo-runner\.mjs' vitest 'apps\/mobile\/src\/feature\/__tests__\/x\.test\.ts' 'pnpm -C apps\/mobile exec vitest run' 'src\/feature\/__tests__\/x\.test\.ts -t caso'$/);
+});
+
+test('227: pnpm -C não vincula outro arquivo, diretório fora do workspace nem alvo duplo', async () => {
+  for (const comando of [
+    'pnpm -C apps/mobile exec jest apps/mobile/src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/web exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/web exec jest ../mobile/src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile exec jest ../mobile/src/feature/__tests__/x.test.ts',
+    'pnpm -C .. exec jest apps/mobile/src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile/.. exec jest mobile/src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/../apps/mobile exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C . exec jest apps/mobile/src/feature/__tests__/x.test.ts',
+    'pnpm -C /repo/apps/mobile exec jest src/feature/__tests__/x.test.ts',
+    "pnpm -C 'apps:mobile' exec jest src/feature/__tests__/x.test.ts",
+    "pnpm -C 'apps\\mobile' exec jest src/feature/__tests__/x.test.ts",
+    "pnpm -C 'apps/*' exec jest src/feature/__tests__/x.test.ts",
+    'pnpm -C apps/mobile/.git exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile/src/feature/__tests__/x.test.ts exec jest .',
+    'pnpm -C apps/mobile/src/feature/__tests__/x.test.ts/ exec tsx ./',
+    'pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts src/feature/__tests__/y.test.ts',
+    'pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile -C apps/web exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile --dir apps/mobile exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile --filter app exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile -r exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile exec jest --config src/feature/__tests__/x.test.ts outro.test.ts',
+    'pnpm -C apps/mobile exec node src/feature/__tests__/x.test.ts',
+    'pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts && rm -rf .',
+    'pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts; true',
+    'pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts | cat',
+    'pnpm -C $DIR exec jest src/feature/__tests__/x.test.ts',
+    'pnpm -C',
+    'pnpm --dir= exec jest src/feature/__tests__/x.test.ts',
+    'npx -C apps/mobile jest src/feature/__tests__/x.test.ts',
+    'yarn -C apps/mobile jest src/feature/__tests__/x.test.ts',
+  ]) {
+    const { resultado, medido } = await medirNoPacote(comando);
+    assert.equal(medido, null, comando);
+    assert.equal(resultado.status, 'bloqueado', comando);
+    assert.match(resultado.detalhe, /não roda o próprio arquivo protegido/, comando);
+  }
+});
+
+test('227: --filter segue recusado e o bloqueio ensina a forma por diretório do pacote', async () => {
+  const { resultado, medido } = await medirNoPacote("pnpm --filter @scope/mobile exec jest apps/mobile/src/feature/__tests__/x.test.ts -t '^A1 caso'");
+  assert.equal(medido, null);
+  assert.match(resultado.acao, /pnpm -C <dir do pacote> exec <runner> <path relativo ao pacote>/);
+  assert.match(resultado.acao, /--filter/);
+});
+
+test('227: o pedido do portão mostra a forma de monorepo', async () => {
+  const { chamadas } = await rodar({ semResposta: ['tdd:hashes'], args: ARGS, overrides: {
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }),
+  } });
+  const pedido = promptDe(chamadas, 'tdd:portao');
+  const regraDoComando = pedido.slice(pedido.indexOf('testes[].comando'), pedido.indexOf('testes[].motivoFalha'));
+  assert.match(regraDoComando, /pnpm -C apps\/app exec jest src\/x\.test\.ts/);
+});
+
+test('227: grafias do mesmo diretório e alvo contam como o mesmo comando', async () => {
+  const base = 'pnpm -C apps/mobile exec jest src/feature/__tests__/x.test.ts -t caso';
+  for (const variante of ['pnpm --dir=./apps/mobile/ exec jest ./src/feature/__tests__/x.test.ts -t caso', 'pnpm -C apps exec jest mobile/src/feature/__tests__/x.test.ts -t caso', 'pnpm exec jest apps/mobile/src/feature/__tests__/x.test.ts -t caso']) {
+    const testes = [base, variante].map((comando, n) => ({ ...repro('C1', ARQUIVO_PACOTE, 'caso' + n), comando }));
+    const { resultado } = await rodar({ args: ARGS, overrides: {
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes }),
+    } });
+    assert.equal(resultado.status, 'bloqueado', variante);
+    assert.match(resultado.detalhe, /comando repetido entre testes/, variante);
+  }
+});
+
 test('pytest confere os arquivos executados mesmo quando o ini amplia a coleta', async t => {
   const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-pytest-selecao-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
