@@ -14,7 +14,7 @@ O checkout em desenvolvimento reúne nove plugins e 70 skills nativas Codex dest
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 7.0.3: nove plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
+> Snapshot 7.0.4: nove plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
 
 ## Instalação
 
@@ -30,7 +30,7 @@ O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositór
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v7.0.3 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v7.0.4 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto

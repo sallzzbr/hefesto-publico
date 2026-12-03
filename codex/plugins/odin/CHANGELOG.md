@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.4 (2026-12-03)
+
+A conferência de módulo ausente do portão TDD deixa de depender da sorte na transcrição. Na 4.0.3 o
+mecânico copiava na saída estruturada o JSON completo de `scripts/modulo-ausente.mjs`, uns 6 KB por
+teste (base, teste, comando e os uns 45 candidatos de cada módulo). Numa entrega real com 28
+reproduções, a saída falhou duas vezes no parse e o portão bloqueou com `evidencia-invalida`, embora
+os 28 scripts tivessem medido certo. O harness agora pede `modulo-ausente.mjs --compacto`, que
+imprime numa linha só o que o controlador confere: `alvo` (CRC-32 de base, teste e comando),
+`exitCode`, `modulosNaSaida` e, para até 5 módulos, especificador, tipo, caminho resolvido, se o
+importador é o próprio teste, `candidatos` (CRC-32 da lista medida, que o controlador recalcula) e
+`presentes` (só os candidatos que não estão ausentes nos dois lados), com a conferência CRC-32 de
+tudo. São cerca de 250 bytes por teste no caso comum, com teto que não depende do comando nem do
+volume da saída do runner. Nada que a 4.0.3 recusava passa a ser aceito: outra base, teste ou
+comando, CRC errado, candidato fora da lista calculada, módulo existente, medição faltando para um
+teste e impressão da worktree divergente continuam recusados. Teste com mais de 5 erros de módulo
+distintos na mesma saída passa a ser recusado, porque os excedentes não seriam conferidos. O SKILL.md
+registra o risco das outras transcrições do portão (`execucoes` e `resultadosDosCasos`), que crescem
+com o número de casos.
+
 ## 2.0.3 (2026-12-03)
 
 Reprodução que falha porque o próprio teste importa um módulo que a entrega vai criar passa a

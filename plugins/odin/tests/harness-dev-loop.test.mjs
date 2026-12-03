@@ -29,7 +29,7 @@ import {
 } from './support/fixtures-harness.mjs';
 
 import { estimar, revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
-import { candidatosDoModulo } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
+import { candidatosDoModulo, compactar } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'dev-loop', 'harness', 'loop.mjs');
 const FONTE = readFileSync(HARNESS, 'utf8');
@@ -2441,13 +2441,12 @@ test('re9: na base, import de arquivo que a entrega cria é vermelho válido; ou
 
 // 4.0.3 (issue 231): no portão da worktree, a reprodução que falha por import direto de módulo
 // declarado numa unidade e ausente na base e na worktree é vermelho válido. Quem decide é a
-// medição de modulo-ausente.mjs (simulada aqui no formato do script, com CRC) contra as unidades.
+// medição de modulo-ausente.mjs contra as unidades. Desde a 4.0.4 o mecânico transcreve a forma
+// `--compacto`, gerada aqui pela própria função do script a partir da medição completa simulada.
 const ordenarChaves = v => Array.isArray(v) ? v.map(ordenarChaves) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenarChaves(v[k])])) : v;
+const comConferencia = r => { const { conferencia: _, ...resto } = r; return { ...resto, conferencia: crc32Legado(JSON.stringify(ordenarChaves(resto))) }; };
 const COMANDO_T1 = repro('C1').comando;
-const saidaDoModulo = (modulos, { exitCode = 1, comando = COMANDO_T1, teste = TESTE, base = SHA_BASE } = {}) => {
-  const r = { base, teste, comando, exitCode, modulos };
-  return { ...r, conferencia: crc32Legado(JSON.stringify(ordenarChaves(r))) };
-};
+const saidaDoModulo = (modulos, { exitCode = 1, comando = COMANDO_T1, teste = TESTE, base = SHA_BASE } = {}) => compactar({ base, teste, comando, exitCode, modulos });
 const moduloMedido = (especificador, resolvido, { tipo = 'relativo', importadorConfere = true, existe = {} } = {}) => ({
   formato: 'jest', especificador, importador: TESTE, importadorConfere, tipo, resolvido,
   candidatos: resolvido === null ? [] : candidatosDoModulo(resolvido).map(path => ({ path, worktree: existe[path]?.[0] ?? 'ausente', base: existe[path]?.[1] ?? 'ausente' })),
@@ -2481,7 +2480,7 @@ test('modulo-ausente: import direto de módulo declarado numa unidade e ausente 
     const t1 = resultado.tdd.execucoes[0];
     assert.equal(t1.moduloCriadoPelaEntrega, true, nome);
     assert.ok(t1.conferenciaDoModulo.modulos[0].declarados.length > 0, nome);
-    assert.match(pedido, new RegExp(`modulo-ausente\\.mjs' '${SHA_BASE}' 'tests/a\\.test\\.js' 'node --test --test-name-pattern=C1 tests/a\\.test\\.js'`), nome);
+    assert.match(pedido, new RegExp(`modulo-ausente\\.mjs' --compacto '${SHA_BASE}' 'tests/a\\.test\\.js' 'node --test --test-name-pattern=C1 tests/a\\.test\\.js'`), nome);
   }
 });
 
@@ -2535,6 +2534,105 @@ test('modulo-ausente: medição de outro comando, comando verde ou transcrição
   assert.match(falhou.resultado.detalhe, /modulo-ausente\.mjs não mediu/);
   const outroEstado = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, semResposta: ['recoleta:modulo-ausente:tdd'], overrides: portaoComModulo('../src/constants', [modulo], { extra: { 'tdd:modulo-ausente': () => ({ medicoes: [{ id: 'T1', saida: saidaDoModulo([modulo]) }], impressaoAntes: IMP_C, impressaoDepois: IMP_D }) } }) });
   assert.match(outroEstado.resultado.detalhe, /impressão da worktree/, 'a conferência roda no mesmo estado medido no portão');
+});
+
+// 4.0.4: a 9ª rodada de uma entrega real parou porque o mecânico não conseguiu transcrever 28 JSONs de uns
+// 6 KB cada (forma completa do script) na saída estruturada. A forma compacta tem tamanho que não depende
+// da saída do runner nem do comando, e o controlador continua recalculando cada CRC.
+const N_MODULOS = 32;
+const portaoComMuitosModulos = ({ medicoes } = {}) => {
+  const testes = Array.from({ length: N_MODULOS }, (_, i) => repro('C1', `tests/m${i + 1}.test.js`, `C${i + 1}`));
+  const hashes = Object.fromEntries(testes.map(t => [t.path, `${'a'.repeat(64)}-${crc32Legado(`${t.path}\n${'a'.repeat(64)}`)}`]));
+  const saidas = testes.map((t, i) => ({ id: `T${i + 1}`, saida: compactar({ base: SHA_BASE, teste: t.path, comando: t.comando, exitCode: 1,
+    modulos: [{ ...moduloMedido(`../src/feature/m${i + 1}`, `src/feature/m${i + 1}`), importador: t.path }] }) }));
+  return { testes, saidas, overrides: {
+    ...UNIDADES_COM_MODULO,
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes }),
+    'tdd:vermelho': (o) => ({ ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes: hashes, impressaoAntes: IMP_C, impressaoWorktree: IMP_C,
+      execucoes: testes.map((_t, i) => ({ ...execucao(`T${i + 1}`, false, 'infra', 0), resumo: `Cannot find module '../src/feature/m${i + 1}'`, moduloAusente: `../src/feature/m${i + 1}` })) }),
+    'tdd:modulo-ausente': () => comImpressao({ medicoes: medicoes ? medicoes(saidas) : saidas }),
+    'validar:': (o) => ({ ...DEFAULTS['validar:'](o), hashesDosTestes: hashes }),
+  } };
+};
+
+test('modulo-ausente: 32 reproduções com módulo ausente cabem numa transcrição pequena e são aceitas', async () => {
+  const { saidas, overrides } = portaoComMuitosModulos();
+  let pedido = '';
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { ...overrides, 'tdd:modulo-ausente': (_o, _c, p) => { pedido = p; return comImpressao({ medicoes: saidas }); } } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe));
+  assert.equal(resultado.tdd.execucoes.filter(e => e.moduloCriadoPelaEntrega === true).length, N_MODULOS);
+  assert.equal(chamadas.filter(c => c.label === 'tdd:modulo-ausente').length, 1, 'uma chamada só');
+  assert.ok(!chamadas.some(c => c.label === 'recoleta:modulo-ausente:tdd'), 'sem recoleta');
+  assert.equal((pedido.match(/modulo-ausente\.mjs' --compacto /g) ?? []).length, N_MODULOS, 'todo comando pede a forma compacta');
+  // O que o mecânico transcreve: menos de 280 bytes por teste, contra uns 6 KB na forma completa.
+  const transcricao = JSON.stringify(comImpressao({ medicoes: saidas }));
+  assert.ok(transcricao.length < N_MODULOS * 280, `transcrição de ${transcricao.length} bytes`);
+  const completa = JSON.stringify({ base: SHA_BASE, teste: TESTE, comando: COMANDO_T1, exitCode: 1, modulos: [moduloMedido('../src/feature/m1', 'src/feature/m1')] });
+  assert.ok(completa.length > 10 * JSON.stringify(saidas[0].saida).length, 'a forma compacta é uma fração da completa');
+  // O tamanho não cresce com o comando nem com a saída do runner: só `alvo` (CRC) depende deles.
+  const longo = compactar({ base: SHA_BASE, teste: TESTE, comando: `${COMANDO_T1} ${'--flag '.repeat(500)}`, exitCode: 1, modulos: [moduloMedido('../src/constants', 'src/constants')] });
+  assert.equal(JSON.stringify(longo).length, JSON.stringify(saidaDoModulo([moduloMedido('../src/constants', 'src/constants')])).length);
+});
+
+test('modulo-ausente: CRC adulterado, alvo trocado ou candidato fora da lista é recusado', async () => {
+  const modulo = moduloMedido('../src/constants', 'src/constants');
+  const boa = saidaDoModulo([modulo]);
+  const comModulo = (m) => comConferencia({ ...boa, modulos: [{ ...boa.modulos[0], ...m }] });
+  for (const [nome, saida, padrao] of [
+    ['conferência adulterada', { ...boa, conferencia: boa.conferencia.replace(/^./, c => c === '0' ? '1' : '0') }, /CRC-32/],
+    ['presente omitido sem refazer a conferência', saidaDoModulo([moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants.ts': ['arquivo', 'arquivo'] } })]), null],
+    ['CRC dos candidatos adulterado', comModulo({ candidatos: '00000000' }), /candidatos de .* divergem/],
+    ['CRC dos candidatos fora do formato', comModulo({ candidatos: 'abc' }), /fora do formato/],
+    ['alvo de outro comando', comConferencia({ ...boa, alvo: compactar({ base: SHA_BASE, teste: TESTE, comando: 'node --test tests/a.test.js', exitCode: 1, modulos: [] }).alvo }), /outro comando/],
+    ['alvo de outra base', comConferencia({ ...boa, alvo: compactar({ base: 'HEAD', teste: TESTE, comando: COMANDO_T1, exitCode: 1, modulos: [] }).alvo }), /outra base/],
+    ['presente fora dos candidatos', comModulo({ presentes: [{ path: 'src/outro.ts', worktree: 'ausente', base: 'ausente' }] }), /divergem/],
+    ['presente sem estado', comModulo({ presentes: [{ path: 'src/constants.ts' }] }), /fora do formato/],
+    ['resolvido vazio', comModulo({ resolvido: '' }), /fora do formato/],
+    ['sem modulosNaSaida', (() => { const { modulosNaSaida: _, ...r } = boa; return comConferencia(r); })(), /fora do formato/],
+    ['modulosNaSaida menor que a lista', comConferencia({ ...boa, modulosNaSaida: 0 }), /fora do formato/],
+  ]) {
+    if (padrao === null) {
+      // O script relatou o candidato existente; a transcrição que o apaga sem refazer a conferência não confere.
+      const { presentes, ...semPresentes } = saida.modulos[0];
+      assert.equal(presentes.length, 1, nome);
+      const adulterada = { ...saida, modulos: [{ ...semPresentes, presentes: [] }] };
+      const { resultado } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, semResposta: ['recoleta:modulo-ausente:tdd'], overrides: portaoComModulo('../src/constants', [modulo], { saida: adulterada }) });
+      assert.equal(resultado.motivo, 'evidencia-invalida', nome);
+      assert.match(resultado.detalhe, /CRC-32/, nome);
+      continue;
+    }
+    const { resultado } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, semResposta: ['recoleta:modulo-ausente:tdd'], overrides: portaoComModulo('../src/constants', [modulo], { saida }) });
+    assert.equal(resultado.motivo, 'evidencia-invalida', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.match(resultado.detalhe, padrao, nome);
+  }
+});
+
+test('modulo-ausente: com mais erros de módulo do que a forma compacta leva, o teste não conta como vermelho', async () => {
+  // Seis módulos válidos e declarados: a forma compacta leva cinco e conta seis; o sexto não foi conferido.
+  const modulos = Array.from({ length: 6 }, (_, i) => moduloMedido(`../src/feature/m${i}`, `src/feature/m${i}`));
+  const saida = saidaDoModulo(modulos);
+  assert.deepEqual([saida.modulosNaSaida, saida.modulos.length], [6, 5]);
+  const { resultado } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/feature/m0', modulos) });
+  assert.equal(resultado.motivo, 'evidencia-invalida', JSON.stringify(resultado));
+  assert.match(resultado.detalhe, /6 erros de módulo distintos, e a conferência cobre só 5/);
+  // Com cinco, todos conferidos, o vermelho vale.
+  const cinco = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/feature/m0', modulos.slice(0, 5)) });
+  assert.equal(cinco.resultado.status, 'verde', JSON.stringify(cinco.resultado.detalhe));
+});
+
+test('modulo-ausente: medição faltando para um teste é recusada, mesmo com as outras certas', async () => {
+  const semT7 = saidas => saidas.filter(m => m.id !== 'T7');
+  const { overrides } = portaoComMuitosModulos({ medicoes: semT7 });
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { ...overrides, 'recoleta:modulo-ausente:tdd': overrides['tdd:modulo-ausente'] } });
+  assert.equal(resultado.status, 'bloqueado');
+  assert.equal(resultado.motivo, 'evidencia-invalida');
+  assert.match(resultado.detalhe, /sem medição para T7/);
+  assert.ok(chamadas.some(c => c.label === 'recoleta:modulo-ausente:tdd'), 'a falta pede a recoleta única');
+  assert.ok(!chamadas.some(c => c.label.startsWith('impl:')));
+  // Com a recoleta completa, o portão passa.
+  const { overrides: completos, saidas } = portaoComMuitosModulos({ medicoes: semT7 });
+  const recolhida = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { ...completos, 'recoleta:modulo-ausente:tdd': () => comImpressao({ medicoes: saidas }) } });
+  assert.equal(recolhida.resultado.status, 'verde', JSON.stringify(recolhida.resultado.detalhe));
 });
 
 test('modulo-ausente: sem tabela das unidades, sem impressão, com casos executados ou declarado só pela raiz, não chama o script e é inválido', async () => {

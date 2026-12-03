@@ -6,8 +6,11 @@
 // caminho relativo ao arquivo de teste e mede a existência de cada candidato na worktree (fs) e na
 // base (git). O harness confere unidades, apoio e o resto; aqui só se mede.
 //
-// Uso, da raiz do workspace: node modulo-ausente.mjs <baseRef> <arquivo de teste> <comando>
+// Uso, da raiz do workspace: node modulo-ausente.mjs [--compacto] <baseRef> <arquivo de teste> <comando>
 // Saída: JSON em stdout com `conferencia`, o CRC-32 da serialização canônica (chaves em ordem).
+// `--compacto` (4.0.4) é a forma que o harness pede: o mecânico transcreve o JSON, e a forma
+// completa (base, teste, comando e uns 45 candidatos por módulo) tinha uns 6 KB por teste; com 28
+// testes a transcrição falhou no parse. Ver `compactar`.
 //
 // Formatos reconhecidos: Jest (`Cannot find module 'X' from 'Y'`), Vite/Vitest (`Failed to resolve
 // import "X" from "Y"`), Node ESM (`Cannot find module 'X' imported from Y`) e Node CJS
@@ -168,10 +171,50 @@ export function medir(base, teste, comando, raiz = process.cwd()) {
   return { ...resultado, conferencia: crc32(JSON.stringify(ordenado(resultado))) };
 }
 
+// Forma compacta (4.0.4): só o que o controlador confere, num tamanho que não depende do comando nem
+// do volume da saída do runner (há teto de módulos por teste). `alvo` = CRC-32 de [base, teste, comando], recalculado pelo controlador.
+// Por módulo, `candidatos` = CRC-32 da lista de caminhos que o script mediu (o controlador calcula a
+// mesma lista a partir de `resolvido`) e `presentes` = só os candidatos que não estão ausentes na
+// worktree e na base, com os dois estados. Um candidato fora de `presentes` está ausente nos dois.
+// `importador` só sai quando não confere com o teste, para a recusa citar quem importou, cortado em
+// LIMITE_IMPORTADOR caracteres: ele só ilustra a recusa. Entradas idênticas (o mesmo import relatado por
+// dois formatos) saem uma vez. Só os LIMITE_MODULOS primeiros módulos entram, e `modulosNaSaida` conta
+// todos: com mais erros de módulo que isso, o controlador recusa o teste. Assim o tamanho da linha tem
+// teto, por mais erros de módulo que o runner imprima (revisão adversarial da 4.0.4).
+export const LIMITE_MODULOS = 5;
+export const LIMITE_IMPORTADOR = 120;
+export function compactar({ base, teste, comando, exitCode, modulos }) {
+  const vistos = new Set();
+  const unicos = modulos.map(m => ({
+    especificador: m.especificador,
+    tipo: m.tipo,
+    ...(m.resolvido !== null ? { resolvido: m.resolvido } : {}),
+    importadorConfere: m.importadorConfere,
+    ...(m.importadorConfere ? {} : { importador: m.importador.slice(0, LIMITE_IMPORTADOR) }),
+    candidatos: crc32(JSON.stringify(m.candidatos.map(c => c.path))),
+    presentes: m.candidatos.filter(c => c.worktree !== 'ausente' || c.base !== 'ausente'),
+  })).filter(m => {
+    const chave = JSON.stringify(ordenado(m));
+    if (vistos.has(chave)) return false;
+    vistos.add(chave);
+    return true;
+  });
+  const r = {
+    alvo: crc32(JSON.stringify([base, teste, comando])),
+    exitCode,
+    modulosNaSaida: unicos.length,
+    modulos: unicos.slice(0, LIMITE_MODULOS),
+  };
+  return { ...r, conferencia: crc32(JSON.stringify(ordenado(r))) };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [base, teste, comando] = process.argv.slice(2);
-    process.stdout.write(JSON.stringify(medir(base, teste, comando)) + '\n');
+    const args = process.argv.slice(2);
+    const compacto = args[0] === '--compacto';
+    const [base, teste, comando] = compacto ? args.slice(1) : args;
+    const { conferencia, ...medido } = medir(base, teste, comando);
+    process.stdout.write(JSON.stringify(compacto ? compactar(medido) : { ...medido, conferencia }) + '\n');
   } catch (e) {
     console.error(e.message);
     process.exitCode = 2;

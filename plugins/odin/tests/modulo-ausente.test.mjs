@@ -164,3 +164,74 @@ test('medir: candidato sob pai que é link para fora do workspace sai como fora,
   const c = JSON.parse(p.stdout).modulos[0].candidatos.find(x => x.path === 'src/shared/novo.ts');
   assert.equal(c.worktree, 'fora');
 });
+
+// 4.0.4: o harness pede `--compacto`, que o mecânico transcreve. A forma completa tinha uns 6 KB por
+// teste e, com 28 testes, a saída estruturada do mecânico não passou no parse.
+test('--compacto devolve só o que o controlador confere, com CRC de alvo, candidatos e conferência', (t) => {
+  const { dir, base } = repo(t);
+  const teste = 'src/feature/__tests__/y.test.ts';
+  writeFileSync(join(dir, 'src/so-worktree.ts'), 'export {}\n');
+  const erro = (esp, extra = '') => `node -e "console.error(\\"Cannot find module '${esp}' from '${teste}'\\"); process.exit(1)"${extra}`;
+  for (const [esp, presentes] of [
+    ['../novo', []],
+    ['../../existe', [{ path: 'src/existe.ts', worktree: 'arquivo', base: 'arquivo' }]],
+    ['../../so-worktree', [{ path: 'src/so-worktree.ts', worktree: 'arquivo', base: 'ausente' }]],
+    ['./..', [{ path: 'src/feature', worktree: 'diretorio', base: 'diretorio' }]],
+  ]) {
+    const completo = JSON.parse(rodar(dir, base, teste, erro(esp)).stdout);
+    const p = rodar(dir, '--compacto', base, teste, erro(esp));
+    assert.equal(p.status, 0, p.stderr);
+    assert.equal(p.stdout.trim().split('\n').length, 1, 'uma linha');
+    const ev = JSON.parse(p.stdout);
+    const { conferencia, ...resto } = ev;
+    assert.equal(conferencia, crc32(JSON.stringify(ordenar(resto))), esp);
+    assert.deepEqual(Object.keys(ev).sort(), ['alvo', 'conferencia', 'exitCode', 'modulos', 'modulosNaSaida']);
+    assert.equal(ev.alvo, crc32(JSON.stringify([base, teste, erro(esp)])));
+    assert.equal(ev.exitCode, 1);
+    const [m] = ev.modulos;
+    assert.deepEqual([m.especificador, m.tipo, m.resolvido, m.importadorConfere, m.importador], [esp, 'relativo', completo.modulos[0].resolvido, true, undefined]);
+    assert.equal(m.candidatos, crc32(JSON.stringify(candidatosDoModulo(m.resolvido))), esp);
+    assert.deepEqual(m.presentes, presentes, esp);
+    // Ruído do runner e comando longo não entram: com o mesmo erro de módulo, o tamanho fica fixo.
+    const ruidoso = `${erro(esp).replace('process.exit(1)', `console.error('${'x'.repeat(4000)}\\n'.repeat(20)); process.exit(1)`)} # ${'y'.repeat(2000)}`;
+    const longo = JSON.parse(rodar(dir, '--compacto', base, teste, ruidoso).stdout);
+    assert.equal(longo.exitCode, 1, esp);
+    assert.equal(JSON.stringify(longo).length, p.stdout.trim().length, esp);
+    assert.ok(p.stdout.length < 250 + 90 * presentes.length, `${esp}: ${p.stdout.length} bytes`);
+  }
+  const outro = JSON.parse(rodar(dir, '--compacto', base, teste, `node -e "console.error(\\"Cannot find module '../x' from 'src/outro.ts'\\"); process.exit(1)"`).stdout);
+  assert.deepEqual([outro.modulos[0].importadorConfere, outro.modulos[0].importador], [false, 'src/outro.ts']);
+  const externo = JSON.parse(rodar(dir, '--compacto', base, teste, erro('lodash')).stdout);
+  assert.equal(externo.modulos[0].resolvido, undefined);
+  assert.equal(externo.modulos[0].candidatos, crc32('[]'));
+  assert.equal(rodar(dir, '--compacto', 'main', teste, 'true').status, 2);
+});
+
+// Revisão adversarial da 4.0.4: muitos erros de módulo, importador longo ou o mesmo import relatado por
+// dois formatos não podem inflar a linha compacta.
+test('--compacto tem teto: até 5 módulos com modulosNaSaida, importador cortado e import repetido uma vez', (t) => {
+  const { dir, base } = repo(t);
+  const teste = 'src/feature/__tests__/y.test.ts';
+  mkdirSync(join(dir, 'bin'));
+  const emitir = (linhas) => {
+    writeFileSync(join(dir, 'bin/runner.mjs'), `process.stderr.write(${JSON.stringify(linhas.join('\n'))}); process.exit(1);\n`);
+    const p = rodar(dir, '--compacto', base, teste, 'node bin/runner.mjs');
+    assert.equal(p.status, 0, p.stderr);
+    return { ev: JSON.parse(p.stdout), bytes: p.stdout.trim().length };
+  };
+  const quarenta = emitir(Array.from({ length: 40 }, (_, i) => `Cannot find module '../m${i}' from '${teste}'`));
+  assert.equal(quarenta.ev.exitCode, 1);
+  assert.equal(quarenta.ev.modulosNaSaida, 40);
+  assert.deepEqual(quarenta.ev.modulos.map(m => m.especificador), ['../m0', '../m1', '../m2', '../m3', '../m4']);
+  const { conferencia, ...resto } = quarenta.ev;
+  assert.equal(conferencia, crc32(JSON.stringify(ordenar(resto))));
+  const cinco = emitir(Array.from({ length: 5 }, (_, i) => `Cannot find module '../m${i}' from '${teste}'`));
+  assert.equal(quarenta.bytes - cinco.bytes, 1, 'de 5 para 40 erros só muda o dígito a mais em modulosNaSaida');
+  const longo = emitir([1, 2, 3].map(i => `Cannot find module '../x${i}' from 'src/${'o'.repeat(2000)}${i}.ts'`));
+  assert.ok(longo.ev.modulos.every(m => m.importadorConfere === false && m.importador.length === 120));
+  assert.ok(longo.bytes < 1000, `${longo.bytes} bytes`);
+  const absoluto = join(dir, teste);
+  const duplicado = emitir([`Cannot find module '../novo' from '${teste}'`, `Error: Cannot find module '../novo'\nRequire stack:\n- ${absoluto}`]);
+  assert.equal(duplicado.ev.modulosNaSaida, 1, JSON.stringify(duplicado.ev));
+  assert.equal(duplicado.ev.modulos.length, 1);
+});

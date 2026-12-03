@@ -13,7 +13,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:5fbcce96a0b575c4b56136f7788d5abf1e398d21bbea09095ec222b7312308bf'
+const REVISAO_HARNESS = 'sha256:28b830cbc31fe7df130790100802355900c7d11aef175caff3f5bcdfa91643b0'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -2082,14 +2082,25 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
     : !impressaoDoPortao ? 'a medição do portão não trouxe a impressão da worktree, e a conferência por script não se amarra ao estado medido' : null
   if (recusaGeral) for (const t of alvosDoModulo) conferenciasDeModulo.set(t.id, { aceito: false, razao: recusaGeral })
   if (alvosDoModulo.length && !recusaGeral) {
-    const comandoDoModulo = t => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/modulo-ausente.mjs')} ${shellQuote(ARGS.baseRef)} ${shellQuote(t.path)} ${shellQuote(comandoEfetivo(t))}`
+    // 4.0.4: `--compacto` devolve só o que o controlador confere (ver `compactar` no script). Na 4.0.3 o
+    // mecânico copiava o JSON completo, uns 6 KB por teste, e com 28 testes a saída estruturada não passou
+    // no parse: o portão dependia da sorte na transcrição. A forma compacta tem teto por teste: até
+    // LIMITE_MODULOS módulos, importador cortado; mais erros de módulo que isso recusa o teste.
+    const comandoDoModulo = t => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/modulo-ausente.mjs')} --compacto ${shellQuote(ARGS.baseRef)} ${shellQuote(t.path)} ${shellQuote(comandoEfetivo(t))}`
     const pedido = falha => `Conferência do módulo ausente no portão TDD da branch ${ARGS.branch}. Sem editar nada, execute primeiro ${imprimirPortao} e copie o campo impressao em impressaoAntes. Depois execute cada comando abaixo exatamente uma vez, da raiz do workspace:
 ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)}\n    \`\`\``).join('\n')}
-    Cada comando roda o teste de novo e imprime um JSON. Devolva um item de medicoes por ID: em saida, o JSON literal do stdout, caractere por caractere, sem reordenar, resumir nem acrescentar campo (o controlador recalcula a conferência CRC-32 e recusa transcrição errada). Se o script sair diferente de 0 sem JSON, devolva o stderr literal em falha, sem saida. Ao fim, execute de novo ${imprimirPortao} e copie impressao em impressaoDepois. Não invente valores.${falha ? `
+    Cada comando roda o teste de novo e imprime um JSON curto, numa linha. Devolva um item de medicoes por ID: em saida, o JSON literal do stdout, caractere por caractere, sem reordenar, resumir, omitir nem acrescentar campo ou item de lista (o controlador recalcula a conferência CRC-32 e recusa transcrição errada). Se o script sair diferente de 0 sem JSON, devolva o stderr literal em falha, sem saida. Ao fim, execute de novo ${imprimirPortao} e copie impressao em impressaoDepois. Não invente valores.${falha ? `
     A resposta anterior não serviu: ${falha}` : ''}`
     const ids = alvosDoModulo.map(t => t.id)
+    const estado = { type: 'string' }
+    const saidaCompacta = { type: 'object', additionalProperties: false, required: ['alvo', 'exitCode', 'modulosNaSaida', 'modulos', 'conferencia'], properties: {
+      alvo: { type: 'string' }, exitCode: { type: 'integer' }, modulosNaSaida: { type: 'integer' }, conferencia: { type: 'string' },
+      modulos: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['especificador', 'tipo', 'importadorConfere', 'candidatos', 'presentes'], properties: {
+        especificador: { type: 'string' }, tipo: { type: 'string' }, resolvido: { type: 'string' }, importadorConfere: { type: 'boolean' }, importador: { type: 'string' },
+        candidatos: { type: 'string' }, presentes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['path', 'worktree', 'base'], properties: { path: { type: 'string' }, worktree: estado, base: estado } } },
+      } } } } }
     const schema = { type: 'object', additionalProperties: false, required: ['medicoes', 'impressaoAntes', 'impressaoDepois'], properties: { impressaoAntes: { type: 'string' }, impressaoDepois: { type: 'string' }, medicoes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id'], properties: {
-      id: { enum: ids }, falha: { type: 'string' }, saida: { type: 'object' } } } } } }
+      id: { enum: ids }, falha: { type: 'string' }, saida: saidaCompacta } } } } }
     const lerMedicoes = resposta => {
       const itens = objetoPlano(resposta) && Array.isArray(resposta.medicoes) ? resposta.medicoes : null
       if (!itens) throw new Error('medicoes ausente')
@@ -2119,14 +2130,24 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
         : conferirModuloAusente(t, lidas.mapa.get(t.id).moduloAusente.trim(), m.saida))
     }
   }
+  // Forma compacta de modulo-ausente.mjs (4.0.4): `alvo` amarra base, teste e comando; `candidatos` é o
+  // CRC-32 da lista que o script mediu, que o controlador recalcula de `resolvido`; `presentes` traz só os
+  // candidatos que não estão ausentes nos dois lados. Tudo coberto pela `conferencia` já recalculada.
+  function crcHex(v) { return typeof v === 'string' && /^[0-9a-f]{8}$/.test(v.trim().toLowerCase()) ? v.trim().toLowerCase() : null }
+  function presenteValido(c) { return objetoPlano(c) && textoCheio(c.path) && typeof c.worktree === 'string' && typeof c.base === 'string' }
   function conferirModuloAusente(t, relatado, ev) {
     const recusa = razao => ({ aceito: false, razao })
-    if (ev.base !== ARGS.baseRef || ev.teste !== t.path || ev.comando !== comandoEfetivo(t)) return recusa('a medição do script é de outra base, outro teste ou outro comando')
+    if (crcHex(ev.alvo) !== crc32(JSON.stringify([ARGS.baseRef, t.path, comandoEfetivo(t)]))) return recusa('a medição do script é de outra base, outro teste ou outro comando')
     if (!Number.isInteger(ev.exitCode) || ev.exitCode === 0) return recusa('o comando não falhou quando o script o rodou')
     const modulos = Array.isArray(ev.modulos) ? ev.modulos : []
     if (!modulos.length) return recusa('o script não achou erro de módulo ausente na saída do runner')
-    if (modulos.some(m => !objetoPlano(m) || !textoCheio(m.especificador) || !Array.isArray(m.candidatos))) return recusa('medição de módulo fora do formato')
-    const doErro = m => [m.especificador, m.resolvido, ...m.candidatos.map(c => objetoPlano(c) ? c.path : null)]
+    // A forma compacta leva no máximo LIMITE_MODULOS (5) módulos e conta todos em modulosNaSaida: os que
+    // ficaram de fora não foram conferidos, e todo erro de módulo da saída precisa passar.
+    if (!Number.isInteger(ev.modulosNaSaida) || ev.modulosNaSaida < modulos.length) return recusa('medição de módulo fora do formato')
+    if (ev.modulosNaSaida > modulos.length) return recusa(`a saída do runner tem ${ev.modulosNaSaida} erros de módulo distintos, e a conferência cobre só ${modulos.length}: com tantos imports ausentes num teste, ele não conta como vermelho`)
+    if (modulos.some(m => !objetoPlano(m) || !textoCheio(m.especificador) || !crcHex(m.candidatos) || !Array.isArray(m.presentes) || !m.presentes.every(presenteValido)
+      || (m.resolvido !== undefined && !textoCheio(m.resolvido)))) return recusa('medição de módulo fora do formato')
+    const doErro = m => [m.especificador, m.resolvido, ...(textoCheio(m.resolvido) ? candidatosDoModulo(m.resolvido) : [])]
     if (!modulos.some(m => doErro(m).includes(relatado))) return recusa(`moduloAusente relatado (${relatado}) não bate com o erro medido pelo script (${modulos.map(m => m.especificador).join(', ')})`)
     const aceitos = []
     for (const m of modulos) {
@@ -2140,8 +2161,8 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
       if (resolvido.split('/').includes('node_modules')) return recusa(`${esp} é arquivo de pacote (node_modules), não módulo declarado da entrega`)
       if (m.resolvido !== resolvido) return recusa(`${esp} resolve para ${resolvido}, não para ${m.resolvido}`)
       const esperados = candidatosDoModulo(resolvido)
-      if (m.candidatos.length !== esperados.length || m.candidatos.some((c, i) => !objetoPlano(c) || c.path !== esperados[i])) return recusa(`candidatos de ${esp} divergem dos calculados para ${resolvido}`)
-      const existente = m.candidatos.find(c => c.path === resolvido
+      if (crcHex(m.candidatos) !== crc32(JSON.stringify(esperados)) || m.presentes.some(c => !esperados.includes(c.path))) return recusa(`candidatos de ${esp} divergem dos calculados para ${resolvido}`)
+      const existente = m.presentes.find(c => c.path === resolvido
         ? !['ausente', 'diretorio'].includes(c.worktree) || !['ausente', 'diretorio'].includes(c.base)
         : c.worktree !== 'ausente' || c.base !== 'ausente')
       if (existente) return recusa(`${existente.path} não está ausente (worktree: ${existente.worktree}, base: ${existente.base}): import de módulo existente que falha não é vermelho`)

@@ -293,12 +293,33 @@ quando todas as condições abaixo valem:
   - pai que é link para fora do workspace não conta como ausente.
 
 O mecânico relata em `moduloAusente` o especificador como aparece no erro. O controlador não usa
-esse relato como prova. Ele pede `scripts/modulo-ausente.mjs <baseRef> <teste> '<comando>'`, que:
+esse relato como prova. Ele pede `scripts/modulo-ausente.mjs --compacto <baseRef> <teste> '<comando>'`, que:
 - roda o comando de novo;
 - lê o erro de módulo ausente na saída do runner: Jest, ts-jest (TS2307), Vite/Vitest (inclusive
   vite-node) e Node ESM e CJS, também sob `node --test`;
 - resolve o caminho e mede cada candidato no fs e na base (git);
-- devolve o JSON com conferência CRC-32.
+- com `--compacto`, a forma que o harness pede desde a 4.0.4, devolve um JSON de uma linha só com o
+  que o controlador confere, com conferência CRC-32:
+  - `alvo`: CRC-32 de base, teste e comando, que o controlador recalcula;
+  - `exitCode` e `modulosNaSaida`, o número de erros de módulo distintos na saída;
+  - até 5 módulos, cada um com: especificador, tipo, caminho resolvido, se o importador é o próprio teste,
+    `candidatos` (CRC-32 da lista de candidatos medida, que o controlador recalcula do caminho
+    resolvido) e `presentes`, só os candidatos que não estão ausentes na worktree e na base;
+  - o importador só aparece quando não é o próprio teste, cortado em 120 caracteres.
+
+A forma completa, com os uns 45 candidatos de cada módulo, tinha uns 6 KB por teste. Com 28
+reproduções, a transcrição do mecânico não passou no parse da saída estruturada. A compacta fica em
+cerca de 250 bytes por teste no caso comum e tem teto: não cresce com o comando nem com o volume da
+saída do runner. Teste com mais de 5 erros de módulo distintos é recusado, porque os que não cabem
+não são conferidos. Medição faltando para um teste, CRC errado ou candidato fora da lista calculada
+continuam recusados.
+
+Risco conhecido das outras transcrições do portão: `execucoes` e `resultadosDosCasos` crescem com o
+número de testes e de casos, não com a saída do runner. O `resumo` é texto do mecânico, sem limite.
+Elas não têm forma compacta nem CRC. Uma suíte com centenas de casos nomeados pode chegar ao tamanho
+que derrubou a transcrição do módulo ausente. Se isso acontecer, a defesa é a medição complementar
+única dos testes que faltaram (`recoleta:execucoes:tdd`); sem ela, o portão bloqueia em vez de aceitar
+evidência parcial.
 
 A impressão da worktree antes e depois dessa execução precisa ser a da medição do portão. O
 controlador recalcula a resolução e os candidatos e confere as unidades. Se a saída tiver vários
@@ -312,6 +333,7 @@ Continuam evidência inválida, com o motivo no relatório (`tdd.execucoes[].con
 - caminho que escapa do workspace;
 - import feito por outro arquivo;
 - `moduloAusente` que não bate com o erro medido;
+- mais de 5 erros de módulo distintos na mesma saída;
 - falha com casos executados;
 - erro de sintaxe;
 - qualquer outra infra;
