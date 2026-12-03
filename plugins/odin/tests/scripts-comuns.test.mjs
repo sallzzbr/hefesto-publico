@@ -57,3 +57,16 @@ test('312-R3: relativoSeguro, dentro e parseOptionPairs de copia-descartavel', a
   assert.throws(() => parseOptionPairs(['--outra', 'x'], ['--pai']), /^Error: opção inválida: --outra$/);
   assert.throws(() => parseOptionPairs(['--pai'], ['--pai']), /^Error: opção inválida: --pai$/);
 });
+
+test('4.0.3: a cópia dos candidatos de módulo em loop.mjs devolve o mesmo que modulo-ausente.mjs', async () => {
+  const { candidatosDoModulo, EXTENSOES_DE_MODULO } = await import(resolve(SCRIPTS, 'modulo-ausente.mjs'));
+  const linhas = readFileSync(LOOP, 'utf8').split('\n');
+  const inicio = linhas.findIndex(l => l.startsWith('const EXTENSOES_DE_MODULO = '));
+  assert.ok(inicio >= 0, 'loop.mjs perdeu a lista de extensões de módulo');
+  const funcao = linhas.indexOf('function candidatosDoModulo(p) {', inicio);
+  assert.ok(funcao > inicio, 'loop.mjs perdeu candidatosDoModulo');
+  const fim = linhas.indexOf('}', funcao);
+  const daCopia = new Function(`${linhas.slice(inicio, fim + 1).join('\n')}\nreturn [candidatosDoModulo, EXTENSOES_DE_MODULO];`)();
+  assert.deepEqual(daCopia[1], EXTENSOES_DE_MODULO);
+  for (const p of ['src/constants', 'src/x.js', 'a/b.jsx', 'c.mjs', 'd.cjs', 'dados.json', 'src', '.', '.js']) assert.deepEqual(daCopia[0](p), candidatosDoModulo(p), p);
+});

@@ -1,5 +1,23 @@
 # Changelog — odin
 
+## 4.0.3 (2026-12-03)
+
+Reprodução que falha porque o próprio teste importa um módulo que a entrega vai criar passa a
+valer como vermelho no portão TDD normal (issue 231), estendendo a decisão de 2026-11-02, que só
+valia com `vermelhoNaBase`. O mecânico relata o especificador em `moduloAusente`; o controlador não
+confia nele e pede `scripts/modulo-ausente.mjs`, que roda o comando, lê o erro do runner (Jest,
+ts-jest TS2307, Vite/Vitest e vite-node, Node ESM e CJS, também sob `node --test`), resolve o
+caminho a partir do arquivo de teste (extensões JS/TS, variantes de plataforma e `index.*`) e mede
+cada candidato na worktree e na base, com conferência CRC-32 e a impressão da worktree igual à do
+portão. Vale só para reprodução que falhou na carga (nenhum caso executado), em SPEC com a tabela
+Unidades de trabalho do template, com import do próprio teste dentro do workspace e fora de
+`node_modules`, ausente na base e na worktree e declarado na coluna Arquivos/área de uma unidade
+(arquivo explícito ou pasta). Pacote externo, alias de import, módulo existente, fora das unidades,
+fora do workspace, que aponta para teste, apoio, SPEC ou pendências, relato que não bate com o erro,
+falha com casos executados, controle de preservação e qualquer outra infra continuam evidência
+inválida, com o motivo em `tdd.execucoes[].conferenciaDoModulo`. Na validação o import ausente segue
+erro. O prompt do TDD manda importar direto e não usar helper que converte módulo ausente em asserção.
+
 ## 4.0.2 (2026-12-03)
 
 O dev-loop deixa de bloquear rodadas cuja SPEC estava certa (issue 229). O teste legado aprovado

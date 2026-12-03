@@ -29,6 +29,7 @@ import {
 } from './support/fixtures-harness.mjs';
 
 import { estimar, revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
+import { candidatosDoModulo } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'dev-loop', 'harness', 'loop.mjs');
 const FONTE = readFileSync(HARNESS, 'utf8');
@@ -2217,13 +2218,18 @@ test('re9: na base, o prompt do portão define vermelhoConfirmado uma vez só: t
   assert.doesNotMatch(prompts.worktree, /quando estiverem prontos e cobrirem/);
 });
 
-test('re9: sem vermelhoNaBase o portão não fala de cópia nem aceita moduloAusente', async () => {
+// 4.0.3 (issue 231): a worktree também aceita o relato do módulo ausente, conferido por script.
+test('re9: sem vermelhoNaBase o portão não fala de cópia e pede o especificador do módulo ausente', async () => {
   let prompt = '';
   const { chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { 'tdd:vermelho': (o, _c, p) => { prompt = p; return DEFAULTS['tdd:vermelho'](o); } } });
   const v = chamadas.find((c) => c.label === 'tdd:vermelho');
   assert.ok(!v.opts.schema.required.includes('copiaBase'));
-  assert.equal(v.opts.schema.properties.execucoes.items.properties.moduloAusente, undefined);
+  assert.ok(v.opts.schema.properties.execucoes.items.properties.moduloAusente);
+  assert.match(prompt, /especificador do import exatamente como aparece no erro/);
   assert.doesNotMatch(prompt, /copia-base/);
+  assert.ok(!chamadas.some((c) => c.label === 'tdd:modulo-ausente'), 'sem relato de módulo ausente o script não roda');
+  const validacao = chamadas.find((c) => c.label.startsWith('validar:'));
+  assert.equal(validacao.opts.schema.properties.execucoes.items.properties.moduloAusente, undefined, 'na validação import ausente é erro');
 });
 
 test('re9: cópia da base que executou outros bytes de teste, ou sem hashes, é erro antes de implementar', async () => {
@@ -2427,8 +2433,160 @@ test('re9: na base, import de arquivo que a entrega cria é vermelho válido; ou
     const { resultado } = await rodar({ args, overrides: { ...NAO([]), 'tdd:vermelho': comModulo(modulo, adicionados) } });
     assert.equal(resultado.motivo, 'evidencia-invalida', `${modulo} ${JSON.stringify(adicionados)}`);
   }
-  const naWorktree = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { 'tdd:vermelho': comModulo('src/novo.js', [TESTE, 'src/novo.js']) } });
-  assert.equal(naWorktree.resultado.motivo, 'evidencia-invalida', 'fora do modo base a regra não vale (C1d)');
+  // Fora do modo base vale a regra da worktree: sem a medição do script, o relato não conta.
+  const naWorktree = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, semResposta: ['tdd:modulo-ausente', 'recoleta:modulo-ausente:tdd'], overrides: { 'tdd:vermelho': comModulo('src/novo.js', [TESTE, 'src/novo.js']) } });
+  assert.equal(naWorktree.resultado.motivo, 'evidencia-invalida', 'na worktree o relato sem conferência por script não vale');
+  assert.match(naWorktree.resultado.detalhe, /tabela Unidades de trabalho/);
+});
+
+// 4.0.3 (issue 231): no portão da worktree, a reprodução que falha por import direto de módulo
+// declarado numa unidade e ausente na base e na worktree é vermelho válido. Quem decide é a
+// medição de modulo-ausente.mjs (simulada aqui no formato do script, com CRC) contra as unidades.
+const ordenarChaves = v => Array.isArray(v) ? v.map(ordenarChaves) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenarChaves(v[k])])) : v;
+const COMANDO_T1 = repro('C1').comando;
+const saidaDoModulo = (modulos, { exitCode = 1, comando = COMANDO_T1, teste = TESTE, base = SHA_BASE } = {}) => {
+  const r = { base, teste, comando, exitCode, modulos };
+  return { ...r, conferencia: crc32Legado(JSON.stringify(ordenarChaves(r))) };
+};
+const moduloMedido = (especificador, resolvido, { tipo = 'relativo', importadorConfere = true, existe = {} } = {}) => ({
+  formato: 'jest', especificador, importador: TESTE, importadorConfere, tipo, resolvido,
+  candidatos: resolvido === null ? [] : candidatosDoModulo(resolvido).map(path => ({ path, worktree: existe[path]?.[0] ?? 'ausente', base: existe[path]?.[1] ?? 'ausente' })),
+});
+// Arquivos das unidades lidos por script (tabela do preflight); o resumo do agente não declara módulo.
+const ARQUIVOS_U1 = ['src/a.js', 'src/constants.ts', 'src/feature/'];
+const UNIDADES_COM_MODULO = {
+  'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), unidades: [{ id: 'U1', arquivos: ARQUIVOS_U1 }] }),
+  'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), unidades: [{ id: 'U1', titulo: 'unidade 1', arquivos: 'src/a.js e a pasta da feature', criterios: ['C1'] }] }),
+};
+const comImpressao = r => ({ ...r, impressaoAntes: IMP_C, impressaoDepois: IMP_C });
+const portaoComModulo = (relatado, modulos, { teste = repro('C1'), extra = {}, saida } = {}) => ({
+  ...UNIDADES_COM_MODULO,
+  'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [teste] }),
+  'tdd:vermelho': (o) => ({ ...DEFAULTS['tdd:vermelho'](o), impressaoAntes: IMP_C, impressaoWorktree: IMP_C, execucoes: [{ ...execucao('T1', false, 'infra', 0), resumo: `Cannot find module '${relatado}'`, moduloAusente: relatado }] }),
+  'tdd:modulo-ausente': () => comImpressao({ medicoes: [{ id: 'T1', saida: saida ?? saidaDoModulo(modulos) }] }),
+  ...extra,
+});
+
+test('modulo-ausente: import direto de módulo declarado numa unidade e ausente vale como vermelho no portão normal', async () => {
+  for (const [nome, relatado, modulo] of [
+    ['arquivo explícito', '../src/constants', moduloMedido('../src/constants', 'src/constants')],
+    ['pasta declarada, index do diretório', '../src/feature', moduloMedido('../src/feature', 'src/feature', { existe: { 'src/feature': ['diretorio', 'diretorio'] } })],
+    ['módulo dentro de pasta declarada', '../src/feature/regras', moduloMedido('../src/feature/regras', 'src/feature/regras')],
+    ['relato pelo caminho resolvido', 'src/constants.ts', moduloMedido('../src/constants', 'src/constants')],
+  ]) {
+    let pedido = '';
+    const { resultado } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo(relatado, [modulo], { extra: { 'tdd:modulo-ausente': (_o, _c, p) => { pedido = p; return comImpressao({ medicoes: [{ id: 'T1', saida: saidaDoModulo([modulo]) }] }); } } }) });
+    assert.equal(resultado.status, 'verde', `${nome}: ${JSON.stringify(resultado.detalhe)}`);
+    assert.equal(resultado.tdd.continuidade, null, nome);
+    const t1 = resultado.tdd.execucoes[0];
+    assert.equal(t1.moduloCriadoPelaEntrega, true, nome);
+    assert.ok(t1.conferenciaDoModulo.modulos[0].declarados.length > 0, nome);
+    assert.match(pedido, new RegExp(`modulo-ausente\\.mjs' '${SHA_BASE}' 'tests/a\\.test\\.js' 'node --test --test-name-pattern=C1 tests/a\\.test\\.js'`), nome);
+  }
+});
+
+test('modulo-ausente: fora das unidades, existente, externo, fora do workspace ou de outro importador continua evidência inválida', async () => {
+  for (const [nome, relatado, modulos, padrao] of [
+    ['módulo fora das unidades', '../src/outro', [moduloMedido('../src/outro', 'src/outro')], /não está declarado na coluna Arquivos\/área/],
+    ['módulo que existe na base', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants.ts': ['ausente', 'arquivo'] } })], /não está ausente/],
+    ['módulo que existe na worktree', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants.ts': ['arquivo', 'ausente'] } })], /não está ausente/],
+    ['variante de plataforma existente', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants.web.ts': ['arquivo', 'arquivo'] } })], /não está ausente/],
+    ['caminho resolvido que existe como arquivo', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants': ['arquivo', 'ausente'] } })], /não está ausente/],
+    ['caminho resolvido que é link', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants': ['diretorio', 'link'] } })], /não está ausente/],
+    ['candidato que é diretório', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants.ts': ['diretorio', 'ausente'] } })], /não está ausente/],
+    ['pai que é link para fora', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { existe: { 'src/constants.ts': ['fora', 'ausente'] } })], /não está ausente/],
+    ['candidatos divergentes', '../src/constants', [{ ...moduloMedido('../src/constants', 'src/constants'), candidatos: moduloMedido('../src/constants', 'src/constants').candidatos.slice(1) }], /candidatos de .* divergem/],
+    ['absoluto relatado fora da raiz', '/outro/src/constants.ts', [moduloMedido('/outro/src/constants.ts', '../outro/src/constants.ts', { tipo: 'absoluto' })], /fora do workspace/],
+    ['absoluto em node_modules', '/workspace/src/feature/node_modules/x/y.js', [moduloMedido('/workspace/src/feature/node_modules/x/y.js', 'src/feature/node_modules/x/y.js', { tipo: 'absoluto' })], /node_modules/],
+    ['pacote externo ausente', 'lodash', [moduloMedido('lodash', null, { tipo: 'externo' })], /pacote externo ou alias/],
+    ['alias de import', '~/constants', [moduloMedido('~/constants', null, { tipo: 'externo' })], /pacote externo ou alias/],
+    ['path que escapa do workspace', '../../fora', [moduloMedido('../../fora', null, { tipo: 'fora' })], /fora do workspace/],
+    ['escape disfarçado de relativo', '../../fora', [moduloMedido('../../fora', 'fora')], /fora do workspace/],
+    ['import de outro arquivo', '../src/constants', [moduloMedido('../src/constants', 'src/constants', { importadorConfere: false })], /não é do próprio teste/],
+    ['relato que não bate com o erro', '../src/feature', [moduloMedido('../src/constants', 'src/constants')], /não bate com o erro medido/],
+    ['segundo módulo inválido na mesma saída', '../src/constants', [moduloMedido('../src/constants', 'src/constants'), moduloMedido('lodash', null, { tipo: 'externo' })], /pacote externo/],
+    ['saída sem erro de módulo', '../src/constants', [], /não achou erro de módulo ausente/],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo(relatado, modulos) });
+    assert.equal(resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.equal(resultado.motivo, 'evidencia-invalida', nome);
+    assert.match(resultado.detalhe, padrao, nome);
+    assert.match(resultado.tdd.execucoes[0].conferenciaDoModulo.recusa, padrao, nome);
+    assert.ok(!chamadas.some((c) => c.label.startsWith('impl:')), nome);
+  }
+});
+
+test('modulo-ausente: medição de outro comando, comando verde ou transcrição sem CRC válido é recusada', async () => {
+  const modulo = moduloMedido('../src/constants', 'src/constants');
+  const crcErrado = { ...saidaDoModulo([modulo]), conferencia: '00000000' };
+  for (const [nome, saida, padrao, semResposta] of [
+    ['outro comando', saidaDoModulo([modulo], { comando: 'node --test tests/a.test.js' }), /outro comando/],
+    ['outra base', saidaDoModulo([modulo], { base: 'HEAD' }), /outra base/],
+    ['comando verde', saidaDoModulo([modulo], { exitCode: 0 }), /não falhou/],
+    ['CRC errado sem recoleta', crcErrado, /CRC-32/, ['recoleta:modulo-ausente:tdd']],
+  ]) {
+    const { resultado } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, semResposta, overrides: portaoComModulo('../src/constants', [modulo], { saida }) });
+    assert.equal(resultado.motivo, 'evidencia-invalida', nome);
+    assert.match(resultado.detalhe, padrao, nome);
+  }
+  const recolhida = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/constants', [modulo], { saida: crcErrado, extra: { 'recoleta:modulo-ausente:tdd': () => comImpressao({ medicoes: [{ id: 'T1', saida: saidaDoModulo([modulo]) }] }) } }) });
+  assert.equal(recolhida.resultado.status, 'verde', 'a recoleta única corrige a transcrição');
+  const falhou = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/constants', [modulo], { extra: { 'tdd:modulo-ausente': () => comImpressao({ medicoes: [{ id: 'T1', falha: 'baseRef precisa ser HEAD ou SHA completo' }] }) } }) });
+  assert.match(falhou.resultado.detalhe, /modulo-ausente\.mjs não mediu/);
+  const outroEstado = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, semResposta: ['recoleta:modulo-ausente:tdd'], overrides: portaoComModulo('../src/constants', [modulo], { extra: { 'tdd:modulo-ausente': () => ({ medicoes: [{ id: 'T1', saida: saidaDoModulo([modulo]) }], impressaoAntes: IMP_C, impressaoDepois: IMP_D }) } }) });
+  assert.match(outroEstado.resultado.detalhe, /impressão da worktree/, 'a conferência roda no mesmo estado medido no portão');
+});
+
+test('modulo-ausente: sem tabela das unidades, sem impressão, com casos executados ou declarado só pela raiz, não chama o script e é inválido', async () => {
+  const modulo = moduloMedido('../src/constants', 'src/constants');
+  for (const [nome, extra, padrao] of [
+    ['SPEC sem a tabela do template (arquivos do agente)', { 'spec:ids': DEFAULTS['spec:ids'], 'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), unidades: [{ id: 'U1', titulo: 'u', arquivos: 'src/a.js, ./', criterios: ['C1'] }] }) }, /tabela Unidades de trabalho/],
+    ['medição do portão sem impressão', { 'tdd:vermelho': (o) => ({ ...DEFAULTS['tdd:vermelho'](o), execucoes: [{ ...execucao('T1', false, 'infra', 0), moduloAusente: '../src/constants' }] }) }, /impressão da worktree/],
+    ['caso executado ao lado do erro de módulo', { 'tdd:vermelho': (o) => ({ ...DEFAULTS['tdd:vermelho'](o), impressaoAntes: IMP_C, impressaoWorktree: IMP_C, execucoes: [{ ...execucao('T1', false, 'infra', 1), moduloAusente: '../src/constants' }] }) }, /erro de import, sintaxe ou infraestrutura/],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/constants', [modulo], { extra }) });
+    assert.equal(resultado.motivo, 'evidencia-invalida', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.match(resultado.detalhe, padrao, nome);
+    assert.ok(!chamadas.some((c) => c.label === 'tdd:modulo-ausente'), nome);
+  }
+  // Área de unidade vazia (raiz) não declara módulo nenhum, mesmo vinda da tabela.
+  const raiz = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/outro', [moduloMedido('../src/outro', 'src/outro')], { extra: { 'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), unidades: [{ id: 'U1', arquivos: ['src/a.js', './'] }] }) } }) });
+  assert.match(raiz.resultado.detalhe ?? '', /não está declarado/, JSON.stringify(raiz.resultado));
+});
+
+test('modulo-ausente: pendências ainda não criadas na pasta da unidade não são módulo da entrega', async () => {
+  const pend = 'src/feature/pendencias.md';
+  const modulo = moduloMedido('../src/feature/pendencias.md', pend);
+  const { resultado } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE, pendenciasPath: pend }, overrides: portaoComModulo('../src/feature/pendencias.md', [modulo]) });
+  assert.equal(resultado.motivo, 'evidencia-invalida', JSON.stringify(resultado));
+  assert.match(resultado.detalhe, /é teste, apoio, SPEC ou pendências/);
+  // O próprio arquivo de teste também não é módulo da entrega.
+  const proprio = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('./a.test.js', [moduloMedido('./a.test.js', TESTE)], { extra: { 'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), unidades: [{ id: 'U1', arquivos: ['src/a.js', 'tests/'] }] }) } }) });
+  assert.equal(proprio.resultado.motivo, 'evidencia-invalida', JSON.stringify(proprio.resultado));
+});
+
+test('modulo-ausente: controle de preservação com import ausente continua inválido e não chama o script', async () => {
+  const modulo = moduloMedido('../src/constants', 'src/constants');
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/constants', [modulo], {
+    extra: {
+      'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), ids: ['C1', 'C2'], tipos: { C1: 'reproducao', C2: 'preservacao' } }),
+      'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), criterios: [{ id: 'C1', texto: 'faz X' }, { id: 'C2', texto: 'mantém Y' }], unidades: [{ id: 'U1', titulo: 'unidade 1', arquivos: 'src/a.js, src/constants.ts', criterios: ['C1', 'C2'] }] }),
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C2', 'tests/b.test.js')] }),
+      'tdd:vermelho': (o) => ({ ...DEFAULTS['tdd:vermelho'](o), hashesDosTestes: { [TESTE]: HASH_A, 'tests/b.test.js': HASH_A }, execucoes: [execucao('T1', false), { ...execucao('T2', false, 'infra', 0), moduloAusente: '../src/constants' }] }),
+    },
+  }) });
+  assert.equal(resultado.motivo, 'evidencia-invalida', JSON.stringify(resultado));
+  assert.match(resultado.detalhe, /T2 \(C2\)/);
+  assert.ok(!chamadas.some((c) => c.label === 'tdd:modulo-ausente'));
+});
+
+test('modulo-ausente: depois da implementação, o import ausente na validação continua erro', async () => {
+  const modulo = moduloMedido('../src/constants', 'src/constants');
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: portaoComModulo('../src/constants', [modulo], {
+    extra: { 'validar:': (o) => ({ ...DEFAULTS['validar:'](o), verde: false, execucoes: [{ ...execucao('T1', false, 'infra', 0), resumo: "Cannot find module '../src/constants'", moduloAusente: '../src/constants' }] }) },
+  }) });
+  assert.notEqual(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.ok(!chamadas.some((c) => c.label === 'tdd:modulo-ausente' && c.opts.phase !== 'TDD'), 'a validação não confere módulo ausente');
 });
 
 test('re9: apoio do portão vai para a cópia da base', async () => {

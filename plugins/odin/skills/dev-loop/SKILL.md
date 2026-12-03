@@ -264,13 +264,73 @@ mais de um teste, o comando precisa isolar o caso (filtro pelo nome): comandos q
 `./` no path ou por espaços contam como repetidos, e controle vermelho num arquivo que ele divide
 com uma reprodução manda conferir primeiro se o comando isola o caso. O mecânico executa um
 por vez, declara em `casosPrevistos` os nomes completos (incluindo parâmetros), entrega em `resultadosDosCasos` o nome e o desfecho de cada caso observado no runner e informa exit, tipo de falha e quantos `casos` o comando executou; sair 0 sem executar
-caso nenhum (filtro que não casa) não é verde. O controlador classifica, em código: **evidência inválida** (erro de import, sintaxe ou infraestrutura, ou
+caso nenhum (filtro que não casa) não é verde. O controlador classifica, em código: **evidência inválida** (erro de import, salvo o módulo que a entrega cria descrito abaixo, sintaxe ou infraestrutura, ou
 resultado incoerente) e **controle vermelho** antes da implementação bloqueiam sem exceção
 possível; **ausência de vermelho** (reprodução que nasce verde, ou suíte só com controles)
 bloqueia, salvo rebaseline ou autorização. Sem nenhum vermelho válido na suíte, todo critério com
 teste precisa de cobertura, inclusive os só de controle. Suíte mista com reprodução vermelha e
 controles verdes abre o portão. Depois da implementação, reprodução vermelha e controle vermelho são bloqueantes
 automáticos, e `verde` declarado sem uma execução por teste não fecha.
+
+**Módulo que a entrega cria** (4.0.3, issue 231; estende a decisão do dono de 2026-11-02 ao portão
+na worktree). A reprodução que falha porque o próprio arquivo de teste importa um módulo que ainda
+não existe é o comportamento ausente, não infraestrutura quebrada. Ela conta como vermelho válido
+quando todas as condições abaixo valem:
+- o arquivo falhou na carga, sem executar nenhum caso (`casos` 0);
+- a SPEC tem a tabela Unidades de trabalho no formato do template, porque os arquivos das unidades
+  precisam vir do script, não do resumo do agente;
+- o import é do próprio arquivo de teste e resolve para um caminho dentro do workspace, fora de
+  `node_modules`:
+  - é relativo (`'../constants'`, `'./..'`), resolvido a partir do arquivo de teste;
+  - ou é o caminho absoluto que o Node ESM relata no erro;
+- um dos caminhos candidatos está na coluna Arquivos/área de uma unidade, como arquivo explícito ou
+  dentro de pasta declarada:
+  - candidatos: o caminho, com `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`,
+    `.json` e as variantes `.ios`, `.android`, `.native`, `.web`, e `index.*` do diretório;
+  - candidato que é teste, apoio, SPEC ou pendências recusa o import;
+- nenhum candidato existe na base nem na worktree:
+  - o próprio caminho pode ser diretório;
+  - pai que é link para fora do workspace não conta como ausente.
+
+O mecânico relata em `moduloAusente` o especificador como aparece no erro. O controlador não usa
+esse relato como prova. Ele pede `scripts/modulo-ausente.mjs <baseRef> <teste> '<comando>'`, que:
+- roda o comando de novo;
+- lê o erro de módulo ausente na saída do runner: Jest, ts-jest (TS2307), Vite/Vitest (inclusive
+  vite-node) e Node ESM e CJS, também sob `node --test`;
+- resolve o caminho e mede cada candidato no fs e na base (git);
+- devolve o JSON com conferência CRC-32.
+
+A impressão da worktree antes e depois dessa execução precisa ser a da medição do portão. O
+controlador recalcula a resolução e os candidatos e confere as unidades. Se a saída tiver vários
+erros de módulo, todos precisam passar.
+
+Continuam evidência inválida, com o motivo no relatório (`tdd.execucoes[].conferenciaDoModulo`):
+- import de módulo existente que falha;
+- pacote externo, inclusive arquivo dentro de `node_modules`;
+- alias de import (`~/x`, `@/x`, `moduleNameMapper`, `paths` do tsconfig);
+- módulo fora das unidades;
+- caminho que escapa do workspace;
+- import feito por outro arquivo;
+- `moduloAusente` que não bate com o erro medido;
+- falha com casos executados;
+- erro de sintaxe;
+- qualquer outra infra;
+- controle de preservação que falha por import.
+
+Na validação, depois da implementação, o mesmo teste precisa sair verde por execução real: import
+ausente ali continua erro. Por isso o teste importa o módulo direto. O helper que converte "módulo
+ausente" em asserção ficou desnecessário, esconde a falha real e não deve ser usado.
+
+**Exemplo:** a unidade declara `apps/app/src/features/x/` e o teste
+`apps/app/src/features/x/__tests__/y.test.ts` faz `import { LIMITE } from '../constants'`. O Jest
+(`pnpm -C apps/app exec jest src/features/x/__tests__/y.test.ts`) falha na carga com
+`Cannot find module '../constants' from 'src/features/x/__tests__/y.test.ts'`. O caminho resolve
+para `apps/app/src/features/x/constants`, e `constants.ts` cai na pasta declarada sem existir na
+base nem na worktree: vermelho válido.
+
+**Limitações conhecidas:**
+- alias de import não é resolvido; use import relativo no teste de reprodução;
+- módulo Python (`ModuleNotFoundError`) também não é resolvido.
 
 **O "não" do operário** (`vermelhoConfirmado: false`) não dispensa a medição: com testes escritos,
 a execução independente roda antes, e os bloqueios medidos (`evidencia-invalida`,
@@ -356,7 +416,8 @@ não confere: passe o SHA do commit, de `git rev-parse --verify '<ref>^{commit}'
 Reprodução vermelha por asserção na base é vermelho válido, sem continuidade.
 Na cópia, teste que falha por import de um módulo **criado pela entrega** (aparece como adicionado
 em `inspecionar-git.mjs alteracoes` contra a base) conta como vermelho válido: é o comportamento
-ausente; qualquer outro erro de import, sintaxe ou infraestrutura continua evidência inválida.
+ausente; qualquer outro erro de import, sintaxe ou infraestrutura continua evidência inválida. No
+portão na worktree, a mesma regra é medida por `modulo-ausente.mjs` (seção do portão acima).
 Teste que passa também na base não reproduz nada (teste inútil): bloqueia, e no modo base
 `rebaselineTdd` não o cobre (a premissa de implementação anterior é falsa na base); só
 `autorizacoesTdd`. O relatório registra `tdd.modo`, `tdd.baseRef` e `tdd.copia` (`sha`,
@@ -850,7 +911,10 @@ O protocolo não muda; só o paralelismo. Execute você mesmo, sequencial, na br
    suspeito: critério já atendido → cortar; teste inútil → reescrever). Implementação já
    presente: medir o vermelho numa cópia da base (`scripts/copia-base.mjs criar <baseRef>`),
    nunca reverter a worktree; base que não pode ser medida → rebaseline declarado no Log.
-   Erro de import, sintaxe ou infraestrutura não é vermelho. Sem vermelho, nada de implementação:
+   Erro de import, sintaxe ou infraestrutura não é vermelho. A exceção é o import direto, pelo
+   teste de reprodução, de módulo novo declarado numa unidade e ausente na base e na worktree, que
+   pode ser conferido com `scripts/modulo-ausente.mjs <baseRef> <teste> '<comando>'`.
+   Sem vermelho, nada de implementação:
    a exceção humana (`autorizacoesTdd`) é arg do harness e não vale neste fallback, nem com as
    lentes do perfil uma por vez; sem o harness no perfil `maximo`, a entrega fica bloqueada no
    portão (regra canônica em `references/escada-ponytail.md`).

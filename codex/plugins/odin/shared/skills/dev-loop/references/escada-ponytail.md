@@ -73,7 +73,9 @@ Vale pra qualquer modo de implementação (Solo da `entregar` ou harness do `dev
   podem nascer verdes e precisam continuar verdes; verificações complementares (lint, preview)
   não contam como teste. O tipo de cada critério vem da coluna `Tipo` da SPEC aprovada, nunca de
   quem escreve o teste. Erro de import, sintaxe ou infraestrutura é **evidência inválida**,
-  nunca vermelho. Implementação que já existia
+  nunca vermelho. A exceção é o import direto, pelo teste de reprodução, de módulo novo declarado na
+  coluna Arquivos/área de uma unidade e ausente na base e na worktree, conferido por script
+  (`../scripts/modulo-ausente.mjs`). Não use helper que converte módulo ausente em asserção. Implementação que já existia
   numa retomada nunca se reverte: o vermelho é medido numa cópia descartável da base
   (`../scripts/copia-base.mjs`, a partir do `baseRef` gravado no Log, o SHA completo da origem aprovada), e teste que passa também na base é teste inútil; quando a base não pode ser
   medida, segue por `rebaselineTdd` declarado.

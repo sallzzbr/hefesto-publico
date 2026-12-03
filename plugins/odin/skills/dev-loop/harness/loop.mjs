@@ -13,7 +13,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:01752847614420300a174a17b4d29dde83e116d44f7673aa37c1076f5856feb7'
+const REVISAO_HARNESS = 'sha256:5fbcce96a0b575c4b56136f7788d5abf1e398d21bbea09095ec222b7312308bf'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -243,17 +243,20 @@ const CONSULTA_SCHEMA = { type: 'object', additionalProperties: false, required:
 // essas execuções não fecha. `impressaoWorktree` (opcional) registra a árvore validada.
 // `casos` = casos que o comando executou: filtro de nome que não casa nada sai 0 sem rodar teste
 // algum, e isso não é verde (achado da revisão adversarial da 2.5.0).
-// `moduloAusente` só existe na medição sobre a cópia da base (vermelhoNaBase): o path do módulo
-// cuja ausência causou o erro de import. Ele só vale como vermelho se a entrega CRIA esse arquivo
-// (adicionado contra a base, medido por inspecionar-git); o controlador confere, o mecânico relata.
-const execucoesSchema = (ids, naBase = false) => ({ type: 'array', items: { type: 'object', additionalProperties: false, required: ['teste', 'exitZero', 'tipoFalha', 'casos', 'resumo', 'resultadosDosCasos'], properties: {
+// `moduloAusente` só existe na medição do portão: o módulo cuja ausência causou o erro de import.
+// Na cópia da base (vermelhoNaBase) é o path relativo à raiz e só vale como vermelho se a entrega
+// CRIA esse arquivo (adicionado contra a base, medido por inspecionar-git). Na worktree (4.0.3,
+// issue 231) é o especificador do import como aparece no erro, e só vale se modulo-ausente.mjs
+// medir o erro, o módulo ausente na base e na worktree e o caminho declarado numa unidade. O
+// mecânico relata; o controlador confere. A validação não aceita o campo: lá import é erro.
+const execucoesSchema = (ids, comModulo = false) => ({ type: 'array', items: { type: 'object', additionalProperties: false, required: ['teste', 'exitZero', 'tipoFalha', 'casos', 'resumo', 'resultadosDosCasos'], properties: {
   teste: ids.length ? { enum: ids } : { type: 'string' }, exitZero: { type: 'boolean' }, exitCode: { type: 'integer', minimum: 0 },
   tipoFalha: { enum: ['assercao', 'infra', 'nenhuma'] }, casos: { type: 'integer', minimum: 0 }, resumo: { type: 'string' },
   resultadosDosCasos: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['nome', 'resultado'], properties: {
     nome: { type: 'string', minLength: 1 }, resultado: { enum: ['passou', 'assercao', 'infra'] },
   } } },
   ...(ids.some(id => casosUnittestReconciliados.has(id)) ? { resultadoUnittest: { type: 'string' } } : {}),
-  ...(naBase ? { moduloAusente: { type: 'string' } } : {}),
+  ...(comModulo ? { moduloAusente: { type: 'string' } } : {}),
 } } })
 // Alterações antes da implementação (inspecionar-git.mjs alteracoes): o que mudou desde a base (ou
 // HEAD) e o que a base não tem. `erro` = o helper falhou; a detecção fica indeterminada, nunca vazia.
@@ -715,6 +718,32 @@ function crc32(texto) {
     }
   }
   return ((c ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0');
+}
+// Candidatos de um módulo importado (4.0.3): cópia de `scripts/modulo-ausente.mjs`, que mede a
+// existência de cada um; `tests/scripts-comuns.test.mjs` compara as duas listas.
+const EXTENSOES_DE_MODULO = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.json',
+  ...['.ios', '.android', '.native', '.web'].flatMap(p => ['.ts', '.tsx', '.js', '.jsx'].map(e => p + e))];
+const TROCA_TS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
+function candidatosDoModulo(p) {
+  const lista = [];
+  if (p !== '.') lista.push(p, ...EXTENSOES_DE_MODULO.map(e => p + e));
+  const ext = Object.keys(TROCA_TS).find(e => p.endsWith(e));
+  if (ext && p.length > ext.length) lista.push(...TROCA_TS[ext].map(t => p.slice(0, -ext.length) + t));
+  const dir = p === '.' ? '' : p + '/';
+  lista.push(...EXTENSOES_DE_MODULO.map(e => dir + 'index' + e));
+  return [...new Set(lista)];
+}
+// Especificador relativo ('./x', '../x', '..') resolvido a partir do diretório do arquivo de teste,
+// sem node:path. null = escapa da raiz do workspace.
+function resolverRelativo(teste, especificador) {
+  const partes = teste.split('/').slice(0, -1);
+  for (const parte of especificador.split('/')) {
+    if (parte === '' || parte === '.') continue;
+    if (parte !== '..') partes.push(parte);
+    else if (partes.length) partes.pop();
+    else return null;
+  }
+  return partes.length ? partes.join('/') : '.';
 }
 // Valores especiais do script de hashes (3.0.3): caminho inexistente (ENOENT/ENOTDIR) ou que não é
 // arquivo regular. Chegam como texto puro, sem conferência de transporte, e nunca como hash.
@@ -1280,7 +1309,13 @@ const declaracaoTdd = await chamarOperario('tdd',
   Critério de reprodução tem pelo menos um teste "reproducao" (controle extra no mesmo critério é
   permitido); critério de preservação só tem testes "preservacao". Classifique cada teste em testes[].tipo:
   - "reproducao": prova o comportamento pedido; precisa FALHAR agora por asserção (funcionalidade
-    ausente ou quebrada) e passar depois da implementação.
+    ausente ou quebrada) e passar depois da implementação.${naBase ? '' : `
+    Módulo NOVO que a entrega cria e que a SPEC declara na coluna Arquivos/área de uma unidade
+    (arquivo explícito ou dentro de pasta declarada): importe-o direto no teste, com caminho
+    relativo (ex.: import { LIMITE } from '../constants'). A falha "módulo não encontrado" desse
+    import conta como vermelho, conferida por script. Não embrulhe o import num helper que
+    converte módulo ausente em asserção: o truque é desnecessário e esconde a falha real.
+    Alias de import (~/x, @/x) não é conferido e não conta como vermelho.`}
   - "preservacao": controle que protege comportamento que já existe; pode passar agora e precisa
     continuar passando.
   Em testes[].criterio retorne somente o ID literal, sem descrição, prefixo ou sufixo.
@@ -1307,11 +1342,13 @@ const declaracaoTdd = await chamarOperario('tdd',
   path relativo; arquivo de produção nunca é apoio.
   ${naBase ? `Rode os testes e confirme que executam (sem erro de sintaxe nem de import do próprio teste)
   e que os controles passam; as reproduções podem passar nesta worktree.` : `Rode os testes e confirme: reprodução falha por asserção (erro de sintaxe, import ou
-  infraestrutura nunca conta como vermelho) e controle passa.`}
+  infraestrutura nunca conta como vermelho, salvo o import direto de módulo novo declarado numa
+  unidade, acima) e controle passa.`}
   Critério puramente visual/manual com verificacaoComplementar explícita na SPEC não exige teste;
   ele ficará pendente de evidência manual no relatório final e não deve entrar em problemas[].${criteriosManuais.length ? `
   Verificações complementares da SPEC: ${JSON.stringify(criteriosManuais.map(({ id, verificacaoComplementar }) => ({ id, verificacaoComplementar })))}.` : ''}${naBase ? '' : `
-  vermelhoConfirmado=true SOMENTE se todas as reproduções falharam por asserção e todos os controles passaram.`}${instrucaoEscopo}${instrucaoRetomada}${instrucaoBase}`,
+  vermelhoConfirmado=true SOMENTE se todas as reproduções falharam por asserção (ou pelo import direto
+  de módulo novo declarado numa unidade) e todos os controles passaram.`}${instrucaoEscopo}${instrucaoRetomada}${instrucaoBase}`,
   { label: 'tdd:portao', schema: { ...TDD_SCHEMA, properties: { ...TDD_SCHEMA.properties,
     testes: comEnum(TDD_SCHEMA.properties.testes, 'criterio'),
     complementares: comEnum(TDD_SCHEMA.properties.complementares, 'criterio'),
@@ -1734,6 +1771,13 @@ const FALHAS_SCHEMA = { type: 'array', items: { type: 'object', required: ['coma
 const INSTRUCAO_TIPO_FALHA = `tipoFalha: "nenhuma" quando saiu 0; "assercao" SOMENTE para falha funcional (asserção sobre
   comportamento ausente ou quebrado); "infra" para sintaxe, import, módulo ausente, configuração,
   timeout ou ambiente. Erro de import, sintaxe ou infraestrutura nunca conta como vermelho.`
+// Portão na worktree (4.0.3, issue 231): o mecânico só relata o especificador; quem decide é a
+// conferência por script (modulo-ausente.mjs) e pelas unidades da SPEC.
+const INSTRUCAO_MODULO_AUSENTE = `Exceção medida pelo controlador: reprodução que falha porque um import do PRÓPRIO arquivo
+  de teste não acha o módulo (Cannot find module, Failed to resolve import) leva tipoFalha "infra"
+  e, em moduloAusente, o especificador do import exatamente como aparece no erro (ex.: ../constants).
+  Não preencha moduloAusente em nenhum outro caso. O controlador roda um script que confere o erro,
+  a ausência do módulo na base e na worktree e a declaração dele numa unidade da SPEC.`
 
 // Uma execução por teste, lida do mesmo jeito no portão e na validação: falta, repetição ou id
 // desconhecido vira problema nomeado; o mapa só guarda execução única.
@@ -1913,7 +1957,8 @@ if (testesNumerados.length > 0) {
     separadamente, ${naBase ? 'dentro da cópia da base (passo A)' : 'da raiz do workspace'}, com o comando indicado, e devolva um item de execucoes por teste:${passoDaBase}${naBase ? '' : `
     Antes de qualquer teste, execute ${imprimirPortao} e copie o campo impressao em impressaoAntes. Se falhar, omita esse campo. Depois, execute os testes:`}
 ${listaDeTestes}
-    exitZero=true se o comando saiu 0; false se saiu diferente de 0. ${INSTRUCAO_TIPO_FALHA}
+    exitZero=true se o comando saiu 0; false se saiu diferente de 0. ${INSTRUCAO_TIPO_FALHA}${naBase ? '' : `
+    ${INSTRUCAO_MODULO_AUSENTE}`}
     casos = quantos casos de teste o comando de fato executou, lido do resumo do runner (0 se o
     filtro não casou nenhum caso).
     Resuma a saída em resumo. Não corrija nada. Para os hashes, execute exatamente:
@@ -1934,7 +1979,7 @@ ${listaDeTestes}
     Após todos os testes, execute novamente ${imprimirPortao} e copie o campo impressao em impressaoWorktree.
     Se falhar, omita esse campo. Para complementar uma medição parcial, o controlador verifica as duas impressões.`}`,
     { label: 'tdd:vermelho', phase: 'TDD', schema: { type: 'object', additionalProperties: false, required: ['execucoes', 'hashesDosTestes', 'alteracoes', ...(naBase ? ['copiaBase'] : [])], properties: {
-      execucoes: execucoesSchema(idsTestes, naBase), hashesDosTestes: { type: 'object', additionalProperties: { type: 'string' } },
+      execucoes: execucoesSchema(idsTestes, true), hashesDosTestes: { type: 'object', additionalProperties: { type: 'string' } },
       alteracoes: ALTERACOES_SCHEMA, ...(naBase ? { copiaBase: COPIA_BASE_SCHEMA } : { impressaoAntes: { type: 'string' }, impressaoWorktree: { type: 'string' } }),
     } } }
   )
@@ -1989,10 +2034,10 @@ ${listaDeTestes}
           return medidas.mapa
         },
         pedir: () => ({
-          prompt: `Medida independente complementar do portão. Antes de qualquer teste, execute ${imprimirPortao} na worktree e copie o campo impressao em impressaoAntes. Prossiga apenas se a impressão for ${impressao}. Execute agora cada comando abaixo exatamente uma vez, da raiz ${ARGS.workspaceRoot}, e reporte somente o resultado observado de cada ID (exitZero, tipoFalha, casos e resumo). ${INSTRUCAO_TIPO_FALHA}
+          prompt: `Medida independente complementar do portão. Antes de qualquer teste, execute ${imprimirPortao} na worktree e copie o campo impressao em impressaoAntes. Prossiga apenas se a impressão for ${impressao}. Execute agora cada comando abaixo exatamente uma vez, da raiz ${ARGS.workspaceRoot}, e reporte somente o resultado observado de cada ID (exitZero, tipoFalha, casos e resumo). ${INSTRUCAO_TIPO_FALHA} ${INSTRUCAO_MODULO_AUSENTE}
 ${pendentes.map(descreverTeste).join('\n')}
 Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTestes. Repita ${imprimirPortao} após todos os testes e copie impressao em impressaoWorktree. Se o estado inicial divergir ou não puder executar, devolva execucoes vazias com os dados observados.`,
-          schema: { type: 'object', additionalProperties: false, required: ['execucoes', 'hashesDosTestes', 'impressaoAntes', 'impressaoWorktree'], properties: { execucoes: execucoesSchema(ids), hashesDosTestes: HASHES_SCHEMA.properties.hashesDosTestes, impressaoAntes: { type: 'string' }, impressaoWorktree: { type: 'string' } } }, extrair: r => r,
+          schema: { type: 'object', additionalProperties: false, required: ['execucoes', 'hashesDosTestes', 'impressaoAntes', 'impressaoWorktree'], properties: { execucoes: execucoesSchema(ids, true), hashesDosTestes: HASHES_SCHEMA.properties.hashesDosTestes, impressaoAntes: { type: 'string' }, impressaoWorktree: { type: 'string' } } }, extrair: r => r,
         }),
       })
       for (const [id, r] of medidas) lidas.mapa.set(id, r)
@@ -2018,21 +2063,117 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   // Decisão do dono (2026-11-02): na cópia da base, reprodução que falha por import de um arquivo
   // que a entrega CRIA (adicionado contra a base, medido por git) é o comportamento ausente, ou
   // seja, vermelho válido. Qualquer outro import, sintaxe ou infra continua evidência inválida.
+  // 4.0.3 (issue 231): a mesma regra vale no portão da worktree, com o "cria" medido de outro jeito,
+  // porque lá a entrega ainda não criou nada: modulo-ausente.mjs roda o comando, lê o erro do runner
+  // e mede o módulo na base e na worktree; o controlador exige import relativo do próprio teste,
+  // dentro do workspace, ausente nos dois lados e declarado na coluna Arquivos/área de uma unidade.
+  // Na worktree, só falha de carga (nenhum caso executado) liga um erro de módulo à reprovação inteira:
+  // com casos executados, outra infra poderia reprovar o arquivo ao lado do import (revisão da 4.0.3).
+  const candidatoAoModulo = (t, r) => t.tipo === 'reproducao' && r.exitZero === false && r.tipoFalha === 'infra' && textoCheio(r.moduloAusente) && (naBase || r.casos === 0)
+  // Teste, apoio, SPEC e pendências nunca são o módulo que a entrega cria, nem pendências ainda
+  // inexistentes dentro de pasta de unidade (que `naoImplementacao` deixa contar como código).
+  const naoSaoModulo = new Set([...naoImplementacao, ...testesDaSpec, ...apoioDoTdd, qualitySpecPath, PENDENCIAS].filter(Boolean))
+  const conferenciasDeModulo = new Map()
+  const alvosDoModulo = naBase ? [] : testesNumerados.filter(t => candidatoAoModulo(t, lidas.mapa.get(t.id)))
+  // A conferência roda de novo o teste; as impressões amarram essa execução ao estado medido no portão.
+  const impressaoDoPortao = naBase ? null : impressaoConferida(vermelho.impressaoWorktree)
+  const recusaGeral = naBase ? null : origemDosArquivosDasUnidades !== 'tabela'
+    ? 'a SPEC não tem a tabela Unidades de trabalho no formato do template: sem os arquivos das unidades lidos por script, módulo ausente não conta'
+    : !impressaoDoPortao ? 'a medição do portão não trouxe a impressão da worktree, e a conferência por script não se amarra ao estado medido' : null
+  if (recusaGeral) for (const t of alvosDoModulo) conferenciasDeModulo.set(t.id, { aceito: false, razao: recusaGeral })
+  if (alvosDoModulo.length && !recusaGeral) {
+    const comandoDoModulo = t => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/modulo-ausente.mjs')} ${shellQuote(ARGS.baseRef)} ${shellQuote(t.path)} ${shellQuote(comandoEfetivo(t))}`
+    const pedido = falha => `Conferência do módulo ausente no portão TDD da branch ${ARGS.branch}. Sem editar nada, execute primeiro ${imprimirPortao} e copie o campo impressao em impressaoAntes. Depois execute cada comando abaixo exatamente uma vez, da raiz do workspace:
+${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)}\n    \`\`\``).join('\n')}
+    Cada comando roda o teste de novo e imprime um JSON. Devolva um item de medicoes por ID: em saida, o JSON literal do stdout, caractere por caractere, sem reordenar, resumir nem acrescentar campo (o controlador recalcula a conferência CRC-32 e recusa transcrição errada). Se o script sair diferente de 0 sem JSON, devolva o stderr literal em falha, sem saida. Ao fim, execute de novo ${imprimirPortao} e copie impressao em impressaoDepois. Não invente valores.${falha ? `
+    A resposta anterior não serviu: ${falha}` : ''}`
+    const ids = alvosDoModulo.map(t => t.id)
+    const schema = { type: 'object', additionalProperties: false, required: ['medicoes', 'impressaoAntes', 'impressaoDepois'], properties: { impressaoAntes: { type: 'string' }, impressaoDepois: { type: 'string' }, medicoes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id'], properties: {
+      id: { enum: ids }, falha: { type: 'string' }, saida: { type: 'object' } } } } } }
+    const lerMedicoes = resposta => {
+      const itens = objetoPlano(resposta) && Array.isArray(resposta.medicoes) ? resposta.medicoes : null
+      if (!itens) throw new Error('medicoes ausente')
+      if (impressaoConferida(resposta.impressaoAntes) !== impressaoDoPortao || impressaoConferida(resposta.impressaoDepois) !== impressaoDoPortao) throw new Error('a impressão da worktree antes ou depois da conferência diverge da medição do portão')
+      const mapa = new Map()
+      for (const item of itens) {
+        if (!objetoPlano(item) || !ids.includes(item.id) || mapa.has(item.id)) throw new Error(`medição desconhecida ou repetida: ${objetoPlano(item) ? item.id : item}`)
+        if (item.saida === undefined && textoCheio(item.falha)) { mapa.set(item.id, { falha: item.falha.trim() }); continue }
+        const { conferencia, ...resto } = objetoPlano(item.saida) ? item.saida : {}
+        if (typeof conferencia !== 'string' || crc32(JSON.stringify(ordenadoPorChave(resto))) !== conferencia.trim().toLowerCase()) throw new Error(`${item.id}: a conferência (CRC-32) não confere com o JSON copiado: transcrição errada`)
+        mapa.set(item.id, { saida: resto })
+      }
+      const faltam = ids.filter(id => !mapa.has(id))
+      if (faltam.length) throw new Error(`sem medição para ${faltam.join(', ')}`)
+      return mapa
+    }
+    let medicoes = null, erroDaMedicao = null
+    try {
+      const primeira = await chamarOperario('validar', pedido(null), { label: 'tdd:modulo-ausente', phase: 'TDD', schema })
+      medicoes = await evidenciaComRecoleta({ campo: 'moduloAusente', valor: primeira, valida: lerMedicoes, label: 'recoleta:modulo-ausente:tdd', fase: 'TDD', step: 'validar', agente: agenteDoValidar(),
+        pedir: falha => ({ prompt: pedido(falha), schema, extrair: r => r }) })
+    } catch (e) { erroDaMedicao = e.message }
+    for (const t of alvosDoModulo) {
+      const m = medicoes?.get(t.id)
+      conferenciasDeModulo.set(t.id, !m ? { aceito: false, razao: `a conferência por script não serviu: ${erroDaMedicao ?? 'sem medição'}` }
+        : m.falha ? { aceito: false, razao: `modulo-ausente.mjs não mediu: ${m.falha}` }
+        : conferirModuloAusente(t, lidas.mapa.get(t.id).moduloAusente.trim(), m.saida))
+    }
+  }
+  function conferirModuloAusente(t, relatado, ev) {
+    const recusa = razao => ({ aceito: false, razao })
+    if (ev.base !== ARGS.baseRef || ev.teste !== t.path || ev.comando !== comandoEfetivo(t)) return recusa('a medição do script é de outra base, outro teste ou outro comando')
+    if (!Number.isInteger(ev.exitCode) || ev.exitCode === 0) return recusa('o comando não falhou quando o script o rodou')
+    const modulos = Array.isArray(ev.modulos) ? ev.modulos : []
+    if (!modulos.length) return recusa('o script não achou erro de módulo ausente na saída do runner')
+    if (modulos.some(m => !objetoPlano(m) || !textoCheio(m.especificador) || !Array.isArray(m.candidatos))) return recusa('medição de módulo fora do formato')
+    const doErro = m => [m.especificador, m.resolvido, ...m.candidatos.map(c => objetoPlano(c) ? c.path : null)]
+    if (!modulos.some(m => doErro(m).includes(relatado))) return recusa(`moduloAusente relatado (${relatado}) não bate com o erro medido pelo script (${modulos.map(m => m.especificador).join(', ')})`)
+    const aceitos = []
+    for (const m of modulos) {
+      const esp = m.especificador
+      if (m.importadorConfere !== true) return recusa(`o import de ${esp} não é do próprio teste ${t.path} (importador: ${m.importador})`)
+      if (m.tipo === 'externo') return recusa(`${esp} é pacote externo ou alias de import: não é módulo declarado da entrega`)
+      const relativo = esp === '.' || esp === '..' || esp.startsWith('./') || esp.startsWith('../')
+      const resolvido = m.tipo === 'relativo' && relativo ? resolverRelativo(t.path, esp)
+        : m.tipo === 'absoluto' && textoCheio(m.resolvido) && pathNoWorkspace(m.resolvido) === m.resolvido ? m.resolvido : null
+      if (resolvido === null || m.tipo === 'fora') return recusa(`${esp} resolve para fora do workspace`)
+      if (resolvido.split('/').includes('node_modules')) return recusa(`${esp} é arquivo de pacote (node_modules), não módulo declarado da entrega`)
+      if (m.resolvido !== resolvido) return recusa(`${esp} resolve para ${resolvido}, não para ${m.resolvido}`)
+      const esperados = candidatosDoModulo(resolvido)
+      if (m.candidatos.length !== esperados.length || m.candidatos.some((c, i) => !objetoPlano(c) || c.path !== esperados[i])) return recusa(`candidatos de ${esp} divergem dos calculados para ${resolvido}`)
+      const existente = m.candidatos.find(c => c.path === resolvido
+        ? !['ausente', 'diretorio'].includes(c.worktree) || !['ausente', 'diretorio'].includes(c.base)
+        : c.worktree !== 'ausente' || c.base !== 'ausente')
+      if (existente) return recusa(`${existente.path} não está ausente (worktree: ${existente.worktree}, base: ${existente.base}): import de módulo existente que falha não é vermelho`)
+      const reservado = esperados.find(c => naoSaoModulo.has(c))
+      if (reservado) return recusa(`${esp} pode resolver para ${reservado}, que é teste, apoio, SPEC ou pendências, não módulo da entrega`)
+      // Área vazia (raiz) cobriria qualquer caminho: não declara módulo nenhum.
+      const declarados = esperados.filter(c => areasDasUnidades.some(a => a.path && (a.diretorio ? c.startsWith(a.path + '/') : c === a.path)))
+      if (!declarados.length) return recusa(`${resolvido} não está declarado na coluna Arquivos/área de nenhuma unidade`)
+      aceitos.push({ especificador: esp, resolvido, declarados })
+    }
+    return { aceito: true, modulos: aceitos }
+  }
   const moduloCriadoPelaEntrega = (t, r) => {
-    if (!naBase || t.tipo !== 'reproducao' || r.exitZero !== false || r.tipoFalha !== 'infra' || !textoCheio(r.moduloAusente)) return false
+    if (!candidatoAoModulo(t, r)) return false
+    if (!naBase) return conferenciasDeModulo.get(t.id)?.aceito === true
     const k = pathNoWorkspace(r.moduloAusente)
     return !!k && adicionadosDesdeABase.has(k) && !naoImplementacao.has(k)
   }
   execucoesDoPortao = testesNumerados.map(t => {
     const r = lidas.mapa.get(t.id)
+    const conferido = conferenciasDeModulo.get(t.id)
     return { teste: t.id, criterio: t.criterio, tipo: t.tipo, casosPrevistos: t.casosPrevistos, resultadosDosCasos: r.resultadosDosCasos, ...camposDeComando(t), ...(r.exitCode != null ? { exitCode: r.exitCode } : {}), exitZero: r.exitZero, tipoFalha: r.tipoFalha, casos: r.casos, resumo: typeof r.resumo === 'string' ? r.resumo : '',
       ...(casosUnittestReconciliados.has(t.id) && textoCheio(r.resultadoUnittest) ? { resultadoUnittest: r.resultadoUnittest } : {}),
-      ...(textoCheio(r.moduloAusente) ? { moduloAusente: r.moduloAusente, moduloCriadoPelaEntrega: moduloCriadoPelaEntrega(t, r) } : {}) }
+      ...(textoCheio(r.moduloAusente) ? { moduloAusente: r.moduloAusente, moduloCriadoPelaEntrega: moduloCriadoPelaEntrega(t, r) } : {}),
+      ...(conferido ? { conferenciaDoModulo: conferido.aceito ? { modulos: conferido.modulos } : { recusa: conferido.razao } } : {}) }
   })
   for (const t of testesNumerados) {
     const r = lidas.mapa.get(t.id)
     const base = { teste: t.id, criterio: t.criterio, path: t.path, resumo: typeof r.resumo === 'string' ? r.resumo : '' }
-    const razao = semValor(r, moduloCriadoPelaEntrega(t, r))
+    const recusaDoModulo = conferenciasDeModulo.get(t.id)?.razao
+    const razaoBruta = semValor(r, moduloCriadoPelaEntrega(t, r))
+    const razao = razaoBruta === FALHA_INFRA && recusaDoModulo ? `${FALHA_INFRA}; o import não conta como vermelho: ${recusaDoModulo}` : razaoBruta
     if (razao) violacoesDoPortao.push({ tipo: 'evidencia-invalida', razao, ...base })
     else if (t.tipo === 'reproducao' && r.exitZero) violacoesDoPortao.push({ tipo: 'reproducao-verde', ...base })
     else if (t.tipo === 'preservacao' && !r.exitZero) violacoesDoPortao.push({ tipo: 'controle-vermelho', ...base })
@@ -2150,7 +2291,7 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   const descrever = vs => vs.map(v => v.teste ? `${v.teste} (${v.criterio})${v.razao ? `: ${v.razao}` : ''}${v.resumo ? ` — ${v.resumo}` : ''}` : v.criterio).join('; ')
 
   const invalidas = violacoesDoPortao.filter(v => v.tipo === 'evidencia-invalida')
-  if (invalidas.length > 0) return bloqueioTdd({ motivo: 'evidencia-invalida', detalhe: `evidência inválida na execução independente: erro de import, sintaxe ou infraestrutura nunca conta como vermelho, nem resultado incoerente${naBase ? ' (na base, só conta o import de arquivo que a entrega cria, relatado em moduloAusente e adicionado contra a base)' : ''}. ${descrever(invalidas)}`, acao: 'corrigir o ambiente ou o próprio teste e repetir o portão em run novo, antes de qualquer implementação; nenhuma autorização cobre evidência inválida', tdd: relatorioTdd() })
+  if (invalidas.length > 0) return bloqueioTdd({ motivo: 'evidencia-invalida', detalhe: `evidência inválida na execução independente: erro de import, sintaxe ou infraestrutura nunca conta como vermelho, nem resultado incoerente${naBase ? ' (na base, só conta o import de arquivo que a entrega cria, relatado em moduloAusente e adicionado contra a base)' : ' (só conta o import direto, pelo próprio teste de reprodução, de módulo declarado numa unidade e ausente na base e na worktree, conferido por modulo-ausente.mjs)'}. ${descrever(invalidas)}`, acao: `corrigir o ambiente ou o próprio teste e repetir o portão em run novo, antes de qualquer implementação; nenhuma autorização cobre evidência inválida${naBase ? '' : '. Módulo que a entrega cria precisa estar na coluna Arquivos/área de uma unidade (arquivo explícito ou dentro de pasta declarada) e ser importado direto pelo teste, com caminho relativo; não embrulhe o import num helper que converte módulo ausente em asserção'}`, tdd: relatorioTdd() })
   const controlesVermelhos = violacoesDoPortao.filter(v => v.tipo === 'controle-vermelho')
   // Controle vermelho num arquivo que também tem reprodução: o primeiro suspeito é o comando que
   // roda o arquivo inteiro e mede a reprodução junto. A ação manda conferir isso antes; com o Tipo
