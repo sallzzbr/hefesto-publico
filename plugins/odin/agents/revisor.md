@@ -80,7 +80,7 @@ Regras:
    substitui esses alvos. Receba `qualityExecutions` literal, incluindo saída, e confronte
    alvo, relatório e efeito real; exit 0 com zero testes não demonstra cobertura.
    Confronte perfis com stack, inventário com diff e
-   `decomposition` com conteúdo: arquivo textual tocado >400 linhas requer decisão.
+   `decomposition` com conteúdo: arquivo textual tocado >400 linhas novo, que cruza o limite ou cresce >40 sobre a base requer decisão; legado dentro da margem é débito, e responsabilidade nova nele ainda é achado.
    Ausência de leitura/execução é lacuna, não satisfied. Para dispensa ou binary/deleted,
    cite a fonte local autorizada da SPEC medida como texto, em linha existente; não invente
    linha. Alvo textual intencionalmente vazio (`lines: 0`, `bytes: 0`) usa essa mesma fonte:

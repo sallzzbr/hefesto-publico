@@ -46,7 +46,7 @@ Escolha as lentes conforme risco e perfil — **uma lente por passada, um reviso
   Citar arquivo alheio inventariado não cobre o alvo; a exceção da SPEC exige medição textual
   e linha existente. Exit não zero com relato completo é resultado, não falha estrutural:
   se funcional, volta à correção; se ambiental, preserva parada operacional.
-  Arquivo tocado >400 linhas exige decisão explícita;
+  Arquivo tocado >400 linhas novo, que cruza o limite ou cresce >40 sobre a base exige decisão explícita;
   não recomende divisão cega nem refatoração geral. Evidência incompleta impede verde,
   issue semântico é confirmado antes de retrabalho. P10 aceita fonte durável verificável
   em SPEC/plano/ADR/PR acessível; comentários de processo não são obrigatórios.

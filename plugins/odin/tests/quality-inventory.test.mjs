@@ -85,3 +85,26 @@ test('A2 refuses active Git filters before they execute', t => {
   assert.match(result.stderr, /filtro|filter/i);
   assert.equal(existsSync(join(root, 'FILTER_RAN')), false);
 });
+test('4.0.5: baseLines traz as linhas na base só do texto acima de 400 linhas que já era arquivo regular lá', t => {
+  const { root, git, inspect } = fixture(t);
+  const linhas = n => 'x\n'.repeat(n);
+  writeFileSync(join(root, 'src/grande.js'), linhas(450));
+  writeFileSync(join(root, 'src/cruza.js'), linhas(390));
+  writeFileSync(join(root, 'src/era-binario.bin'), Buffer.from([1, 0, 2]));
+  writeFileSync(join(root, 'src/pequeno.js'), linhas(10));
+  git('add', '.'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'grandes');
+  const base = git('rev-parse', 'HEAD').trim();
+  writeFileSync(join(root, 'src/grande.js'), linhas(470));
+  writeFileSync(join(root, 'src/cruza.js'), linhas(410));
+  writeFileSync(join(root, 'src/era-binario.bin'), linhas(500));
+  writeFileSync(join(root, 'src/pequeno.js'), linhas(20));
+  writeFileSync(join(root, 'src/novo.js'), linhas(600));
+  const pedidos = ['src/grande.js', 'src/cruza.js', 'src/era-binario.bin', 'src/pequeno.js', 'src/novo.js'];
+  const result = inspect(pedidos, base);
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(result.stdout);
+  assert.deepEqual(data.baseLines, { 'src/grande.js': 450, 'src/cruza.js': 390 });
+  writeFileSync(join(root, 'src/grande.js'), linhas(400));
+  writeFileSync(join(root, 'src/cruza.js'), linhas(400));
+  assert.equal(JSON.parse(inspect(['src/grande.js', 'src/cruza.js', 'src/pequeno.js'], base).stdout).baseLines, undefined, 'sem texto acima do limite, o campo não aparece');
+});

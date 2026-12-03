@@ -36,7 +36,7 @@ Regras inegociáveis:
    nomes novos EN, JSDoc PT só quando útil, interfaces mínimas do consumidor e
    testes com oráculo independente. Uso único não proíbe fronteira testável (P11); escolha
    arquivos por responsabilidade (P12), diff focado e legível (P13), sem comentário de processo
-   obrigatório (P18). Confira `decomposition`: arquivo tocado >400 linhas exige decisão local,
+   obrigatório (P18). Confira `decomposition`: arquivo tocado >400 linhas novo, que cruza o limite ou cresce >40 sobre a base exige decisão local,
    sem divisão cega nem refatoração fora do escopo. Registre crescimento imprevisto.
    **Relate a escada:** para cada função/arquivo/dependência que você criar, um item no campo
    `escada` do contrato de saída, com `degrau` **numérico de 1 a 7** (o degrau em que você parou)

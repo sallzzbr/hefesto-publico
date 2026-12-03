@@ -60,8 +60,11 @@
 }
 ```
 <Exemplo sintético: substituir fontes, alvos, motivos e comando pelos reais. Acrescentar perfis
-por área e seus IDs; nenhuma instalação implícita. Para arquivo textual tocado >400 linhas,
-incluir {path, trigger, decision, verification} em decomposition. Fonte: quality-contract.md.>
+por área e seus IDs; nenhuma instalação implícita. Para arquivo textual tocado >400 linhas que
+seja novo, cruze o limite ou cresça >40 linhas sobre a base, incluir {path, trigger, decision,
+verification} em decomposition (SPEC e Markdown ficam fora). Se o repositório usa alias de
+import (`~/`, `@/`) nos testes, declarar em "importAliases": [{"prefix": "~/", "target":
+"apps/app/src", "source": "apps/app/tsconfig.json"}]. Fonte: quality-contract.md.>
 
 ## Validações do projeto
 <lint/typecheck/test/ci:local detectados — o "verde" mecânico do loop>

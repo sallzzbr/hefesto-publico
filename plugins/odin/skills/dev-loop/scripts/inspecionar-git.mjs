@@ -368,13 +368,8 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
       }
       if (!stat.isFile()) throw new Error(`arquivo não regular: ${path}`);
       const bytes = readFileSync(file);
-      let text = null;
-      if (!bytes.includes(0)) {
-        try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-        catch (error) { if (error.code !== 'ERR_ENCODING_INVALID_ENCODED_DATA') throw error; }
-      }
-      const lines = text === null || !text.length ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-      result.files.push({ path, lines, bytes: bytes.length, status: text === null ? 'binary' : 'text' });
+      const lines = linhasDeTexto(bytes);
+      result.files.push({ path, lines: lines ?? 0, bytes: bytes.length, status: lines === null ? 'binary' : 'text' });
     } catch (error) {
       result.errors.push(`${path}: ${error.message}`);
       if (!result.uninspected.includes(path)) result.uninspected.push(path);
@@ -382,7 +377,34 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   }
   result.uninspected.sort();
   if (aliases.length) result.aliases = aliases;
+  // 4.0.5: o limite de linhas do harness mede crescimento. Para texto acima do limiar que já existia
+  // como arquivo regular na base, o inventário traz também as linhas da base, pela mesma contagem.
+  const grandes = result.files.filter(f => f.status === 'text' && f.lines > LIMIAR_LINHAS_NA_BASE);
+  if (grandes.length) {
+    const blobs = new Map();
+    const listagem = gitComOpcoes(['ls-tree', '--full-tree', '-z', base.sha, '--', ...grandes.map(f => f.path)], { env: { ...env, GIT_LITERAL_PATHSPECS: '1' } });
+    for (const entry of list(listagem)) {
+      const separator = entry.indexOf('\t');
+      const [mode, type, object] = entry.slice(0, separator).split(' ');
+      if (type === 'blob' && (mode === '100644' || mode === '100755')) blobs.set(entry.slice(separator + 1), object);
+    }
+    for (const f of grandes) {
+      if (!blobs.has(f.path)) continue;
+      const lines = linhasDeTexto(gitComOpcoes(['cat-file', 'blob', blobs.get(f.path)], { encoding: 'buffer' }));
+      if (lines !== null) (result.baseLines ??= Object.create(null))[f.path] = lines;
+    }
+  }
   return result;
+}
+// Mesmo limiar do LIMITE_DE_LINHAS do loop.mjs: abaixo dele o harness não consulta a base.
+const LIMIAR_LINHAS_NA_BASE = 400;
+// null = binário (NUL ou UTF-8 inválido); senão, linhas como o inventário sempre contou.
+function linhasDeTexto(bytes) {
+  if (bytes.includes(0)) return null;
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch (error) { if (error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return null; throw error; }
+  return !text.length ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
 }
 const [mode, ...resto] = process.argv.slice(2);
 const comRecibo = mode === 'quality' && resto[0] === '--recibo';

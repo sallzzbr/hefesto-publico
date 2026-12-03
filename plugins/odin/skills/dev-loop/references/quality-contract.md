@@ -100,6 +100,22 @@ Antes do TDD, preencha uma única seção `## Contrato de qualidade`, com um ún
   exata autorizada no plano. O parser não executa comandos nem autoriza efeitos externos.
 - `decomposition`: objetos `{path, trigger, decision, verification}` com decisão local e forma
   de conferir o resultado. Pode começar vazio quando nenhum arquivo exigir decisão.
+- `importAliases` (opcional, 4.0.5): objetos `{prefix, target, source}` que declaram um alias de
+  import do repositório, por exemplo `{"prefix": "~/", "target": "apps/app/src", "source":
+  "apps/app/tsconfig.json"}`. O prefixo termina em `/` e não começa por `.` nem `/`; `target` e
+  `source` são caminhos relativos à raiz. No portão TDD, `modulo-ausente.mjs` lê a fonte na base,
+  sem executar código, e confere que o mapa estático leva o prefixo ao destino:
+  `compilerOptions.paths["~/*"]` de tsconfig/jsconfig com um destino só (`extends` não é seguido),
+  `moduleNameMapper` do Jest em `package.json` ou `jest.config.json` (`^~/(.*)$` →
+  `<rootDir>/src/$1`, sem `rootDir` próprio) ou o `alias` do module-resolver em Babel JSON
+  (`.babelrc`, `.babelrc.json`, `babel.config.json`). O alias vale só para teste dentro do
+  diretório da fonte. Config em JS não é lida: com `jest.config.js` ou `babel.config.js`, declare a
+  fonte JSON que registra o mesmo mapa (em geral o `tsconfig.json` do pacote). Quando o
+  `moduleNameMapper` do Jest casa e o destino não existe, o Jest diz `Could not locate module X
+  mapped as: <caminho>`; o script lê o importador no primeiro quadro da pilha fora de
+  `node_modules` e exige que o caminho mapeado seja o que a declaração conferida dá. O
+  module-resolver do Babel costuma reescrever o alias para caminho relativo antes do runner, e aí
+  o erro já chega relativo. Alias não declarado ou não conferido não conta como vermelho.
 
 Extraia com `spec-ids.mjs <spec> --quality`; ausência/ambiguidade/invalidez bloqueia antes do
 TDD. A CLI histórica sem a flag não valida este piso e não substitui o preflight novo.
@@ -108,15 +124,20 @@ O operário recebe o contrato aprovado e recorta sua unidade; não reabre escolh
 ## Decomposição antes e durante a implementação
 
 400 linhas é alerta padrão para arquivo textual novo/ampliado, não reprovação por tamanho.
-Todo arquivo tocado acima de 400 linhas, inclusive legado, exige decisão em `decomposition`:
-extrair responsabilidade neste escopo; manter coesão com motivo concreto; ou registrar débito
-fora do escopo. Outro limiar do projeto precisa de fonte; nesta versão a medição usa 400 e a
+O limite mede o que a entrega faz (4.0.5). Exige decisão em `decomposition` o arquivo acima de
+400 linhas que é novo, que cruzou o limite nesta entrega ou que cresceu mais de 40 linhas sobre
+a base: extrair responsabilidade neste escopo; manter coesão com motivo concreto; ou registrar
+débito fora do escopo. Legado que já passava de 400 linhas na base e cresce até 40 linhas não
+bloqueia: o relatório o registra em `quality.debitoDeTamanho` (`{linhas, linhasNaBase}` por
+caminho). A SPEC e os arquivos Markdown (`.md`, `.markdown`) ficam fora da medição.
+Responsabilidade nova num arquivo grande continua assunto da revisão, mesmo dentro da margem.
+Outro limiar do projeto precisa de fonte; nesta versão a medição usa 400, com margem de 40, e a
 auditoria explica a convenção ao avaliar a decisão.
 
 Planeje o recorte antes de acumular responsabilidades num arquivo gigante. Se ele crescer
 além do previsto, atualize a decisão e verifique interfaces e testes sem ampliar a tarefa.
 
-O harness mede isso cedo (3.0.4): `spec:inventario` na fase Spec e `tdd:inventario` depois do portão TDD usam o mesmo comando de inventário da validação. SPEC, alvo ou arquivo alterado, e depois do portão teste ou apoio, acima de 400 linhas sem entrada em `decomposition` bloqueiam antes da implementação; filtro ativo e flag `skip-worktree` ou `assume-unchanged` também. Na validação, arquivo de produção acima de 400 linhas sem decisão volta como correção ao operário (origem `inventario-quality`, natureza `qualidade`).
+O harness mede isso cedo (3.0.4): `spec:inventario` na fase Spec e `tdd:inventario` depois do portão TDD usam o mesmo comando de inventário da validação. O inventário traz `baseLines`, as linhas na base de cada arquivo de texto acima de 400 linhas que já existia lá; a primeira medida de cada caminho vale para o run inteiro, e medida divergente depois é tratada como ausente. Alvo ou arquivo alterado, e depois do portão teste ou apoio, que exijam decisão pela regra acima e não tenham entrada em `decomposition` bloqueiam antes da implementação; filtro ativo e flag `skip-worktree` ou `assume-unchanged` também. Na validação, arquivo de produção acima de 400 linhas nessa situação volta como correção ao operário (origem `inventario-quality`, natureza `qualidade`).
 
 Não dividir cegamente, não espalhar fragmentos para baixar número, não refatorar o legado
 inteiro. Generated/vendored/binary exigem classificação e motivo, nunca divisão automática.

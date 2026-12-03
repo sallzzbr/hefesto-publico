@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { candidatosDoModulo, errosDeModulo, resolverErro } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
+import { candidatosDoModulo, conferirAlias, errosDeModulo, resolverErro } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
 import { crc32 } from '../skills/dev-loop/scripts/crc32.mjs';
 
 const SCRIPT = resolve(import.meta.dirname, '../skills/dev-loop/scripts/modulo-ausente.mjs');
@@ -234,4 +234,135 @@ test('--compacto tem teto: até 5 módulos com modulosNaSaida, importador cortad
   const duplicado = emitir([`Cannot find module '../novo' from '${teste}'`, `Error: Cannot find module '../novo'\nRequire stack:\n- ${absoluto}`]);
   assert.equal(duplicado.ev.modulosNaSaida, 1, JSON.stringify(duplicado.ev));
   assert.equal(duplicado.ev.modulos.length, 1);
+});
+
+// 4.0.5: alias de import declarado em importAliases e conferido contra o mapa estático da fonte na base.
+test('conferirAlias lê tsconfig com comentário e vírgula final, Jest e Babel em JSON, e recusa o resto com motivo', () => {
+  const teste = 'apps/app/src/x/__tests__/y.test.ts';
+  const alias = (source, extra = {}) => ({ prefix: '~/', target: 'apps/app/src', source, ...extra });
+  const fontes = texto => () => texto;
+  const tsconfig = '{\n  // comentário com "aspas" e "~/*": ["./outro/*"]\n  "compilerOptions": { /* bloco */ "baseUrl": ".", "paths": { "~/*": ["./src/*"], }, },\n}\n';
+  assert.equal(conferirAlias(alias('apps/app/tsconfig.json'), teste, fontes(tsconfig)), null);
+  assert.equal(conferirAlias(alias('apps/app/jsconfig.json'), teste, fontes('{"compilerOptions":{"paths":{"~/*":["src/*"]}}}')), null);
+  assert.equal(conferirAlias(alias('tsconfig.json'), teste, fontes('{"compilerOptions":{"baseUrl":"apps/app","paths":{"~/*":["src/*"]}}}')), null);
+  assert.match(conferirAlias(alias('apps/app/tsconfig.json'), teste, fontes('{"compilerOptions":{"paths":{"~/*":["./lib/*"]}}}')), /leva a apps\/app\/lib, não a apps\/app\/src/);
+  assert.match(conferirAlias(alias('apps/app/tsconfig.json'), teste, fontes('{"compilerOptions":{"paths":{"~/*":["./src/*","./gen/*"]}}}')), /um destino só/);
+  assert.match(conferirAlias(alias('apps/app/tsconfig.json'), teste, fontes('{"extends":"./base.json"}')), /extends não é seguido/);
+  assert.match(conferirAlias(alias('apps/web/tsconfig.json', { target: 'apps/web/src' }), teste, fontes(tsconfig)), /fora de apps\/web/);
+  assert.equal(conferirAlias(alias('apps/app/package.json'), teste, fontes('{"jest":{"moduleNameMapper":{"^~/(.*)$":"<rootDir>/src/$1"}}}')), null);
+  assert.equal(conferirAlias(alias('apps/app/jest.config.json'), teste, fontes('{"moduleNameMapper":{"^~\\/(.*)$":"<rootDir>/src/$1"}}')), null);
+  assert.match(conferirAlias(alias('apps/app/jest.config.json'), teste, fontes('{"rootDir":"..","moduleNameMapper":{"^~/(.*)$":"<rootDir>/src/$1"}}')), /rootDir/);
+  assert.equal(conferirAlias(alias('apps/app/.babelrc'), teste, fontes('{"plugins":[["module-resolver",{"alias":{"~":"./src"}}]]}')), null);
+  assert.match(conferirAlias(alias('apps/app/.babelrc'), teste, fontes('{"plugins":[["module-resolver",{"alias":{"@":"./src"}}]]}')), /não tem alias "~"/);
+  assert.match(conferirAlias(alias('apps/app/babel.config.js'), teste, fontes('module.exports = {}')), /sem executar código/);
+  assert.match(conferirAlias(alias('apps/app/tsconfig.json'), teste, fontes('{ não é json')), /não foi lido na base como JSON/);
+});
+
+test('resolverErro resolve o alias conferido como o relativo, recusa o não conferido com motivo e não deixa sair do destino', () => {
+  const teste = 'apps/app/src/x/__tests__/y.test.ts';
+  const raizes = ['/w'];
+  const ok = { prefix: '~/', target: 'apps/app/src', source: 'apps/app/tsconfig.json', motivo: null };
+  const erro = esp => ({ formato: 'jest', especificador: esp, importador: teste });
+  assert.deepEqual([resolverErro(erro('~/x/novo'), teste, raizes, [ok]).tipo, resolverErro(erro('~/x/novo'), teste, raizes, [ok]).resolvido], ['alias', 'apps/app/src/x/novo']);
+  const recusado = resolverErro(erro('~/x/novo'), teste, raizes, [{ ...ok, motivo: 'motivo medido' }]);
+  assert.deepEqual([recusado.tipo, recusado.resolvido, recusado.aliasRecusado], ['externo', null, '~/: motivo medido']);
+  assert.equal(resolverErro(erro('~/../../fora'), teste, raizes, [ok]).tipo, 'fora');
+  assert.equal(resolverErro(erro('@/x'), teste, raizes, [ok]).tipo, 'externo');
+  assert.equal(resolverErro(erro('@/x'), teste, raizes, [ok]).aliasRecusado, undefined);
+  assert.equal(resolverErro({ formato: 'pacote', especificador: '~/x', importador: teste }, teste, raizes, [ok]).tipo, 'externo');
+  assert.equal(resolverErro(erro('~/x'), teste, raizes).tipo, 'externo', 'sem declaração, o alias segue externo');
+});
+
+test('--compacto --aliases confere a fonte NA BASE, amarra a declaração no alvo e recusa argumento fora do formato', (t) => {
+  const { dir, base: semConfig } = repo(t);
+  const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+  writeFileSync(join(dir, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "~/*": ["./src/*"] } } }\n');
+  git('add', '.'); git('commit', '-qm', 'tsconfig');
+  const base = git('rev-parse', 'HEAD');
+  const teste = 'src/feature/__tests__/y.test.ts';
+  const aliases = [{ prefix: '~/', target: 'src', source: 'tsconfig.json' }];
+  const erro = `node -e "console.error(\\"Cannot find module '~/feature/novo' from '${teste}'\\"); process.exit(1)"`;
+  const p = rodar(dir, '--compacto', '--aliases', JSON.stringify(aliases), base, teste, erro);
+  assert.equal(p.status, 0, p.stderr);
+  const ev = JSON.parse(p.stdout);
+  assert.equal(ev.alvo, crc32(JSON.stringify([base, teste, erro, ordenar(aliases)])));
+  assert.deepEqual([ev.modulos[0].tipo, ev.modulos[0].resolvido, ev.modulos[0].presentes], ['alias', 'src/feature/novo', []]);
+  assert.equal(ev.modulos[0].candidatos, crc32(JSON.stringify(candidatosDoModulo('src/feature/novo'))));
+  // A fonte que só existe na worktree não vale: na base anterior o tsconfig não existia.
+  const antes = JSON.parse(rodar(dir, '--compacto', '--aliases', JSON.stringify(aliases), semConfig, teste, erro).stdout);
+  assert.equal(antes.modulos[0].tipo, 'externo');
+  assert.match(antes.modulos[0].aliasRecusado, /^~\/: tsconfig\.json ausente na base/);
+  writeFileSync(join(dir, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "~/*": ["./lib/*"] } } }\n');
+  assert.equal(JSON.parse(rodar(dir, '--compacto', '--aliases', JSON.stringify(aliases), base, teste, erro).stdout).modulos[0].tipo, 'alias', 'a worktree alterada não muda o que a base diz');
+  for (const ruim of ['[]', '[{"prefix":"~","target":"src","source":"tsconfig.json"}]', '[{"prefix":"~/","target":"../src","source":"tsconfig.json"}]', '[{"prefix":"~/","target":"src","source":"tsconfig.json","x":1}]']) {
+    assert.equal(rodar(dir, '--compacto', '--aliases', ruim, base, teste, erro).status, 2, ruim);
+  }
+  assert.equal(rodar(dir, '--compacto', base, teste, erro, 'sobra').status, 2, 'argumento a mais é recusado');
+});
+
+// Revisão adversarial da 4.0.5: com moduleNameMapper o Jest não diz "Cannot find module"; config
+// JSONC malformada não pode travar o script.
+const SAIDA_MAPPER = (mapeado, quadro = 'src/x/__tests__/y.test.ts') => [
+  ' FAIL  src/x/__tests__/y.test.ts',
+  '  ● Test suite failed to run',
+  '',
+  '    Configuration error:',
+  '',
+  '    Could not locate module ~/x/novo mapped as:',
+  `    ${mapeado}.`,
+  '',
+  '    Please check your configuration for these entries:',
+  '    {',
+  '      "moduleNameMapper": {',
+  '        "/^~\\/(.*)$/": "/w/apps/app/src/$1"',
+  '      },',
+  '      "resolver": undefined',
+  '    }',
+  '',
+  "    > 1 | import { NOVO } from '~/x/novo';",
+  '        | ^',
+  '      at createNoMappedModuleFoundError (../../node_modules/.pnpm/jest-resolve@29.7.0/node_modules/jest-resolve/build/resolver.js:759:17)',
+  ...(quadro ? [`      at Object.<anonymous> (${quadro}:1:1)`] : []),
+  '',
+  '  ● outra suíte',
+  '      at Object.<anonymous> (src/outro.test.ts:9:9)',
+].join('\n');
+test('errosDeModulo e resolverErro: mensagem do moduleNameMapper do Jest confere o caminho mapeado com a declaração', () => {
+  const teste = 'apps/app/src/x/__tests__/y.test.ts';
+  const raizes = ['/w'];
+  const ok = { prefix: '~/', target: 'apps/app/src', source: 'apps/app/tsconfig.json', motivo: null };
+  const [erro] = errosDeModulo(SAIDA_MAPPER('/w/apps/app/src/x/novo'));
+  assert.deepEqual(erro, { formato: 'jest-mapper', especificador: '~/x/novo', importador: 'src/x/__tests__/y.test.ts', mapeadoComo: '/w/apps/app/src/x/novo' });
+  const r = resolverErro(erro, teste, raizes, [ok]);
+  assert.deepEqual([r.tipo, r.resolvido, r.importadorConfere], ['alias', 'apps/app/src/x/novo', true]);
+  const divergente = resolverErro(errosDeModulo(SAIDA_MAPPER('/w/apps/app/lib/x/novo'))[0], teste, raizes, [ok]);
+  assert.deepEqual([divergente.tipo, divergente.resolvido], ['externo', null]);
+  assert.match(divergente.aliasRecusado, /o Jest mapeou ~\/x\/novo para \/w\/apps\/app\/lib\/x\/novo, não para apps\/app\/src\/x\/novo/);
+  const semDeclaracao = resolverErro(erro, teste, raizes, []);
+  assert.deepEqual([semDeclaracao.tipo], ['externo']);
+  assert.match(semDeclaracao.aliasRecusado, /mapeado pelo Jest .* sem alias declarado/);
+  const relativoMapeado = resolverErro({ ...erro, especificador: '../novo' }, teste, raizes, [ok]);
+  assert.deepEqual([relativoMapeado.tipo, relativoMapeado.resolvido], ['externo', null], 'relativo redirecionado pelo mapper não é medido como relativo');
+  assert.equal(errosDeModulo(SAIDA_MAPPER('/w/apps/app/src/x/novo', null))[0].importador, '', 'sem quadro fora de node_modules, nem o quadro da suíte seguinte serve');
+});
+test('conferirAlias: comentário de bloco sem fim devolve motivo em vez de travar', () => {
+  const inicio = Date.now();
+  const motivo = conferirAlias({ prefix: '~/', target: 'src', source: 'tsconfig.json' }, 'src/a.test.ts', () => '{"compilerOptions":{"paths":{"~/*":["./src/*"]}}} /* sem fim');
+  assert.equal(motivo, null, 'o comentário aberto vai até o fim e o JSON antes dele vale');
+  assert.match(conferirAlias({ prefix: '~/', target: 'src', source: 'tsconfig.json' }, 'src/a.test.ts', () => '/* só comentário'), /não foi lido na base como JSON/);
+  assert.ok(Date.now() - inicio < 2000);
+});
+test('--compacto --aliases com a mensagem real do moduleNameMapper do Jest e tsconfig na base', (t) => {
+  const { dir } = repo(t);
+  const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+  writeFileSync(join(dir, 'tsconfig.json'), '{\n  // paths do app\n  "compilerOptions": { "paths": { "~/*": ["./src/*"], }, },\n}\n');
+  git('add', '.'); git('commit', '-qm', 'tsconfig');
+  const base = git('rev-parse', 'HEAD');
+  const teste = 'src/feature/__tests__/y.test.ts';
+  writeFileSync(join(dir, 'saida.txt'), SAIDA_MAPPER(`${dir}/src/x/novo`, teste).replace('src/x/__tests__/y.test.ts', teste));
+  const comando = 'cat saida.txt >&2; exit 1';
+  const aliases = [{ prefix: '~/', target: 'src', source: 'tsconfig.json' }];
+  const ev = JSON.parse(rodar(dir, '--compacto', '--aliases', JSON.stringify(aliases), base, teste, comando).stdout);
+  assert.deepEqual([ev.modulos[0].tipo, ev.modulos[0].resolvido, ev.modulos[0].importadorConfere], ['alias', 'src/x/novo', true]);
+  assert.equal(rodar(dir, '--compacto', '--aliases', '[{"prefix":"~/","target":".","source":"tsconfig.json"}]', base, teste, comando).status, 2, 'target "." é recusado como no contrato');
 });

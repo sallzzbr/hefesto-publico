@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.0.5 (2026-12-03)
+
+Duas mudanças para entregas em código existente, onde o Odin bloqueava por motivo que não era da
+entrega.
+
+O limite de 400 linhas passa a medir o que a entrega faz. Antes, todo arquivo tocado acima de 400
+linhas exigia entrada manual em `decomposition`, inclusive legado que a entrega só ajustava e a
+própria SPEC. Agora o inventário de qualidade (`inspecionar-git.mjs quality`) traz `baseLines`, as
+linhas na base de cada arquivo de texto acima do limite que já existia lá, e o harness exige
+decisão só para arquivo novo, que cruzou o limite ou que cresceu mais de 40 linhas sobre a base.
+Legado grande dentro da margem vira `quality.debitoDeTamanho` no relatório, sem bloquear. A SPEC e
+os arquivos Markdown saem da medição. A primeira medida de cada caminho (a da Spec chega conferida
+por CRC) vale para o run inteiro; medida divergente depois é tratada como ausente, e o arquivo
+volta a exigir decisão. `baseLines` fora do formato ou para arquivo que não está acima do limite em
+`files` é transcrição e não serve como inventário.
+
+Alias de import passa a valer no portão TDD quando declarado e conferido. O contrato de qualidade
+aceita `importAliases` (`{prefix, target, source}`, por exemplo `~/` → `apps/app/src`, conferido em
+`apps/app/tsconfig.json`). O harness passa a lista a `modulo-ausente.mjs --aliases`, que lê a fonte
+na base, sem executar código, e confere o mapa estático: `compilerOptions.paths` de
+tsconfig/jsconfig com um destino só, `moduleNameMapper` do Jest em `package.json` ou
+`jest.config.json` e `alias` do module-resolver em Babel JSON. O alias vale só para teste dentro do
+diretório da fonte. O script também reconhece a mensagem do Jest quando o `moduleNameMapper` casa
+e o destino falta (`Could not locate module X mapped as: <caminho>`), com o importador lido no
+primeiro quadro da pilha fora de `node_modules`, e exige que o caminho mapeado seja o da
+declaração; com `jest.config.js`, declara-se a fonte JSON equivalente (em geral o tsconfig).
+Conferido, o import por alias resolve como o relativo e passa pelas mesmas
+regras (ausente nos dois lados, declarado numa unidade); o `alvo` compacto amarra também a lista
+declarada. Alias não declarado, não conferido ou de config em JS continua recusado, agora com o
+motivo (`aliasRecusado`). O prompt do portão recebe as convenções do contrato e os aliases
+declarados; sem declaração, manda usar caminho relativo.
+
 ## 2.0.4 (2026-12-03)
 
 A conferência de módulo ausente do portão TDD deixa de depender da sorte na transcrição. Na 4.0.3 o

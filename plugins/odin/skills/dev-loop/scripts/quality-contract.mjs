@@ -52,8 +52,26 @@ export function validateQualityPath(path, { root = process.cwd(), requireFile = 
   return path;
 }
 
+// 4.0.5: alias de import declarado pela SPEC. O shape é conferido aqui; o mapa estático da fonte, por
+// modulo-ausente.mjs no portão TDD, contra a base.
+function validateImportAliases(aliases, options) {
+  requireArray(aliases, 'quality.importAliases');
+  const prefixes = new Set();
+  for (const alias of aliases) {
+    requireFields(alias, ['prefix', 'target', 'source'], 'importAliases');
+    if (typeof alias.prefix !== 'string' || !/^[^./\s*][^\s*]*\/$/.test(alias.prefix) || prefixes.has(alias.prefix)) {
+      throw new Error(`importAliases.prefix: prefixo único terminado em /, sem começar por . ou /: ${JSON.stringify(alias.prefix)}`);
+    }
+    prefixes.add(alias.prefix);
+    validateQualityPath(alias.target, options);
+    validateQualityPath(alias.source, { ...options, requireFile: true });
+  }
+}
+
 export function validateQualityContract(quality, options = {}) {
-  requireFields(quality, ['version', 'profiles', 'conventions', 'checks', 'decomposition'], 'quality');
+  const comAliases = quality && typeof quality === 'object' && !Array.isArray(quality) && Object.hasOwn(quality, 'importAliases');
+  requireFields(comAliases ? Object.fromEntries(Object.entries(quality).filter(([key]) => key !== 'importAliases')) : quality, ['version', 'profiles', 'conventions', 'checks', 'decomposition'], 'quality');
+  if (comAliases) validateImportAliases(quality.importAliases, options);
   if (quality.version !== qualityRules.version) throw new Error('quality.version: versão desconhecida');
   requireArray(quality.profiles, 'quality.profiles');
   if (new Set(quality.profiles).size !== quality.profiles.length || !quality.profiles.includes('base') ||

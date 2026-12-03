@@ -13,7 +13,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:28b830cbc31fe7df130790100802355900c7d11aef175caff3f5bcdfa91643b0'
+const REVISAO_HARNESS = 'sha256:aae5d803aa6f34677e4a67e8c113c3783e7f1d37907f8e6a82e745d6b0bf26e7'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -346,6 +346,7 @@ const QUALITY_SCHEMA = { type: 'object', additionalProperties: false, required: 
     id: qualityText, applicability: { enum: ['required', 'not-applicable'] }, reason: qualityText, paths: qualityPaths, verification: { enum: ['review', 'command'] }, command: { type: 'string' },
   } } },
   decomposition: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['path', 'trigger', 'decision', 'verification'], properties: { path: qualityText, trigger: qualityText, decision: qualityText, verification: qualityText } } },
+  importAliases: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, required: ['prefix', 'target', 'source'], properties: { prefix: qualityText, target: qualityText, source: qualityText } } },
 } }
 const QUALITY_EXECUTIONS_SCHEMA = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'command', 'paths', 'exitCode', 'output'], properties: { id: qualityText, command: qualityText, paths: qualityPaths, exitCode: { type: 'integer' }, output: qualityText } } }
 const QUALITY_INVENTORY_SCHEMA = { type: 'object', additionalProperties: false, required: ['files', 'uninspected', 'errors'], properties: {
@@ -355,6 +356,8 @@ const QUALITY_INVENTORY_SCHEMA = { type: 'object', additionalProperties: false, 
   files: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['path', 'lines', 'bytes', 'status'], properties: { path: qualityText, lines: { type: 'integer', minimum: 0 }, bytes: { type: 'integer', minimum: 0 }, status: { enum: ['text', 'binary', 'deleted', 'symlink'] } } } },
   uninspected: { type: 'array', items: qualityText }, errors: { type: 'array', items: qualityText },
   untrackedHashes: { type: 'object', additionalProperties: qualityText },
+  // 4.0.5: linhas na base dos arquivos de texto acima do limite que já existiam lá (o limite mede crescimento).
+  baseLines: { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } },
 } }
 const QUALITY_REVIEW_SCHEMA = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'status', 'evidence', 'finding'], properties: {
   id: qualityText, status: { enum: ['satisfied', 'issue', 'not-applicable'] },
@@ -854,9 +857,12 @@ const isQualityPath = p => textoCheio(p) && pathNoWorkspace(p) === p && !/[\x00-
 const qualityIds = Array.isArray(qualityContract?.profiles) ? qualityContract.profiles.flatMap(p => qualityProfiles[p] || []) : []
 if (!objetoPlano(qualityContract) || qualityContract.version !== 1 || !Array.isArray(qualityContract.profiles) || !qualityContract.profiles.includes('base') || qualityContract.profiles.some(p => !Object.hasOwn(qualityProfiles, p)) || new Set(qualityContract.profiles).size !== qualityContract.profiles.length ||
     !Array.isArray(qualityContract.checks) || qualityContract.checks.length !== qualityIds.length || new Set(qualityContract.checks.map(c => c?.id)).size !== qualityIds.length || qualityContract.checks.some(c => !objetoPlano(c) || !qualityIds.includes(c.id) || !['required', 'not-applicable'].includes(c.applicability) || !textoCheio(c.reason) || !Array.isArray(c.paths) || !c.paths.length || c.paths.some(p => !isQualityPath(p)) || !['review', 'command'].includes(c.verification) || typeof c.command !== 'string' || /[\r\n]/.test(c.command) || (c.verification === 'command' ? !textoCheio(c.command) : c.command !== '') || (['Q-NAMES', 'Q-COMMENTS', 'Q-TESTABILITY', 'Q-COHESION', 'Q-PROJECT'].includes(c.id) && c.applicability !== 'required')) ||
-    !Array.isArray(qualityContract.conventions) || !qualityContract.conventions.length || qualityContract.conventions.some(c => !objetoPlano(c) || !textoCheio(c.source) || !textoCheio(c.decision)) || !Array.isArray(qualityContract.decomposition) || qualityContract.decomposition.some(d => !objetoPlano(d) || !isQualityPath(d.path) || !textoCheio(d.trigger) || !textoCheio(d.decision) || !textoCheio(d.verification))) {
-  return { status: 'bloqueado', fase: 'Spec', detalhe: 'Contrato de qualidade ausente ou inválido: confira perfis, IDs, aplicabilidade, convenções e decomposição com spec-ids --quality.' }
+    !Array.isArray(qualityContract.conventions) || !qualityContract.conventions.length || qualityContract.conventions.some(c => !objetoPlano(c) || !textoCheio(c.source) || !textoCheio(c.decision)) || !Array.isArray(qualityContract.decomposition) || qualityContract.decomposition.some(d => !objetoPlano(d) || !isQualityPath(d.path) || !textoCheio(d.trigger) || !textoCheio(d.decision) || !textoCheio(d.verification)) ||
+    (qualityContract.importAliases !== undefined && (!Array.isArray(qualityContract.importAliases) || !qualityContract.importAliases.length || new Set(qualityContract.importAliases.map(a => a?.prefix)).size !== qualityContract.importAliases.length || qualityContract.importAliases.some(a => !objetoPlano(a) || Object.keys(a).sort().join() !== 'prefix,source,target' || typeof a.prefix !== 'string' || !/^[^./\s*][^\s*]*\/$/.test(a.prefix) || !isQualityPath(a.target) || !isQualityPath(a.source))))) {
+  return { status: 'bloqueado', fase: 'Spec', detalhe: 'Contrato de qualidade ausente ou inválido: confira perfis, IDs, aplicabilidade, convenções, decomposição e importAliases com spec-ids --quality.' }
 }
+// 4.0.5: aliases de import declarados pela SPEC; modulo-ausente.mjs confere cada um contra a fonte na base.
+const aliasesDeImport = qualityContract.importAliases ?? []
 log('odin-dev-loop: contrato de qualidade v1')
 const qualityHistory = []
 const qualityReport = { ...(escolhaBalanceada ? { revisaoBalanceada: escolhaBalanceada } : {}), contract: qualityContract, iterations: qualityHistory, limitations: ['Schemas e medidas provam completude; conclusões semânticas dependem da inspeção registrada. As lentes são passadas internas com o mesmo papel e modelo solicitado. A revisão cruzada independente do commit tem parecer próprio no Log da entrega.'] }
@@ -1140,6 +1146,8 @@ function inventarioUtilizavel(inv, pedidos, { iniciais = new Map(), reciboInicia
     !inv.errors.some(e => typeof e === 'string' && e.startsWith(p + ': ')) &&
     (pedidos.includes(p) || !Object.hasOwn(hashes ?? {}, p)))
   const errosSemCaminho = inv.errors.filter(e => typeof e !== 'string' || !inv.uninspected.some(p => typeof p === 'string' && e.startsWith(`${p}: `)))
+  // O script só emite baseLines para texto acima do limite presente em files; outra chave é transcrição.
+  if (inv.baseLines !== undefined && (!objetoPlano(inv.baseLines) || Object.entries(inv.baseLines).some(([p, n]) => !Number.isInteger(n) || n < 0 || !inv.files.some(f => objetoPlano(f) && f.path === p && f.status === 'text' && f.lines > LIMITE_DE_LINHAS)))) throw new Error('qualityInventory.baseLines: transcrever literalmente as linhas na base que o script emite, só para arquivos de texto de files acima do limite')
   if (defeituosos.length || repetidos.length || omitidos.length || naoCaminhos.length || errosSemCaminho.length || semProva.length) throw new Error(`${diagnosticoDoInventario(inv, omitidos)}${defeituosos.length ? ` Itens de files mal formados: ${defeituosos.join(', ')}.` : ''}${repetidos.length ? ` Caminhos repetidos em files: ${repetidos.join(', ')}.` : ''}${naoCaminhos.length ? ` Entradas de uninspected que não são caminho (o script só lista caminhos ali): ${naoCaminhos.map(p => JSON.stringify(p)).join('; ')}.` : ''}${semProva.length ? ` Entradas de uninspected sem erro ou impressão de extra correspondente: ${semProva.map(p => JSON.stringify(p)).join('; ')}.` : ''}${errosSemCaminho.length ? ` Entradas de errors sem o caminho correspondente em uninspected (o script só emite "<caminho>: <motivo>"): ${errosSemCaminho.map(e => JSON.stringify(e)).join('; ')}.` : ''}`)
   return inv
 }
@@ -1151,8 +1159,34 @@ const pedidoDeInventario = (paths, pendencias, falha = null, comando = comandoIn
     ${comando}
     \`\`\``
 const LIMITE_DE_LINHAS = 400
-const acimaDoLimite = files => files.filter(f => f.status === 'text' && f.lines > LIMITE_DE_LINHAS && !qualityContract.decomposition.some(d => d.path === f.path))
-const descreverGrandes = files => files.map(f => `${f.path} (${f.lines} linhas)`).join('; ')
+// 4.0.5: o limite mede o que a entrega faz. Arquivo que já passava do limite na base e cresce até a
+// margem vira débito no relatório (quality.debitoDeTamanho), sem bloquear; arquivo novo, que cruza o
+// limite ou cresce além da margem segue exigindo decisão em decomposition. SPEC e Markdown ficam fora.
+// A primeira medida de cada caminho (a da Spec chega conferida por CRC) vale para o run inteiro:
+// base divergente depois é tratada como ausente, e o arquivo volta a exigir decisão.
+const MARGEM_DE_CRESCIMENTO = 40
+const EXTENSAO_MARKDOWN = /\.(?:md|markdown)$/i
+const linhasNaBaseConferidas = new Map()
+function acimaDoLimite(inv, files = inv.files) {
+  const naBase = objetoPlano(inv.baseLines) ? inv.baseLines : {}
+  const exigem = []
+  const debito = { ...(qualityReport.debitoDeTamanho ?? {}) }
+  for (const f of files) {
+    // A medida nova substitui a anterior: arquivo que encolheu, sumiu ou passou a exigir decisão sai do débito.
+    delete debito[f.path]
+    if (f.status !== 'text' || f.lines <= LIMITE_DE_LINHAS || f.path === qualitySpecPath || EXTENSAO_MARKDOWN.test(f.path) || qualityContract.decomposition.some(d => d.path === f.path)) continue
+    const medida = Object.hasOwn(naBase, f.path) && Number.isInteger(naBase[f.path]) ? naBase[f.path] : null
+    if (medida !== null && !linhasNaBaseConferidas.has(f.path)) linhasNaBaseConferidas.set(f.path, medida)
+    const base = medida !== null && linhasNaBaseConferidas.get(f.path) === medida ? medida : null
+    if (base !== null && base > LIMITE_DE_LINHAS && f.lines - base <= MARGEM_DE_CRESCIMENTO) debito[f.path] = { linhas: f.lines, linhasNaBase: base }
+    else exigem.push(base === null ? f : { ...f, linhasNaBase: base })
+  }
+  if (Object.keys(debito).length) qualityReport.debitoDeTamanho = debito
+  else delete qualityReport.debitoDeTamanho
+  return exigem
+}
+const descreverGrandes = files => files.map(f => `${f.path} (${f.lines} linhas${f.linhasNaBase === undefined ? ', novo ou sem medida na base' : `, ${f.linhasNaBase} na base`})`).join('; ')
+const REGRA_DO_LIMITE = `acima de ${LIMITE_DE_LINHAS} linhas (novo, cruzou o limite ou cresceu mais de ${MARGEM_DE_CRESCIMENTO} linhas sobre a base)`
 // Ação para a recusa do script, pelo que ele disse; sempre termina em run novo.
 // O script testa `clean` antes de `process` e para no primeiro; o LFS configura os dois, então a ação manda
 // desligar os dois, e o nome do filtro (que a mensagem não traz) sai do `git check-attr` do arquivo citado.
@@ -1242,8 +1276,8 @@ const naoRastreadosIniciais = new Map()
   for (const path of m.inventario.uninspected) {
     if (!alvosDoContrato.has(path) && path !== qualitySpecPath && !m.inventario.errors.some(e => e.startsWith(path + ': '))) naoRastreadosIniciais.set(path, conferido(path, m.inventario.untrackedHashes?.[path]))
   }
-  const grandes = acimaDoLimite(m.inventario.files)
-  if (grandes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `arquivo acima de ${LIMITE_DE_LINHAS} linhas sem entrada em decomposition: ${descreverGrandes(grandes)}`, acao: 'o dono decide a decomposição na SPEC: acrescentar a entrada em decomposition do contrato de qualidade (path, trigger, decision, verification) ou dividir o arquivo antes da entrega; depois iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache)', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  const grandes = acimaDoLimite(m.inventario)
+  if (grandes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `arquivo ${REGRA_DO_LIMITE} sem entrada em decomposition: ${descreverGrandes(grandes)}`, acao: 'o dono decide a decomposição na SPEC: acrescentar a entrada em decomposition do contrato de qualidade (path, trigger, decision, verification) ou dividir o arquivo antes da entrega; depois iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache)', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
 }
 
 if (pathsLegados.length) {
@@ -1294,6 +1328,7 @@ const declaracaoTdd = await chamarOperario('tdd',
   seguindo os padrões de teste do projeto. Exercite a interface do chamador com um oráculo independente:
   escolha o resultado esperado pelo contrato, preservando a liberdade de redesenhar a implementação interna.
   Use texto nos nomes dos casos e mensagens de asserção. A fixture não deve criar ou alterar o artefato cujo recebimento pelo comportamento testado é a evidência do caso.
+  Convenções do repositório aprovadas no contrato de qualidade da SPEC; siga-as nos testes e no apoio (imports, nomes, estrutura), sem reabri-las: ${JSON.stringify(qualityContract.conventions)}.
   NÃO implemente nada de produção.${pathsLegados.length ? `
   Os testes legados aprovados na SPEC são trabalho das unidades donas: não os edite agora e não os inclua em testes[] nem em apoio[].
   Aprovações (arquivo, caso, critério): ${JSON.stringify(testesLegados.map(({ path, caso, criterio }) => ({ path, caso, criterio })))}.
@@ -1312,10 +1347,11 @@ const declaracaoTdd = await chamarOperario('tdd',
     ausente ou quebrada) e passar depois da implementação.${naBase ? '' : `
     Módulo NOVO que a entrega cria e que a SPEC declara na coluna Arquivos/área de uma unidade
     (arquivo explícito ou dentro de pasta declarada): importe-o direto no teste, com caminho
-    relativo (ex.: import { LIMITE } from '../constants'). A falha "módulo não encontrado" desse
+    relativo (ex.: import { LIMITE } from '../constants')${aliasesDeImport.length ? ' ou com um alias declarado no contrato de qualidade' : ''}. A falha "módulo não encontrado" desse
     import conta como vermelho, conferida por script. Não embrulhe o import num helper que
     converte módulo ausente em asserção: o truque é desnecessário e esconde a falha real.
-    Alias de import (~/x, @/x) não é conferido e não conta como vermelho.`}
+    ${aliasesDeImport.length ? `Aliases declarados (prefixo → destino, conferido na fonte da base): ${aliasesDeImport.map(a => `${a.prefix} → ${a.target}/ (${a.source})`).join('; ')}.
+    Alias fora dessa lista, ou que o script não confirmar na fonte, não conta como vermelho.` : 'Alias de import (~/x, @/x) só conta como vermelho quando declarado em importAliases do contrato de qualidade; esta SPEC não declara nenhum, então use caminho relativo.'}`}
   - "preservacao": controle que protege comportamento que já existe; pode passar agora e precisa
     continuar passando.
   Em testes[].criterio retorne somente o ID literal, sem descrição, prefixo ou sufixo.
@@ -2086,7 +2122,7 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
     // mecânico copiava o JSON completo, uns 6 KB por teste, e com 28 testes a saída estruturada não passou
     // no parse: o portão dependia da sorte na transcrição. A forma compacta tem teto por teste: até
     // LIMITE_MODULOS módulos, importador cortado; mais erros de módulo que isso recusa o teste.
-    const comandoDoModulo = t => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/modulo-ausente.mjs')} --compacto ${shellQuote(ARGS.baseRef)} ${shellQuote(t.path)} ${shellQuote(comandoEfetivo(t))}`
+    const comandoDoModulo = t => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/modulo-ausente.mjs')} --compacto${aliasesDeImport.length ? ` --aliases ${shellQuote(JSON.stringify(aliasesDeImport))}` : ''} ${shellQuote(ARGS.baseRef)} ${shellQuote(t.path)} ${shellQuote(comandoEfetivo(t))}`
     const pedido = falha => `Conferência do módulo ausente no portão TDD da branch ${ARGS.branch}. Sem editar nada, execute primeiro ${imprimirPortao} e copie o campo impressao em impressaoAntes. Depois execute cada comando abaixo exatamente uma vez, da raiz do workspace:
 ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)}\n    \`\`\``).join('\n')}
     Cada comando roda o teste de novo e imprime um JSON curto, numa linha. Devolva um item de medicoes por ID: em saida, o JSON literal do stdout, caractere por caractere, sem reordenar, resumir, omitir nem acrescentar campo ou item de lista (o controlador recalcula a conferência CRC-32 e recusa transcrição errada). Se o script sair diferente de 0 sem JSON, devolva o stderr literal em falha, sem saida. Ao fim, execute de novo ${imprimirPortao} e copie impressao em impressaoDepois. Não invente valores.${falha ? `
@@ -2096,7 +2132,7 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
     const saidaCompacta = { type: 'object', additionalProperties: false, required: ['alvo', 'exitCode', 'modulosNaSaida', 'modulos', 'conferencia'], properties: {
       alvo: { type: 'string' }, exitCode: { type: 'integer' }, modulosNaSaida: { type: 'integer' }, conferencia: { type: 'string' },
       modulos: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['especificador', 'tipo', 'importadorConfere', 'candidatos', 'presentes'], properties: {
-        especificador: { type: 'string' }, tipo: { type: 'string' }, resolvido: { type: 'string' }, importadorConfere: { type: 'boolean' }, importador: { type: 'string' },
+        especificador: { type: 'string' }, tipo: { type: 'string' }, resolvido: { type: 'string' }, importadorConfere: { type: 'boolean' }, importador: { type: 'string' }, aliasRecusado: { type: 'string' },
         candidatos: { type: 'string' }, presentes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['path', 'worktree', 'base'], properties: { path: { type: 'string' }, worktree: estado, base: estado } } },
       } } } } }
     const schema = { type: 'object', additionalProperties: false, required: ['medicoes', 'impressaoAntes', 'impressaoDepois'], properties: { impressaoAntes: { type: 'string' }, impressaoDepois: { type: 'string' }, medicoes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id'], properties: {
@@ -2133,11 +2169,20 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
   // Forma compacta de modulo-ausente.mjs (4.0.4): `alvo` amarra base, teste e comando; `candidatos` é o
   // CRC-32 da lista que o script mediu, que o controlador recalcula de `resolvido`; `presentes` traz só os
   // candidatos que não estão ausentes nos dois lados. Tudo coberto pela `conferencia` já recalculada.
+  // Alias declarado de prefixo mais longo, como no script, e só para teste dentro do diretório da fonte.
+  // O script só emite tipo 'alias' depois de conferir a fonte na base; o controlador refaz a resolução.
+  function resolverAlias(teste, esp) {
+    const alias = aliasesDeImport.filter(a => esp.startsWith(a.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0]
+    const dentro = alias && (!alias.source.includes('/') || teste.startsWith(alias.source.slice(0, alias.source.lastIndexOf('/') + 1)))
+    const r = dentro ? resolverRelativo(`${alias.target}/_`, esp.slice(alias.prefix.length)) : null
+    return r !== null && (r === alias.target || r.startsWith(alias.target + '/')) ? r : null
+  }
   function crcHex(v) { return typeof v === 'string' && /^[0-9a-f]{8}$/.test(v.trim().toLowerCase()) ? v.trim().toLowerCase() : null }
   function presenteValido(c) { return objetoPlano(c) && textoCheio(c.path) && typeof c.worktree === 'string' && typeof c.base === 'string' }
   function conferirModuloAusente(t, relatado, ev) {
     const recusa = razao => ({ aceito: false, razao })
-    if (crcHex(ev.alvo) !== crc32(JSON.stringify([ARGS.baseRef, t.path, comandoEfetivo(t)]))) return recusa('a medição do script é de outra base, outro teste ou outro comando')
+    const alvo = aliasesDeImport.length ? [ARGS.baseRef, t.path, comandoEfetivo(t), ordenadoPorChave(aliasesDeImport)] : [ARGS.baseRef, t.path, comandoEfetivo(t)]
+    if (crcHex(ev.alvo) !== crc32(JSON.stringify(alvo))) return recusa('a medição do script é de outra base, outro teste, outro comando ou outros aliases')
     if (!Number.isInteger(ev.exitCode) || ev.exitCode === 0) return recusa('o comando não falhou quando o script o rodou')
     const modulos = Array.isArray(ev.modulos) ? ev.modulos : []
     if (!modulos.length) return recusa('o script não achou erro de módulo ausente na saída do runner')
@@ -2146,17 +2191,19 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
     if (!Number.isInteger(ev.modulosNaSaida) || ev.modulosNaSaida < modulos.length) return recusa('medição de módulo fora do formato')
     if (ev.modulosNaSaida > modulos.length) return recusa(`a saída do runner tem ${ev.modulosNaSaida} erros de módulo distintos, e a conferência cobre só ${modulos.length}: com tantos imports ausentes num teste, ele não conta como vermelho`)
     if (modulos.some(m => !objetoPlano(m) || !textoCheio(m.especificador) || !crcHex(m.candidatos) || !Array.isArray(m.presentes) || !m.presentes.every(presenteValido)
-      || (m.resolvido !== undefined && !textoCheio(m.resolvido)))) return recusa('medição de módulo fora do formato')
+      || (m.resolvido !== undefined && !textoCheio(m.resolvido)) || (m.aliasRecusado !== undefined && !textoCheio(m.aliasRecusado)))) return recusa('medição de módulo fora do formato')
     const doErro = m => [m.especificador, m.resolvido, ...(textoCheio(m.resolvido) ? candidatosDoModulo(m.resolvido) : [])]
     if (!modulos.some(m => doErro(m).includes(relatado))) return recusa(`moduloAusente relatado (${relatado}) não bate com o erro medido pelo script (${modulos.map(m => m.especificador).join(', ')})`)
     const aceitos = []
     for (const m of modulos) {
       const esp = m.especificador
       if (m.importadorConfere !== true) return recusa(`o import de ${esp} não é do próprio teste ${t.path} (importador: ${m.importador})`)
-      if (m.tipo === 'externo') return recusa(`${esp} é pacote externo ou alias de import: não é módulo declarado da entrega`)
+      if (m.tipo === 'externo') return recusa(m.aliasRecusado ? `${esp} usa alias que o script não conferiu (${m.aliasRecusado}): não conta como vermelho` : `${esp} é pacote externo ou alias de import não declarado em importAliases do contrato de qualidade: não é módulo declarado da entrega`)
       const relativo = esp === '.' || esp === '..' || esp.startsWith('./') || esp.startsWith('../')
       const resolvido = m.tipo === 'relativo' && relativo ? resolverRelativo(t.path, esp)
+        : m.tipo === 'alias' ? resolverAlias(t.path, esp)
         : m.tipo === 'absoluto' && textoCheio(m.resolvido) && pathNoWorkspace(m.resolvido) === m.resolvido ? m.resolvido : null
+      if (m.tipo === 'alias' && resolvido === null) return recusa(`${esp} não corresponde a alias de importAliases que valha para ${t.path} (a fonte precisa estar num diretório que contém o teste) ou sai do destino do alias`)
       if (resolvido === null || m.tipo === 'fora') return recusa(`${esp} resolve para fora do workspace`)
       if (resolvido.split('/').includes('node_modules')) return recusa(`${esp} é arquivo de pacote (node_modules), não módulo declarado da entrega`)
       if (m.resolvido !== resolvido) return recusa(`${esp} resolve para ${resolvido}, não para ${m.resolvido}`)
@@ -2390,8 +2437,8 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
   if (mt.erro) return { ...mt.erro, tdd: relatorioTdd() }
   const errosDoScript = mt.inventario.errors.map(String)
   if (errosDoScript.length) return bloqueioTdd({ ...(recusaPorDoisPontos(errosDoScript) ? { motivo: 'caminho-com-dois-pontos' } : {}), detalhe: `inventário dos testes e do apoio recusado pelo script: ${errosDoScript.join('; ')}`, acao: `${acaoDaRecusa(errosDoScript)}. Nada foi implementado`, tdd: relatorioTdd() })
-  const grandesDoPortao = acimaDoLimite(mt.inventario.files.filter(f => pedidosTdd.includes(f.path)))
-  if (grandesDoPortao.length) return bloqueioTdd({ detalhe: `teste ou apoio acima de ${LIMITE_DE_LINHAS} linhas sem entrada em decomposition: ${descreverGrandes(grandesDoPortao)}`, acao: 'o teste e o apoio nascem no portão e não se editam depois: dividir o arquivo em arquivos menores por responsabilidade e repetir o portão, ou o dono registra a decisão em decomposition na SPEC; em qualquer caso, iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache). Nada foi implementado', tdd: relatorioTdd() })
+  const grandesDoPortao = acimaDoLimite(mt.inventario, mt.inventario.files.filter(f => pedidosTdd.includes(f.path)))
+  if (grandesDoPortao.length) return bloqueioTdd({ detalhe: `teste ou apoio ${REGRA_DO_LIMITE} sem entrada em decomposition: ${descreverGrandes(grandesDoPortao)}`, acao: 'o teste e o apoio nascem no portão e não se editam depois: dividir o arquivo em arquivos menores por responsabilidade e repetir o portão, ou o dono registra a decisão em decomposition na SPEC; em qualquer caso, iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache). Nada foi implementado', tdd: relatorioTdd() })
 }
 
 // ── Fases 3-5: loop implementar → validar → revisar ─────────────────────────
@@ -3181,17 +3228,17 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   // trabalho caro. SPEC, teste e apoio com o hash do portão não se editam no loop: a decisão é do dono e o
   // desfecho é `bloqueado`. Teste ou apoio alterado segue só como bloqueante de arquivo intacto. Arquivo de
   // produção recebe uma correção. Se continuar grande, a decisão da SPEC fica com o dono.
-  const grandesNaValidacao = acimaDoLimite(inventory.files)
-  const grandesProtegidos = grandesNaValidacao.filter(f => f.path === qualitySpecPath || (pathsComHash.includes(f.path) && hashesAgora[f.path] === hashesBase[f.path]))
-  if (grandesProtegidos.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, detalhe: `arquivo protegido acima de ${LIMITE_DE_LINHAS} linhas sem entrada em decomposition: ${descreverGrandes(grandesProtegidos)}`, acao: 'a SPEC, o teste e o apoio do portão não se editam no loop: decisão do dono sobre a decomposição (entrada em decomposition na SPEC ou divisão do arquivo) e run novo (resumeFromRunId devolveria o mesmo inventário do cache)', historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), tdd: relatorioTdd() }
+  const grandesNaValidacao = acimaDoLimite(inventory)
+  const grandesProtegidos = grandesNaValidacao.filter(f => pathsComHash.includes(f.path) && hashesAgora[f.path] === hashesBase[f.path])
+  if (grandesProtegidos.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, detalhe: `arquivo protegido ${REGRA_DO_LIMITE} sem entrada em decomposition: ${descreverGrandes(grandesProtegidos)}`, acao: 'a SPEC, o teste e o apoio do portão não se editam no loop: decisão do dono sobre a decomposição (entrada em decomposition na SPEC ou divisão do arquivo) e run novo (resumeFromRunId devolveria o mesmo inventário do cache)', historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), tdd: relatorioTdd() }
   const grandesEditaveis = grandesNaValidacao.filter(f => !pathsComHash.includes(f.path))
   const grandesReincidentes = grandesEditaveis.filter(f => arquivosGrandesJaCorrigidos.has(f.path))
-  if (grandesReincidentes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, motivo: 'decomposicao-pendente', detalhe: `arquivo segue acima de ${LIMITE_DE_LINHAS} linhas após a correção: ${descreverGrandes(grandesReincidentes)}`, acao: 'Preserve os arquivos. O dono decide e registra a classificação e a verificação em decomposition na SPEC, depois inicia um run novo. Para saída gerada ou vendorizada, preserve o arquivo inteiro e descreva como verificar sua geração ou origem.', historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), tdd: relatorioTdd() }
+  if (grandesReincidentes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, motivo: 'decomposicao-pendente', detalhe: `arquivo segue ${REGRA_DO_LIMITE} após a correção: ${descreverGrandes(grandesReincidentes)}`, acao: 'Preserve os arquivos. O dono decide e registra a classificação e a verificação em decomposition na SPEC, depois inicia um run novo. Para saída gerada ou vendorizada, preserve o arquivo inteiro e descreva como verificar sua geração ou origem.', historico: historicoFalhas, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), tdd: relatorioTdd() }
   for (const f of grandesEditaveis) arquivosGrandesJaCorrigidos.add(f.path)
   const bloqueantesDeTamanho = grandesEditaveis.map(f => ({
     arquivo: f.path,
-    resumo: `Arquivo acima de ${LIMITE_DE_LINHAS} linhas sem decisão de decomposição: ${f.path} tem ${f.lines} linhas`,
-    cenario: `O contrato de qualidade não tem entrada em decomposition para ${f.path}, que tem ${f.lines} linhas (limite ${LIMITE_DE_LINHAS}). Se for código mantido à mão e houver uma fronteira coesa, divida por responsabilidade. Para saída gerada, vendorizada ou arquivo cuja coesão justifique mantê-lo inteiro, preserve o arquivo e reporte a classificação ao dono para decisão em decomposition na SPEC.`,
+    resumo: `Arquivo ${REGRA_DO_LIMITE} sem decisão de decomposição: ${f.path} tem ${f.lines} linhas${f.linhasNaBase === undefined ? '' : ` (${f.linhasNaBase} na base)`}`,
+    cenario: `O contrato de qualidade não tem entrada em decomposition para ${f.path}, que tem ${f.lines} linhas (limite ${LIMITE_DE_LINHAS}${f.linhasNaBase === undefined ? '' : `; ${f.linhasNaBase} na base, margem de crescimento ${MARGEM_DE_CRESCIMENTO}`}). Se for código mantido à mão e houver uma fronteira coesa, divida por responsabilidade. Para saída gerada, vendorizada ou arquivo cuja coesão justifique mantê-lo inteiro, preserve o arquivo e reporte a classificação ao dono para decisão em decomposition na SPEC.`,
     severidade: 'bloqueante', confianca: 'confirmado', origem: 'inventario-quality', natureza: 'qualidade',
   }))
 

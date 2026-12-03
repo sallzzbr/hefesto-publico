@@ -104,8 +104,10 @@ Carregue `references/quality-contract.md` antes de formalizar a SPEC e antes de 
 Convenções com fonte, perfis por área e decisões de decomposição orientam o trabalho desde o
 planejamento. Preflight usa `spec-ids.mjs <spec> --quality`; contrato ausente ou inválido
 bloqueia antes do TDD. Operários, correções e lentes recebem o contrato aprovado e recorte da
-unidade, sem reabrir decisões por gosto. Arquivo tocado >400 linhas exige `decomposition`;
-recorte por responsabilidade, sem divisão cega nem refatoração geral.
+unidade, sem reabrir decisões por gosto. O portão TDD recebe as convenções do contrato. Arquivo
+tocado acima de 400 linhas que é novo, cruza o limite ou cresce mais de 40 linhas sobre a base
+exige `decomposition`; legado grande dentro da margem vira `quality.debitoDeTamanho`, e SPEC e
+Markdown ficam fora da medição. Recorte por responsabilidade, sem divisão cega nem refatoração geral.
 
 A validação independente retorna `qualityExecutions` dos comandos aprovados e
 `qualityInventory` literal do helper `inspecionar-git.mjs quality <paths-json> [base [pendenciasPath]]`, reconciliado com os
@@ -138,9 +140,9 @@ Recoleta válida não dispensa a prova: execução com `exitCode` diferente de 0
 
 Na Spec, uma transcrição inicial inválida mantém o portão fechado e a recuperação do stdout cabe ao executor principal. Essa fase usa o UUID do pedido no comando de inventário. O inventário também é medido cedo: `spec:inventario` roda depois de `spec:validar` e antes de `tdd:portao`, com os alvos `required` e a SPEC; `tdd:inventario` roda depois de `tdd:vermelho` e antes de qualquer implementação, com testes e apoio, e não roda quando a SPEC não tem teste executável.
 Filtro ativo sobre arquivo rastreado (driver `clean` ou `process`, como os dois que o Git LFS configura; a ação manda achar o nome com `git check-attr filter` e desligar os dois), flag `skip-worktree` ou `assume-unchanged`, índice unmerged e SPEC ausente ou ignorada bloqueiam antes da implementação, na fase Spec ou TDD, com o diagnóstico do script e ação que manda corrigir o clone e iniciar run novo.
-SPEC, alvo ou arquivo alterado contra a base com mais de 400 linhas e sem entrada em `decomposition` também bloqueia nessas fases (na Spec vale para todo arquivo do inventário; depois do portão, para testes e apoio), com o arquivo e a contagem no `detalhe`. Um alvo que ainda será criado pode estar ausente. Um rascunho não rastreado pode ficar na worktree se o inventário conseguir medi-lo. Se a leitura for recusada ou o arquivo mudar durante a medição, a saída identifica o caminho e o erro. Preserve o arquivo, combine com o dono o acesso de leitura ou um momento estável para a medição e siga a ação do terminal.
+Alvo ou arquivo alterado contra a base com mais de 400 linhas que seja novo, cruze o limite ou cresça mais de 40 linhas sobre a base (`baseLines` do inventário), sem entrada em `decomposition`, também bloqueia nessas fases (na Spec vale para todo arquivo do inventário; depois do portão, para testes e apoio), com o arquivo, a contagem e as linhas na base no `detalhe`. A SPEC e os arquivos Markdown não entram nessa medição. Um alvo que ainda será criado pode estar ausente. Um rascunho não rastreado pode ficar na worktree se o inventário conseguir medi-lo. Se a leitura for recusada ou o arquivo mudar durante a medição, a saída identifica o caminho e o erro. Preserve o arquivo, combine com o dono o acesso de leitura ou um momento estável para a medição e siga a ação do terminal.
 O controlador compara as impressões de `untrackedHashes` dos extras presentes na Spec que reaparecem na validação. Duas impressões iguais dispensam apenas o extra fora do pedido e sem erro. Se os bytes mudaram, o operário recebe o caminho para reconciliar autoria e escopo. Arquivo novo omitido continua exigindo declaração. Uma impressão atual ausente tem recoleta única. Se faltar a impressão inicial de um recibo antigo, preserve a worktree e confira o arquivo com o dono.
-Na validação, arquivo de produção acima de 400 linhas sem decisão em `decomposition` volta como correção ao operário (origem `inventario-quality`, natureza `qualidade`), sem `erro`; SPEC, teste ou apoio com hash do portão nessa situação bloqueia na fase Validar, porque ninguém no loop pode editá-los.
+Na validação, arquivo de produção acima de 400 linhas que exija decisão pela mesma regra e não a tenha em `decomposition` volta como correção ao operário (origem `inventario-quality`, natureza `qualidade`), sem `erro`; teste ou apoio com hash do portão nessa situação bloqueia na fase Validar, porque ninguém no loop pode editá-los.
 Teste ou apoio protegido que sumiu depois do portão (hash `ausente`) volta como `testes-intactos` ou `apoio-intacto` antes da auditoria, mandando restaurar o arquivo, mesmo quando o contrato o cita num check `required`.
 
 Ausências sparse elegíveis usam um único lote NUL de membership; fallback prepara regras
@@ -328,7 +330,7 @@ erros de módulo, todos precisam passar.
 Continuam evidência inválida, com o motivo no relatório (`tdd.execucoes[].conferenciaDoModulo`):
 - import de módulo existente que falha;
 - pacote externo, inclusive arquivo dentro de `node_modules`;
-- alias de import (`~/x`, `@/x`, `moduleNameMapper`, `paths` do tsconfig);
+- alias de import não declarado em `importAliases` do contrato de qualidade, ou declarado e não conferido pelo script na fonte da base (`aliasRecusado` traz o motivo);
 - módulo fora das unidades;
 - caminho que escapa do workspace;
 - import feito por outro arquivo;
@@ -350,9 +352,19 @@ ausente" em asserção ficou desnecessário, esconde a falha real e não deve se
 para `apps/app/src/features/x/constants`, e `constants.ts` cai na pasta declarada sem existir na
 base nem na worktree: vermelho válido.
 
+**Alias de import (4.0.5):** a SPEC declara em `importAliases` do contrato de qualidade
+(`{"prefix": "~/", "target": "apps/app/src", "source": "apps/app/tsconfig.json"}`). O harness
+passa a lista em `--aliases`, e o script confere na base, sem executar código, que a fonte leva o
+prefixo ao destino (tsconfig/jsconfig `paths`, Jest `moduleNameMapper` em JSON ou module-resolver
+em Babel JSON; detalhes em `references/quality-contract.md`). Conferido, `~/features/x/constants`
+resolve como o relativo e passa pelas mesmas regras. Com `moduleNameMapper`, o Jest relata
+`Could not locate module X mapped as: <caminho>`, e o caminho mapeado precisa ser o que a
+declaração dá. Config em JS (`jest.config.js`) não é lida: declare a fonte JSON com o mesmo mapa,
+em geral o `tsconfig.json` do pacote. O alvo compacto amarra também a lista declarada.
+
 **Limitações conhecidas:**
-- alias de import não é resolvido; use import relativo no teste de reprodução;
-- módulo Python (`ModuleNotFoundError`) também não é resolvido.
+- alias só em config JSON estática; config em JS (`babel.config.js`, `jest.config.js`) e `extends` do tsconfig não são lidos;
+- módulo Python (`ModuleNotFoundError`) não é resolvido.
 
 **O "não" do operário** (`vermelhoConfirmado: false`) não dispensa a medição: com testes escritos,
 a execução independente roda antes, e os bloqueios medidos (`evidencia-invalida`,

@@ -81,7 +81,8 @@ diretórios, tipos especiais e pendência-link continuam recusados.
    e justificada. Não instalar bibliotecas para produzir verde.
 3. Reveja P1/P2: código necessário e reuso efetivamente pesquisado. P13 exige foco e clareza,
    não redução de linhas. Interfaces de uso único podem proteger fronteira e testabilidade.
-4. Confira coesão e `decomposition`: arquivo tocado >400 linhas exige decisão de extrair,
+4. Confira coesão e `decomposition`: arquivo tocado >400 linhas novo, que cruza o limite ou
+   cresce >40 sobre a base exige decisão de extrair,
    manter com justificativa ou registrar débito fora do escopo. Evite arquivo gigante e
    divisão cega; não refatore o projeto inteiro para atender a um alerta.
 5. Confira P17: testes proporcionais ao risco, oráculo independente, negativos e controles

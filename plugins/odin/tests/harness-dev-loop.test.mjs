@@ -4795,11 +4795,10 @@ test('304-A17: inventário incompleto para na Spec e só o stdout original retra
   assert.ok(!semRetorno.chamadas.some(c => c.label === 'tdd:portao'), 'sem a medição não há TDD');
 });
 
-test('304-A18: SPEC ou arquivo existente acima de 400 linhas sem decisão bloqueia a fase Spec nomeando cada arquivo e sua contagem', async () => {
+test('304-A18: arquivo acima de 400 linhas sem decisão nem medida na base bloqueia a fase Spec nomeando cada arquivo e sua contagem', async () => {
   const casos = [
-    ['a SPEC', { [SPEC_PATH]: 401 }, []],
     ['alvo do contrato', { 'src/a.js': 450 }, []],
-    ['os dois e um arquivo alterado contra a base', { [SPEC_PATH]: 401, 'src/a.js': 450, 'src/legado.js': 500 }, ['src/legado.js']],
+    ['alvo e um arquivo alterado contra a base', { 'src/a.js': 450, 'src/legado.js': 500 }, ['src/legado.js']],
   ];
   for (const [nome, linhas, extras] of casos) {
     const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica((o, _c, prompt) => ({ qualityInventory: inventarioComLinhas(prompt, linhas, extras) })) } });
@@ -4881,8 +4880,8 @@ test('304-A21: arquivo de produção acima de 400 linhas na validação vira cor
   assert.match(correcao.cenario, /saída gerada.*preserve o arquivo/);
 });
 
-test('304-A22: SPEC, teste ou apoio intactos acima de 400 linhas bloqueiam a fase Validar; teste alterado segue só como testes-intactos', async () => {
-  for (const [nome, grande, extra] of [['SPEC', SPEC_PATH, {}], ['teste', TESTE, {}], ['apoio', APOIO, comApoio]]) {
+test('304-A22: teste ou apoio intactos acima de 400 linhas bloqueiam a fase Validar; teste alterado segue só como testes-intactos', async () => {
+  for (const [nome, grande, extra] of [['teste', TESTE, {}], ['apoio', APOIO, comApoio]]) {
     const { resultado } = await rodar({ args: ARGS, overrides: { ...extra, 'validar:': (o, _c, prompt) => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral(inventarioComLinhas(prompt, { [grande]: 401 })) }) } });
     assert.equal(resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(resultado.detalhe ?? resultado)}`);
     assert.equal(resultado.fase, 'Validar', nome);
@@ -5996,4 +5995,108 @@ test('issue 229: sem tabela de unidades e sem legados, a extração do agente se
   const { resultado, logs } = await rodar({ args: ARGS });
   assert.equal(resultado.status, 'verde');
   assert.ok(logs.some(l => /arquivos das unidades extraídos pelo agente/.test(l)));
+});
+
+// 4.0.5: o limite de 400 linhas mede crescimento sobre a base; SPEC e Markdown saem da medição.
+const comBase = (inv, baseLines) => ({ ...inv, baseLines });
+test('405-L1: legado acima do limite que cresce até 40 linhas vira débito no relatório e não bloqueia nenhuma fase', async () => {
+  const medir = (linhas, base) => (o, _c, prompt) => ({ qualityInventory: inventarioLiteral(comBase(inventarioComLinhas(prompt, { 'src/a.js': linhas }), { 'src/a.js': base })) });
+  const { resultado } = await rodar({ args: ARGS, overrides: {
+    'spec:inventario': medicaoSintetica(medir(450, 450)),
+    'validar:': (o, c, prompt) => ({ ...DEFAULTS['validar:'](o), ...medir(490, 450)(o, c, prompt) }),
+  } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.deepEqual(resultado.quality.debitoDeTamanho, { 'src/a.js': { linhas: 490, linhasNaBase: 450 } });
+});
+test('405-L2: legado que cresce além da margem, arquivo que cruza o limite e arquivo novo seguem exigindo decisão', async () => {
+  for (const [nome, linhas, base, sufixo] of [['cresce 41', 491, 450, '450 na base'], ['cruza o limite', 410, 390, '390 na base'], ['novo', 600, undefined, 'novo ou sem medida na base']]) {
+    const inv = prompt => inventarioComLinhas(prompt, { 'src/a.js': linhas });
+    const { resultado } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica((o, _c, prompt) => ({ qualityInventory: base === undefined ? inv(prompt) : comBase(inv(prompt), { 'src/a.js': base }) })) } });
+    assert.equal(resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.equal(resultado.fase, 'Spec', nome);
+    assert.ok(resultado.detalhe.includes(`src/a.js (${linhas} linhas, ${sufixo})`), `${nome}: ${resultado.detalhe}`);
+    assert.equal(resultado.quality.debitoDeTamanho, undefined, nome);
+  }
+});
+test('405-L3: SPEC e Markdown acima de 400 linhas não bloqueiam a fase Spec nem a validação', async () => {
+  const grandes = { [SPEC_PATH]: 900, 'docs/guia.md': 900 };
+  const medir = (o, _c, prompt) => ({ qualityInventory: inventarioLiteral(inventarioComLinhas(prompt, grandes, prompt.includes('docs/guia.md') ? [] : ['docs/guia.md'])) });
+  const { resultado } = await rodar({ args: ARGS, overrides: {
+    'spec:inventario': medicaoSintetica(medir),
+    'validar:': (o, c, prompt) => ({ ...DEFAULTS['validar:'](o), ...medir(o, c, prompt) }),
+  } });
+  assert.notEqual(resultado.fase, 'Spec', JSON.stringify(resultado));
+  assert.ok(!JSON.stringify(resultado.historico ?? []).includes('decomposição'), JSON.stringify(resultado.historico));
+});
+test('405-L4: linhas na base divergentes da primeira medida não valem, e o arquivo volta a exigir decisão na validação', async () => {
+  const medir = (linhas, base) => (o, _c, prompt) => ({ qualityInventory: inventarioLiteral(comBase(inventarioComLinhas(prompt, { 'src/a.js': linhas }), { 'src/a.js': base })) });
+  const { resultado } = await rodar({ args: ARGS, overrides: {
+    'spec:inventario': medicaoSintetica(medir(450, 450)),
+    'validar:': (o, c, prompt) => ({ ...DEFAULTS['validar:'](o), ...medir(520, 500)(o, c, prompt) }),
+  } });
+  assert.notEqual(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.ok(resultado.historico.some(h => h.findings.some(f => f.origem === 'inventario-quality' && f.arquivo === 'src/a.js')), JSON.stringify(resultado.historico));
+});
+test('405-L5: baseLines para arquivo fora de files ou abaixo do limite é transcrição e não serve como inventário', async () => {
+  for (const [nome, base] of [['fora de files', { 'src/outro.js': 450 }], ['abaixo do limite', { 'src/a.js': 300 }], ['valor negativo', { 'src/a.js': -1 }]]) {
+    const linhas = nome === 'abaixo do limite' ? { 'src/a.js': 300 } : { 'src/a.js': 450 };
+    const { resultado } = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica((o, _c, prompt) => ({ qualityInventory: comBase(inventarioComLinhas(prompt, linhas), base) })) } });
+    assert.equal(resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.match(String(resultado.detalhe), /baseLines/, nome);
+  }
+});
+
+// 4.0.5: alias de import declarado em importAliases do contrato de qualidade chega ao portão TDD e
+// conta como vermelho quando modulo-ausente.mjs o confere na fonte da base; as convenções vão ao portão.
+const ALIASES = [{ prefix: '~/', target: 'src', source: 'tsconfig.json' }];
+const comImportAliases = (aliases = ALIASES) => ({ 'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), unidades: [{ id: 'U1', arquivos: ARQUIVOS_U1 }], quality: { ...structuredClone(LEGACY_QUALITY), importAliases: aliases } }) });
+const saidaComAliases = (modulos, aliases = ALIASES) => compactar({ base: SHA_BASE, teste: TESTE, comando: COMANDO_T1, exitCode: 1, aliases, modulos });
+test('405-P1: import por alias declarado e conferido de módulo declarado numa unidade vale como vermelho; o pedido leva --aliases', async () => {
+  const modulo = moduloMedido('~/constants', 'src/constants', { tipo: 'alias' });
+  let pedido = '';
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { ...portaoComModulo('~/constants', [modulo], { extra: {
+    'tdd:modulo-ausente': (_o, _c, p) => { pedido = p; return comImpressao({ medicoes: [{ id: 'T1', saida: saidaComAliases([modulo]) }] }); } } }), ...comImportAliases() } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.equal(resultado.tdd.execucoes[0].moduloCriadoPelaEntrega, true);
+  assert.deepEqual(resultado.tdd.execucoes[0].conferenciaDoModulo.modulos[0].resolvido, 'src/constants');
+  assert.ok(pedido.includes(`--compacto --aliases '${JSON.stringify(ALIASES)}' '${SHA_BASE}'`), pedido);
+  const portao = chamadaUnica(chamadas, 'tdd:portao').prompt;
+  assert.ok(portao.includes('~/ → src/ (tsconfig.json)'), 'o portão recebe os aliases declarados');
+  assert.ok(portao.includes(JSON.stringify(LEGACY_QUALITY.conventions)), 'o portão recebe as convenções do contrato');
+});
+test('405-P2: alias não conferido, medição sem a declaração, fora do escopo da fonte ou não declarado continua evidência inválida', async () => {
+  const alias = moduloMedido('~/constants', 'src/constants', { tipo: 'alias' });
+  const recusado = { ...moduloMedido('~/constants', null, { tipo: 'externo' }), aliasRecusado: '~/: tsconfig.json ausente na base ou ilegível' };
+  for (const [nome, extra, saida, padrao] of [
+    ['alias que o script não conferiu', comImportAliases(), saidaComAliases([recusado]), /alias que o script não conferiu \(~\/: tsconfig\.json ausente na base/],
+    ['medição sem --aliases', comImportAliases(), saidaDoModulo([alias]), /outros aliases/],
+    ['resolução divergente', comImportAliases(), saidaComAliases([moduloMedido('~/constants', 'src/outro', { tipo: 'alias' })]), /resolve para src\/constants, não para src\/outro/],
+    ['teste fora do diretório da fonte', comImportAliases([{ prefix: '~/', target: 'src', source: 'apps/app/tsconfig.json' }]), saidaComAliases([alias], [{ prefix: '~/', target: 'src', source: 'apps/app/tsconfig.json' }]), /não corresponde a alias de importAliases/],
+    ['alias sem declaração no contrato', {}, saidaDoModulo([alias]), /não corresponde a alias de importAliases/],
+  ]) {
+    const { resultado } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE }, overrides: { ...portaoComModulo('~/constants', [alias], { saida }), ...extra } });
+    assert.equal(resultado.motivo, 'evidencia-invalida', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.match(resultado.tdd.execucoes[0].conferenciaDoModulo.recusa, padrao, nome);
+  }
+});
+test('405-P3: importAliases fora do formato bloqueia na Spec; sem declaração, o portão manda usar caminho relativo', async () => {
+  for (const ruim of [[], [{ prefix: '~', target: 'src', source: 'tsconfig.json' }], [{ prefix: './', target: 'src', source: 'tsconfig.json' }], [{ prefix: '~/', target: '../src', source: 'tsconfig.json' }], [...ALIASES, ...ALIASES], [{ ...ALIASES[0], extra: 1 }]]) {
+    const { resultado } = await rodar({ args: ARGS, overrides: comImportAliases(ruim) });
+    assert.equal(resultado.status, 'bloqueado', JSON.stringify(ruim));
+    assert.match(resultado.detalhe, /importAliases/, JSON.stringify(ruim));
+  }
+  const { chamadas } = await rodar({ args: { ...ARGS, baseRef: SHA_BASE } });
+  assert.match(chamadaUnica(chamadas, 'tdd:portao').prompt, /esta SPEC não declara nenhum, então use caminho relativo/);
+});
+test('405-L6: débito some quando o arquivo encolhe para o limite; .mdx continua medido', async () => {
+  const medir = (linhas, base) => (o, _c, prompt) => ({ qualityInventory: inventarioLiteral(base === undefined ? inventarioComLinhas(prompt, { 'src/a.js': linhas }) : comBase(inventarioComLinhas(prompt, { 'src/a.js': linhas }), { 'src/a.js': base })) });
+  const { resultado } = await rodar({ args: ARGS, overrides: {
+    'spec:inventario': medicaoSintetica(medir(450, 450)),
+    'validar:': (o, c, prompt) => ({ ...DEFAULTS['validar:'](o), ...medir(380)(o, c, prompt) }),
+  } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.equal(resultado.quality.debitoDeTamanho, undefined, 'a medida da validação substitui a da Spec');
+  const mdx = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica((o, _c, prompt) => ({ qualityInventory: inventarioComLinhas(prompt, { 'docs/guia.mdx': 900 }, ['docs/guia.mdx']) })) } });
+  assert.equal(mdx.resultado.status, 'bloqueado', JSON.stringify(mdx.resultado));
+  assert.ok(mdx.resultado.detalhe.includes('docs/guia.mdx (900 linhas'), mdx.resultado.detalhe);
 });

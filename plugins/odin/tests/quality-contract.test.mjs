@@ -79,3 +79,17 @@ test('A1 preserves historical CLI output without quality flag', t => {
   assert.deepEqual(result.data, { ok: true, ids: ['C1'], erros: [], verificacoesComplementares: {}, tipos: { C1: 'reproducao' } });
   assert.deepEqual(baseIds.length, 7);
 });
+test('4.0.5: importAliases é opcional, sai como declarado e recusa prefixo, caminho ou campo fora do formato', t => {
+  const comFonte = root => writeFileSync(join(root, 'tsconfig.json'), '{}\n');
+  const quality = { ...contract(), importAliases: [{ prefix: '~/', target: 'src', source: 'tsconfig.json' }, { prefix: '@app/', target: 'apps/app', source: 'tsconfig.json' }] };
+  const ok = parse(t, specification(quality), true, comFonte);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(ok.data.quality.importAliases, quality.importAliases);
+  const alias = { prefix: '~/', target: 'src', source: 'tsconfig.json' };
+  for (const ruim of [[], [{ ...alias, prefix: '~' }], [{ ...alias, prefix: './' }], [{ ...alias, prefix: '/x/' }], [{ ...alias, target: '../src' }],
+    [{ ...alias, source: 'src/../x.json' }], [{ ...alias, extra: 1 }], [alias, alias], 'texto']) {
+    const result = parse(t, specification({ ...contract(), importAliases: ruim }), true, comFonte);
+    assert.notEqual(result.status, 0, JSON.stringify(ruim));
+    assert.ok(result.data.erros.some(e => /importAliases|path de qualidade|exige arquivo|campos/.test(e)), `${JSON.stringify(ruim)}: ${result.data.erros}`);
+  }
+});
