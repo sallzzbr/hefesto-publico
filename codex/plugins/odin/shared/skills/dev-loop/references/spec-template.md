@@ -39,7 +39,7 @@
 ## Unidades de trabalho (paralelizáveis)
 | # | Unidade | Arquivos/área | Contrato/interface com as outras | Critérios que cobre |
 |---|---|---|---|---|
-| U1 | | | | A1, A3 |
+| U1 | | `src/modulo/x.ts`, `tests/regra.test.js` | | A1, A3 |
 
 ## Contrato de qualidade
 ```json
@@ -108,6 +108,23 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   substitua a tabela pela linha `Nenhum, conferido com <comando>`. SPECs antigas sem a seção
   seguem válidas. Escreva a nova reprodução em arquivo separado dos testes legados a editar.
 
+- **Legado como prova de critério de preservação.** Quando o critério é de `preservação` e a
+  evidência dele é o próprio teste legado (por exemplo, "a suíte legada continua verde com só o
+  setup ajustado"), aprove o legado na tabela de testes existentes com esse critério na coluna
+  Critério e atribua o arquivo à unidade que cobre o critério. Não escreva teste duplicado: no
+  portão TDD o operário declara o legado em `provasLegadas[]`, com o comando que roda só esse
+  arquivo e os casos, entre eles o caso aprovado (por isso a coluna Caso traz o nome segundo o
+  runner), e ele precisa sair verde em cada validação depois do ajuste aprovado. Para aprovar o
+  arquivo inteiro, escreva `todos` na coluna Caso, sozinho ou com comentário entre parênteses
+  (`todos (só o setup)`): a prova roda o arquivo sem filtro de caso e lista todos os casos que o
+  runner executar, inclusive os que entrarem depois; não misture `todos` com caso nomeado do mesmo
+  arquivo para o mesmo critério, e não prove outro critério de preservação pelo mesmo arquivo.
+  `todos` é palavra reservada na coluna Caso. A entrega
+  continua precisando de pelo menos uma reprodução nova. Critério de
+  `reprodução` continua exigindo reprodução nova, vermelha no portão, em outro arquivo; legado
+  aprovado para outro critério não prova este; verificação complementar declarada no portão não
+  conta.
+
 - **Critério é um exemplo Dado/Quando/Então** (A9): cada linha da tabela escreve o contexto (**Dado**), a ação ou evento (**quando**) e o resultado observável (**então**). Se o dono descreve o critério em prosa, reescreva neste formato e confirme com ele. É convenção de leitura: SPEC antiga em prosa continua aceita pelo `spec-ids.mjs` e pelo harness, que só leem o `#` e a coluna `Tipo`.
 - **Critério não-verificável não entra.** "Ficar bonito" vira "passa no review visual
   (preview/screenshot) sem finding bloqueante"; "ser rápido" vira número medível.
@@ -125,6 +142,13 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   (preview/screenshot/review) — e é exceção justificada, não regra.
 - **Unidades têm contratos explícitos entre si** (tipos, interfaces, props) — é isso que permite
   implementação paralela sem conflito.
+- **Coluna `Arquivos/área` com caminhos completos entre crases**, relativos à raiz do workspace,
+  um por arquivo; diretório termina em `/`. O preflight (`spec-ids.mjs`) lê essa célula literal e
+  é ela que decide a unidade dona de cada arquivo (inclusive dos testes legados aprovados). Texto
+  fora das crases é comentário e não pode parecer caminho (barra ou `nome.ext`); colchetes de rota
+  dinâmica são literais. Célula vazia, crase sem par, `..`, caminho absoluto, glob (`*`, `?`, `{}`),
+  ID de unidade repetido, mais de uma coluna de arquivos ou de uma tabela de unidades bloqueiam.
+  SPEC antiga sem a tabela neste formato segue aceita, exceto quando aprova testes legados.
 - **Uma unidade = implementável e testável de forma independente.** Se duas unidades tocam o
   mesmo arquivo, ou viram uma, ou o contrato define quem cria e quem consome.
 - **A tabela `critério ↔ teste` é viva:** o portão TDD a atualiza com os paths reais dos testes

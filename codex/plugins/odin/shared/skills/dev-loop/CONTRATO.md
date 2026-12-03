@@ -469,6 +469,43 @@ responsável. Mantenha a reprodução e seu apoio em arquivos separados do legad
 A validação mede novamente os arquivos legados. O relatório registra os hashes em
 `tdd.testesLegados`, junto à expectativa aprovada.
 
+A unidade dona de cada legado sai da coluna **Arquivos/área** da tabela **Unidades de
+trabalho**, lida por script no preflight (`spec-ids.mjs` devolve `unidades`), nunca do resumo do
+agente que valida a SPEC. Escreva os caminhos completos entre crases; texto fora das crases é
+comentário e não pode parecer caminho (com barra ou `nome.ext`). Sem nenhuma crase, cada palavra
+separada por espaço, vírgula ou ponto e vírgula vira caminho, como antes. Colchetes são literais
+(`app/[id].tsx`); `*`, `?` e `{}` são glob. Bloqueiam o preflight, com a unidade e o motivo: célula
+vazia, crase sem par, caminho com `..`, absoluto ou glob, ID de unidade que não começa com letra
+ou dígito, ID repetido, linha com outro número de colunas, separador inválido, duas colunas de
+arquivos ou duas tabelas de unidades na seção (outra tabela sem `#`/ID e arquivos, como uma de
+ordem, é ignorada). IDs de unidade do agente diferentes da tabela bloqueiam com `unidades-divergentes`.
+SPEC legada sem a tabela no formato do template segue com a extração do agente, exceto quando
+aprova testes legados (`unidades-sem-tabela`).
+
+**Legado como prova de preservação.** Quando a única evidência de um critério de **preservação**
+é o legado aprovado para ele na tabela, o portão não exige teste novo: o operário declara em
+`provasLegadas[]` o critério, o path do legado, o comando que roda só esse arquivo (mesmo vínculo
+de `testes[].comando`, inclusive `pnpm -C`; unittest pontilhado não é reconciliado aqui, use o
+caminho do arquivo) e os nomes completos dos casos, que incluem cada caso aprovado para o critério
+(o nome completo contém o da tabela). Com a coluna Caso `todos` (sozinha ou com comentário entre
+parênteses, como `todos (só o setup)`), a aprovação cobre o arquivo inteiro: o comando da prova não
+pode filtrar casos (`-t`, `--testNamePattern`, `-k`, `--grep`, `arquivo::caso`, `arquivo:linha` e
+afins, inclusive `--config` e `--require` que podem trazer filtro) e `casosPrevistos` lista todos os
+casos que o runner executar; a auditoria trata caso desligado no legado (`.skip`, `.only`, marcador
+de pulo) como mudança fora da lista, porque a validação não vê caso pulado. Uma linha `todos` não convive
+com caso nomeado do mesmo arquivo para o mesmo critério (`autorizacao-de-teste-legado-invalida`
+na Spec). Um caso prova um só critério, e provas legadas sem nenhum
+teste da SPEC não abrem o portão. A prova não é medida
+no portão nem congelada: a unidade dona faz o ajuste aprovado, e a prova roda em cada validação
+(`L1..Ln` em `execucoes`) e precisa sair verde, com os casos previstos; vermelha vira bloqueante
+automático de origem `portao-tdd`. Critério de reprodução continua exigindo reprodução nova em
+outro arquivo, legado aprovado para outro critério não serve e verificação em `complementares[]`
+nunca conta. Fora disso o portão bloqueia com `prova-legada-invalida`. O relatório lista as
+provas em `tdd.provasLegadas`. O legado não é congelado: o hash da base e o de cada validação
+vão para o relatório, e a auditoria recebe as provas para apontar asserção removida ou
+enfraquecida além do antes/depois aprovado. A fase Mutar mede só os testes da SPEC e os reforços:
+mutante coberto apenas por uma prova legada sobrevive e pede reforço.
+
 Quando a validação observar um teste anterior incompatível com um critério aprovado,
 informe o nome do caso, o path e o critério em `falhas[].testeLegado`. A saída do runner
 vai em `evidencia`. O controlador confirma o arquivo na base. Um caso identificado fora
@@ -747,7 +784,7 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
   `artefato-nao-rastreado`: um arquivo não rastreado voltou depois da correção ao operário
   (`artefatos`). Se o arquivo já existia com outra impressão, preserve o conteúdo e confirme autoria e escopo com o dono. Para um arquivo novo, confira se a validação o gera e se cabe ignorá-lo ou declará-lo na SPEC. Siga a ação do relatório para retomar. Com `evidencia-invalida` em Validar e campo `qualityInventory`, confira o extra com o dono e uma cópia anterior ao run. Ou SPEC-lite
   (variante não-software do `spec-template.md` — a entrega roda Solo na `entregar`, o harness
-  é exclusivo de software). Na fase Spec, `autorizacao-de-teste-legado-invalida` exige corrigir a tabela e atribuir o arquivo a uma unidade. `teste-legado-inexistente-na-base` sinaliza um caminho ausente ou não regular no commit-base. Siga a ação do relatório para corrigir a causa.
+  é exclusivo de software). Na fase Spec, `autorizacao-de-teste-legado-invalida` exige corrigir a tabela e atribuir o arquivo a uma unidade. `unidades-divergentes` (IDs do agente diferentes da tabela Unidades de trabalho) e `unidades-sem-tabela` (teste legado aprovado sem a tabela do template) pedem a tabela corrigida e run novo. No TDD, `prova-legada-invalida` recusa prova legada de critério de reprodução, de legado não aprovado para o critério, sem casos ou com comando que não roda o arquivo. `teste-legado-inexistente-na-base` sinaliza um caminho ausente ou não regular no commit-base. Siga a ação do relatório para corrigir a causa.
   Com `caminho-com-dois-pontos`, preserve o arquivo e renomeie-o ou ignore-o no Git
   se for uma saída descartável não rastreada. Com `decomposicao-pendente`, preserve
   o arquivo e peça ao dono a decisão em `decomposition` na SPEC antes de um novo run.

@@ -1165,7 +1165,10 @@ test('teste legado aprovado muda com hashes de ambos os estados e conflito fora 
     mkdirSync(join(root, 'src'));
     escrever(fonte, 'module.exports = false;\n');
     escrever(arquivo, legado(false));
-    escrever('spec.md', specification(DEFAULTS['spec:ids']().quality) + '\n## Testes existentes que esta entrega altera\n' + (aprovado
+    // Issue 229: a unidade dona do legado vem da tabela de unidades, lida por script.
+    const unidades = '\n## Unidades de trabalho\n| # | Unidade | Arquivos/área | Contrato | Critérios que cobre |\n|---|---|---|---|---|\n' +
+      `| U1 | unidade 1 | \`${fonte}\`, \`${arquivo}\` | n/a | C1 |\n`;
+    escrever('spec.md', specification(DEFAULTS['spec:ids']().quality) + unidades + '\n## Testes existentes que esta entrega altera\n' + (aprovado
       ? '| Arquivo | Caso | Critério | Antes | Depois | Aprovado por |\n|---|---|---|---|---|---|\n' +
         `| ${arquivo} | ${caso} | C1 | recusa zero | aceita zero | Responsável |\n`
       : 'Nenhum, conferido com `rg fonte tests`.\n'));

@@ -5516,3 +5516,228 @@ test('timeout de Git no inventário preserva o diagnóstico e indica o ajuste no
     assert.equal(recoletasDe(chamadas).length, 0);
   }
 });
+
+// ── Issue 229: unidades lidas da tabela e legado como prova de critério de preservação ──────────
+import { crc32 as crc32Legado } from '../skills/dev-loop/scripts/crc32.mjs';
+const LEGADO = 'tests/legado.test.js';
+const hashLegado = (letra) => `${letra.repeat(64)}-${crc32Legado(`${LEGADO}\n${letra.repeat(64)}`)}`;
+const aprovacaoLegada = (criterio = 'C2') => ({ path: LEGADO, caso: 'renderiza o layout', criterio, antes: 'setup sem o provedor', depois: 'setup com o provedor', aprovadoPor: 'Responsável' });
+const CASO_LEGADO = 'Layout > renderiza o layout';
+const provaLegada = (criterio = 'C2', extra = {}) => ({ criterio, path: LEGADO, comando: `node --test ${LEGADO}`, casosPrevistos: [CASO_LEGADO], ...extra });
+// O agente resume a coluna de arquivos ("src/a.js e testes"), como na rodada real: só a tabela lida
+// pelo preflight encontra a unidade dona do legado.
+function cenarioLegado({ ids = ['C1', 'C2'], tipos = { C1: 'reproducao', C2: 'preservacao' }, legados = [aprovacaoLegada()], unidades = [{ id: 'U1', arquivos: ['src/a.js', LEGADO] }], tdd = () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaLegada()] }), legadoVerde = true, casosDoLegado = [CASO_LEGADO] } = {}) {
+  return {
+    'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), ids, tipos, testesLegados: legados, ...(unidades ? { unidades } : {}) }),
+    'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), criterios: ids.map(id => ({ id, texto: `critério ${id}` })), unidades: [{ id: 'U1', titulo: 'layout', arquivos: 'src/a.js e testes', criterios: ids }] }),
+    'spec:hashes-legados': () => ({ hashesDosTestes: { [LEGADO]: hashLegado('e') } }),
+    'tdd:portao': tdd,
+    'impl:': () => ({ ...DEFAULTS['impl:'](), arquivosTocados: ['src/a.js', LEGADO] }),
+    'validar:': o => {
+      const r = DEFAULTS['validar:'](o);
+      // O runner executa casosDoLegado no arquivo do legado, todos com o resultado da execução.
+      const comCasoLegado = e => e.teste === 'L1' ? { ...e, casos: casosDoLegado.length, resultadosDosCasos: casosDoLegado.map(nome => ({ nome, resultado: e.resultadosDosCasos[0].resultado })) } : e;
+      return { ...r, execucoes: r.execucoes.map(e => comCasoLegado(e.teste === 'L1' && !legadoVerde ? execucao('L1', false) : e)), ...(legadoVerde ? {} : { verde: false }), hashesDosTestes: { [TESTE]: HASH_A, [LEGADO]: hashLegado('f') } };
+    },
+  };
+}
+
+test('issue 229: critério de preservação provado só pelo legado aprovado fecha verde, com a prova rodando na validação', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: cenarioLegado() });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe));
+  assert.deepEqual(resultado.tdd.provasLegadas.map(p => [p.teste, p.criterio, p.path]), [['L1', 'C2', LEGADO]]);
+  assert.deepEqual(resultado.tdd.preservacoes, [], 'o legado não vira teste congelado do portão');
+  assert.ok(!resultado.tdd.paths.includes(LEGADO));
+  const portao = chamadas.find(c => c.label === 'tdd:portao');
+  assert.match(portao.prompt, /provasLegadas\[\]/);
+  assert.deepEqual(portao.opts.schema.properties.provasLegadas.items.properties.criterio.enum, ['C1', 'C2']);
+  const vermelho = chamadas.find(c => c.label === 'tdd:vermelho');
+  assert.ok(!vermelho.prompt.includes(`node --test ${LEGADO}`), 'a prova legada não é medida no portão');
+  const validar = chamadas.find(c => c.label === 'validar:i1');
+  assert.ok(validar.prompt.includes(`L1 (critério C2, preservacao): \`node --test ${LEGADO}\``));
+  assert.deepEqual(idsDoSchema(validar.opts), ['T1', 'L1']);
+  assert.match(chamadas.find(c => c.label.startsWith('impl:')).prompt, /provam critérios de preservação/);
+  assert.deepEqual(resultado.tdd.testesLegados.map(t => [t.path, t.hashAntes, t.hashDepois]), [[LEGADO, 'e'.repeat(64), 'f'.repeat(64)]]);
+});
+
+test('issue 229: prova legada vermelha na validação é bloqueante e não fecha verde', async () => {
+  const { resultado } = await rodar({ args: ARGS, overrides: cenarioLegado({ legadoVerde: false }) });
+  assert.notEqual(resultado.status, 'verde');
+  const findings = resultado.historico.flatMap(h => h.findings);
+  assert.ok(findings.some(f => f.origem === 'portao-tdd' && f.arquivo === LEGADO && /Prova legada do critério de preservação ficou vermelha: L1/.test(f.resumo)), JSON.stringify(findings));
+});
+
+test('issue 229: critério de reprodução sem teste novo continua bloqueando, com ou sem prova legada', async () => {
+  const tipos = { C1: 'reproducao', C2: 'reproducao' };
+  const comProva = await rodar({ args: ARGS, overrides: cenarioLegado({ tipos }) });
+  assert.equal(comProva.resultado.status, 'bloqueado');
+  assert.equal(comProva.resultado.fase, 'TDD');
+  assert.equal(comProva.resultado.motivo, 'prova-legada-invalida');
+  assert.match(comProva.resultado.detalhe, /C2 é de reprodução/);
+  const semProva = await rodar({ args: ARGS, overrides: cenarioLegado({ tipos, tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }) }) });
+  assert.equal(semProva.resultado.status, 'bloqueado');
+  assert.match(semProva.resultado.detalhe, /critérios sem teste executável nem verificacaoComplementar explícita: C2/);
+  assert.ok(!semProva.chamadas.some(c => c.label === 'tdd:vermelho'));
+});
+
+test('issue 229: legado aprovado para outro critério não prova o critério declarado', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: cenarioLegado({
+    ids: ['C1', 'C2', 'C3'], tipos: { C1: 'reproducao', C2: 'preservacao', C3: 'preservacao' }, legados: [aprovacaoLegada('C3')],
+    tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C3', 'tests/c3.test.js')], provasLegadas: [provaLegada('C2')] }),
+  }) });
+  assert.equal(resultado.status, 'bloqueado');
+  assert.equal(resultado.motivo, 'prova-legada-invalida');
+  assert.match(resultado.detalhe, new RegExp(`${LEGADO} não é teste legado aprovado na SPEC para C2`));
+  assert.ok(!chamadas.some(c => c.label === 'tdd:vermelho'));
+});
+
+test('issue 229: verificação complementar declarada pelo operário continua não contando', async () => {
+  const { resultado } = await rodar({ args: ARGS, overrides: cenarioLegado({
+    tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], complementares: [{ criterio: 'C2', verificacao: 'a suíte legada continua verde', motivo: 'só o setup muda' }] }),
+  }) });
+  assert.equal(resultado.status, 'bloqueado');
+  assert.match(resultado.detalhe, /critérios sem teste executável nem verificacaoComplementar explícita: C2/);
+  assert.match(resultado.acao, /provasLegadas\[\]/);
+});
+
+test('issue 229: prova legada com comando que não roda o arquivo, sem casos ou com comando de outro teste é recusada', async () => {
+  for (const [prova, detalhe] of [
+    [provaLegada('C2', { comando: 'node --test tests/outro.test.js' }), /comando que não roda o próprio arquivo do legado/],
+    [provaLegada('C2', { casosPrevistos: [] }), /casos previstos ausentes/],
+  ]) {
+    const { resultado } = await rodar({ args: ARGS, overrides: cenarioLegado({ tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [prova] }) }) });
+    assert.equal(resultado.status, 'bloqueado', JSON.stringify(prova));
+    assert.equal(resultado.motivo, 'prova-legada-invalida');
+    assert.match(resultado.detalhe, detalhe);
+  }
+  // Dois critérios aprovados no mesmo arquivo legado não dividem um exit.
+  const { resultado } = await rodar({ args: ARGS, overrides: cenarioLegado({
+    ids: ['C1', 'C2', 'C3'], tipos: { C1: 'reproducao', C2: 'preservacao', C3: 'preservacao' },
+    legados: [aprovacaoLegada('C2'), { ...aprovacaoLegada('C3'), caso: 'fecha o modal' }],
+    tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaLegada('C2'), provaLegada('C3', { casosPrevistos: ['Layout > fecha o modal'] })] }),
+  }) });
+  assert.equal(resultado.motivo, 'prova-legada-invalida');
+  assert.match(resultado.detalhe, /comando repetido entre testes e provas legadas/);
+});
+
+test('issue 229: a prova precisa rodar o caso aprovado, um caso não prova dois critérios e provas sozinhas não abrem o portão', async () => {
+  const doisCriterios = { ids: ['C1', 'C2', 'C3'], tipos: { C1: 'reproducao', C2: 'preservacao', C3: 'preservacao' },
+    legados: [aprovacaoLegada('C2'), { ...aprovacaoLegada('C3'), caso: 'fecha o modal' }] };
+  // Outro caso do mesmo arquivo, aprovado para nada, não prova o critério.
+  const outroCaso = await rodar({ args: ARGS, overrides: cenarioLegado({ tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaLegada('C2', { comando: `node --test --test-name-pattern=trivial ${LEGADO}`, casosPrevistos: ['trivial'] })] }) }) });
+  assert.equal(outroCaso.resultado.motivo, 'prova-legada-invalida');
+  assert.match(outroCaso.resultado.detalhe, /casos aprovados na SPEC para C2 fora de casosPrevistos .*renderiza o layout/);
+  // O mesmo caso, por comandos diferentes, não vale por C2 e C3.
+  const mesmoCaso = await rodar({ args: ARGS, overrides: cenarioLegado({ ...doisCriterios, tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [
+    provaLegada('C2', { casosPrevistos: [CASO_LEGADO, 'Layout > fecha o modal'] }),
+    provaLegada('C3', { comando: `node --test --test-reporter spec ${LEGADO}`, casosPrevistos: ['Layout > fecha o modal'] }),
+  ] }) }) });
+  assert.equal(mesmoCaso.resultado.motivo, 'prova-legada-invalida');
+  assert.match(mesmoCaso.resultado.detalhe, /caso repetido entre provas legadas: .*fecha o modal/);
+  const soProvas = await rodar({ args: ARGS, overrides: cenarioLegado({ ids: ['C2'], tipos: { C2: 'preservacao' }, tdd: () => ({ vermelhoConfirmado: true, testes: [], provasLegadas: [provaLegada('C2')] }) }) });
+  assert.equal(soProvas.resultado.status, 'bloqueado');
+  assert.equal(soProvas.resultado.motivo, 'prova-legada-invalida');
+  assert.match(soProvas.resultado.detalhe, /provas legadas sem nenhum teste da SPEC/);
+});
+
+test('issue 229: a auditoria recebe as provas legadas para conferir que a edição do legado não enfraquece asserções', async () => {
+  const { chamadas } = await rodar({ args: ARGS, overrides: cenarioLegado() });
+  assert.match(chamadas.find(c => c.label.startsWith('ponytail:')).prompt, /Estes legados provam critérios de preservação: .*tests\/legado\.test\.js.*asserção removida, enfraquecida ou contornada/);
+});
+
+test('issue 229: unidades do agente diferentes da tabela e legado sem tabela de unidades bloqueiam na Spec', async () => {
+  const divergentes = await rodar({ args: ARGS, overrides: cenarioLegado({ unidades: [{ id: 'U1', arquivos: ['src/a.js'] }, { id: 'U2', arquivos: [LEGADO] }] }) });
+  assert.equal(divergentes.resultado.status, 'bloqueado');
+  assert.equal(divergentes.resultado.fase, 'Spec');
+  assert.equal(divergentes.resultado.motivo, 'unidades-divergentes');
+  const semTabela = await rodar({ args: ARGS, overrides: cenarioLegado({ unidades: null }) });
+  assert.equal(semTabela.resultado.status, 'bloqueado');
+  assert.equal(semTabela.resultado.motivo, 'unidades-sem-tabela');
+  const legadoForaDaUnidade = await rodar({ args: ARGS, overrides: cenarioLegado({ unidades: [{ id: 'U1', arquivos: ['src/a.js'] }] }) });
+  assert.equal(legadoForaDaUnidade.resultado.motivo, 'autorizacao-de-teste-legado-invalida');
+});
+
+// Aprovação do arquivo inteiro: coluna Caso "todos", sozinha ou com comentário entre parênteses.
+const CASOS_DO_ARQUIVO = [CASO_LEGADO, 'Layout > fecha o modal', 'Layout > mantém a pilha'];
+const aprovacaoInteira = (criterio = 'C2', caso = 'todos (só o setup)') => ({ ...aprovacaoLegada(criterio), caso });
+const provaInteira = (extra = {}) => provaLegada('C2', { casosPrevistos: CASOS_DO_ARQUIVO, ...extra });
+
+test('issue 229: legado aprovado inteiro (todos) prova o critério de preservação com todos os casos do arquivo', async () => {
+  for (const caso of ['todos (só o setup)', 'todos', 'Todos', '`todos` (só o setup)', 'todos (ver (a))']) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: cenarioLegado({ legados: [aprovacaoInteira('C2', caso)], casosDoLegado: CASOS_DO_ARQUIVO,
+      tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaInteira()] }) }) });
+    assert.equal(resultado.status, 'verde', `${caso}: ${JSON.stringify(resultado.detalhe)}`);
+    assert.deepEqual(resultado.tdd.provasLegadas[0].casosPrevistos, CASOS_DO_ARQUIVO);
+    assert.match(chamadas.find(c => c.label === 'tdd:portao').prompt, /caso "todos" cobre o arquivo inteiro/);
+  }
+});
+
+test('issue 229: com o arquivo aprovado inteiro, prova que filtra casos é recusada', async () => {
+  for (const comando of [
+    `node --test --test-name-pattern=layout ${LEGADO}`,
+    `npx jest -t layout ${LEGADO}`,
+    `npx vitest run ${LEGADO}:12`,
+    `npx vitest run --config vitest.so-um.ts ${LEGADO}`,
+    `npx jest --config jest.so-um.js ${LEGADO}`,
+    `python -m pytest -k layout ${LEGADO}`,
+    `python -m pytest -m rapido ${LEGADO}`,
+    `python -m pytest ${LEGADO}::test_layout`,
+    `npx mocha --grep layout ${LEGADO}`,
+    `npx mocha -r ./test/so-um.cjs ${LEGADO}`,
+    `rspec -e layout ${LEGADO}`,
+    `rspec ${LEGADO}:12`,
+    `python -m unittest ${LEGADO} -k layout`,
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: cenarioLegado({ legados: [aprovacaoInteira()], casosDoLegado: CASOS_DO_ARQUIVO,
+      tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaInteira({ comando })] }) }) });
+    assert.equal(resultado.status, 'bloqueado', comando);
+    assert.equal(resultado.motivo, 'prova-legada-invalida');
+    assert.match(resultado.detalhe, /aprovado inteiro \(todos\) para C2: o comando não pode filtrar casos/);
+    assert.ok(!chamadas.some(c => c.label === 'tdd:vermelho'));
+  }
+  // No modo de caso nomeado o filtro continua permitido.
+  const nomeado = await rodar({ args: ARGS, overrides: cenarioLegado({ tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaLegada('C2', { comando: `node --test --test-name-pattern=layout ${LEGADO}` })] }) }) });
+  assert.equal(nomeado.resultado.status, 'verde', JSON.stringify(nomeado.resultado.detalhe));
+});
+
+test('issue 229: com o arquivo aprovado inteiro, caso executado fora de casosPrevistos deixa a validação vermelha', async () => {
+  const { resultado } = await rodar({ args: ARGS, overrides: cenarioLegado({ legados: [aprovacaoInteira()], casosDoLegado: CASOS_DO_ARQUIVO,
+    tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaInteira({ casosPrevistos: CASOS_DO_ARQUIVO.slice(0, 2) })] }) }) });
+  assert.notEqual(resultado.status, 'verde');
+  const findings = resultado.historico.flatMap(h => h.findings);
+  assert.ok(findings.some(f => f.origem === 'portao-tdd' && /L1/.test(`${f.resumo} ${f.cenario}`) && /diverge dos casos previstos/.test(`${f.resumo} ${f.cenario}`)), JSON.stringify(findings));
+});
+
+test('issue 229: linha "todos" não convive com caso nomeado do mesmo arquivo para o mesmo critério', async () => {
+  const misturado = await rodar({ args: ARGS, overrides: cenarioLegado({ legados: [aprovacaoInteira(), aprovacaoLegada('C2')] }) });
+  assert.equal(misturado.resultado.status, 'bloqueado');
+  assert.equal(misturado.resultado.fase, 'Spec');
+  assert.equal(misturado.resultado.motivo, 'autorizacao-de-teste-legado-invalida');
+  assert.match(misturado.resultado.acao, /"todos" aprova o arquivo inteiro para o critério C2/);
+  // Caso nomeado de outro arquivo ou de outro critério segue aceito na Spec.
+  const outroCriterio = await rodar({ args: ARGS, semResposta: ['tdd:hashes'], overrides: cenarioLegado({ ids: ['C1', 'C2', 'C3'], tipos: { C1: 'reproducao', C2: 'preservacao', C3: 'reproducao' },
+    legados: [aprovacaoInteira(), { ...aprovacaoLegada('C3'), caso: 'caso novo ao lado de "fecha o modal"' }], casosDoLegado: CASOS_DO_ARQUIVO,
+    tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1'), repro('C3', 'tests/c3.test.js', 'C2')], provasLegadas: [provaInteira()] }) }) });
+  // Passa a Spec e a conferência das provas: o portão chega a medir o vermelho.
+  assert.ok(outroCriterio.chamadas.some(c => c.label === 'tdd:vermelho'), JSON.stringify(outroCriterio.resultado.detalhe));
+  assert.notEqual(outroCriterio.resultado.motivo, 'prova-legada-invalida');
+  // Linha "todos" de critério de reprodução segue aceita na Spec e recusada como prova.
+  const reproducaoInteira = await rodar({ args: ARGS, overrides: cenarioLegado({ ids: ['C1', 'C2'], tipos: { C1: 'reproducao', C2: 'reproducao' },
+    legados: [aprovacaoInteira('C2')], casosDoLegado: CASOS_DO_ARQUIVO,
+    tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaInteira()] }) }) });
+  assert.equal(reproducaoInteira.resultado.fase, 'TDD');
+  assert.equal(reproducaoInteira.resultado.motivo, 'prova-legada-invalida');
+  assert.match(reproducaoInteira.resultado.detalhe, /C2 é de reprodução/);
+  // Outro critério de preservação no arquivo aprovado inteiro: a mensagem cita a aprovação "todos".
+  const doisPreservacao = await rodar({ args: ARGS, overrides: cenarioLegado({ ids: ['C1', 'C2', 'C3'], tipos: { C1: 'reproducao', C2: 'preservacao', C3: 'preservacao' },
+    legados: [aprovacaoInteira(), { ...aprovacaoLegada('C3'), caso: 'fecha o modal' }],
+    tdd: () => ({ vermelhoConfirmado: true, testes: [repro('C1')], provasLegadas: [provaInteira(), provaLegada('C3', { comando: `node --test --test-name-pattern=fecha ${LEGADO}`, casosPrevistos: ['Layout > fecha o modal'] })] }) }) });
+  assert.equal(doisPreservacao.resultado.motivo, 'prova-legada-invalida');
+  assert.match(doisPreservacao.resultado.acao, /aprovação "todos", que já cobre todos os casos do arquivo/);
+});
+
+test('issue 229: sem tabela de unidades e sem legados, a extração do agente segue como antes', async () => {
+  const { resultado, logs } = await rodar({ args: ARGS });
+  assert.equal(resultado.status, 'verde');
+  assert.ok(logs.some(l => /arquivos das unidades extraídos pelo agente/.test(l)));
+});

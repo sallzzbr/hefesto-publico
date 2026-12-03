@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.2 (2026-12-03)
+
+O dev-loop deixa de bloquear rodadas cuja SPEC estava certa (issue 229). O teste legado aprovado
+na SPEC para um critério de **preservação** passa a provar esse critério: o operário do portão TDD
+o declara em `provasLegadas[]` com o comando que roda só o arquivo e os casos, entre eles o caso
+aprovado, e a prova roda e precisa sair verde em cada validação, depois do ajuste aprovado da
+unidade dona. Critério de reprodução segue exigindo teste novo vermelho, legado de outro critério
+ou caso não serve, um caso prova um só critério, provas sozinhas não abrem o portão e verificação
+complementar do operário não conta (`prova-legada-invalida`). A coluna Caso `todos` (sozinha ou com
+comentário entre parênteses) aprova o arquivo inteiro: a prova não filtra casos, lista todos os casos
+que o runner executar e não convive com caso nomeado do mesmo arquivo e critério. Os arquivos de cada unidade saem da coluna
+Arquivos/área por script no preflight (`spec-ids.mjs` devolve `unidades`), não do resumo do agente
+que valida a SPEC; célula inválida ou ambígua bloqueia com a unidade e o motivo, IDs divergentes
+bloqueiam com `unidades-divergentes` e teste legado aprovado sem a tabela do template, com
+`unidades-sem-tabela`. Isso vale também para SPEC sem legados que já usa a tabela do template:
+célula malformada que antes passava pelo agente agora bloqueia. ID numérico, rota dinâmica com
+colchetes e tabela extra na seção seguem aceitos. SPEC sem a tabela no formato do template segue
+com a extração do agente.
+
 ## 2.0.1 (2026-12-02)
 
 O portão TDD do dev-loop vincula testes de pacotes de monorepo pnpm com o runner instalado só

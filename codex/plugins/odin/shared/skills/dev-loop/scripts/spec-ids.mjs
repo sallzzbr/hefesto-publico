@@ -9,7 +9,7 @@ import { relativoSeguro } from './copia-descartavel.mjs';
 
 const ids = [], erros = [];
 const includeQuality = process.argv.includes('--quality');
-let quality, testesLegados, baseConferida;
+let quality, testesLegados, baseConferida, unidades;
 const verificacoesComplementares = {};
 // Tipo do critério decidido pela SPEC aprovada, nunca pelo agente que escreve os testes:
 // reprodução (default) falha antes e passa depois; preservação começa verde e continua verde.
@@ -33,8 +33,9 @@ try {
     }
     quality = parseQualityContract(texto);
   }
-  let ativa = false, cerca = false, secoes = 0, tabela = null, secaoLegada = null;
+  let ativa = false, cerca = false, secoes = 0, tabela = null, secaoLegada = null, secaoUnidades = null;
   const secoesLegadas = [];
+  const secoesUnidades = [];
   const tabelas = [];
   const celulas = linha => linha.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim());
   const identidade = celula => celula.replace(/^[`*]+|[`*]+$/g, '').trim();
@@ -48,10 +49,13 @@ try {
       if (ativa) secoes++;
       secaoLegada = /^testes existentes que esta entrega altera$/.test(titulo.trim()) ? [] : null;
       if (secaoLegada) secoesLegadas.push(secaoLegada);
+      secaoUnidades = /^unidades de trabalho\b/.test(titulo.trim()) ? [] : null;
+      if (secaoUnidades) secoesUnidades.push(secaoUnidades);
       tabela = null;
       continue;
     }
     if (secaoLegada && linha.trim()) secaoLegada.push(linha.trim());
+    if (secaoUnidades) secaoUnidades.push(linha);
     if (!ativa || !/^\s*\|/.test(linha)) { tabela = null; continue; }
     if (!tabela) { tabela = []; tabelas.push(tabela); }
     tabela.push(celulas(linha));
@@ -115,8 +119,78 @@ try {
       testesLegados.push({ path: arquivo, caso, criterio, antes, depois, aprovadoPor });
     }
   }
+  if (secoesUnidades.length > 1) erros.push('Unidades de trabalho: seção duplicada');
+  else if (secoesUnidades.length) unidades = lerUnidades(secoesUnidades[0], celulas, identidade);
   if (!ids.length) erros.push('tabela de critérios vazia ou ausente');
   for (const id of new Set(ids)) if (ids.filter(x => x === id).length > 1) erros.push(`ID repetido: ${id}`);
 } catch (e) { erros.push(e.message); }
-console.log(JSON.stringify({ ok: erros.length === 0, ids, erros, verificacoesComplementares, tipos, ...(baseConferida ? { baseConferida } : {}), ...(testesLegados ? { testesLegados } : {}), ...(includeQuality && quality ? { quality, idEvidencia: randomUUID(), raizMedida: realpathSync(process.cwd()) } : {}) }));
+console.log(JSON.stringify({ ok: erros.length === 0, ids, erros, verificacoesComplementares, tipos, ...(baseConferida ? { baseConferida } : {}), ...(testesLegados ? { testesLegados } : {}), ...(unidades ? { unidades } : {}), ...(includeQuality && quality ? { quality, idEvidencia: randomUUID(), raizMedida: realpathSync(process.cwd()) } : {}) }));
 if (erros.length) process.exitCode = 1;
+
+// Arquivos de cada unidade lidos da célula literal (issue 229): a extração pelo modelo resumia a
+// coluna e a unidade dona de um teste legado sumia. Sem tabela no formato do template (SPEC
+// legada em prosa ou com outro cabeçalho), nada é devolvido e o harness decide. Com tabela, a célula precisa ser inequívoca: caminhos
+// entre crases, ou todos sem crase separados por vírgula, ponto e vírgula ou espaço. Texto fora
+// das crases só é aceito quando não parece caminho, para um caminho solto não sumir em silêncio.
+function lerUnidades(linhasDaSecao, celulas, identidade) {
+  const titulo = 'Unidades de trabalho';
+  const tabelasDaSecao = [];
+  let atual = null;
+  for (const linha of linhasDaSecao) {
+    if (!/^\s*\|/.test(linha)) { atual = null; continue; }
+    if (!atual) { atual = []; tabelasDaSecao.push(atual); }
+    atual.push(celulas(linha));
+  }
+  const semAcento = c => identidade(c).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const colunasDeArquivoDe = cabecalho => cabecalho.map((c, i) => [semAcento(c), i]).filter(([c]) => /arquivo|^area\b/.test(c));
+  // Cabeçalho fora do template (sem # ou ID na frente, sem coluna de arquivos): outra tabela da seção
+  // (ordem, notas) ou SPEC legada. Sem nenhuma tabela de unidades, o harness decide.
+  const tabelasDeUnidades = tabelasDaSecao.filter(([cabecalho]) => ['#', 'id'].includes(semAcento(cabecalho[0])) && colunasDeArquivoDe(cabecalho).length);
+  if (!tabelasDeUnidades.length) return undefined;
+  if (tabelasDeUnidades.length > 1) { erros.push(`${titulo}: mais de uma tabela de unidades na seção`); return undefined; }
+  const [cabecalho, separador, ...linhas] = tabelasDeUnidades[0];
+  const colunasDeArquivo = colunasDeArquivoDe(cabecalho);
+  if (colunasDeArquivo.length > 1) { erros.push(`${titulo}: o cabeçalho tem mais de uma coluna de arquivos; deixe só Arquivos/área`); return undefined; }
+  if (separador?.length !== cabecalho.length || !separador.every(c => /^:?-+:?$/.test(c))) { erros.push(`${titulo}: separador Markdown inválido na tabela`); return undefined; }
+  const coluna = colunasDeArquivo[0][1];
+  const resultado = [];
+  for (const linha of linhas) {
+    const id = identidade(linha[0] ?? '');
+    const celula = linha[coluna];
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(id)) { erros.push(`${titulo}: ID de unidade vazio ou inválido: ${id || '(vazio)'}`); continue; }
+    if (resultado.some(u => u.id === id)) { erros.push(`${titulo}: ID de unidade repetido: ${id}`); continue; }
+    if (linha.length !== cabecalho.length || celula === undefined) { erros.push(`${titulo}: linha ${id} com número de colunas diferente do cabeçalho`); continue; }
+    const lido = arquivosDaCelula(celula);
+    if (lido.erro) { erros.push(`${titulo}: célula de arquivos da unidade ${id} ${lido.erro}: ${celula || '(vazia)'}`); continue; }
+    resultado.push({ id, arquivos: lido.arquivos });
+  }
+  if (!linhas.length) erros.push(`${titulo}: tabela sem unidades`);
+  return resultado;
+}
+
+function arquivosDaCelula(celula) {
+  const texto = celula.replace(/\\\|/g, '|').trim();
+  if (!texto) return { erro: 'vazia' };
+  if ((texto.match(/`/g) || []).length % 2) return { erro: 'com crase sem par' };
+  const entreCrases = [...texto.matchAll(/`([^`]*)`/g)].map(m => m[1].trim());
+  let candidatos;
+  if (entreCrases.length) {
+    const fora = texto.replace(/`[^`]*`/g, ' ').split(/[\s,;]+/).map(t => t.replace(/^[('"]+|[)'".:]+$/g, '')).filter(Boolean);
+    // Parece caminho: tem barra ou é nome.extensão (v2.0, e.g. e 3.2 não são).
+    const solto = fora.find(t => t.includes('/') || /^[\w-]{2,}\.[A-Za-z][A-Za-z0-9]*$/.test(t));
+    if (solto) return { erro: `ambígua (caminho fora de crase ao lado de caminhos entre crases: ${solto})` };
+    candidatos = entreCrases;
+  } else {
+    candidatos = texto.split(/[\s,;]+/).map(t => t.replace(/^[('"]+|[)'"]+$/g, '')).filter(Boolean);
+  }
+  const arquivos = [];
+  for (const bruto of candidatos) {
+    const diretorio = bruto.endsWith('/');
+    const path = bruto.split('/').filter(p => p && p !== '.').join('/');
+    // Colchetes são literais (rotas dinâmicas como app/[id].tsx); * ? { } são glob.
+    if (!path || !relativoSeguro(bruto) || /[*?{}]/.test(bruto)) return { erro: `com caminho inválido (relativo à raiz, sem .., glob * ? { } ou :) ${JSON.stringify(bruto)}` };
+    const normalizado = diretorio ? path + '/' : path;
+    if (!arquivos.includes(normalizado)) arquivos.push(normalizado);
+  }
+  return { arquivos };
+}

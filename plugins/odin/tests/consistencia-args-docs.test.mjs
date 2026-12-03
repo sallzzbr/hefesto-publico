@@ -324,7 +324,8 @@ test('A28: inventário explícito de args; motivos, naturezas e modos de script 
 // distribuições continuam coincidindo com o código nos dois sentidos.
 const MOTIVOS_DA_3_0_3 = ['arquivos-fora-do-workspace', 'artefato-nao-rastreado', 'controle-vermelho', 'evidencia-invalida', 'implementacao-preexistente', 'nao-confirmado', 'sem-vermelho', 'tipo-divergente'];
 const MOTIVOS_LEGADOS = {
-  bloqueado: ['autorizacao-de-teste-legado-invalida', 'teste-legado-inexistente-na-base'],
+  // Issue 229: unidades lidas da tabela e legado como prova de critério de preservação.
+  bloqueado: ['autorizacao-de-teste-legado-invalida', 'teste-legado-inexistente-na-base', 'unidades-divergentes', 'unidades-sem-tabela', 'prova-legada-invalida'],
   escalado: ['teste-legado-de-outra-unidade', 'teste-legado-editado-sem-aprovacao', 'teste-legado-em-conflito', 'teste-legado-nao-regular'],
   erro: ['hashes-de-testes-legados'],
 };

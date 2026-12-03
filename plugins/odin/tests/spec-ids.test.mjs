@@ -91,3 +91,67 @@ test('separador curto aceita alinhamento e recusa estrutura inválida com diagn�
   assert.doesNotMatch(r.json.erros[0], /cabeçalho/);
  }
 });
+
+// Issue 229: os arquivos de cada unidade saem da célula literal, por script, como os critérios.
+const TABELA_C = '| # | Critério | Teste |\n|---|---|---|\n| C1 | regra | novo |';
+const UNIDADES = '\n## Unidades de trabalho (paralelizáveis)\n| # | Unidade | Arquivos/área | Contrato/interface com as outras | Critérios que cobre |\n|---|---|---|---|---|\n';
+test('coluna de arquivos com caminhos completos sai igual à da SPEC, na ordem, com diretório e comentário fora das crases', t => {
+  const r = runTabela(t, TABELA_C + UNIDADES +
+    '| U1 | layout | `apps/app/app/_layout.tsx`, `apps/app/__tests__/layout.test.tsx` (só o setup) | n/a | C1 |\n' +
+    '| **U2** | modais | src/modais/ ./src/x.ts; src/y.ts | consome U1 | C1 |');
+  assert.equal(r.status, 0, JSON.stringify(r.json));
+  assert.deepEqual(r.json.unidades, [
+    { id: 'U1', arquivos: ['apps/app/app/_layout.tsx', 'apps/app/__tests__/layout.test.tsx'] },
+    { id: 'U2', arquivos: ['src/modais/', 'src/x.ts', 'src/y.ts'] },
+  ]);
+});
+test('SPEC sem seção de unidades, com unidades em prosa ou com cabeçalho fora do template não devolve unidades', t => {
+  for (const resto of ['', '\n## Unidades de trabalho\nU1 cuida de src/a.js.\n',
+    '\n## Unidades de trabalho\n| Unidade | Arquivos |\n|---|---|\n| U1 | src/a.js |\n',
+    '\n## Unidades de trabalho\n| # | Unidade | Contrato |\n|---|---|---|\n| U1 | a | n/a |\n']) {
+    const r = runTabela(t, TABELA_C + resto);
+    assert.equal(r.status, 0, resto);
+    assert.equal(Object.hasOwn(r.json, 'unidades'), false, resto);
+  }
+});
+test('célula de arquivos inválida ou ambígua bloqueia com a unidade e o motivo', t => {
+  const casos = [
+    ['| U1 | a | | n/a | C1 |', /U1 vazia/],
+    ['| U1 | a | `src/a.js` e src/b.js | n/a | C1 |', /U1 ambígua.*src\/b\.js/],
+    ['| U1 | a | `src/a.js | n/a | C1 |', /U1 com crase sem par/],
+    ['| U1 | a | `../fora.js` | n/a | C1 |', /U1 com caminho inválido/],
+    ['| U1 | a | `/abs/a.js` | n/a | C1 |', /U1 com caminho inválido/],
+    ['| U1 | a | `src/*.js` | n/a | C1 |', /U1 com caminho inválido/],
+    ['| U1 | a | `src/a.js` | n/a | C1 |\n| U1 | b | `src/b.js` | n/a | C1 |', /ID de unidade repetido: U1/],
+    ['| U1 | a | `src/a.js` | C1 |', /U1 com número de colunas/],
+  ];
+  for (const [linha, erro] of casos) {
+    const r = runTabela(t, TABELA_C + UNIDADES + linha);
+    assert.equal(r.status, 1, linha);
+    assert.equal(r.json.ok, false);
+    assert.match(r.json.erros.join(' '), erro, linha);
+  }
+  for (const estrutura of [
+    UNIDADES + '| U1 | a | `src/a.js` | n/a | C1 |\n\n| # | Arquivos |\n|---|---|\n| U2 | `src/b.js` |',
+    '\n## Unidades de trabalho\n| # | Arquivos | Arquivos/área |\n|---|---|---|\n| U1 | `a.js` | `b.js` |',
+    UNIDADES + '| U1 | a | `src/a.js` | n/a | C1 |' + '\n## Unidades de trabalho\n',
+  ]) {
+    const r = runTabela(t, TABELA_C + estrutura);
+    assert.equal(r.status, 1, estrutura);
+    assert.match(r.json.erros.join(' '), /Unidades de trabalho/);
+  }
+});
+test('formas comuns em SPEC de projeto real seguem válidas: ID numérico, rota dinâmica, tabela extra na seção e comentário com ponto', t => {
+  const r = runTabela(t, TABELA_C + UNIDADES +
+    '| 1 | rotas | `app/[id].tsx`, `pages/blog/[slug]/index.tsx`, `app/(auth)/` | n/a | C1 |\n' +
+    '| U1.1 | doc | `docs/a.md` (ex.: v2.0, e.g. a seção 3.2) | n/a | C1 |\n' +
+    '\nOrdem de execução:\n\n| Ordem | Unidade |\n|---|---|\n| 1 | U1.1 |');
+  assert.equal(r.status, 0, JSON.stringify(r.json));
+  assert.deepEqual(r.json.unidades, [
+    { id: '1', arquivos: ['app/[id].tsx', 'pages/blog/[slug]/index.tsx', 'app/(auth)/'] },
+    { id: 'U1.1', arquivos: ['docs/a.md'] },
+  ]);
+  const ambiguo = runTabela(t, TABELA_C + UNIDADES + '| U1 | a | `src/a.js` e package.json | n/a | C1 |');
+  assert.equal(ambiguo.status, 1);
+  assert.match(ambiguo.json.erros.join(' '), /U1 ambígua.*package\.json/);
+});

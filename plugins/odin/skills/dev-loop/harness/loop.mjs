@@ -13,7 +13,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:3d31854701f7c63d61a8112617403dba5ec00bcecb55acb5b9934caefa7d3813'
+const REVISAO_HARNESS = 'sha256:01752847614420300a174a17b4d29dde83e116d44f7673aa37c1076f5856feb7'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -193,6 +193,14 @@ const TDD_SCHEMA = { type: 'object', additionalProperties: false, required: ['ve
     detectada: { type: 'boolean' }, evidencias: { type: 'array', items: { type: 'string' } },
   } },
   problemas: { type: 'array', items: { type: 'string' } },
+  // Prova de critério de preservação pelo teste legado aprovado para ele na SPEC (issue 229): o
+  // operário só indica o comando e os casos; o arquivo continua da unidade dona. O hash do legado é
+  // medido na base e a cada validação para o relatório, sem congelá-lo: a guarda da edição é a
+  // auditoria contra o antes/depois aprovado.
+  provasLegadas: { type: 'array', items: { type: 'object', required: ['criterio', 'path', 'comando', 'casosPrevistos'], properties: {
+    criterio: { type: 'string' }, path: { type: 'string' }, comando: { type: 'string', minLength: 1 },
+    casosPrevistos: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } },
+  } } },
   // Helpers e fixtures que o portão criou ou editou para os testes (2.6.0): não contam como
   // implementação anterior e entram na cópia da base. Desde a 3.0.3 são protegidos por hash como os
   // testes (origem apoio-intacto), exceto na cópia da base, que não confere o hash do apoio.
@@ -790,6 +798,7 @@ const preflight = await chamarOperario('validar',
     verificacoesComplementares: { type: 'object', additionalProperties: { type: 'string' } },
     tipos: { type: 'object', additionalProperties: { enum: ['reproducao', 'preservacao'] } },
     baseConferida: { type: 'string' }, testesLegados: TESTES_LEGADOS_SCHEMA, quality: QUALITY_SCHEMA, idEvidencia: { type: 'string' }, raizMedida: { type: 'string' },
+    unidades: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'arquivos'], properties: { id: { type: 'string' }, arquivos: { type: 'array', items: { type: 'string' } } } } },
   } } }
 )
 if (!preflight) return { status: 'erro', fase: 'Spec', detalhe: 'preflight da tabela original não retornou' }
@@ -888,6 +897,23 @@ if (spec.unidades.length === 0 || spec.unidades.some(u => !u.id.trim() || !u.tit
 const idsUnidades = spec.unidades.map(u => u.id)
 const idsUnidadesRepetidos = [...new Set(idsUnidades.filter((id, i) => idsUnidades.indexOf(id) !== i))]
 if (idsUnidadesRepetidos.length > 0) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `IDs de unidade repetidos: ${idsUnidadesRepetidos.join(', ')}`, acao: 'cada unidade precisa de ID único porque o ID identifica sua execução', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+// Arquivos das unidades (issue 229): a coluna literal lida pelo preflight vale; o resumo do agente
+// não. Uma rodada bloqueou porque o agente encurtou a célula ("_layout.tsx e testes") e a unidade
+// dona do teste legado sumiu. Sem tabela no formato do template (SPEC legada), a extração do agente
+// segue, registrada em `origemDosArquivosDasUnidades`; teste legado aprovado exige a tabela.
+const unidadesDaTabela = preflight.unidades
+let origemDosArquivosDasUnidades = 'agente'
+const arquivosDaTabela = new Map()
+if (unidadesDaTabela !== undefined) {
+  if (!Array.isArray(unidadesDaTabela) || unidadesDaTabela.some(u => !objetoPlano(u) || !textoCheio(u.id) || !Array.isArray(u.arquivos) || !u.arquivos.length || !u.arquivos.every(textoCheio))) return { quality: qualityReport, status: 'erro', fase: 'Spec', detalhe: 'o preflight devolveu unidades fora do formato', acao: 'o preflight devolve, por unidade, o ID e a lista de arquivos lidos da tabela (spec-ids.mjs); reinvocar em run novo', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  const idsDaTabela = unidadesDaTabela.map(u => u.id)
+  if (idsDaTabela.length !== idsUnidades.length || idsDaTabela.some(id => !idsUnidades.includes(id))) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', motivo: 'unidades-divergentes', detalhe: `unidades extraídas pelo agente (${idsUnidades.join(', ')}) diferem da tabela Unidades de trabalho (${idsDaTabela.join(', ')})`, acao: 'conferir a tabela Unidades de trabalho da SPEC (uma linha por unidade, ID na primeira coluna) e iniciar run novo', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  for (const u of spec.unidades) {
+    arquivosDaTabela.set(u.id, unidadesDaTabela.find(t => t.id === u.id).arquivos)
+    u.arquivos = arquivosDaTabela.get(u.id).join(', ')
+  }
+  origemDosArquivosDasUnidades = 'tabela'
+} else log('Unidades de trabalho sem tabela no formato do template: arquivos das unidades extraídos pelo agente')
 const idsCriteriosConhecidos = new Set(idsCriteriosDaSpec)
 const refsDeUnidadeInvalidas = [...new Set(spec.unidades.flatMap(u => u.criterios).filter(id => !idsCriteriosConhecidos.has(id)))]
 if (refsDeUnidadeInvalidas.length > 0) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `unidades referem critérios inexistentes: ${refsDeUnidadeInvalidas.join(', ')}`, acao: 'corrigir o vínculo unidade-critério antes do TDD', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
@@ -900,8 +926,8 @@ const idsManuais = new Set(criteriosManuais.map(c => c.id))
 const validacoes = (ARGS.validacoes && ARGS.validacoes.length ? ARGS.validacoes : spec.validacoesDaSpec) || []
 const PENDENCIAS = ARGS.pendenciasPath == null ? null : pathNoWorkspace(ARGS.pendenciasPath)
 // Arquivos de cada unidade de trabalho, um token por path (diretório termina em '/').
-const areasDasUnidades = spec.unidades.flatMap(u => u.arquivos.split(/[\s,;]+/)
-  .map(x => x.replace(/^[`'"(]+|[`'")]+$/g, '')).filter(Boolean)
+const areasDasUnidades = spec.unidades.flatMap(u => (arquivosDaTabela.get(u.id) ?? u.arquivos.split(/[\s,;]+/)
+  .map(x => x.replace(/^[`'"(]+|[`'")]+$/g, '')).filter(Boolean))
   .map(a => ({ unidade: u.id, path: pathCanonico(a), diretorio: a.endsWith('/') })))
 const unidadesDoArquivo = p => [...new Set(areasDasUnidades.filter(a => a.diretorio
   ? !a.path || p.startsWith(a.path + '/') : p === a.path).map(a => a.unidade))]
@@ -909,9 +935,14 @@ const arquivoExplicitoDeUnidade = p => areasDasUnidades.some(a => !a.diretorio &
 const emArquivoDeUnidade = p => unidadesDoArquivo(p).length > 0
 const testesLegados = preflight.testesLegados ?? []
 if (!Array.isArray(testesLegados)) return { status: 'erro', fase: 'Spec', detalhe: 'o preflight devolveu testesLegados fora do formato' }
+if (testesLegados.length && origemDosArquivosDasUnidades !== 'tabela') return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', motivo: 'unidades-sem-tabela', detalhe: 'a SPEC aprova testes legados, mas a seção Unidades de trabalho não tem a tabela do template',
+  acao: 'A unidade dona de cada teste legado vem da coluna Arquivos/área, lida por script: escrever a tabela do template (# | Unidade | Arquivos/área | Contrato | Critérios), com os caminhos completos entre crases, e iniciar run novo.', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
 const pathLegadoValido = p => textoCheio(p) && pathNoWorkspace(p) === p &&
   !/[\x00-\x1f]/.test(p) && !p.split('/').some(parte => parte.toLowerCase() === '.git')
 const identidadeLegada = ({ path, caso }) => JSON.stringify([path, caso])
+// Coluna Caso `todos`, sozinha ou com comentário entre parênteses: aprova todos os casos do arquivo.
+// Crase em volta de `todos` e parênteses aninhados no comentário não desligam o modo.
+const CASO_ARQUIVO_INTEIRO = /^`?todos`?(?:\s*\(.*\))?$/is
 const legadosComAutorizacao = new Map()
 const unidadesDosLegados = new Map()
 for (const teste of testesLegados) {
@@ -924,9 +955,15 @@ for (const teste of testesLegados) {
     return { status: 'bloqueado', fase: 'Spec', motivo: 'autorizacao-de-teste-legado-invalida', detalhe: teste,
       acao: 'Revise a tabela aprovada de testes existentes e atribua cada arquivo a uma única unidade.' }
   }
-  legadosComAutorizacao.set(id, { ...teste, unidade: donas[0] })
+  legadosComAutorizacao.set(id, { ...teste, unidade: donas[0], arquivoInteiro: CASO_ARQUIVO_INTEIRO.test(teste.caso.trim()) })
   unidadesDosLegados.set(teste.path, donas[0])
 }
+// Arquivo inteiro aprovado (`todos`) e caso nomeado do mesmo arquivo para o mesmo critério se contradizem:
+// a aprovação passa a cobrir todo caso que o runner executar, então a lista nomeada sobra ou restringe.
+const misturaArquivoInteiro = [...legadosComAutorizacao.values()].find(t => t.arquivoInteiro &&
+  [...legadosComAutorizacao.values()].some(o => o !== t && o.path === t.path && o.criterio === t.criterio))
+if (misturaArquivoInteiro) return { status: 'bloqueado', fase: 'Spec', motivo: 'autorizacao-de-teste-legado-invalida', detalhe: misturaArquivoInteiro,
+  acao: `A linha "todos" aprova o arquivo inteiro para o critério ${misturaArquivoInteiro.criterio}: remover as linhas de caso nomeado de ${misturaArquivoInteiro.path} para esse critério, ou trocar "todos" pelos casos nomeados.` }
 const pathsLegados = [...unidadesDosLegados.keys()]
 let hashesLegadosAntes = {}
 let hashesLegadosDepois = {}
@@ -1229,7 +1266,16 @@ const declaracaoTdd = await chamarOperario('tdd',
   escolha o resultado esperado pelo contrato, preservando a liberdade de redesenhar a implementação interna.
   Use texto nos nomes dos casos e mensagens de asserção. A fixture não deve criar ou alterar o artefato cujo recebimento pelo comportamento testado é a evidência do caso.
   NÃO implemente nada de produção.${pathsLegados.length ? `
-  Os testes legados aprovados (${JSON.stringify(pathsLegados)}) são trabalho das unidades. Escreva a reprodução em outro arquivo e não inclua esses arquivos em testes[] nem em apoio[].` : ''}
+  Os testes legados aprovados na SPEC são trabalho das unidades donas: não os edite agora e não os inclua em testes[] nem em apoio[].
+  Aprovações (arquivo, caso, critério): ${JSON.stringify(testesLegados.map(({ path, caso, criterio }) => ({ path, caso, criterio })))}.
+  Critério de reprodução aprovado num legado continua exigindo reprodução nova, em outro arquivo.
+  Critério de preservação cuja prova é o próprio legado aprovado para ele não precisa de teste novo: declare-o em provasLegadas[]
+  com o ID do critério, o path relativo do legado, o comando que roda só esse arquivo (mesmas regras de testes[].comando) e
+  casosPrevistos com os nomes completos que o runner dará aos casos depois do ajuste aprovado, incluindo cada caso aprovado para o critério
+  (o nome completo contém o caso da tabela); um caso prova um só critério. Aprovação com caso "todos" cobre o arquivo inteiro:
+  o comando roda o arquivo sem filtro de caso (-t, --testNamePattern, -k, --grep e afins) e casosPrevistos lista TODOS os casos que o runner executar. Unittest pontilhado não serve aqui: use o caminho do arquivo. A prova não é medida no portão:
+  ela roda e precisa sair verde em cada validação, depois que a unidade dona fizer o ajuste aprovado. Legado aprovado para outro
+  critério não serve de prova, e verificação em complementares[] nunca substitui teste.` : ''}
   O Tipo de cada critério (entre colchetes) vem da coluna Tipo da SPEC aprovada; não o reclassifique.
   Critério de reprodução tem pelo menos um teste "reproducao" (controle extra no mesmo critério é
   permitido); critério de preservação só tem testes "preservacao". Classifique cada teste em testes[].tipo:
@@ -1269,6 +1315,7 @@ const declaracaoTdd = await chamarOperario('tdd',
   { label: 'tdd:portao', schema: { ...TDD_SCHEMA, properties: { ...TDD_SCHEMA.properties,
     testes: comEnum(TDD_SCHEMA.properties.testes, 'criterio'),
     complementares: comEnum(TDD_SCHEMA.properties.complementares, 'criterio'),
+    provasLegadas: comEnum(TDD_SCHEMA.properties.provasLegadas, 'criterio'),
   } } }
 )
 
@@ -1407,6 +1454,18 @@ function vincularTeste(comando, arquivo) {
     unittest: { simples: ['-v', '--verbose', '-q', '--quiet', '-f', '-b'], valores: ['-k'] },
   }[runner]
   if (!opcoes) return null
+  // Opções que restringem os casos executados (nome, marcador, configuração que pode trazer filtro).
+  const filtrosDeCaso = {
+    'node-test': ['--test-name-pattern', '--test-skip-pattern'],
+    vitest: ['-t', '--testNamePattern', '--project', '--config'],
+    jest: ['-t', '--testNamePattern', '--config'],
+    pytest: ['-k', '-m', '-p', '-c', '-o'],
+    'bun-test': ['-t', '--test-name-pattern'],
+    mocha: ['--grep', '-g', '--config', '--require', '-r'],
+    rspec: ['--example', '-e', '--tag', '-t'],
+    unittest: ['-k'],
+  }[runner] ?? []
+  let filtraCasos = false
   let alvo = null
   let jestPorCaminho = false
   for (; i < argv.length; i++) {
@@ -1422,9 +1481,11 @@ function vincularTeste(comando, arquivo) {
       const valor = arg.includes('=') ? arg.slice(opcao.length + 1) : argv[++i]
       if (runner === 'node-test' && opcoesDeCargaNode.includes(opcao) && !carregadoresNode.includes(valor)) return null
       if (valor === undefined || (runner === 'pytest' && opcao === '-o' && /^addopts\s*=/.test(valor))) return null
+      if (filtrosDeCaso.includes(opcao)) filtraCasos = true
       continue
     }
     const path = runner === 'pytest' ? arg.split('::')[0] : ['rspec', 'vitest'].includes(runner) ? arg.replace(/:\d+(?::\d+)?$/, '') : arg
+    if (path !== arg) filtraCasos = true
     if (alvo !== null || !alvoLiteral(path)) return null
     alvo = i
   }
@@ -1461,7 +1522,7 @@ function vincularTeste(comando, arquivo) {
   }
   // A chave compara comandos entre testes: grafias do mesmo diretório (-C, --dir, --dir=, ./) são uma só.
   const identidade = opcaoDoPacote ? argv.filter((_, k) => k < opcaoDoPacote.inicio || k >= opcaoDoPacote.inicio + opcaoDoPacote.tamanho) : argv
-  return { ...parametros, exigeExitCode: ['unittest', 'vitest', 'mocha', 'pytest'].includes(runner), chave: JSON.stringify(identidade) }
+  return { ...parametros, exigeExitCode: ['unittest', 'vitest', 'mocha', 'pytest'].includes(runner), chave: JSON.stringify(identidade), filtraCasos }
 
   function alvoLiteral(arg) {
     return !!arg && !/^(?:[-/@])|[*?[\]{}]/.test(arg) && !arg.split('/').includes('..') && !!pathCanonico(arg)
@@ -1551,9 +1612,50 @@ ${ajustes.map(({ id, teste }) => `${id}: critério ${teste.criterio} (${rotuloTi
   }
   for (const { teste } of ajustes) teste.tipo = TIPOS[teste.criterio]
 }
-const criteriosComTeste = new Set(tdd.testes.map(t => t.criterio))
+// Prova legada (issue 229): o critério de preservação cuja única evidência é o teste legado aprovado
+// para ele na SPEC passa a ter prova. Só preservação: reprodução segue exigindo teste novo vermelho.
+// O arquivo não entra no congelamento do portão (a unidade dona o ajusta); continua medido por hash
+// contra a base e precisa rodar verde, pelo comando vinculado ao arquivo, em cada validação.
+const provasDeclaradas = Array.isArray(tdd.provasLegadas) ? tdd.provasLegadas : []
+// A tabela aprova (arquivo, caso) para um critério: a prova precisa rodar esses casos, pelo nome
+// completo do runner que contém o nome aprovado. Outro caso do mesmo arquivo não prova o critério.
+// Com a linha `todos` não há nome a conferir: a prova roda o arquivo sem filtro de caso e a validação
+// exige exatamente os casos previstos, então casosPrevistos precisa listar todo caso que o runner executar.
+const aprovacaoDoArquivoInteiro = (criterio, path) => [...legadosComAutorizacao.values()].some(t => t.path === path && t.criterio === criterio && t.arquivoInteiro)
+const casosAprovadosForaDaProva = (criterio, path, previstos) => {
+  const faltando = [...legadosComAutorizacao.values()].filter(t => t.path === path && t.criterio === criterio && !t.arquivoInteiro && !previstos.some(nome => nome.includes(t.caso))).map(t => t.caso)
+  return faltando.length ? `casos aprovados na SPEC para ${criterio} fora de casosPrevistos em ${path}: ${JSON.stringify(faltando)}` : null
+}
+const ACAO_PROVA_LEGADA = 'provasLegadas[] só aceita o teste legado aprovado na SPEC para aquele mesmo critério, de preservação, com comando que rode o arquivo do legado como alvo literal do runner e os nomes completos dos casos (com aprovação "todos", sem filtro de caso e com todos os casos do arquivo). Critério de reprodução precisa de reprodução nova em outro arquivo.'
+const provasLegadas = []
+for (const prova of provasDeclaradas) {
+  const path = objetoPlano(prova) && typeof prova.path === 'string' ? pathCanonico(limparPathDeTeste(prova.path)) : null
+  const recusa = !objetoPlano(prova) || !path ? 'entrada fora do formato'
+    : !idsCriterios.has(prova.criterio) ? `critério inexistente ${prova.criterio}`
+    : TIPOS[prova.criterio] !== 'preservacao' ? `${prova.criterio} é de reprodução: legado não substitui o teste novo vermelho`
+    : ![...legadosComAutorizacao.values()].some(t => t.path === path && t.criterio === prova.criterio) ? `${path} não é teste legado aprovado na SPEC para ${prova.criterio}`
+    : !textoCheio(prova.comando) || /[\r\n`]/.test(prova.comando) ? `comando ausente, com quebra de linha ou crase para ${path}`
+    : !Array.isArray(prova.casosPrevistos) || !prova.casosPrevistos.length || !prova.casosPrevistos.every(textoCheio) || new Set(prova.casosPrevistos).size !== prova.casosPrevistos.length ? `casos previstos ausentes, vazios ou repetidos para ${path}`
+    : casosAprovadosForaDaProva(prova.criterio, path, prova.casosPrevistos)
+  const vinculo = recusa ? null : vincularTeste(prova.comando, path)
+  const filtroNoArquivoInteiro = vinculo?.filtraCasos && aprovacaoDoArquivoInteiro(prova.criterio, path)
+    ? `${path} foi aprovado inteiro (todos) para ${prova.criterio}: o comando não pode filtrar casos (comando: ${prova.comando.trim()})` : null
+  if (recusa || !vinculo || filtroNoArquivoInteiro) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `prova legada recusada: ${recusa || filtroNoArquivoInteiro || `comando que não roda o próprio arquivo do legado: ${path} (comando: ${prova.comando.trim()})`}`, acao: ACAO_PROVA_LEGADA })
+  provasLegadas.push({ criterio: prova.criterio, path, casosPrevistos: prova.casosPrevistos, vinculo, comandoDeclarado: prova.comando })
+}
+const casosDasProvas = provasLegadas.flatMap(p => p.casosPrevistos.map(nome => JSON.stringify([p.path, nome])))
+const casoRepetido = casosDasProvas.find((c, i) => casosDasProvas.indexOf(c) !== i)
+const pathDoCasoRepetido = casoRepetido ? JSON.parse(casoRepetido)[0] : null
+const repetidoEmArquivoInteiro = casoRepetido && [...legadosComAutorizacao.values()].some(t => t.path === pathDoCasoRepetido && t.arquivoInteiro)
+if (casoRepetido) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `caso repetido entre provas legadas: ${JSON.parse(casoRepetido).join(' — ')}`, acao: `cada caso do legado prova um só critério; um caso não pode valer por dois${repetidoEmArquivoInteiro ? `. ${pathDoCasoRepetido} tem aprovação "todos", que já cobre todos os casos do arquivo: outro critério de preservação não pode ser provado pelo mesmo arquivo; prove-o com teste novo ou mude a aprovação na SPEC (decisão do dono, run novo)` : ''}` })
+// Provas legadas não medem vermelho: sozinhas, nada demonstra que a mudança é necessária.
+if (provasLegadas.length && !tdd.testes.length) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: 'provas legadas sem nenhum teste da SPEC: nada medido no portão demonstra a mudança', acao: 'a entrega precisa de pelo menos uma reprodução nova medida no portão; SPEC só de preservação não roda neste harness' })
+const chavesDeComando = [...tdd.testes.map(normalizarComando), ...provasLegadas.map(p => p.vinculo.chave)]
+const chavesRepetidas = [...new Set(chavesDeComando.filter((c, i) => chavesDeComando.indexOf(c) !== i))]
+if (chavesRepetidas.length) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `comando repetido entre testes e provas legadas: ${chavesRepetidas.join('; ')}`, acao: 'cada teste e cada prova legada precisam de comando próprio; um exit não pode decidir dois' })
+const criteriosComTeste = new Set([...tdd.testes.map(t => t.criterio), ...provasLegadas.map(p => p.criterio)])
 const semProva = spec.criterios.filter(c => !criteriosComTeste.has(c.id) && !idsManuais.has(c.id))
-if (semProva.length > 0) return bloqueioTdd({ detalhe: `critérios sem teste executável nem verificacaoComplementar explícita: ${semProva.map(c => c.id).join(', ')}`, acao: 'mapear cada critério funcional a um teste; validação genérica não substitui esse vínculo' })
+if (semProva.length > 0) return bloqueioTdd({ detalhe: `critérios sem teste executável nem verificacaoComplementar explícita: ${semProva.map(c => c.id).join(', ')}`, acao: `mapear cada critério funcional a um teste; validação genérica não substitui esse vínculo${pathsLegados.length ? '. Critério de preservação provado pelo teste legado aprovado para ele vai em provasLegadas[]' : ''}` })
 // Apoio do portão (2.6.0): helpers e fixtures de teste. Fica fora da detecção de implementação
 // anterior e entra na cópia da base. Caminho absoluto sob a raiz vira relativo; fora do workspace
 // bloqueia nomeando o caminho (3.0.2: antes saía da lista em silêncio e o helper não ia para a
@@ -1601,9 +1703,14 @@ if (apoioEmUnidade.length > 0) {
 const comandoEfetivo = t => t.comandoMedido ?? t.comando
 const camposDeComando = ({ comando, comandoMedido }) => comandoMedido ? { comando, comandoMedido } : { comando }
 const testesNumerados = tdd.testes.map((t, i) => ({ id: `T${i + 1}`, criterio: t.criterio, path: pathCanonico(t.path), tipo: t.tipo, casosPrevistos: t.casosPrevistos, ...camposDeComando(comandosVinculados.get(t)), motivoFalha: t.motivoFalha }))
-const previstosPorId = new Map(testesNumerados.map(t => [t.id, new Set(t.casosPrevistos)]))
+// Provas legadas numeradas L1..Ln: rodam em cada validação com a mesma leitura dos testes, mas não
+// no portão, na cópia da base nem na mutação, porque o arquivo muda com o ajuste aprovado da unidade.
+const provasNumeradas = provasLegadas.map((p, i) => ({ id: `L${i + 1}`, criterio: p.criterio, path: p.path, tipo: 'preservacao', legado: true, casosPrevistos: p.casosPrevistos, ...camposDeComando(p.vinculo), motivoFalha: 'teste legado aprovado que prova o critério de preservação' }))
+const previstosPorId = new Map([...testesNumerados, ...provasNumeradas].map(t => [t.id, new Set(t.casosPrevistos)]))
 const idsTestes = testesNumerados.map(t => t.id)
-const idsComRecibo = new Set(idsTestes.filter((id, i) => comandosVinculados.get(tdd.testes[i]).exigeExitCode))
+const idsComRecibo = new Set([...idsTestes.filter((id, i) => comandosVinculados.get(tdd.testes[i]).exigeExitCode), ...provasNumeradas.filter((t, i) => provasLegadas[i].vinculo.exigeExitCode).map(t => t.id)])
+const testesDaValidacao = [...testesNumerados, ...provasNumeradas]
+const idsDaValidacao = testesDaValidacao.map(t => t.id)
 // Arquivos protegidos por hash (3.0.3): os testes da SPEC e o apoio do portão. Só há base de hashes
 // quando há teste a medir; o apoio é a prova de que o helper dos testes não mudou entre o portão e
 // cada validação, como os testes.
@@ -1619,6 +1726,7 @@ const descreverTeste = t => {
   return `${comCasos}. Em resultadoUnittest copie a linha literal de resultado do unittest -v (método, classe e status). Para subTest copie as linhas indentadas de resultado com parâmetros, ou a linha FAIL:/ERROR: do subteste no runner antigo. Inclua a docstring quando o status vier na linha seguinte. Em resumo guarde o diagnóstico observado, com a mensagem de erro do sistema quando houver. Se zero métodos rodaram, omita resultadoUnittest.`
 }
 const listaDeTestes = testesNumerados.map(descreverTeste).join('\n')
+const listaDaValidacao = testesDaValidacao.map(descreverTeste).join('\n')
 // Natureza de uma falha de validação (2.6.0). Só pode PARAR o run (tudo ambiente) ou informar o
 // operário e o humano; nunca aprova nada.
 const NATUREZAS_FALHA = ['funcional', 'ambiente', 'indeterminada']
@@ -1724,6 +1832,7 @@ const relatorioTdd = () => ({
   reproducoes: testesNumerados.filter(t => t.tipo === 'reproducao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path })),
   preservacoes: testesNumerados.filter(t => t.tipo === 'preservacao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path })),
   complementares,
+  provasLegadas: provasNumeradas.map(t => ({ teste: t.id, criterio: t.criterio, path: t.path, ...camposDeComando(t), casosPrevistos: t.casosPrevistos })),
   violacoes: violacoesDoPortao,
   continuidade: continuidadeDoPortao,
   modo: naBase ? 'base' : 'worktree', baseRef: ARGS.baseRef, copia: copiaDaBase,
@@ -2357,7 +2466,8 @@ async function executarRodada() {
         Critérios cobertos: ${u.criterios.join(', ')}. Faça os testes desses critérios passarem SEM editá-los
         (teste de reprodução passa a verde; controle de preservação continua verde).${legadosDaUnidade.length ? `
         A SPEC autorizou somente as seguintes alterações em casos de testes existentes desta unidade: ${JSON.stringify(legadosDaUnidade)}.
-        Altere apenas as expectativas aprovadas, mantenha os demais casos e inclua os caminhos editados em arquivosTocados.` : ''}
+        Altere apenas as expectativas aprovadas, mantenha os demais casos e inclua os caminhos editados em arquivosTocados.${provasNumeradas.some(p => legadosDaUnidade.some(t => t.path === p.path)) ? `
+        Estes legados provam critérios de preservação e rodam em cada validação, que precisa sair verde: ${JSON.stringify(provasNumeradas.filter(p => legadosDaUnidade.some(t => t.path === p.path)).map(p => ({ criterio: p.criterio, path: p.path, comando: p.comando, casosPrevistos: p.casosPrevistos })))}.` : ''}` : ''}
         Trabalhe nos arquivos da sua unidade. Para cada sobrevivente atribuído a você nas correções, crie um arquivo de teste novo e separado e declare {path, comando, mutante} em reforcos[] e o path em arquivosTocados. Sem atribuição, conclua a unidade sem criar reforço. Teste da SPEC e apoio ficam congelados.${orientacao}${correcoes}
         Em arquivosTocados liste cada arquivo com o caminho relativo à raiz do workspace
         (ex.: src/modulo.py), sem o prefixo absoluto da worktree, sem :linha e sem "..".
@@ -2509,8 +2619,8 @@ async function executarRodada() {
     validacoes.length && !reaproveitar ? `as validações do projeto: ${validacoes.join(' && ')}` : null,
     // Quebra de linha literal no template (não a sequência barra-n): o validar.mjs lê "letra,
     // dois-pontos, barra" como path de Windows.
-    testesNumerados.length ? `CADA teste da SPEC separadamente, com o comando indicado, devolvendo um item de execucoes por teste:
-${listaDeTestes}
+    testesDaValidacao.length ? `CADA teste da SPEC separadamente, com o comando indicado, devolvendo um item de execucoes por teste:
+${listaDaValidacao}
    ` : null,
   ].filter(Boolean).join(' e TAMBÉM ') || 'apenas os comandos de evidência abaixo (não há validação nem teste da SPEC a executar)'
   const notaReuso = reaproveitar ? `
@@ -2561,13 +2671,13 @@ ${listaDeTestes}
     \`\`\`bash
     ${comandoInventario(qualityInventoryPaths, qualityPendingPath)}
     \`\`\``,
-    { label: `validar:i${iteracao}`, phase: 'Validar', schema: { type: 'object', additionalProperties: false, required: [...(idsTestes.length ? ['verde', 'execucoes', 'hashesDosTestes'] : ['verde', 'hashesDosTestes']), 'qualityExecutions', 'qualityInventory'], properties: {
+    { label: `validar:i${iteracao}`, phase: 'Validar', schema: { type: 'object', additionalProperties: false, required: [...(idsDaValidacao.length ? ['verde', 'execucoes', 'hashesDosTestes'] : ['verde', 'hashesDosTestes']), 'qualityExecutions', 'qualityInventory'], properties: {
       qualityExecutions: QUALITY_EXECUTIONS_SCHEMA, qualityInventory: QUALITY_INVENTORY_SCHEMA,
       verde: { type: 'boolean' },
       // `natureza` (2.6.0) separa ambiente de regressão nas validações do projeto, que `tipoFalha`
       // (só dos testes da SPEC) não cobre. Opcional: ausente vira indeterminada no controlador.
       falhas: FALHAS_SCHEMA,
-      execucoes: execucoesSchema(idsTestes),
+      execucoes: execucoesSchema(idsDaValidacao),
       hashesDosTestes: { type: 'object', additionalProperties: { type: 'string' } },
       impressaoWorktree: { type: 'string' },
     } } }
@@ -2598,19 +2708,19 @@ ${listaDeTestes}
   try {
     execucoesDaValidacao = await evidenciaComRecoleta({
       campo: 'execucoes', valor: val.execucoes, label: rotuloRecoletaExecucoes, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
-      valida: v => { const { problemas } = lerExecucoes(v); if (problemas.length) throw new Error(problemas.join('; ')); return v },
+      valida: v => { const { problemas } = lerExecucoes(v, idsDaValidacao); if (problemas.length) throw new Error(problemas.join('; ')); return v },
       pedir: falha => ({
         prompt: `Execução INDEPENDENTE dos testes da SPEC na branch ${ARGS.branch}, só das execuções: a resposta anterior não serviu (${falha}).
         Rode CADA teste separadamente, da raiz do workspace, com o comando indicado, e devolva em execucoes exatamente um item por teste:
-${listaDeTestes}
+${listaDaValidacao}
         exitZero=true se o comando saiu 0; false se saiu diferente de 0. ${INSTRUCAO_TIPO_FALHA}
         casos = quantos casos de teste o comando de fato executou, lido do resumo do runner (0 se o filtro não casou nenhum caso).
         Resuma a saída em resumo. Só execute e copie, não edite nada.`,
-        schema: soCampo('execucoes', execucoesSchema(idsTestes)), extrair: r => r.execucoes,
+        schema: soCampo('execucoes', execucoesSchema(idsDaValidacao)), extrair: r => r.execucoes,
       }),
     })
   } catch (e) { recoletaDeExecucoesFalhou = e.message }
-  const execucoesLidas = lerExecucoes(execucoesDaValidacao)
+  const execucoesLidas = lerExecucoes(execucoesDaValidacao, idsDaValidacao)
 
   // qualityExecutions (3.0.4): a recolhida passa pela mesma conferência da original; segunda falha é erro nomeado.
   const qualityErrors = qualityIteration.errors
@@ -2675,7 +2785,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     }
   }
   // Uma falha medida continua valendo mesmo se o relato adicional for incompleto.
-  const execucaoPorComando = new Map(testesNumerados.map(t => [comandoEfetivo(t).trim(), execucoesLidas.mapa.get(t.id)]))
+  const execucaoPorComando = new Map(testesDaValidacao.map(t => [comandoEfetivo(t).trim(), execucoesLidas.mapa.get(t.id)]))
   const relatosComEvidencia = falhasRelatadas.filter(relatoComEvidencia).map(f => {
     const mensagem = f.natureza === 'ambiente' && mensagemDoSistema(f.evidencia)
     if (mensagem) {
@@ -2747,7 +2857,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   {
     const lidas = execucoesLidas
     const comandosDeAmbiente = new Set(relatosComEvidencia.filter(f => f.natureza === 'ambiente' && f.execucaoDaSpec).map(f => f.comando.trim()))
-    const testesExplicados = testesNumerados.every(t => {
+    const testesExplicados = testesDaValidacao.every(t => {
       const r = lidas.mapa.get(t.id)
       if (!r) return false
       const razao = semValor(r)
@@ -3017,7 +3127,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     - forasDeEscopo: reformatação/refatoração de código que a SPEC não pedia (arquivo).
       No diff dos testes que existiam na base, confira se as expectativas alteradas coincidem
       com os casos aprovados na SPEC: ${JSON.stringify(testesLegados)}. Aponte também qualquer
-      mudança fora desses casos, mesmo se a suíte passar. Nesse caso, inclua testeLegado com
+      mudança fora desses casos, mesmo se a suíte passar.${provasNumeradas.length ? ` Estes legados provam critérios de preservação: ${JSON.stringify(provasNumeradas.map(p => ({ criterio: p.criterio, path: p.path })))}; neles, qualquer asserção removida, enfraquecida ou contornada além do antes/depois aprovado é mudança fora da lista, inclusive caso desligado ou excluído (.skip, .only, xit, skip ou marcador de pulo, retorno antecipado), que tira o caso da execução da prova.` : ''} Nesse caso, inclua testeLegado com
       path literal, caso e critério (use "" se a SPEC não tiver um) e cite a alteração observada em oQue.
     - criacoesSemRelato: função, arquivo ou dependência que o diff ACUMULADO cria e que não aparece
       em NENHUMA escada declarada (de qualquer iteração, lista abaixo), inclusive em unidade que
@@ -3105,7 +3215,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   {
     const lidas = execucoesLidas
     const SE_INFRA = ' Se a causa é import ou sintaxe do código, corrija o código sem editar o teste. Se a causa é ambiente (cache, temporário, permissão, ferramenta ausente, rede), não altere código nem teste para contorná-la: reporte como pendência.'
-    for (const t of testesNumerados) {
+    for (const t of testesDaValidacao) {
       const r = lidas.mapa.get(t.id)
       const comum = { arquivo: t.path, severidade: 'bloqueante', confianca: 'confirmado', origem: 'portao-tdd' }
       const razao = r ? semValor(r) : null
@@ -3121,7 +3231,9 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       } else if (r.exitZero !== true) {
         const infra = r.tipoFalha === 'infra'
         const natureza = infra ? 'indeterminada' : 'funcional'
-        bloqueantesAutomaticos.push(t.tipo === 'reproducao'
+        bloqueantesAutomaticos.push(t.legado
+          ? { ...comum, natureza, resumo: `Prova legada do critério de preservação ficou vermelha: ${t.id} (critério ${t.criterio}, ${t.path})`, cenario: `\`${comandoEfetivo(t)}\` saiu diferente de 0 (${r.tipoFalha}): ${r.resumo || 'sem resumo'}.${infra ? SE_INFRA : ' O teste legado aprovado precisa passar depois do ajuste que a SPEC autorizou (antes/depois da tabela de testes existentes). Corrija o código; no legado, só a unidade dona altera, e somente o que a SPEC aprovou.'}` }
+          : t.tipo === 'reproducao'
           ? { ...comum, natureza, resumo: `Teste de reprodução vermelho após a implementação: ${t.id} (critério ${t.criterio}) — a regressão não está resolvida`, cenario: `\`${comandoEfetivo(t)}\` saiu diferente de 0 (${r.tipoFalha}): ${r.resumo || 'sem resumo'}.${infra ? SE_INFRA : ' Faça o teste passar sem editá-lo.'}` }
           : { ...comum, natureza, resumo: `Controle de preservação ficou vermelho: ${t.id} (critério ${t.criterio})`, cenario: `O controle passava no portão TDD e agora falha (${r.tipoFalha}): ${r.resumo || 'sem resumo'}.${infra ? SE_INFRA : ' A implementação quebrou comportamento que devia preservar; corrija sem editar o teste.'}` })
       }

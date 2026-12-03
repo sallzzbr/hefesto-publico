@@ -162,7 +162,7 @@ Perfil: econômico, 1 lente corretude; balanceado, corretude+segurança/bordas; 
 
 - `verde`: grave relatório completo no Log de execução da entrega ou apêndice Relatório dev-loop da SPEC avulsa. Inclua bloco ponytail inteiro, critérios, testes, hashes, revisões/confirmados/refutados e execuções reais; pendenciasForaDeEscopo, pendenciasEmTestesDaSpec e os itens de duplicacoesEAbstracoes confirmados como não bloqueantes vão ao arquivo de pendências resolvido. Diff e auditoria cobrem as mudanças acumuladas desde a `baseRef` conferida. Grave `validacaoFinal` inteiro (com `excluidos` e `excluidosNaoRastreados`): a entregar recalcula a impressão com as mesmas listas no passo de validação e só reaproveita com o mesmo valor e os mesmos comandos. Retorne a entregar Step 8.
 - `bloqueado`: apresente a causa e siga a ação específica da fase. No TDD, leia `motivo`: `evidencia-invalida`, `controle-vermelho`, `sem-vermelho`, `tipo-divergente`, `implementacao-preexistente` (não reverta; run novo com `baseRef` + `vermelhoNaBase`) e `nao-confirmado` (o "não" do operário que a medição não explica, ou sem teste para medir); decisão do dono vem precedida da explicação entre reprodução e preservação. Na fase Implementar, `arquivos-fora-do-workspace`: operário relatou em `arquivosTocados` caminho fora da raiz (lista em `arquivosForaDoWorkspace`); absoluto sob a raiz é convertido pelo harness, fora dela confira edição em outro checkout, desfaça lá e inicie run novo. Na fase Validar, `artefato-nao-rastreado`: arquivo não rastreado que voltou depois da correção (lista em `artefatos`). Para um arquivo novo, confira o gerador e se deve ser ignorado ou declarado na SPEC. Para um caminho preexistente alterado, preserve o conteúdo e confirme autoria e escopo com o dono. Com `evidencia-invalida` em Validar e campo `qualityInventory`, confira o extra com o dono e uma cópia anterior ao run. Siga a ação do relatório para retomar. Em VerificacaoManual conserve o relatório e entregue os IDs e verificações ao operador. Siga o procedimento de evidência humana da skill entregar antes do Step 8.
-- A validação vermelha sem causa pode emitir uma recoleta de `falhas`. Identifique o comando e o erro observado. Uma segunda lista vazia termina em erro. Em uma falha operacional, confira o diff e os pedidos interrompidos de cada unidade. Um run terminal requer novo diretório após a reconciliação. Em Spec, `autorizacao-de-teste-legado-invalida` pede correção da tabela e atribuição. `teste-legado-inexistente-na-base` indica que o caminho não aponta para um arquivo regular no commit-base.
+- A validação vermelha sem causa pode emitir uma recoleta de `falhas`. Identifique o comando e o erro observado. Uma segunda lista vazia termina em erro. Em uma falha operacional, confira o diff e os pedidos interrompidos de cada unidade. Um run terminal requer novo diretório após a reconciliação. Em Spec, `autorizacao-de-teste-legado-invalida` pede correção da tabela e atribuição. `unidades-divergentes` (IDs de unidade do agente diferentes da tabela Unidades de trabalho) e `unidades-sem-tabela` (teste legado aprovado sem a tabela do template) pedem a tabela corrigida e um `RUN_DIR` novo. No TDD, `prova-legada-invalida` recusa prova legada de critério de reprodução, de legado não aprovado para o critério, sem casos ou com comando que não roda o arquivo. `teste-legado-inexistente-na-base` indica que o caminho não aponta para um arquivo regular no commit-base.
   Com `caminho-com-dois-pontos`, preserve o arquivo e renomeie-o ou ignore-o no Git
   se for uma saída descartável não rastreada. Com `decomposicao-pendente`, preserve
   o arquivo e peça ao dono a decisão em `decomposition` na SPEC antes de um novo run.
@@ -188,6 +188,24 @@ da validação. Em conflito com uma expectativa fora da lista, informe caminho, 
 `falhas[].testeLegado`, com a saída observada em `evidencia`. `legados:conflito:i<N>` confere a
 existência do arquivo na base e o Odin escala na mesma iteração quando confirma o legado.
 A auditoria verifica no diff se as edições dos testes existentes correspondem aos casos aprovados.
+
+`spec:ids` também devolve `unidades`, com os arquivos de cada unidade lidos por script da coluna
+**Arquivos/área**: transporte a lista literal. Ela substitui a extração do agente `spec:validar`, e
+a unidade dona de cada legado sai dela. Caminhos completos vão entre crases; texto fora das crases
+não pode parecer caminho, e colchetes de rota dinâmica são literais. Célula ou tabela inválida
+bloqueia o preflight com a unidade e o motivo. SPEC sem a tabela no formato do template segue com
+a extração do agente, exceto quando aprova testes legados.
+
+Critério de **preservação** cuja única evidência é o legado aprovado para ele entra em
+`provasLegadas[]` do `tdd:portao` (critério, path, comando que roda só o arquivo e casos
+previstos, incluindo o caso aprovado; um caso prova um só critério). Com a coluna Caso `todos`
+(sozinha ou com comentário entre parênteses), a aprovação cobre o arquivo inteiro: o comando não
+filtra casos e `casosPrevistos` lista todos os casos que o runner executar; `todos` não convive com
+caso nomeado do mesmo arquivo e critério. A prova não é medida no
+portão; roda como `L1..Ln` em cada `validar:i<N>` e precisa sair verde. Provas sem nenhum teste da
+SPEC não abrem o portão, a auditoria confere a edição do legado contra o antes/depois aprovado e a
+fase Mutar não usa as provas. Reprodução continua exigindo teste novo, legado de outro critério não serve e
+`complementares[]` nunca conta. O relatório lista as provas em `tdd.provasLegadas`.
 
 ## Fase Mutar e conferência rápida (controlador 3.1.0)
 
