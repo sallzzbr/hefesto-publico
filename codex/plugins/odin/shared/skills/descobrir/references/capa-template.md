@@ -29,8 +29,9 @@
    correspondente na seção `## Paths do workspace` do `CLAUDE.md` do repo atual, se
    declarado; (2) campo dos defaults do usuário (`~/.claude/odin/defaults.md`):
    `local_desafios` (com `local_missoes` legado como fallback), `local_specs`,
-   `local_pendencias`; (3) convenção descoberta no cwd; (4) default documentado —
-   `docs/desafios/`, `docs/plans/` e `docs/pendencias.md`, respectivamente. Exatamente um
+   `local_pendencias`, `local_perfil_base`; (3) convenção descoberta no cwd; (4) default
+   documentado — `docs/desafios/`, `docs/plans/`, `docs/pendencias.md` e
+   `docs/odin/perfil-base.md`, respectivamente. Exatamente um
    candidato existente é usado; mais de um candidato concorrente exige perguntar; nenhum
    candidato cai no default documentado. Toda skill resolve por esta regra; os paths citados
    em templates e exemplos são ilustrativos do default, não hardcode.

@@ -29,6 +29,8 @@ paths literais são ilustrativos do default, não hardcode. O contrato completo 
   confirmação por cartão seguem [o protocolo local](aprendizados.md).
 - `local_pendencias`: arquivo local de desvios/débitos, nunca commitado
   (default: `docs/pendencias.md`).
+- `local_perfil_base`: perfil da base do repositório, gerado por `reconhecer-base.mjs` e
+  aprovado pelo dono (default: `docs/odin/perfil-base.md`).
 - `fonte_tarefas`: `local` | `github` (default: local). Campo do workspace prevalece sobre os defaults pessoais. Pedido explícito vale para a rodada. Regras em `fonte-de-tarefas.md`.
 - `abrir_pr_padrao`: `pr` | `commit-local` | `perguntar` (default: perguntar).
 - `revisao_cruzada_pre_pr`: `ligada` | `desligada` (default: desligada). Orienta o Step 9b de entregar quando o destino inclui PR. O pedido explícito da rodada prevalece.

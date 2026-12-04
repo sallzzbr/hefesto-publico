@@ -66,9 +66,9 @@ solicitada ou em curso. Preserve o step aberto e volte a ele só se houver traba
 | Issue/descrição colada | issue/descrição pronta, colada na conversa | Step 0.5 → Step 2 (idem) |
 | **Retomada** | "continua/retoma/termina a entrega X", ou qualquer pedido cujo arquivo de entrega já exista com `Estado` não-terminal | Protocolo de retomada (abaixo) — **reaproveita 0.5 e 1 registrados**, confere dados de branch no Log e volta ao step aberto |
 
-**Resolução de paths:** resolver `dirDesafios`, `dirSpecs` e `arquivoPendencias` nesta ordem:
+**Resolução de paths:** resolver `dirDesafios`, `dirSpecs`, `arquivoPendencias` e `arquivoPerfilBase` nesta ordem:
 `CLAUDE.md` do workspace (`## Paths do workspace`) → defaults do usuário (`local_desafios`,
-`local_specs`, `local_pendencias`) → convenção descoberta no cwd → default documentado pela
+`local_specs`, `local_pendencias`, `local_perfil_base`) → convenção descoberta no cwd → default documentado pela
 regra 7 de `../descobrir/references/capa-template.md`. Exatamente um candidato existente é
 usado; mais de um candidato concorrente exige perguntar; nenhum candidato cai no default
 documentado. As menções literais nesta skill são ilustrativas do default, não hardcode.
@@ -192,6 +192,15 @@ A arquitetura segue as **regras ponytail P1–P18** (fonte única: `../dev-loop/
 - **4a — Pré-scan + exploração:** começar econômico por padrão: varredura sequencial ou 1 agente `Explore` para estimar complexidade, riscos e áreas tocadas. Métodos concretos de investigação em `../descobrir/references/metodologias-investigacao.md`. Se antes da SPEC a entrega já mostrar risco médio/alto e houver ganho claro em paralelizar, apresentar um **perfil inicial provisório** (Econômico / Balanceado / Máximo) e deixar o usuário ajustar agentes/modelo/effort. Exploração usa Sonnet no mínimo — JAMAIS haiku. Balanceado/Máximo paralelizam agentes `Explore` por ângulo: arquitetura/padrões, candidatos a reuso, pontos de integração/regressão, `CLAUDE.md`/rules/READMEs/`<dirSpecs>/`.
   Na suíte existente, busque pelos paths, símbolos e comportamento das unidades. Rode na base
   os casos candidatos e confronte suas expectativas com o comportamento pretendido.
+  **Reconhecimento da base (software):** da raiz física do workspace, rode
+  `node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/reconhecer-base.mjs" --perfil <arquivoPerfilBase> <branchBase> <arquivos-alvo>...`
+  (sem `--perfil` quando o arquivo não existe). Ele mede a base pelo git, sem executar código do
+  projeto: gerenciador, pacote dono de cada alvo, runner e forma do comando que o portão aceita,
+  aliases conferidos, onde os testes moram, linhas de cada alvo e testes que já o importam. Com o
+  perfil salvo, diz se cada pacote ainda confere e traz os comandos validados. Valide o comando de
+  cada pacote rodando na base um teste existente, salvo quando o perfil o traz validado e o pacote
+  confere; os testes listados entram na busca acima. No Log, registre só a linha de medição:
+  a seção inteira fora da SPEC duplica `## Base existente` e o preflight bloqueia.
 - **Aprendizados (opcional):** após explorar e antes de fechar critérios, consulte apenas os
   pertinentes ao planejamento, se o dono tiver habilitado o piloto neste workspace. Siga o
   [protocolo local](references/aprendizados.md) no agente principal, fora do brief para o planner.
@@ -201,7 +210,7 @@ A arquitetura segue as **regras ponytail P1–P18** (fonte única: `../dev-loop/
   perfis da área (typescript/frontend/backend) com seus checks. Planejar interfaces mínimas,
   testes independentes e recorte por responsabilidade; arquivo tocado >400 linhas novo, que cruza o limite ou cresce
   >40 sobre a base exige decisão em `decomposition` (SPEC e Markdown ficam fora), sem divisão cega ou refatoração geral. Não instalar bibliotecas.
-- **4c — SPEC de software:** no formato canônico `../dev-loop/references/spec-template.md`: objetivo, critérios de aceite TODOS verificáveis e mapeados pra testes executáveis (é esse mapa que alimenta o portão TDD do Step 7), cada critério escrito como exemplo Dado/Quando/Então (quando o dono descreve em prosa, reescreva neste formato e confirme com ele; SPEC antiga em prosa segue aceita), com a coluna `Tipo` (reprodução ou preservação) decidida com o dono, non-goals, restrições, unidades paralelizáveis com contratos e seção única `Contrato de qualidade` no schema canônico; validar software com `spec-ids.mjs <spec> --quality` antes do TDD; gravar na seção `## SPEC` do arquivo da entrega. Preencha **Testes existentes que esta entrega altera** com os casos que a mudança contradiz, as expectativas antes/depois e a aprovação do dono. Registre o comando de busca quando a lista estiver vazia.
+- **4c — SPEC de software:** no formato canônico `../dev-loop/references/spec-template.md`: objetivo, critérios de aceite TODOS verificáveis e mapeados pra testes executáveis (é esse mapa que alimenta o portão TDD do Step 7), cada critério escrito como exemplo Dado/Quando/Então (quando o dono descreve em prosa, reescreva neste formato e confirme com ele; SPEC antiga em prosa segue aceita), com a coluna `Tipo` (reprodução ou preservação) decidida com o dono, non-goals, restrições, unidades paralelizáveis com contratos e seção única `Contrato de qualidade` no schema canônico; inclua a seção `## Base existente` gerada de novo com os arquivos da tabela de unidades e colada sem editar (o carimbo final é conferido); validar software com `spec-ids.mjs <spec> --quality` antes do TDD; gravar na seção `## SPEC` do arquivo da entrega. Preencha **Testes existentes que esta entrega altera** com os casos que a mudança contradiz, as expectativas antes/depois e a aprovação do dono. Registre o comando de busca quando a lista estiver vazia.
 - **4c — SPEC-lite:** para não-software, use a [variante SPEC-lite](../dev-loop/references/spec-template.md#variante-não-software-spec-lite), com forma de verificação e evidência observável por critério; fatie só quando útil.
 - **Quem autora (Step 4c nas duas variantes):** spec é trabalho de arquiteto, e o planner titular é **Fable** (Opus é revisor e piso de fallback). Sessão rodando Fable → você mesmo autora. Qualquer outra sessão (**Opus incluso**) → despache o agente `odin:arquiteto` promovido via `model: "fable"` pra desenhar/decompor a SPEC (o frontmatter garante Opus como piso se a promoção não vingar) e **você consolida** o retorno no template; monte o brief do `odin:arquiteto` com `iris:delegar-agente`, que ajusta o texto ao modelo de destino. Envie o [brief do Step 4c por tipo](references/tipos-de-entrega.md#brief-do-arquiteto-no-step-4c) completo, incluindo o tipo do Step 1 e o link da variante; aplique o mesmo contrato se você for o autor. O default `dev_loop_arquiteto` governa planner e advisor: se estiver `opus`, a sessão Opus autora direto. Racional: erro de spec multiplica em TODAS as unidades da implementação — é o ponto de maior alavancagem do modelo caro.
 
@@ -270,6 +279,15 @@ Com `destino: pendente`, mostre as verificações restantes e aguarde. Com `corr
 Com as fases aprovadas, rodar em paralelo (validação local é passo mecânico, ver "Exceções" do Step 7): lint, typecheck, testes, build, conforme patterns/detecção. Verificação que não é local (entrega não-software com dados reais ou sistema externo, suíte com custo, deploy, publicação, escrita fora do workspace) continua anunciada e com OK. Falhou → reportar últimas ~20 linhas, diagnosticar causa raiz, `AskUserQuestion` (corrigir agora / ignorar com justificativa / pausar). **Não prosseguir com falhas** sem decisão do usuário. Falha de ambiente (cache, temporário ou estado sem escrita, ferramenta ausente) é reportada como ambiente, com o path e a variável que a controla, sem ser escondida nem tratada como regressão; corrigir agora, nesse caso, corrige o ambiente, nunca código ou teste da entrega.
 
 **Reaproveitar a validação do dev-loop** (evita repetir a suíte longa na mesma árvore): se o relatório verde ou o de `VerificacaoManual` com todos os critérios aprovados trouxe `validacaoFinal` com `verde: true` e `impressao` não nula, recalcule da raiz física do workspace `node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/hashes-testes.mjs" --impressao '<validacaoFinal.excluidos em JSON>' '<validacaoFinal.excluidosNaoRastreados em JSON>'` (as mesmas listas do loop, nessa ordem: o Log da entrega, fora do diff, e o arquivo de pendências, fora só dos não rastreados, gravados depois da validação). Valor `<sha>-<conferência>` igual por inteiro → cada comando do Step 8 que está em `validacaoFinal.comandos` não roda de novo; registre no Log "validação reaproveitada do dev-loop (iteração N, impressão X)". Comando fora dessa lista roda. Impressão diferente ou nula, exit diferente de 0 do script, ou dúvida concreta sobre o ambiente (venv, `node_modules`, `.env`, versão de ferramenta, que a impressão não cobre) → rode tudo. Se algum comando de validação lê o arquivo da entrega ou o de pendências (lint de markdown, checagem de links, grep no repo), não reaproveite.
+
+**Perfil da base (software):** com as validações decididas, rode o reconhecimento com
+`--salvar-perfil <arquivoPerfilBase> <branchBase> <arquivos-alvo>...`, acrescente em
+`Comandos validados` os comandos que rodaram verdes na base nesta entrega (pacote, comando, teste,
+resultado, SHA da base, data) e restrições de teste em `Notas`. O script tira de `Comandos
+validados` as linhas de pacote cujo runner, comando, config ou aliases mudaram desde o perfil
+anterior (lista no stderr): valide de novo e acrescente. Mostre o diff ao dono e grave só com OK; o
+arquivo entra no commit do Step 9 junto com a entrega. A seção `Medido` é refeita pelo script: não
+a edite.
 
 Com o diff observado e a revisão encerrada, aplique o [protocolo local de aprendizados](references/aprendizados.md)
 se o dono tiver habilitado o piloto. A consulta fica no agente principal. Pode haver uma

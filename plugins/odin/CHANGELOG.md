@@ -1,5 +1,35 @@
 # Changelog — odin
 
+## 4.0.8 (2026-12-04)
+
+Reconhecimento da base e perfil salvo no workspace. Em código existente, fatos que um script mede
+com certeza eram redescobertos a cada run, ou só apareciam quando o portão bloqueava. O novo
+`dev-loop/scripts/reconhecer-base.mjs` mede a base pelo git, sem executar código do projeto, e
+imprime a seção `## Base existente` da SPEC:
+
+- gerenciador de pacotes e workspaces;
+- por pacote dono de um arquivo-alvo: runner, comando na forma que o portão aceita
+  (`pnpm -C <pacote> exec <runner>` quando o runner é só do pacote), config do runner, aliases de
+  import conferidos na fonte (já no formato de `importAliases`) e onde os testes moram;
+- por arquivo-alvo: presença e linhas na base, com a regra do limite de 400 linhas;
+- testes da base que importam cada alvo por caminho relativo ou alias conferido.
+
+A seção termina numa linha de medição com o CRC-32 do texto, e o `spec-ids.mjs` reprova a seção
+editada à mão, sem a linha ou duplicada. SPEC sem a seção segue válida. A `entregar` roda o
+reconhecimento no Step 4a e inclui a seção na SPEC do Step 4c.
+
+O perfil da base fica no repositório do usuário, em `local_perfil_base` (default
+`docs/odin/perfil-base.md`, resolvido pela regra 7 da capa). `--salvar-perfil` imprime o arquivo
+com a parte medida e preserva `Comandos validados` e `Notas`, que o dono edita; a `entregar` o
+grava com OK depois das validações e ele entra no commit. Na entrega seguinte, `--perfil` compara
+cada pacote com a medição nova e traz os comandos validados, com a ressalva de reconferir quando
+runner, comando, config ou aliases do pacote mudaram. Ao salvar de novo, o script tira os comandos
+validados desses pacotes, para a entrega seguinte não ler "confere" ao lado de um comando antigo.
+
+O carimbo tolera o que um formatador de Markdown faz (alinhamento de tabela, forma Unicode) e a
+seção termina também em quebra temática ou heading setext. Alvo com `./` ou colchetes de rota
+dinâmica é aceito, como na coluna de unidades.
+
 ## 4.0.7 (2026-12-04)
 
 Teste existente como controle de preservação. Em código existente, o portão pedia controle novo

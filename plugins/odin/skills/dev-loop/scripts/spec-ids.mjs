@@ -6,6 +6,7 @@ import { realpathSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { parseQualityContract } from './quality-contract.mjs';
 import { relativoSeguro } from './copia-descartavel.mjs';
+import { errosDaBaseExistente } from './reconhecer-base.mjs';
 
 const ids = [], erros = [];
 const includeQuality = process.argv.includes('--quality');
@@ -18,6 +19,8 @@ const tipos = {};
 const TIPOS = { reproducao: 'reproducao', preservacao: 'preservacao' };
 try {
   const texto = readFileSync(process.argv[2], 'utf8');
+  // Base existente (4.0.8): seção medida por reconhecer-base.mjs; editada à mão, o carimbo não confere.
+  erros.push(...errosDaBaseExistente(texto));
   if (includeQuality) {
     const [qualityFlag, origemFlag, registros, branch, ...extras] = process.argv.slice(3);
     if (qualityFlag !== '--quality' || extras.length ||

@@ -18,6 +18,10 @@
 ## Objetivo
 <1-3 frases. Se veio de um desafio: qual hipótese testa e qual métrica do placar observa.>
 
+## Base existente
+<Saída de `reconhecer-base.mjs <base> <arquivos das unidades>...`, colada sem editar. Termina na
+linha "Medido por reconhecer-base.mjs na base <sha>; conferência <crc>.", que o preflight confere.>
+
 ## Critérios de aceite (TODOS verificáveis, TODOS com teste)
 | # | Critério | Tipo | Teste que o cobre (path) | Verificação complementar |
 |---|---|---|---|---|
@@ -101,6 +105,16 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   `quality-contract.md`. Validar com `spec-ids.mjs <spec> --quality` antes do TDD. Perfis por
   área, convenções e decisões de decomposição são parte da aprovação, não checklist posterior.
   Nenhuma regra base omitida; dispensa só contextual e justificada; alvos relativos concretos.
+
+- **Base existente medida, não escrita.** Em SPEC de software nova, a seção vem do
+  `reconhecer-base.mjs`, rodado com a base da entrega e os arquivos da tabela de unidades, e é
+  colada sem edição: o `spec-ids.mjs` recalcula o CRC do texto e reprova a seção editada, sem a
+  linha de medição ou duplicada. São fatos (pacote, runner, comando derivado, aliases conferidos,
+  linhas, testes que importam os alvos), não decisão: tipo, testes existentes alterados e
+  decomposição continuam nas seções próprias, aprovados pelo dono. Os aliases medidos já saem no
+  formato de `importAliases`. Comando derivado é sugestão: o Step 4a o valida rodando na base um
+  teste existente. Import por nome de pacote e módulo Python não são seguidos. SPEC antiga sem a
+  seção segue válida.
 
 - **Declare testes existentes em toda SPEC de software nova.** Busque na suíte pelos
   arquivos, símbolos e comportamentos da entrega. Rode os casos candidatos na base. Quando for possível antecipar o comportamento novo numa

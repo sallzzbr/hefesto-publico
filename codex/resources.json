@@ -597,6 +597,10 @@
       "target": "plugins/odin/shared/skills/dev-loop/scripts/modulo-ausente.mjs"
     },
     {
+      "source": "plugins/odin/skills/dev-loop/scripts/reconhecer-base.mjs",
+      "target": "plugins/odin/shared/skills/dev-loop/scripts/reconhecer-base.mjs"
+    },
+    {
       "source": "plugins/odin/skills/dev-loop/scripts/odin_pytest_recibo.py",
       "target": "plugins/odin/shared/skills/dev-loop/scripts/odin_pytest_recibo.py"
     },

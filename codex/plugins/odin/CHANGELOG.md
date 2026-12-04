@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.8 (2026-12-04)
+
+Reconhecimento da base (odin 4.0.8). O script `reconhecer-base.mjs` mede a base pelo git, sem
+executar código do projeto, e imprime a seção `## Base existente` da SPEC: gerenciador, pacote dono
+de cada alvo, runner e comando na forma que o portão aceita, aliases conferidos, convenção dos
+testes, linhas dos alvos e testes que já os importam. O `spec-ids.mjs` reprova a seção editada. O
+perfil da base fica no workspace (`local_perfil_base`, default `docs/odin/perfil-base.md`) e é
+comparado com a base nova na entrega seguinte.
+
 ## 2.0.7 (2026-12-04)
 
 Teste existente como controle de preservação (odin 4.0.7). O operário pode declarar como controle

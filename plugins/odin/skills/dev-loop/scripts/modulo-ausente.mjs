@@ -113,7 +113,7 @@ function relativoDaRaiz(abs, raizes) {
 // jest.config.json, `^~/(.*)$` → `<rootDir>/src/$1`, sem rootDir próprio) e Babel em JSON (`alias` do
 // module-resolver). O alias só vale para teste dentro do diretório da fonte. Devolve null ou o motivo.
 const ESCAPE_REGEX = /[.*+?^${}()|[\]\\/]/g
-function semComentariosNemVirgulaFinal(texto) {
+export function semComentariosNemVirgulaFinal(texto) {
   const percorrer = (entrada, aoAchar) => {
     let saida = '', emString = false
     for (let i = 0; i < entrada.length; i++) {

@@ -103,7 +103,9 @@ qualquer consulta pontual dentro do loop.
 Carregue `references/quality-contract.md` antes de formalizar a SPEC e antes de implementar.
 Convenções com fonte, perfis por área e decisões de decomposição orientam o trabalho desde o
 planejamento. Preflight usa `spec-ids.mjs <spec> --quality`; contrato ausente ou inválido
-bloqueia antes do TDD. Operários, correções e lentes recebem o contrato aprovado e recorte da
+bloqueia antes do TDD. A seção `## Base existente` (4.0.8), quando a SPEC a traz, é a saída de
+`scripts/reconhecer-base.mjs` colada sem edição: o preflight recalcula o carimbo e reprova a seção
+editada, sem a linha de medição ou duplicada; SPEC sem a seção segue válida. Operários, correções e lentes recebem o contrato aprovado e recorte da
 unidade, sem reabrir decisões por gosto. O portão TDD recebe as convenções do contrato. Arquivo
 tocado acima de 400 linhas que é novo, cruza o limite ou cresce mais de 40 linhas sobre a base
 exige `decomposition`; legado grande dentro da margem vira `quality.debitoDeTamanho`, e SPEC e
