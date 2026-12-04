@@ -14,7 +14,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:75778d7be49aed6cb5522782dbe4f7a0b3f9f26c15207af05aa27e0f1b435909'
+const REVISAO_HARNESS = 'sha256:fea07d84782c9ca799e1975884ec2f340bbf57b429690b6190e2b25d60f06b22'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -1461,7 +1461,10 @@ const declaracaoTdd = ensaio ? { vermelhoConfirmado: true, testes: ENSAIO.testes
     ${aliasesDeImport.length ? `Aliases declarados (prefixo → destino, conferido na fonte da base): ${aliasesDeImport.map(a => `${a.prefix} → ${a.target}/ (${a.source})`).join('; ')}.
     Alias fora dessa lista, ou que o script não confirmar na fonte, não conta como vermelho.` : 'Alias de import (~/x, @/x) só conta como vermelho quando declarado em importAliases do contrato de qualidade; esta SPEC não declara nenhum, então use caminho relativo.'}`}
   - "preservacao": controle que protege comportamento que já existe; pode passar agora e precisa
-    continuar passando.
+    continuar passando. Se um arquivo de teste que já existe na base protege esse comportamento como
+    está, ele pode ser o controle: declare o path dele, o comando que o roda e casosPrevistos com os
+    casos que esse comando executa, sem editar nem copiar o arquivo; o relatório o marca como
+    controle legado quando o arquivo segue igual ao da base.
   Em testes[].criterio retorne somente o ID literal, sem descrição, prefixo ou sufixo.
   Em testes[].path retorne somente o caminho relativo do arquivo, sem :linha ou nome do caso.
   Em testes[].comando dê o comando que roda SÓ aquele teste, a partir da raiz do workspace (ex.:
@@ -2098,7 +2101,7 @@ const relatorioTdd = () => ({
   // Sem teste nenhum (SPEC só de verificação manual) nada foi medido: não é vermelho confirmado.
   vermelhoConfirmado: testesNumerados.length > 0 && violacoesDoPortao.length === 0 && (!naBase || !!copiaDaBase?.origemDosHashes),
   reproducoes: testesNumerados.filter(t => t.tipo === 'reproducao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path })),
-  preservacoes: testesNumerados.filter(t => t.tipo === 'preservacao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path })),
+  preservacoes: testesNumerados.filter(t => t.tipo === 'preservacao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path, ...(controlesLegados.includes(pathCanonico(t.path)) ? { controleLegado: true } : {}) })),
   complementares,
   provasLegadas: provasNumeradas.map(t => ({ teste: t.id, criterio: t.criterio, path: t.path, ...camposDeComando(t), casosPrevistos: t.casosPrevistos })),
   violacoes: violacoesDoPortao,
@@ -2164,6 +2167,11 @@ const hashesConferidos = (transportado, label, fase, paths = pathsComHash) => ev
 })
 
 let hashesBase = {}
+// Controle legado (4.0.7, P5 de "odin em código existente"): controle de preservação num arquivo de
+// teste que já existe na base e que a entrega não altera. Roda verde no portão, fica congelado por
+// hash e roda em cada validação como qualquer teste da SPEC; dispensa escrever controle novo para o
+// que a suíte já protege. Só marca o relatório: controle em arquivo novo ou alterado segue como antes.
+let controlesLegados = []
 if (testesNumerados.length > 0) {
   const comandoAlteracoes = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} alteracoes ${shellQuote(ARGS.baseRef)}`
   const comandoCopiaBase = naBase ? `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/copia-base.mjs')} criar ${shellQuote(ARGS.baseRef)} ${shellQuote(JSON.stringify(testesDaSpec))} --recibo original${apoioDoTdd.length ? ` --apoio ${shellQuote(JSON.stringify(apoioDoTdd))}` : ''}` : ''
@@ -2282,6 +2290,13 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   const alteradosAntes = altOk ? listaDoGit(alt.alterados).filter(p => !naoImplementacao.has(p)) : []
   implementacaoPreexistente = { detectada: altOk ? alteradosAntes.length > 0 : null, comparadoCom: alt && typeof alt.comparadoCom === 'string' ? alt.comparadoCom : null, arquivos: alteradosAntes,
     ...(altOk ? {} : { erro: alt && textoCheio(alt.erro) ? alt.erro : 'alterações não reportadas pela execução independente' }) }
+  // Controle legado: o arquivo não está entre os alterados nem entre os adicionados desde a baseRef,
+  // pela mesma medida git (que segue a normalização de fim de linha do repositório). Sem a medida
+  // contra a baseRef, nenhum controle é marcado. O arquivo continua na revisão: intacto, o diff é vazio.
+  const alteradosDesdeABase = new Set(altOk ? listaDoGit(alt.alterados) : [])
+  controlesLegados = altOk && alt.comparadoCom === ARGS.baseRef
+    ? [...new Set(testesNumerados.filter(t => t.tipo === 'preservacao').map(t => pathCanonico(t.path)))].filter(p => !alteradosDesdeABase.has(p) && !adicionadosDesdeABase.has(p))
+    : []
 
 
   // Decisão do dono (2026-11-02): na cópia da base, reprodução que falha por import de um arquivo

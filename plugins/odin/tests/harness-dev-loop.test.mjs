@@ -6224,3 +6224,57 @@ test('406-E8: teste recusado por outro motivo continua contando para o tipo do c
   const { resultado } = await rodar({ args: { ...ARGS, ensaio: { testes: [{ ...repro('C1'), comando: 'npm test' }, controle('C2')] } }, overrides: specCom(['C1', 'C2']) });
   assert.deepEqual(resultado.ensaio.bloqueios.map(b => b.motivo ?? null).sort(), [null, 'tipo-divergente'], JSON.stringify(resultado.ensaio.bloqueios));
 });
+
+// ── odin 4.0.7 (P5): controle de preservação em arquivo de teste existente ───────────────────────
+// O controle legado sai da medida git que o portão já coleta (inspecionar-git.mjs alteracoes contra a
+// baseRef): arquivo fora de alterados e de adicionados é teste da base que a entrega não mexeu.
+const CONTROLE_LEGADO = 'tests/legado-ctrl.test.js';
+const alteracoesDaBase = ({ alterados = [TESTE], adicionados = [TESTE], comparadoCom = SHA_ORIGEM_FIXTURE, ...resto } = {}) => ({ comparadoCom, sha: SHA_ORIGEM_FIXTURE, alterados, adicionados, ...resto });
+const cenarioControleLegado = (alteracoes = alteracoesDaBase()) => {
+  const hashes = () => hashesLiterais({ [TESTE]: HASH_A, [CONTROLE_LEGADO]: hashDeApoio(CONTROLE_LEGADO, 'e') });
+  return {
+    ...specCom(['C1', 'C2'], preserva('C2')),
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1'), controle('C2', CONTROLE_LEGADO)] }),
+    'tdd:vermelho': o => ({ ...vermelhoCom([false], [true])(o), hashesDosTestes: hashes(), alteracoes }),
+    'validar:': o => ({ ...DEFAULTS['validar:'](o), hashesDosTestes: hashes() }),
+  };
+};
+const marcados = resultado => resultado.tdd.preservacoes.filter(p => p.controleLegado).map(p => p.path);
+
+test('407-P1: arquivo de teste da base que a entrega não alterou vale como controle de preservação e é marcado no relatório', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: cenarioControleLegado() });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.deepEqual(marcados(resultado), [CONTROLE_LEGADO]);
+  assert.deepEqual(resultado.tdd.preservacoes.map(p => p.path), [CONTROLE_LEGADO]);
+  assert.ok(chamadas.filter(c => c.label.startsWith('validar:')).every(c => c.prompt.includes(CONTROLE_LEGADO)), 'o controle legado roda em cada validação');
+  // Sem chamada nova: a medida é a das alterações que o portão já coleta.
+  assert.ok(!chamadas.some(c => /controles-legados/.test(c.label)), rotulosDe(chamadas).join(', '));
+  // Continua na revisão: intacto, o diff dele é vazio, e uma transcrição errada não o esconde.
+  assert.ok(chamadas.filter(c => c.label.startsWith('rev:')).every(c => c.prompt.includes(CONTROLE_LEGADO)));
+});
+
+test('407-P2: controle em arquivo novo ou alterado desde a base segue como antes, sem marca nem bloqueio', async () => {
+  for (const [nome, alteracoes] of [
+    ['alterado', alteracoesDaBase({ alterados: [TESTE, CONTROLE_LEGADO] })],
+    ['novo', alteracoesDaBase({ alterados: [TESTE, CONTROLE_LEGADO], adicionados: [TESTE, CONTROLE_LEGADO] })],
+    ['novo sem diff', alteracoesDaBase({ adicionados: [TESTE, CONTROLE_LEGADO] })],
+    ['path com ./', alteracoesDaBase({ alterados: [TESTE, `./${CONTROLE_LEGADO}`] })],
+  ]) {
+    const { resultado } = await rodar({ args: ARGS, overrides: cenarioControleLegado(alteracoes) });
+    assert.equal(resultado.status, 'verde', `${nome}: ${JSON.stringify(resultado.detalhe ?? resultado)}`);
+    assert.deepEqual(marcados(resultado), [], nome);
+  }
+});
+
+test('407-P3: sem a medida das alterações contra a baseRef nenhum controle é marcado', async () => {
+  for (const [nome, alteracoes] of [
+    ['contra HEAD', alteracoesDaBase({ comparadoCom: 'HEAD' })],
+    ['outra base', alteracoesDaBase({ comparadoCom: 'e'.repeat(40) })],
+    ['helper falhou', alteracoesDaBase({ alterados: [], adicionados: [], erro: 'git falhou' })],
+    ['sem listas', { comparadoCom: SHA_ORIGEM_FIXTURE }],
+  ]) {
+    const { resultado } = await rodar({ args: ARGS, overrides: cenarioControleLegado(alteracoes) });
+    assert.notEqual(resultado.status, 'erro', `${nome}: ${JSON.stringify(resultado.detalhe ?? resultado)}`);
+    assert.deepEqual(resultado.tdd?.preservacoes?.filter(p => p.controleLegado) ?? [], [], nome);
+  }
+});

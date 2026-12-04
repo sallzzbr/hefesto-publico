@@ -134,7 +134,9 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
 - **Tipo do critério (coluna `Tipo`):** `reprodução` (default quando a coluna ou a célula
   falta) é o comportamento que hoje está ausente ou errado: o teste falha por asserção antes da
   implementação e passa depois. `preservação` é o controle de um comportamento correto hoje que a
-  mudança não pode quebrar: o teste começa verde e continua verde. A SPEC aprovada decide o tipo,
+  mudança não pode quebrar: o teste começa verde e continua verde. Se um arquivo de teste que já
+  existe protege esse comportamento e a entrega não mexe nele, a coluna de teste aponta para ele:
+  é o controle, sem teste novo. A SPEC aprovada decide o tipo,
   com o dono; quem escreve o teste não o reclassifica (divergência bloqueia o portão com
   `tipo-divergente`). Só a coluna conta: o sufixo `(R)`/`(P)` no texto do critério não é lido.
   Suíte só de controles não demonstra que a mudança é necessária e não abre o portão sem

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.7 (2026-12-04)
+
+Teste existente como controle de preservação (odin 4.0.7). O operário pode declarar como controle
+um arquivo de teste que já existe na base e que a entrega não altera. Ele vale como controle,
+congelado por hash e rodado em cada validação, e o relatório o marca com
+`tdd.preservacoes[].controleLegado` quando a medida `alteracoes` contra a `baseRef`, já coletada no
+portão, não o lista entre alterados nem adicionados. Controle em arquivo novo ou alterado segue
+como antes.
+
 ## 2.0.6 (2026-12-03)
 
 Ensaio do portão (odin 4.0.6). O dev-loop aceita `ensaio` nos args: `true` roda só a Spec

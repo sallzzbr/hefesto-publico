@@ -70,7 +70,9 @@ Vale pra qualquer modo de implementação (Solo da `entregar` ou harness do `dev
 - Implementação NÃO começa sem os critérios de aceite materializados em **testes de
   reprodução vermelhos, falhando por asserção** (teste que nasce verde é suspeito: ou o critério
   já está atendido → cortar, ou o teste é inútil → reescrever). **Controles de preservação**
-  podem nascer verdes e precisam continuar verdes; verificações complementares (lint, preview)
+  podem nascer verdes e precisam continuar verdes; um arquivo de teste que já existe na base e
+  que a entrega não altera serve de controle, sem escrever outro para o que ele já protege.
+  Verificações complementares (lint, preview)
   não contam como teste. O tipo de cada critério vem da coluna `Tipo` da SPEC aprovada, nunca de
   quem escreve o teste. Erro de import, sintaxe ou infraestrutura é **evidência inválida**,
   nunca vermelho. A exceção é o import direto, pelo teste de reprodução, de módulo novo declarado na

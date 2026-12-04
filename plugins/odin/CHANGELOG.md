@@ -1,5 +1,20 @@
 # Changelog — odin
 
+## 4.0.7 (2026-12-04)
+
+Teste existente como controle de preservação. Em código existente, o portão pedia controle novo
+para comportamento que a suíte do repositório já protege. Agora o operário pode declarar em
+`testes[]`, como controle de `preservacao` do critério, um arquivo de teste que já existe na base,
+com o comando que o roda e os casos que ele executa, sem editar nem copiar o arquivo.
+
+O arquivo roda verde no portão, fica congelado por hash e roda em cada validação como qualquer
+teste da SPEC. O relatório o marca com `controleLegado: true` em `tdd.preservacoes` quando a medida
+git que o portão já coleta (`inspecionar-git.mjs alteracoes` contra a `baseRef`) não o lista entre
+os alterados nem entre os adicionados; não há chamada nova. Controle acrescentado a um teste
+existente ou em arquivo novo segue como antes, sem marca nem bloqueio, e o arquivo continua na
+revisão (intacto, o diff é vazio). A regra canônica do portão e o template da SPEC registram que o
+teste existente intacto serve de controle.
+
 ## 4.0.6 (2026-12-03)
 
 Ensaio do portão. Em código existente, o run costumava parar num bloqueio por vez: corrigido um,

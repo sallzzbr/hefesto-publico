@@ -601,6 +601,16 @@ vão para o relatório, e a auditoria recebe as provas para apontar asserção r
 enfraquecida além do antes/depois aprovado. A fase Mutar mede só os testes da SPEC e os reforços:
 mutante coberto apenas por uma prova legada sobrevive e pede reforço.
 
+**Teste existente como controle (4.0.7).** Comportamento que a suíte já protege não pede controle
+novo. O operário declara em `testes[]` um arquivo de teste que existe na base como controle de
+`preservacao` do critério, com o comando que o roda e os casos que esse comando executa, sem
+editar nem copiar o arquivo. Ele roda verde no portão, fica congelado por hash e roda em cada
+validação como qualquer teste da SPEC. Quando a medida git que o portão já coleta
+(`inspecionar-git.mjs alteracoes` contra a `baseRef`) não o lista entre os alterados nem entre os
+adicionados, ele aparece com `controleLegado: true` em `tdd.preservacoes`; sem essa medida contra a
+`baseRef`, nenhum controle é marcado. O arquivo continua na revisão: intacto, o diff dele é vazio.
+Controle acrescentado a um teste existente ou num arquivo novo segue como antes, sem marca.
+
 Quando a validação observar um teste anterior incompatível com um critério aprovado,
 informe o nome do caso, o path e o critério em `falhas[].testeLegado`. A saída do runner
 vai em `evidencia`. O controlador confirma o arquivo na base. Um caso identificado fora
