@@ -1,5 +1,35 @@
 # Changelog — odin
 
+## 4.0.6 (2026-12-03)
+
+Ensaio do portão. Em código existente, o run costumava parar num bloqueio por vez: corrigido um,
+o run seguinte achava o próximo, e cada volta custava a fase de TDD inteira. O dev-loop passa a
+aceitar `ensaio` nos args, que roda só o que não depende da implementação e devolve todos os
+bloqueios de uma vez, cada um com a sua ação.
+
+`ensaio: true` cobre a Spec: preflight da SPEC, inventário de linhas (arquivo acima do limite sem
+decisão, teste legado ausente na base) e, quando a SPEC declara `importAliases`, a conferência de
+cada alias na base. `ensaio: { testes, provasLegadas?, apoio? }` recebe a declaração que o TDD
+faria e passa também pelas guardas do portão sobre ela: forma de cada teste e comando, critério
+desconhecido, comando repetido ou inseguro, vínculo do teste com o critério, prova legada, apoio
+fora do workspace ou dentro de uma unidade. O ensaio não chama operário nem revisão, não roda
+teste, não prova vermelho e nunca abre o portão; o run real repete todas as verificações.
+
+O ensaio usa o mesmo código do run: a guarda que no run devolve o bloqueio, no ensaio o anota,
+tira o item recusado e segue. Onde o run tentaria uma emenda ou uma recoleta com o operário (o
+unittest pontilhado, tipos divergentes, apoio em unidade com rebaseline), o ensaio só anota o
+bloqueio. O relatório ganha `ensaio: { pronto, bloqueios, aliases }`, com status `ensaiado` quando
+nada bloqueia. A suíte compara ensaio e run para cada defeito isolado: mesma ação, mesmo motivo.
+Só a ausência de `ensaio` ou `false` é run real; `null` é erro de Args, e erro de Args também volta
+com o campo `ensaio`. Limites declarados: item recusado sai da lista, então a conferência que o
+compararia com outro (comando ou caso repetido) aparece no ensaio seguinte; o tipo do critério
+continua contando o teste recusado. O alias é conferido na fonte sem o escopo do diretório, que o
+portão ainda cobra.
+
+`modulo-ausente.mjs --conferir-aliases '<json>' <baseRef>` confere os aliases declarados sem
+exigir teste vermelho, com a mesma leitura de fonte do `--aliases`; a saída leva um CRC que o
+harness recalcula, e transcrição divergente vira bloqueio `aliases-sem-conferencia`.
+
 ## 4.0.5 (2026-12-03)
 
 Duas mudanças para entregas em código existente, onde o Odin bloqueava por motivo que não era da

@@ -29,7 +29,7 @@ import {
 } from './support/fixtures-harness.mjs';
 
 import { estimar, revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
-import { candidatosDoModulo, compactar } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
+import { candidatosDoModulo, compactar, conferirAliasesNaBase } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'dev-loop', 'harness', 'loop.mjs');
 const FONTE = readFileSync(HARNESS, 'utf8');
@@ -6099,4 +6099,128 @@ test('405-L6: débito some quando o arquivo encolhe para o limite; .mdx continua
   const mdx = await rodar({ args: ARGS, overrides: { 'spec:inventario': medicaoSintetica((o, _c, prompt) => ({ qualityInventory: inventarioComLinhas(prompt, { 'docs/guia.mdx': 900 }, ['docs/guia.mdx']) })) } });
   assert.equal(mdx.resultado.status, 'bloqueado', JSON.stringify(mdx.resultado));
   assert.ok(mdx.resultado.detalhe.includes('docs/guia.mdx (900 linhas'), mdx.resultado.detalhe);
+});
+
+// 4.0.6: ensaio do portão (P1 de "odin em código existente"). Passa pela MESMA fase Spec e pelas
+// MESMAS conferências da declaração do portão, sem operário do TDD, juntando todos os bloqueios.
+const CHAMADAS_DO_ENSAIO = ['spec:ids', 'spec:validar', 'spec:inventario'];
+const bloqueioDoEnsaio = (resultado, padrao) => resultado.ensaio.bloqueios.find(b => padrao.test(b.detalhe));
+test('406-E1: ensaio sem declaração roda só a fase Spec e termina ensaiado, sem operário do TDD nem execução', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, ensaio: true } });
+  assert.equal(resultado.status, 'ensaiado', JSON.stringify(resultado));
+  assert.equal(resultado.fase, 'Ensaio');
+  assert.deepEqual(resultado.ensaio, { pronto: true, bloqueios: [], aliases: null });
+  assert.deepEqual(chamadas.map(c => c.label), CHAMADAS_DO_ENSAIO);
+  assert.equal(resultado.tdd, undefined, 'o ensaio não mede vermelho');
+});
+test('406-E2: declaração planejada válida passa pelas conferências do portão sem chamar o operário nem rodar teste', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, ensaio: { testes: [repro('C1')] } } });
+  assert.equal(resultado.status, 'ensaiado', JSON.stringify(resultado));
+  assert.equal(resultado.ensaio.pronto, true);
+  assert.deepEqual(chamadas.map(c => c.label), CHAMADAS_DO_ENSAIO);
+});
+test('406-E3: o ensaio devolve todos os bloqueios da declaração de uma vez, onde o run pararia no primeiro', async () => {
+  const declaracao = { testes: [repro('C1', '../fora.test.js'), { ...repro('C2'), comando: 'npm test' }], apoio: ['tests/fixtures/'] };
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, ensaio: declaracao }, overrides: specCom(['C1', 'C2', 'C3']) });
+  assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
+  assert.equal(resultado.fase, 'Ensaio');
+  assert.equal(resultado.ensaio.pronto, false);
+  assert.equal(resultado.ensaio.bloqueios.length, 4, JSON.stringify(resultado.ensaio.bloqueios));
+  for (const padrao of [/referência de teste inválida: \.\.\/fora\.test\.js/, /comando que não roda o próprio arquivo.*\(comando: npm test\)/, /critérios sem teste executável.*: C3$/, /apoio declarado como pasta: tests\/fixtures\//]) {
+    assert.ok(bloqueioDoEnsaio(resultado, padrao), `${padrao}: ${JSON.stringify(resultado.ensaio.bloqueios)}`);
+  }
+  assert.ok(resultado.ensaio.bloqueios.every(b => b.fase === 'TDD' && typeof b.acao === 'string'));
+  assert.ok(!chamadas.some(c => c.label.startsWith('tdd:')), 'nenhum agente do portão é chamado');
+  const run = await rodar({ args: ARGS, overrides: { ...specCom(['C1', 'C2', 'C3']), 'tdd:portao': () => ({ vermelhoConfirmado: true, ...declaracao }) } });
+  assert.equal(run.resultado.status, 'bloqueado');
+  assert.match(run.resultado.detalhe, /referência de teste inválida/, 'o run real continua parando no primeiro');
+});
+test('406-E4: cada bloqueio do portão aparece no ensaio com a mesma ação: o ensaio e o run usam a mesma conferência', async () => {
+  const casoA = repro('C1', TESTE, 'a');
+  for (const [nome, decl, extra = {}, semResposta = []] of [
+    ['comando sem vínculo', { testes: [{ ...repro('C1'), comando: 'npm test' }] }],
+    ['caso repetido', { testes: [casoA, { ...casoA, comando: `node --test --test-name-pattern=outro ${TESTE}` }] }],
+    ['comando repetido', { testes: [casoA, { ...repro('C1', TESTE, 'b'), comando: casoA.comando }] }],
+    ['tipo divergente', { testes: [controle('C1')] }, {}, ['recoleta:tipos:tdd']],
+    ['critério sem teste', { testes: [repro('C1')] }, specCom(['C1', 'C2'])],
+    ['apoio como pasta', { testes: [repro('C1')], apoio: ['tests/fixtures/'] }],
+    ['apoio em arquivo de unidade', { testes: [repro('C1')], apoio: ['src/a.js'] }],
+    ['prova legada de critério de reprodução', { testes: [repro('C1')], provasLegadas: [provaLegada('C1')] }, cenarioLegado({ legados: [aprovacaoLegada('C1')] })],
+  ]) {
+    const run = await rodar({ args: ARGS, overrides: { ...extra, 'tdd:portao': () => ({ vermelhoConfirmado: true, ...decl }) }, semResposta });
+    assert.equal(run.resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(run.resultado)}`);
+    assert.equal(run.resultado.fase, 'TDD', nome);
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, ensaio: decl }, overrides: extra });
+    assert.equal(resultado.fase, 'Ensaio', `${nome}: ${JSON.stringify(resultado)}`);
+    const espelho = resultado.ensaio.bloqueios.find(b => b.acao === run.resultado.acao);
+    assert.ok(espelho, `${nome}: ${JSON.stringify(resultado.ensaio.bloqueios)} sem a ação ${run.resultado.acao}`);
+    assert.equal(espelho.motivo ?? null, run.resultado.motivo ?? null, nome);
+    assert.equal(espelho.detalhe.slice(0, 30), run.resultado.detalhe.slice(0, 30), nome);
+    assert.ok(!chamadas.some(c => c.label.startsWith('tdd:') || c.label.startsWith('recoleta:')), `${nome}: o ensaio não chama o portão nem recoleta`);
+  }
+});
+test('406-E5: bloqueios independentes da fase Spec saem juntos no ensaio, e o que para a fase Spec entra na mesma lista', async () => {
+  const { resultado } = await rodar({ args: { ...ARGS, ensaio: true }, overrides: {
+    ...cenarioLegado(),
+    'spec:inventario': medicaoSintetica((o, _c, prompt) => ({ qualityInventory: inventarioComLinhas(prompt, { 'src/a.js': 600 }) })),
+    'spec:hashes-legados': () => ({ hashesDosTestes: { [LEGADO]: 'ausente' } }),
+  } });
+  assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
+  assert.deepEqual(resultado.ensaio.bloqueios.map(b => b.fase), ['Spec', 'Spec'], JSON.stringify(resultado.ensaio.bloqueios));
+  assert.ok(bloqueioDoEnsaio(resultado, /src\/a\.js \(600 linhas, novo ou sem medida na base\)/));
+  assert.equal(resultado.ensaio.bloqueios[1].motivo, 'teste-legado-inexistente-na-base');
+  const parado = await rodar({ args: { ...ARGS, ensaio: true }, overrides: { 'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), ok: false, motivo: 'unidades sobrepostas' }) } });
+  assert.equal(parado.resultado.fase, 'Spec');
+  assert.deepEqual(parado.resultado.ensaio.bloqueios, [{ fase: 'Spec', detalhe: 'unidades sobrepostas', acao: parado.resultado.acao }]);
+  assert.equal(parado.resultado.ensaio.pronto, false);
+});
+test('406-E6: o ensaio confere os aliases de importAliases na fonte da base, com conferência amarrada ao pedido', async () => {
+  const TSCONFIG = JSON.stringify({ compilerOptions: { paths: { '~/*': ['./src/*'] } } });
+  const conferido = conferirAliasesNaBase(SHA_ORIGEM_FIXTURE, ALIASES, () => TSCONFIG);
+  let pedido = '';
+  const ok = await rodar({ args: { ...ARGS, ensaio: true }, overrides: { ...comImportAliases(), 'ensaio:aliases': (_o, _c, p) => { pedido = p; return { conferenciaDosAliases: conferido }; } } });
+  assert.equal(ok.resultado.status, 'ensaiado', JSON.stringify(ok.resultado));
+  assert.deepEqual(ok.resultado.ensaio.aliases, [{ prefix: '~/', motivo: '' }]);
+  assert.ok(pedido.includes(`--conferir-aliases '${JSON.stringify(ALIASES)}' '${SHA_ORIGEM_FIXTURE}'`), pedido);
+  const semFonte = conferirAliasesNaBase(SHA_ORIGEM_FIXTURE, ALIASES, () => { throw new Error('ausente'); });
+  const recusado = await rodar({ args: { ...ARGS, ensaio: true }, overrides: { ...comImportAliases(), 'ensaio:aliases': () => ({ conferenciaDosAliases: semFonte }) } });
+  assert.equal(recusado.resultado.status, 'bloqueado');
+  assert.deepEqual(recusado.resultado.ensaio.bloqueios.map(b => [b.fase, b.motivo]), [['Ensaio', 'alias-nao-conferido']]);
+  assert.match(recusado.resultado.ensaio.bloqueios[0].detalhe, /importAliases ~\/: tsconfig\.json ausente na base ou ilegível/);
+  for (const adulterado of [{ ...conferido, aliases: [{ prefix: '~/', motivo: '' }, { prefix: '@/', motivo: '' }] }, { ...semFonte, aliases: [{ prefix: '~/', motivo: '' }] }, { ...conferido, conferencia: '00000000' }]) {
+    const r = await rodar({ args: { ...ARGS, ensaio: true }, overrides: { ...comImportAliases(), 'ensaio:aliases': () => ({ conferenciaDosAliases: adulterado }) } });
+    assert.deepEqual(r.resultado.ensaio.bloqueios.map(b => b.motivo), ['aliases-sem-conferencia'], JSON.stringify(adulterado));
+  }
+});
+test('406-E7: ensaio fora do formato é erro de args antes de qualquer agente', async () => {
+  for (const ruim of [null, 0, 'sim', { testes: 'x' }, { outro: [] }, { apoio: [] }, { testes: [{ criterio: 'C1', path: TESTE }] }, { testes: [{ ...repro('C1'), extra: 1 }] }, { testes: [{ ...repro('C1'), path: 3 }] }, { testes: [repro('C1')], provasLegadas: [{}] }]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, ensaio: ruim } });
+    assert.equal(resultado.status, 'erro', JSON.stringify(ruim));
+    assert.equal(resultado.fase, 'Args', JSON.stringify(ruim));
+    assert.match(resultado.detalhe, /ensaio/, JSON.stringify(ruim));
+    assert.equal(chamadas.length, 0, JSON.stringify(ruim));
+    // Quem pediu ensaio recebe sempre o campo, mesmo quando o erro de Args vem antes do ensaio começar.
+    assert.equal(resultado.ensaio?.pronto, false, JSON.stringify(ruim));
+    assert.match(resultado.ensaio.bloqueios[0].detalhe, /ensaio malformado/, JSON.stringify(ruim));
+  }
+  const outroArg = await rodar({ args: { ...ARGS, ensaio: true, autorizacoesTdd: 'x' } });
+  assert.equal(outroArg.resultado.fase, 'Args');
+  assert.equal(outroArg.resultado.ensaio.bloqueios.length, 1, JSON.stringify(outroArg.resultado));
+  assert.equal(outroArg.resultado.ensaio.bloqueios[0].fase, 'Args');
+  const { resultado } = await rodar({ args: { ...ARGS, ensaio: false } });
+  assert.equal(resultado.status, 'verde', 'ensaio: false é o run real');
+  assert.equal(resultado.ensaio, undefined);
+});
+test('406-E8: teste recusado por outro motivo continua contando para o tipo do critério no ensaio', async () => {
+  // Sem isso, o controle que sobra no critério de reprodução acusaria tipo divergente que a declaração não tem.
+  for (const recusado of [{ ...repro('C1'), comando: 'npm test' }, { ...repro('C1'), casosPrevistos: 'x' }, { ...repro('C1'), comando: `node --test \`x\` ${TESTE}` }]) {
+    const declaracao = { testes: [recusado, controle('C1', TESTE, 'ctl')] };
+    const { resultado } = await rodar({ args: { ...ARGS, ensaio: declaracao } });
+    assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
+    assert.equal(resultado.ensaio.bloqueios.length, 1, JSON.stringify(resultado.ensaio.bloqueios));
+    assert.ok(!resultado.ensaio.bloqueios.some(b => b.motivo === 'tipo-divergente'), JSON.stringify(resultado.ensaio.bloqueios));
+  }
+  // O tipo divergente de verdade continua aparecendo ao lado da recusa de outro critério.
+  const { resultado } = await rodar({ args: { ...ARGS, ensaio: { testes: [{ ...repro('C1'), comando: 'npm test' }, controle('C2')] } }, overrides: specCom(['C1', 'C2']) });
+  assert.deepEqual(resultado.ensaio.bloqueios.map(b => b.motivo ?? null).sort(), [null, 'tipo-divergente'], JSON.stringify(resultado.ensaio.bloqueios));
 });

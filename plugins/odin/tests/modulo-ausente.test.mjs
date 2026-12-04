@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { candidatosDoModulo, conferirAlias, errosDeModulo, resolverErro } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
+import { candidatosDoModulo, conferirAlias, conferirFonteDoAlias, errosDeModulo, resolverErro } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
 import { crc32 } from '../skills/dev-loop/scripts/crc32.mjs';
 
 const SCRIPT = resolve(import.meta.dirname, '../skills/dev-loop/scripts/modulo-ausente.mjs');
@@ -365,4 +365,31 @@ test('--compacto --aliases com a mensagem real do moduleNameMapper do Jest e tsc
   const ev = JSON.parse(rodar(dir, '--compacto', '--aliases', JSON.stringify(aliases), base, teste, comando).stdout);
   assert.deepEqual([ev.modulos[0].tipo, ev.modulos[0].resolvido, ev.modulos[0].importadorConfere], ['alias', 'src/x/novo', true]);
   assert.equal(rodar(dir, '--compacto', '--aliases', '[{"prefix":"~/","target":".","source":"tsconfig.json"}]', base, teste, comando).status, 2, 'target "." é recusado como no contrato');
+});
+
+// 4.0.6: ensaio do portão. --conferir-aliases confere cada alias declarado na fonte da base, sem rodar
+// teste, com a mesma conferência de fonte que vale no portão.
+test('--conferir-aliases confere cada alias na fonte da base, na ordem da declaração, com conferência amarrada ao pedido', (t) => {
+  const { dir, base: semConfig } = repo(t);
+  const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+  mkdirSync(join(dir, 'apps/app'), { recursive: true });
+  writeFileSync(join(dir, 'apps/app/tsconfig.json'), '{ "compilerOptions": { "paths": { "~/*": ["./src/*"], "@/*": ["./lib/*"] } } }\n');
+  git('add', '.'); git('commit', '-qm', 'tsconfig');
+  const base = git('rev-parse', 'HEAD');
+  const aliases = [{ prefix: '~/', target: 'apps/app/src', source: 'apps/app/tsconfig.json' }, { prefix: '@/', target: 'apps/app/src', source: 'apps/app/tsconfig.json' }];
+  const p = rodar(dir, '--conferir-aliases', JSON.stringify(aliases), base);
+  assert.equal(p.status, 0, p.stderr);
+  const ev = JSON.parse(p.stdout);
+  assert.deepEqual(ev.aliases, [{ prefix: '~/', motivo: '' }, { prefix: '@/', motivo: 'compilerOptions.paths["@/*"] leva a apps/app/lib, não a apps/app/src' }]);
+  assert.equal(ev.conferencia, crc32(JSON.stringify(ordenar({ base, declarados: aliases, aliases: ev.aliases }))));
+  // O ensaio não conhece o teste: o escopo do diretório da fonte fica para o portão.
+  assert.equal(conferirFonteDoAlias(aliases[0], () => '{ "compilerOptions": { "paths": { "~/*": ["./src/*"] } } }'), null);
+  assert.match(conferirAlias(aliases[0], 'src/x.test.ts', () => ''), /fora de apps\/app/);
+  const antes = JSON.parse(rodar(dir, '--conferir-aliases', JSON.stringify(aliases), semConfig).stdout);
+  assert.match(antes.aliases[0].motivo, /^apps\/app\/tsconfig\.json ausente na base/);
+  for (const ruim of [['--conferir-aliases', '[]', base], ['--conferir-aliases', JSON.stringify(aliases)], ['--conferir-aliases', JSON.stringify(aliases), base, 'sobra'], ['--compacto', '--conferir-aliases', JSON.stringify(aliases), base]]) {
+    const r = rodar(dir, ...ruim);
+    assert.equal(r.status, 2, ruim.join(' '));
+    assert.equal(r.stdout, '', ruim.join(' '));
+  }
 });

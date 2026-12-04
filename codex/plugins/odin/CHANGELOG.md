@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.6 (2026-12-03)
+
+Ensaio do portão (odin 4.0.6). O dev-loop aceita `ensaio` nos args: `true` roda só a Spec
+(preflight, inventário de linhas e conferência dos `importAliases` na base); `{ testes,
+provasLegadas?, apoio? }` passa também a declaração pelas guardas do portão TDD. Todos os
+bloqueios voltam de uma vez, cada um com a sua ação, sem operário, sem revisão e sem abrir o
+portão; o run real repete todas as verificações. O ensaio usa o mesmo código do run, e a suíte
+compara os dois para cada defeito isolado. `modulo-ausente.mjs --conferir-aliases` confere os
+aliases sem exigir vermelho, com CRC conferido pelo harness. A entrega recomenda o ensaio antes
+do primeiro run de uma SPEC nova ou alterada.
+
 ## 2.0.5 (2026-12-03)
 
 Duas mudanças para entregas em código existente, onde o Odin bloqueava por motivo que não era da

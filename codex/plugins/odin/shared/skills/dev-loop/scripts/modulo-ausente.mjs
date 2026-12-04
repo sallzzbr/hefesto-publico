@@ -7,6 +7,7 @@
 // base (git). O harness confere unidades, apoio e o resto; aqui só se mede.
 //
 // Uso, da raiz do workspace: node modulo-ausente.mjs [--compacto] [--aliases <json>] <baseRef> <arquivo de teste> <comando>
+//                           node modulo-ausente.mjs --conferir-aliases <json> <baseRef>
 // Saída: JSON em stdout com `conferencia`, o CRC-32 da serialização canônica (chaves em ordem).
 // `--compacto` (4.0.4) é a forma que o harness pede: o mecânico transcreve o JSON, e a forma
 // completa (base, teste, comando e uns 45 candidatos por módulo) tinha uns 6 KB por teste; com 28
@@ -19,6 +20,8 @@
 // `--aliases`, e conferido aqui contra o mapa estático da fonte declarada, lida na base (ver
 // `conferirAlias`). Alias não declarado, não conferido ou de config em JS sai como externo, com o
 // motivo em `aliasRecusado`, e o harness o recusa. Módulos Python não são resolvidos.
+// `--conferir-aliases` (4.0.6) é o ensaio do portão: confere cada alias declarado na fonte da base,
+// sem rodar teste, e devolve `{ aliases: [{ prefix, motivo }], conferencia }`, motivo '' quando confere.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, posix, sep } from 'node:path';
@@ -128,9 +131,16 @@ function semComentariosNemVirgulaFinal(texto) {
   return percorrer(semComentarios, (t, i) => t[i] === ',' && /^\s*[}\]]/.test(t.slice(i + 1)) ? i + 1 : null)
 }
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v)
-export function conferirAlias({ prefix, target, source }, teste, ler) {
-  const dir = posix.dirname(source) === '.' ? '' : posix.dirname(source)
-  if (dir && !teste.startsWith(dir + '/')) return `o teste fica fora de ${dir}, onde ${source} vale`
+const diretorioDaFonte = source => posix.dirname(source) === '.' ? '' : posix.dirname(source)
+// O alias vale para o teste que mora sob o diretório da fonte e cuja fonte o confirma na base.
+export function conferirAlias(alias, teste, ler) {
+  const dir = diretorioDaFonte(alias.source)
+  if (dir && !teste.startsWith(dir + '/')) return `o teste fica fora de ${dir}, onde ${alias.source} vale`
+  return conferirFonteDoAlias(alias, ler)
+}
+// Só a fonte: o mapa estático declarado leva o prefixo ao destino. null quando confere.
+export function conferirFonteDoAlias({ prefix, target, source }, ler) {
+  const dir = diretorioDaFonte(source)
   const nome = posix.basename(source)
   const tipo = /^(?:ts|js)config(?:\.[^/]+)?\.json$/.test(nome) ? 'tsconfig' : ['package.json', 'jest.config.json'].includes(nome) ? 'jest'
     : ['.babelrc', '.babelrc.json', 'babel.config.json'].includes(nome) ? 'babel' : null
@@ -170,6 +180,12 @@ export function conferirAlias({ prefix, target, source }, teste, ler) {
 // Lê a fonte na base: o alias que vale é o que o repositório já tinha, não um que o portão criou.
 function lerDaBase(base) {
   return source => execFileSync('git', ['cat-file', 'blob', `${base}:${source}`], { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 }).toString('utf8')
+}
+// Ensaio do portão (4.0.6): cada alias declarado conferido na fonte da base, na ordem da declaração.
+// A conferência amarra base e declaração: a resposta de outro pedido não confere.
+export function conferirAliasesNaBase(base, declarados, ler = lerDaBase(base)) {
+  const aliases = declarados.map(a => ({ prefix: a.prefix, motivo: conferirFonteDoAlias(a, ler) ?? '' }))
+  return { aliases, conferencia: crc32(JSON.stringify(ordenado({ base, declarados, aliases }))) }
 }
 
 // Classifica e resolve um erro. O especificador relativo resolve a partir do arquivo de teste; o
@@ -326,19 +342,28 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const args = process.argv.slice(2);
     const compacto = args[0] === '--compacto';
     if (compacto) args.shift();
-    let declarados = null;
-    if (args[0] === '--aliases') {
-      declarados = JSON.parse(args[1]);
-      args.splice(0, 2);
-      if (!Array.isArray(declarados) || !declarados.length || declarados.some(a => !objeto(a) || Object.keys(a).sort().join() !== 'prefix,source,target'
+    const lerDeclarados = (opcao, texto) => {
+      const lista = JSON.parse(texto);
+      if (!Array.isArray(lista) || !lista.length || lista.some(a => !objeto(a) || Object.keys(a).sort().join() !== 'prefix,source,target'
         || !/^[^./\s*][^\s*]*\/$/.test(a.prefix) || [a.target, a.source].some(p => typeof p !== 'string' || !p || p === '.' || p.endsWith('/') || posix.normalize(p) !== p || p.startsWith('../') || posix.isAbsolute(p) || /[:\\]/.test(p)))) {
-        throw new Error('--aliases: lista de { prefix, target, source } com prefixo terminado em / e caminhos relativos à raiz');
+        throw new Error(`${opcao}: lista de { prefix, target, source } com prefixo terminado em / e caminhos relativos à raiz`);
       }
+      return lista;
+    };
+    if (args[0] === '--conferir-aliases') {
+      if (compacto || args.length !== 3) throw new Error('uso: modulo-ausente.mjs --conferir-aliases <json> <baseRef>');
+      process.stdout.write(JSON.stringify(conferirAliasesNaBase(args[2], lerDeclarados('--conferir-aliases', args[1]))) + '\n');
+    } else {
+      let declarados = null;
+      if (args[0] === '--aliases') {
+        declarados = lerDeclarados('--aliases', args[1]);
+        args.splice(0, 2);
+      }
+      if (args.length !== 3) throw new Error('uso: modulo-ausente.mjs [--compacto] [--aliases <json>] <baseRef> <arquivo de teste> <comando>');
+      const [base, teste, comando] = args;
+      const { conferencia, ...medido } = medir(base, teste, comando, process.cwd(), declarados);
+      process.stdout.write(JSON.stringify(compacto ? compactar(medido) : { ...medido, conferencia }) + '\n');
     }
-    if (args.length !== 3) throw new Error('uso: modulo-ausente.mjs [--compacto] [--aliases <json>] <baseRef> <arquivo de teste> <comando>');
-    const [base, teste, comando] = args;
-    const { conferencia, ...medido } = medir(base, teste, comando, process.cwd(), declarados);
-    process.stdout.write(JSON.stringify(compacto ? compactar(medido) : { ...medido, conferencia }) + '\n');
   } catch (e) {
     console.error(e.message);
     process.exitCode = 2;

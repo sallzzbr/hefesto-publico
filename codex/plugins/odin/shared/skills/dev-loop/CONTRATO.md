@@ -738,6 +738,45 @@ Apenas para o mesmo run, com a mesma worktree, base, SPEC e argumentos conferido
 
 Em todo vermelho medido na cópia da base, inclusive com hashes íntegros, o principal usa o Transcript dir do Workflow interrompido. No journal e no transcript integral de tdd:vermelho, confira o stdout de criação, **o cwd real e o resultado de cada comando de teste** e a remoção do mesmo diretório. Havendo duas cópias, identifique em qual todos os testes foram efetivamente executados. Uma resposta do mecânico, a existência de um recibo e um comando de criação isolado não demonstram execução. Com os eventos inequívocos, retome com resumeFromRunId e acrescente `vinculoExecucaoTdd: {idEvidencia, origem, dir, sha, hashesDosTestes}` aos mesmos argumentos. Copie o UUID do terminal. Extraia diretório, SHA e mapa de hashes do stdout de criação identificado no histórico original do executor. Nunca preencha esse mapa com a resposta do mecânico ou com uma leitura atual da worktree. Em origem registre run, agente e eventos de criação, teste e remoção. A troca do localizador, o histórico incompleto ou um estado de worktree diferente mantêm o TDD fechado. Se o stdout observado, a transcrição e os hashes congelados concordarem, o controlador prossegue diretamente. Quando a transcrição falha ou um vínculo legado traz apenas diretório e SHA, o novo revisor recebe o localizador conferido e lê exclusivamente o stdout preservado. Conserve o recibo até encerrar a entrega.
 
+## Ensaio do portão antes do run (4.0.6)
+
+Numa base existente, cada peculiaridade do repositório (runner só no pacote, alias de import,
+arquivo grande, suíte legada) custava um run inteiro: o portão para no primeiro problema e manda
+repetir em run novo. O ensaio é um run do harness com `ensaio` nos args. Ele passa pela mesma fase
+Spec e pelas mesmas conferências da declaração do portão TDD, mas, onde o run para na primeira
+recusa, o ensaio a anota e segue sem o item recusado. Todos os bloqueios saem num relatório só.
+
+- `ensaio: true` roda a fase Spec (preflight, validação da SPEC, inventário de linhas e hashes dos
+  legados aprovados) e confere cada alias de `importAliases` na fonte da base, com
+  `modulo-ausente.mjs --conferir-aliases '<importAliases>' <baseRef>`.
+- `ensaio: { testes, provasLegadas?, apoio? }` acrescenta a declaração planejada, no formato da
+  resposta do `tdd:portao`: para cada critério, o caminho do teste da tabela de critérios, o tipo da
+  SPEC, o comando que vai rodá-lo (o runner já validado na base no Step 4a da `entregar`), os nomes
+  previstos dos casos e o motivo. O controlador confere caminho, vínculo do comando com o arquivo,
+  casos e comandos repetidos, tipo, critério sem teste, provas legadas e apoio.
+- Desfecho: `ensaiado`, sem bloqueio, ou `bloqueado` na fase `Ensaio`, com `ensaio.bloqueios[]`
+  (fase, motivo, detalhe e ação de cada um). Bloqueio que para a fase Spec, como SPEC fora do
+  formato, também entra na lista, e aí nada depois dele roda (nem a declaração nem os aliases); erro
+  de Args também volta com o campo `ensaio`. Só a ausência de `ensaio` ou `false` é run real:
+  `null` ou outro valor é erro de Args, nunca um run que implementa.
+- Item recusado sai da lista e o ensaio segue sem ele. Conferência que o compararia com outro item
+  (comando repetido, chave de caso repetida) só aparece no ensaio seguinte, depois da correção; o
+  tipo do critério continua contando o teste recusado.
+- Onde o run tentaria uma emenda confirmada pelo revisor, o ensaio só anota o bloqueio: comando
+  `unittest` pontilhado, tipo divergente com um teste só e apoio em arquivo de unidade com
+  `vermelhoNaBase` ou `rebaselineTdd`. A ação aponta a forma que o run aceita sem emenda.
+- Alias de `importAliases` é conferido na fonte, sem o escopo: o portão ainda recusa o import por
+  alias de teste fora do diretório da fonte. Alias declarado e não lido vira `alias-nao-conferido`
+  mesmo que nenhum teste o use; tire do contrato o alias que a entrega não usa.
+- O ensaio não chama o operário do TDD, não escreve nem roda teste, não implementa nem revisa. Ele
+  não abre o portão nem conta como vermelho: o run real repete todas as conferências e mede o
+  vermelho. O que depende dos testes escritos (falha por asserção, módulo ausente medido, tamanho
+  dos testes novos) só aparece no run.
+- Custo: preflight, validação da SPEC e inventário, mais os hashes dos legados e a conferência dos
+  aliases quando houver. Ele roda sob o mesmo opt-in do Loop.
+- Use os mesmos args do run que vem a seguir (workspace, SPEC, branch, perfil e origem), registre o
+  desfecho e a lista de bloqueios no Log, corrija a SPEC ou a declaração e repita até `ensaiado`.
+
 ## ▶️ Invocar o harness (caminho principal)
 
 Com SPEC aprovada, branch de trabalho, perfil e opt-in, resolva a raiz física do pacote
@@ -799,6 +838,7 @@ Workflow({
     contratosPapeis: { revisor: "<conteúdo integral de agents/revisor.md>" }, // somente com papel remapeado
     vinculoExecucaoTdd: { /* Na retomada do TDD em cópia: observação do executor obtida do transcript original */ },
     recuperacaoInventarioSpec: { /* OPCIONAL: somente na retomada do inventário com stdout original conferido */ },
+    ensaio: true,                            // OPCIONAL: ensaio do portão (ou { testes, provasLegadas?, apoio? }); nunca abre o portão
     rebaselineTdd: { /* OPCIONAL: retomada com a implementação na worktree e a base sem medição */ }
   }
 })
@@ -871,7 +911,10 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
   dono na SPEC), `implementacao-preexistente` (a implementação já existe; não reverter, run novo
   com `baseRef` + `vermelhoNaBase: true`, ou `rebaselineTdd` quando a base não puder ser medida),
   e `nao-confirmado` (o operário disse "não" e a medição não explica, ou não havia teste para
-  medir: ler as ressalvas e `tdd.execucoes`, reconciliar e repetir o portão em run novo). Antes de pedir ao dono qualquer decisão sobre o portão, explique a diferença
+  medir: ler as ressalvas e `tdd.execucoes`, reconciliar e repetir o portão em run novo). Na
+  fase Ensaio, `aliases-sem-conferencia` (a conferência dos aliases não voltou ou não confere:
+  rodar o comando da ação e repetir o ensaio) e `alias-nao-conferido` (corrigir o alias em
+  `importAliases`). Antes de pedir ao dono qualquer decisão sobre o portão, explique a diferença
   entre reprodução e preservação. Na fase Implementar, `arquivos-fora-do-workspace`: um
   operário relatou em `arquivosTocados` caminho fora da raiz (`arquivosForaDoWorkspace` lista
   unidade e caminho). Caminho absoluto sob a raiz o harness converte sozinho; fora dela, confira

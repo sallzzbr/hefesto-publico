@@ -4,6 +4,7 @@ export const meta = {
   whenToUse: 'Invocado pela skill dev-loop do odin com SPEC aprovada, perfil de custo escolhido e opt-in multi-agente do usuário. Não usar sem esses três.',
   phases: [
     { title: 'Spec', detail: 'validar formato, mapa critério↔teste e gate de prontidão' },
+    { title: 'Ensaio', detail: 'só com ensaio nos args: conferência dos aliases e fechamento com todos os bloqueios, sem abrir o portão' },
     { title: 'TDD', detail: 'testes escritos e vermelhos pelo motivo certo, antes de qualquer implementação' },
     { title: 'Implementar', detail: 'um operário por unidade de trabalho; consultas ao arquiteto com teto' },
     { title: 'Validar', detail: 'validações do projeto (lint/typecheck/test/build)' },
@@ -13,13 +14,15 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:aae5d803aa6f34677e4a67e8c113c3783e7f1d37907f8e6a82e745d6b0bf26e7'
+const REVISAO_HARNESS = 'sha256:75778d7be49aed6cb5522782dbe4f7a0b3f9f26c15207af05aa27e0f1b435909'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
 const inicio = relogio()
 const agentes = { chamadas: 0, porFase: {}, porPapel: {}, porChamada: {}, agentesDistintos: null }
 let versaoPlugin = null
+// Ensaio do portão (4.0.6): estado do run de ensaio, `null` num run real. Ver `ENSAIO`.
+let ensaio = null
 let faseAtual = 'Args'
 const registrarFase = nome => { faseAtual = nome; phase(nome) }
 log(`odin-dev-loop: revisão do harness ${REVISAO_HARNESS}`)
@@ -28,8 +31,18 @@ log(`odin-dev-loop: revisão do harness ${REVISAO_HARNESS}`)
 if (typeof registrarRevisao === 'function') registrarRevisao(REVISAO_HARNESS)
 const resultado = await executarDevLoop()
 const fim = relogio()
+// No ensaio, o bloqueio que parou a fase Spec (ou o erro de Args, antes de o ensaio começar) entra
+// na mesma lista dos bloqueios juntados: quem pediu ensaio sempre recebe o campo `ensaio`.
+const argsDoEnsaio = (() => { try { return typeof args === 'string' ? JSON.parse(args) : args } catch { return null } })()
+const ensaioPedido = ensaio !== null || (!!argsDoEnsaio && typeof argsDoEnsaio === 'object' && !Array.isArray(argsDoEnsaio)
+  && argsDoEnsaio.ensaio !== undefined && argsDoEnsaio.ensaio !== false)
+if (ensaioPedido && resultado.fase !== 'Ensaio' && ['bloqueado', 'erro'].includes(resultado.status)) {
+  ensaio ??= { bloqueios: [], aliases: null }
+  ensaio.bloqueios.push({ fase: resultado.fase, ...(resultado.motivo ? { motivo: resultado.motivo } : {}), detalhe: resultado.detalhe, acao: resultado.acao ?? null })
+}
 return {
   ...resultado,
+  ...(ensaio ? { ensaio: { pronto: resultado.status === 'ensaiado', bloqueios: ensaio.bloqueios, aliases: ensaio.aliases } } : {}),
   harness: { revisao: REVISAO_HARNESS, versaoPlugin },
   numeros: { ...resultado.numeros, agentes, duracaoMs: Number.isFinite(inicio) && Number.isFinite(fim) ? Math.max(0, fim - inicio) : null },
 }
@@ -90,6 +103,13 @@ async function executarDevLoop() {
 //   riscoRevisao?: {tipo, justificativa}. Risco aprovado que escolhe a segunda passada no Balanceado.
 //   vinculoExecucaoTdd?: {idEvidencia, origem, dir, sha, hashesDosTestes?}. Observação independente do executor sobre a cópia em que rodou o teste.
 //   recuperacaoInventarioSpec?: {origem, causa, qualityInventory}. Stdout recuperado pelo principal para o pedido original.
+//   ensaio?: true | { testes?, provasLegadas?, apoio? } (4.0.6). Ensaio do portão: roda a fase Spec e as
+//                     conferências do portão que não dependem da implementação sobre a declaração
+//                     PLANEJADA (mesmo formato de testes[], provasLegadas[] e apoio[] do tdd:portao) e
+//                     confere os aliases de importAliases na base. Junta todos os bloqueios, não chama o
+//                     operário do TDD, não roda teste, não implementa nem revisa. Nunca abre portão nem
+//                     conta como vermelho: termina em `ensaiado` ou `bloqueado` (fase Ensaio), e o run real
+//                     repete todas as conferências.
 //   pendenciasPath?: string. Arquivo de pendências RESOLVIDO pela skill (relativo ao workspace ou
 //                     sob workspaceRoot), que nunca é commitado. É registro, não código: fica fora
 //                     da detecção de implementação anterior ao portão quando a base não o tem, e
@@ -627,6 +647,48 @@ if (REBASELINE !== null) {
   }
 }
 const naBase = ARGS.vermelhoNaBase === true
+
+// Ensaio do portão (4.0.6, P1 de "odin em código existente"): cada peculiaridade de uma base existente
+// custava um run inteiro, porque o portão para no primeiro problema e manda repetir em run novo. O
+// ensaio passa pelo MESMO código da fase Spec e das conferências da declaração do portão; onde o run
+// para na primeira recusa, o ensaio a anota e segue sem o item recusado. A declaração planejada tem o
+// formato da resposta do tdd:portao, conferido aqui pelo mesmo schema, antes de qualquer agente.
+const CAMPOS_ENSAIO = ['testes', 'provasLegadas', 'apoio']
+// Só a ausência e `false` querem dizer run real: `null` (ou outro valor) é pedido de ensaio malformado,
+// recusado nos Args, e nunca vira um run que implementa.
+const ENSAIO = ARGS.ensaio === undefined || ARGS.ensaio === false ? undefined : ARGS.ensaio === true ? {} : ARGS.ensaio
+if (ENSAIO !== undefined) {
+  const erros = []
+  const itensConformes = (lista, schemaDoItem, nome) => {
+    if (lista === undefined) return
+    if (!Array.isArray(lista)) { erros.push(`ensaio.${nome} deve ser lista`); return }
+    lista.forEach((item, i) => {
+      if (!objetoPlano(item)) { erros.push(`ensaio.${nome}[${i}] deve ser objeto`); return }
+      const faltando = schemaDoItem.required.filter(k => item[k] === undefined)
+      if (faltando.length) erros.push(`ensaio.${nome}[${i}] sem ${faltando.join(', ')}`)
+      erros.push(...chavesDesconhecidas(item, `ensaio.${nome}[${i}]`, Object.keys(schemaDoItem.properties)).map(c => `${c} desconhecido`))
+      for (const k of ['criterio', 'path', 'comando']) if (item[k] !== undefined && typeof item[k] !== 'string') erros.push(`ensaio.${nome}[${i}].${k} deve ser texto`)
+    })
+  }
+  if (!objetoPlano(ENSAIO)) erros.push('ensaio deve ser true ou objeto { testes?, provasLegadas?, apoio? }')
+  else {
+    erros.push(...chavesDesconhecidas(ENSAIO, 'ensaio', CAMPOS_ENSAIO).map(c => `${c} desconhecido`))
+    itensConformes(ENSAIO.testes, TDD_SCHEMA.properties.testes.items, 'testes')
+    itensConformes(ENSAIO.provasLegadas, TDD_SCHEMA.properties.provasLegadas.items, 'provasLegadas')
+    if (ENSAIO.apoio !== undefined && !Array.isArray(ENSAIO.apoio)) erros.push('ensaio.apoio deve ser lista')
+    if (ENSAIO.testes === undefined && (ENSAIO.provasLegadas !== undefined || ENSAIO.apoio !== undefined)) erros.push('ensaio.provasLegadas e ensaio.apoio acompanham ensaio.testes')
+  }
+  if (erros.length) return { status: 'erro', fase: 'Args', detalhe: `ensaio malformado: ${erros.join('; ')}`, acao: 'ensaio é true (só a fase Spec e os aliases) ou a declaração planejada no formato da resposta do tdd:portao: testes[] {criterio, path, tipo, comando, motivoFalha, casosPrevistos}, provasLegadas[] e apoio[]' }
+  ensaio = { bloqueios: [], aliases: null }
+  log('odin-dev-loop: ENSAIO do portão — sem operário do TDD, sem execução de teste, sem implementação')
+}
+// Conferência independente do resto: no run real devolve o bloqueio para o chamador parar; no ensaio
+// o anota e devolve null, e o chamador segue sem o item recusado.
+const recusar = b => {
+  if (!ensaio) return b
+  ensaio.bloqueios.push({ fase: b.fase, ...(b.motivo ? { motivo: b.motivo } : {}), detalhe: b.detalhe, acao: b.acao ?? null })
+  return null
+}
 
 // Resolução do tiering: defaults da tabela + pedido dos args, com a whitelist decidindo. Pedido
 // recusado NÃO degrada o run — o step roda no default e a recusa vai pro relatório E pro log
@@ -1277,20 +1339,65 @@ const naoRastreadosIniciais = new Map()
     if (!alvosDoContrato.has(path) && path !== qualitySpecPath && !m.inventario.errors.some(e => e.startsWith(path + ': '))) naoRastreadosIniciais.set(path, conferido(path, m.inventario.untrackedHashes?.[path]))
   }
   const grandes = acimaDoLimite(m.inventario)
-  if (grandes.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `arquivo ${REGRA_DO_LIMITE} sem entrada em decomposition: ${descreverGrandes(grandes)}`, acao: 'o dono decide a decomposição na SPEC: acrescentar a entrada em decomposition do contrato de qualidade (path, trigger, decision, verification) ou dividir o arquivo antes da entrega; depois iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache)', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  if (grandes.length) {
+    const b = recusar({ quality: qualityReport, status: 'bloqueado', fase: 'Spec', detalhe: `arquivo ${REGRA_DO_LIMITE} sem entrada em decomposition: ${descreverGrandes(grandes)}`, acao: 'o dono decide a decomposição na SPEC: acrescentar a entrada em decomposition do contrato de qualidade (path, trigger, decision, verification) ou dividir o arquivo antes da entrega; depois iniciar run novo (resumeFromRunId devolveria a mesma resposta do cache)', fallbacks: fallbacksModelo, modelos: relatorioModelos() })
+    if (b) return b
+  }
 }
 
 if (pathsLegados.length) {
   try { hashesLegadosAntes = await medirLegadosNaBase(pathsLegados, 'spec:hashes-legados', 'Spec') }
   catch (e) { return { status: 'erro', fase: 'Spec', motivo: 'hashes-de-testes-legados', detalhe: e.message, quality: qualityReport, fallbacks: fallbacksModelo, modelos: relatorioModelos() } }
   const invalidos = pathsLegados.filter(p => SENTINELAS_DE_HASH.includes(hashesLegadosAntes[p]))
-  if (invalidos.length) return { status: 'bloqueado', fase: 'Spec', motivo: 'teste-legado-inexistente-na-base', detalhe: invalidos,
-    acao: 'A tabela só autoriza editar arquivos de teste regulares presentes na base da entrega.' }
+  if (invalidos.length) {
+    const b = recusar({ status: 'bloqueado', fase: 'Spec', motivo: 'teste-legado-inexistente-na-base', detalhe: invalidos,
+      acao: 'A tabela só autoriza editar arquivos de teste regulares presentes na base da entrega.' })
+    if (b) return b
+  }
 }
+
+// Fim do ensaio (4.0.6). Os aliases de importAliases são conferidos na fonte da base pelo mesmo
+// `conferirFonteDoAlias` que o portão usa (modulo-ausente.mjs --conferir-aliases), com conferência
+// CRC amarrada à base e à declaração. O que o ensaio aprova não vale para o run: ele repete tudo.
+async function concluirEnsaio() {
+  registrarFase('Ensaio')
+  if (aliasesDeImport.length) {
+    const comando = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/modulo-ausente.mjs')} --conferir-aliases ${shellQuote(JSON.stringify(aliasesDeImport))} ${shellQuote(ARGS.baseRef)}`
+    const schema = soCampo('conferenciaDosAliases', { type: 'object', additionalProperties: false, required: ['aliases', 'conferencia'], properties: {
+      aliases: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['prefix', 'motivo'], properties: { prefix: { type: 'string' }, motivo: { type: 'string' } } } },
+      conferencia: { type: 'string' },
+    } })
+    const r = await chamarOperario('validar', `Execute somente este comando, em leitura, sem editar nada:
+      \`\`\`bash
+      ${comando}
+      \`\`\`
+      Copie o JSON do stdout em conferenciaDosAliases, caractere por caractere. Se o comando falhar, não invente valores.`, { label: 'ensaio:aliases', schema })
+    const v = r?.conferenciaDosAliases
+    const conferida = objetoPlano(v) && Array.isArray(v.aliases) && v.aliases.length === aliasesDeImport.length &&
+      aliasesDeImport.every((a, i) => objetoPlano(v.aliases[i]) && v.aliases[i].prefix === a.prefix && typeof v.aliases[i].motivo === 'string') &&
+      v.conferencia === crc32(JSON.stringify(ordenadoPorChave({ base: ARGS.baseRef, declarados: aliasesDeImport, aliases: v.aliases })))
+    if (!conferida) recusar({ fase: 'Ensaio', motivo: 'aliases-sem-conferencia', detalhe: 'a conferência dos aliases de importAliases não voltou ou não confere com o pedido', acao: `rodar da raiz do workspace ${comando.slice(comando.indexOf('node '))} e repetir o ensaio` })
+    else {
+      ensaio.aliases = v.aliases
+      for (const a of v.aliases.filter(a => a.motivo)) recusar({ fase: 'Ensaio', motivo: 'alias-nao-conferido', detalhe: `importAliases ${a.prefix}: ${a.motivo}`, acao: 'corrigir prefix, target ou source em importAliases do contrato de qualidade, com uma fonte que o script lê na base (tsconfig/jsconfig, package.json com jest, jest.config.json ou Babel em JSON); sem isso o portão recusa o import por esse alias' })
+    }
+  }
+  const n = ensaio.bloqueios.length
+  return {
+    quality: qualityReport, status: n ? 'bloqueado' : 'ensaiado', fase: 'Ensaio',
+    detalhe: n ? `${n} bloqueio(s) antes do run, listados em ensaio.bloqueios` : 'nenhum bloqueio nas conferências que não dependem da implementação',
+    acao: n ? 'resolver cada bloqueio de ensaio.bloqueios pela própria ação e repetir o ensaio; o ensaio não abre o portão' : 'o run real pode começar; ele repete todas as conferências, mede o vermelho e pode bloquear no que depende dos testes escritos',
+    fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+  }
+}
+
+// Ensaio sem declaração planejada: só a fase Spec e os aliases.
+if (ensaio && ENSAIO.testes === undefined) return await concluirEnsaio()
 
 // ── Fase 2: Portão TDD ───────────────────────────────────────────────────────
 registrarFase('TDD')
-log(`Portão TDD: escrevendo testes pros ${spec.criterios.length} critérios — nada implementa antes do vermelho`)
+log(ensaio ? `Ensaio do portão: conferindo a declaração planejada de ${ENSAIO.testes.length} teste(s), sem escrever nem rodar nada`
+  : `Portão TDD: escrevendo testes pros ${spec.criterios.length} critérios — nada implementa antes do vermelho`)
 
 // Instrução de retomada: sem rebaseline, nunca fabricar vermelho desfazendo trabalho; com
 // rebaseline explícito, preservar a worktree e declarar o que já estava implementado.
@@ -1322,7 +1429,8 @@ const instrucaoEscopo = escopoDosArgs.length ? `
 const ACAO_SEM_VERMELHO = `teste que nasce verde é suspeito: critério já atendido (cortar), teste inútil (reescrever) ou implementação anterior à retomada; neste último caso não reverta a worktree para fabricar vermelho: reinvoque em run novo com baseRef (SHA completo da origem aprovada) e vermelhoNaBase=true, que mede o vermelho numa cópia descartável da base, ou, se a base não puder ser medida, com rebaselineTdd explícito (critérios aprovados). Continuar sem vermelho só com autorização registrada do dono em autorizacoesTdd (escopo, evidência, citação literal, autor e data, em perfil maximo)`
 const comEnum = (schemaItem, campo) => ({ ...schemaItem, items: { ...schemaItem.items, properties: { ...schemaItem.items.properties, [campo]: { type: 'string', enum: idsCriteriosDaSpec } } } })
 
-const declaracaoTdd = await chamarOperario('tdd',
+// No ensaio a declaração é a planejada nos args; o resto do portão a confere como a do operário.
+const declaracaoTdd = ensaio ? { vermelhoConfirmado: true, testes: ENSAIO.testes, provasLegadas: ENSAIO.provasLegadas, apoio: ENSAIO.apoio } : await chamarOperario('tdd',
   `Portão TDD do dev-loop (branch ${ARGS.branch}). SPEC: ${ARGS.specPath}.
   Escreva os testes executáveis que cobrem TODOS os critérios de aceite: ${spec.criterios.map(c => `${c.id} [${rotuloTipo(c.id)}]`).join(', ')},
   seguindo os padrões de teste do projeto. Exercite a interface do chamador com um oráculo independente:
@@ -1421,28 +1529,51 @@ const limparPathDeTeste = p => typeof p === 'string' ? p.trim().replace(/::.*$/,
 const pathRelatadoDoTeste = new Map(tdd.testes.map(t => [t, t.path]))
 for (const t of tdd.testes) t.path = limparPathDeTeste(t.path)
 const testesDaSpec = [...new Set(tdd.testes.map(t => pathCanonico(t.path)))]
+// A declaração inteira, antes das recusas do ensaio: é ela que diz que critério tem teste ou prova
+// declarados. No run real nada sai da lista antes disso, então as duas são a mesma.
+const testesDeclarados = [...tdd.testes]
+// No ensaio, o teste recusado sai da lista para as conferências seguintes não tropeçarem nele.
+const semOsRecusados = recusados => { tdd.testes = tdd.testes.filter(t => !recusados.includes(t)) }
 const idsCriterios = new Set(spec.criterios.map(c => c.id))
 const refsInvalidas = tdd.testes.filter(t => {
   const p = t.path.trim()
   return !p || p.includes('\\') || p.startsWith('/') || p.includes(':') || p.split('/').includes('..')
 })
-if (refsInvalidas.length > 0) return bloqueioTdd({ detalhe: `referência de teste inválida: ${refsInvalidas.map(t => pathRelatadoDoTeste.get(t) || '(vazia)').join(', ')}`, acao: 'usar paths relativos, não vazios e contidos no projeto, sem ":" além do sufixo ::caso ou :linha' })
+if (refsInvalidas.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `referência de teste inválida: ${refsInvalidas.map(t => pathRelatadoDoTeste.get(t) || '(vazia)').join(', ')}`, acao: 'usar paths relativos, não vazios e contidos no projeto, sem ":" além do sufixo ::caso ou :linha' }))
+  if (b) return b
+  semOsRecusados(refsInvalidas)
+}
 const testesMalformados = tdd.testes.filter(t => !['reproducao', 'preservacao'].includes(t.tipo) || !textoCheio(t.comando))
-if (testesMalformados.length > 0) return bloqueioTdd({ detalhe: `teste sem tipo (reproducao ou preservacao) ou sem comando próprio: ${testesMalformados.map(t => t.path).join(', ')}`, acao: 'cada teste declara se reproduz ou preserva e o comando que roda só ele; a execução independente roda um por vez' })
+if (testesMalformados.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `teste sem tipo (reproducao ou preservacao) ou sem comando próprio: ${testesMalformados.map(t => t.path).join(', ')}`, acao: 'cada teste declara se reproduz ou preserva e o comando que roda só ele; a execução independente roda um por vez' }))
+  if (b) return b
+  semOsRecusados(testesMalformados)
+}
 // O arquivo e o nome completo identificam cada caso, inclusive seus parâmetros.
 const donosDosCasos = new Set()
-for (const t of tdd.testes) {
+for (const t of [...tdd.testes]) {
   if (!Array.isArray(t.casosPrevistos) || !t.casosPrevistos.length || !t.casosPrevistos.every(textoCheio)) {
-    return bloqueioTdd({ detalhe: `casos previstos ausentes ou inválidos para ${t.criterio} em ${t.path}`, acao: 'Declarar os nomes completos antes da medição, incluindo os parâmetros de cada caso.' })
+    const b = recusar(bloqueioTdd({ detalhe: `casos previstos ausentes ou inválidos para ${t.criterio} em ${t.path}`, acao: 'Declarar os nomes completos antes da medição, incluindo os parâmetros de cada caso.' }))
+    if (b) return b
+    semOsRecusados([t])
+    continue
   }
   for (const nome of t.casosPrevistos) {
     const chave = JSON.stringify([pathCanonico(t.path), nome])
-    if (donosDosCasos.has(chave)) return bloqueioTdd({ detalhe: `caso repetido na declaração: ${nome} em ${t.path}`, acao: 'Isolar cada caso e atribuir sua medição a um único teste da SPEC.' })
+    if (donosDosCasos.has(chave)) {
+      const b = recusar(bloqueioTdd({ detalhe: `caso repetido na declaração: ${nome} em ${t.path}`, acao: 'Isolar cada caso e atribuir sua medição a um único teste da SPEC.' }))
+      if (b) return b
+    }
     donosDosCasos.add(chave)
   }
 }
 const comandosInseguros = tdd.testes.filter(t => /[\r\n`]/.test(t.comando))
-if (comandosInseguros.length > 0) return bloqueioTdd({ detalhe: `comando com quebra de linha ou crase: ${comandosInseguros.map(t => t.path).join(', ')}`, acao: 'cada teste traz um comando de uma linha, sem crase' })
+if (comandosInseguros.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `comando com quebra de linha ou crase: ${comandosInseguros.map(t => t.path).join(', ')}`, acao: 'cada teste traz um comando de uma linha, sem crase' }))
+  if (b) return b
+  semOsRecusados(comandosInseguros)
+}
 // O Workflow não importa módulos. Leia somente invocações literais dos runners:
 // uma opção consome seu próprio valor e sobra exatamente um alvo de execução.
 function vincularTeste(comando, arquivo) {
@@ -1608,32 +1739,39 @@ const casosUnittestReconciliados = new Map()
 if (semVinculo.length > 0) {
   const detalhe = `comando que não roda o próprio arquivo protegido por hash: ${semVinculo.map(t => `${t.path} (comando: ${t.comando.trim()})`).join('; ')}`
   const bloquear = motivo => bloqueioTdd({ detalhe: `${detalhe}. ${motivo}`, acao: 'Preserve a worktree e confira a declaração: use o arquivo protegido como único alvo do runner, por exemplo node --test <path>, pytest <path>::<caso> ou python -m unittest <path> -k <caso>. Em monorepo com o runner só no pacote, use pnpm -C <dir do pacote> exec <runner> <path relativo ao pacote>; --filter não é aceito. Para módulo pontilhado, confira também classe e método.' })
-  // Só a invocação simples de um método no módulo correspondente ao arquivo tem
-  // equivalente inequívoco. O glob tem fim exato: test_soma não inclui test_soma_extra.
-  const ajustes = []
-  for (const teste of semVinculo) {
-    const path = pathCanonico(teste.path)
-    const partes = /^((?:uv run )?python(?:3(?:\.\d+)?)?) -m unittest ([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/.exec(teste.comando.trim())
-    if (!partes || partes[2].replace(/\./g, '/') + '.py' !== path) return bloquear('O comando precisa selecionar o arquivo protegido. Um homônimo ou valor de opção não estabelece o vínculo; no unittest pontilhado, módulo, classe e método precisam admitir uma única emenda.')
-    ajustes.push({ teste, id: `T${tdd.testes.indexOf(teste) + 1}`, classe: `${partes[2]}.${partes[3]}`, metodo: partes[4], comando: `${partes[1]} -m unittest -v ${path} -k '*.${partes[3]}.${partes[4]}'` })
-  }
-  try {
-    await evidenciaComRecoleta({
-      campo: 'comandos', valor: null, label: 'recoleta:comandos:tdd', fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
-      valida: comandos => {
-        if (!objetoPlano(comandos) || Object.keys(comandos).length !== ajustes.length || ajustes.some(a => comandos[a.id] !== a.comando)) throw new Error('a declaração precisa conservar módulo, arquivo, classe e método')
-      },
-      pedir: () => ({
-        prompt: `Confira em leitura se cada arquivo já contém o método indicado e se o comando por caminho isola o mesmo caso. Confira também se load_tests ou outro carregador troca ou acrescenta métodos; nessa situação devolva {}. Sem editar arquivos nem executar testes, devolva em comandos apenas os IDs listados com o comando por caminho literal. Em caso de dúvida, devolva {}:
+  // O ensaio não tenta a emenda do unittest pontilhado, que depende da confirmação do revisor no run:
+  // a declaração planejada já pode usar o caminho do arquivo com -k.
+  if (ensaio) {
+    recusar(bloquear('O comando precisa selecionar o arquivo protegido; no ensaio a emenda do unittest pontilhado não é tentada, então declare o caminho do arquivo com -k.'))
+    semOsRecusados(semVinculo)
+  } else {
+    // Só a invocação simples de um método no módulo correspondente ao arquivo tem
+    // equivalente inequívoco. O glob tem fim exato: test_soma não inclui test_soma_extra.
+    const ajustes = []
+    for (const teste of semVinculo) {
+      const path = pathCanonico(teste.path)
+      const partes = /^((?:uv run )?python(?:3(?:\.\d+)?)?) -m unittest ([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/.exec(teste.comando.trim())
+      if (!partes || partes[2].replace(/\./g, '/') + '.py' !== path) return bloquear('O comando precisa selecionar o arquivo protegido. Um homônimo ou valor de opção não estabelece o vínculo; no unittest pontilhado, módulo, classe e método precisam admitir uma única emenda.')
+      ajustes.push({ teste, id: `T${tdd.testes.indexOf(teste) + 1}`, classe: `${partes[2]}.${partes[3]}`, metodo: partes[4], comando: `${partes[1]} -m unittest -v ${path} -k '*.${partes[3]}.${partes[4]}'` })
+    }
+    try {
+      await evidenciaComRecoleta({
+        campo: 'comandos', valor: null, label: 'recoleta:comandos:tdd', fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
+        valida: comandos => {
+          if (!objetoPlano(comandos) || Object.keys(comandos).length !== ajustes.length || ajustes.some(a => comandos[a.id] !== a.comando)) throw new Error('a declaração precisa conservar módulo, arquivo, classe e método')
+        },
+        pedir: () => ({
+          prompt: `Confira em leitura se cada arquivo já contém o método indicado e se o comando por caminho isola o mesmo caso. Confira também se load_tests ou outro carregador troca ou acrescenta métodos; nessa situação devolva {}. Sem editar arquivos nem executar testes, devolva em comandos apenas os IDs listados com o comando por caminho literal. Em caso de dúvida, devolva {}:
 ${ajustes.map(({ teste, id, comando }) => `${id} (critério ${teste.criterio}, arquivo ${teste.path}): ${teste.comando} → ${comando}`).join('\n')}`,
-        schema: soCampo('comandos', { type: 'object', additionalProperties: { type: 'string' } }), extrair: r => r.comandos,
-      }),
-    })
-  } catch (e) { return bloquear(`Emenda única não confirmada: ${e.message}`) }
-  for (const { id, teste, comando, classe, metodo } of ajustes) {
-    teste.comando = comando
-    comandosVinculados.set(teste, vincularTeste(comando, teste.path))
-    casosUnittestReconciliados.set(id, { classe, metodo })
+          schema: soCampo('comandos', { type: 'object', additionalProperties: { type: 'string' } }), extrair: r => r.comandos,
+        }),
+      })
+    } catch (e) { return bloquear(`Emenda única não confirmada: ${e.message}`) }
+    for (const { id, teste, comando, classe, metodo } of ajustes) {
+      teste.comando = comando
+      comandosVinculados.set(teste, vincularTeste(comando, teste.path))
+      casosUnittestReconciliados.set(id, { classe, metodo })
+    }
   }
 }
 // Comparação normalizada (2.6.0): espaços colapsados e `./<path do teste>` igual a `<path>`.
@@ -1644,46 +1782,61 @@ const normalizarComando = t => comandosVinculados.get(t).chave
 const vistosComandos = new Map()
 for (const t of tdd.testes) vistosComandos.set(normalizarComando(t), (vistosComandos.get(normalizarComando(t)) || 0) + 1)
 const comandosRepetidos = [...vistosComandos].filter(([, n]) => n > 1).map(([c]) => c)
-if (comandosRepetidos.length > 0) return bloqueioTdd({ detalhe: `comando repetido entre testes: ${comandosRepetidos.join('; ')}`, acao: 'cada teste precisa de comando que rode só ele (filtro pelo caso); um exit não pode decidir dois testes' })
+if (comandosRepetidos.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `comando repetido entre testes: ${comandosRepetidos.join('; ')}`, acao: 'cada teste precisa de comando que rode só ele (filtro pelo caso); um exit não pode decidir dois testes' }))
+  if (b) return b
+}
 const complementares = Array.isArray(tdd.complementares) ? tdd.complementares : []
 const criteriosDesconhecidos = [...tdd.testes, ...complementares].filter(t => !idsCriterios.has(t.criterio))
-if (criteriosDesconhecidos.length > 0) return bloqueioTdd({ detalhe: `testes referenciam critérios inexistentes: ${criteriosDesconhecidos.map(t => t.criterio).join(', ')}`, acao: 'corrigir o mapeamento critério-teste antes da implementação' })
+if (criteriosDesconhecidos.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `testes referenciam critérios inexistentes: ${criteriosDesconhecidos.map(t => t.criterio).join(', ')}`, acao: 'corrigir o mapeamento critério-teste antes da implementação' }))
+  if (b) return b
+  semOsRecusados(criteriosDesconhecidos)
+}
 // Tipo do teste coerente com o Tipo da SPEC (2.6.0), antes de medir: critério de reprodução
 // precisa de pelo menos uma reprodução (controle extra é permitido); critério de preservação não
 // tem reprodução. É o que impede abrir o portão rotulando de controle o teste que nasce verde.
-const tiposDivergentes = [...new Set(tdd.testes.map(t => t.criterio))].filter(c => TIPOS[c] === 'reproducao'
-  ? !tdd.testes.some(t => t.criterio === c && t.tipo === 'reproducao')
-  : tdd.testes.some(t => t.criterio === c && t.tipo === 'reproducao'))
+// No ensaio, o teste recusado por outro motivo continua contando para o tipo do seu critério: sem
+// ele, o controle que sobrou acusaria uma divergência que a declaração não tem. No run, é tdd.testes.
+const testesDoTipo = ensaio
+  ? testesDeclarados.filter(t => objetoPlano(t) && idsCriterios.has(t.criterio) && ['reproducao', 'preservacao'].includes(t.tipo))
+  : tdd.testes
+const tiposDivergentes = [...new Set(testesDoTipo.map(t => t.criterio))].filter(c => TIPOS[c] === 'reproducao'
+  ? !testesDoTipo.some(t => t.criterio === c && t.tipo === 'reproducao')
+  : testesDoTipo.some(t => t.criterio === c && t.tipo === 'reproducao'))
 if (tiposDivergentes.length > 0) {
-  const divergencia = `tipo dos testes diverge do Tipo da SPEC: ${tiposDivergentes.map(c => `${c} (SPEC: ${rotuloTipo(c)}; testes: ${[...new Set(tdd.testes.filter(t => t.criterio === c).map(t => t.tipo === 'reproducao' ? 'reprodução' : 'preservação'))].join(' e ')})`).join(', ')}`
+  const divergencia = `tipo dos testes diverge do Tipo da SPEC: ${tiposDivergentes.map(c => `${c} (SPEC: ${rotuloTipo(c)}; testes: ${[...new Set(testesDoTipo.filter(t => t.criterio === c).map(t => t.tipo === 'reproducao' ? 'reprodução' : 'preservação'))].join(' e ')})`).join(', ')}`
   const bloquear = detalhe => bloqueioTdd({ motivo: 'tipo-divergente', detalhe, acao: 'o Tipo de cada critério é o da coluna Tipo da SPEC aprovada; só ela conta (sufixo "(R)"/"(P)" no texto do critério não é lido; coluna ausente ou célula vazia vale reprodução). Critério de reprodução precisa de pelo menos um teste de reprodução; critério de preservação só tem controles. Teste com o tipo errado: reescrever no tipo da SPEC. Tipo errado na SPEC: mudar a coluna Tipo é decisão do dono (entregar, Step 4c) e vale em run novo; o operário não reclassifica' })
+  // No ensaio não há teste escrito para o revisor conferir: o tipo da declaração planejada é o que vale.
+  if (ensaio) recusar(bloquear(divergencia))
   // Se faltou a reprodução e há vários controles, o controlador não sabe qual teste
   // deveria reproduzir. Preservação, em contrapartida, admite apenas controles.
-  if (tiposDivergentes.some(c => TIPOS[c] === 'reproducao' && tdd.testes.filter(t => t.criterio === c).length > 1)) {
+  else if (tiposDivergentes.some(c => TIPOS[c] === 'reproducao' && tdd.testes.filter(t => t.criterio === c).length > 1)) {
     return bloquear(`${divergencia}. Mais de um controle para um critério de reprodução: conferir qual teste deve demonstrar a mudança.`)
-  }
-  const ajustes = tdd.testes.map((teste, i) => ({ id: `T${i + 1}`, teste }))
-    .filter(({ teste }) => tiposDivergentes.includes(teste.criterio) && teste.tipo !== TIPOS[teste.criterio])
-  const declarados = Object.fromEntries(ajustes.map(({ id, teste }) => [id, teste.tipo]))
-  try {
-    await evidenciaComRecoleta({
-      campo: 'tipos', valor: declarados, label: 'recoleta:tipos:tdd', fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
-      valida: tipos => {
-        if (!objetoPlano(tipos) || Object.keys(tipos).length !== ajustes.length || ajustes.some(({ id, teste }) => tipos[id] !== TIPOS[teste.criterio])) {
-          throw new Error(`tipos dos testes não conferem com a SPEC para ${ajustes.map(({ id }) => id).join(', ')}; recebido: ${JSON.stringify(tipos)}`)
-        }
-      },
-      pedir: () => ({
-        prompt: `Revise em leitura a declaração de tipo, conferindo a SPEC ${ARGS.specPath} e o que cada teste realmente exercita:
+  } else {
+    const ajustes = tdd.testes.map((teste, i) => ({ id: `T${i + 1}`, teste }))
+      .filter(({ teste }) => tiposDivergentes.includes(teste.criterio) && teste.tipo !== TIPOS[teste.criterio])
+    const declarados = Object.fromEntries(ajustes.map(({ id, teste }) => [id, teste.tipo]))
+    try {
+      await evidenciaComRecoleta({
+        campo: 'tipos', valor: declarados, label: 'recoleta:tipos:tdd', fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
+        valida: tipos => {
+          if (!objetoPlano(tipos) || Object.keys(tipos).length !== ajustes.length || ajustes.some(({ id, teste }) => tipos[id] !== TIPOS[teste.criterio])) {
+            throw new Error(`tipos dos testes não conferem com a SPEC para ${ajustes.map(({ id }) => id).join(', ')}; recebido: ${JSON.stringify(tipos)}`)
+          }
+        },
+        pedir: () => ({
+          prompt: `Revise em leitura a declaração de tipo, conferindo a SPEC ${ARGS.specPath} e o que cada teste realmente exercita:
 ${ajustes.map(({ id, teste }) => `${id}: critério ${teste.criterio} (${rotuloTipo(teste.criterio)} na SPEC), arquivo ${teste.path}, comando ${teste.comando}, declarado ${teste.tipo}.`).join('\n')}
         Em tipos devolva somente os IDs de teste listados com reproducao ou preservacao. Corrija somente se o teste existente já tiver essa finalidade; se o teste ou a SPEC precisariam mudar, mantenha o tipo declarado. Não edite arquivos, não execute comandos nem altere critérios. O mecânico fará a medição independente.`,
-        schema: soCampo('tipos', { type: 'object', additionalProperties: { enum: ['reproducao', 'preservacao'] } }), extrair: r => r.tipos,
-      }),
-    })
-  } catch (e) {
-    return bloquear(`${divergencia}. A recoleta única não confirmou a emenda dos tipos: ${e.message}`)
+          schema: soCampo('tipos', { type: 'object', additionalProperties: { enum: ['reproducao', 'preservacao'] } }), extrair: r => r.tipos,
+        }),
+      })
+    } catch (e) {
+      return bloquear(`${divergencia}. A recoleta única não confirmou a emenda dos tipos: ${e.message}`)
+    }
+    for (const { teste } of ajustes) teste.tipo = TIPOS[teste.criterio]
   }
-  for (const { teste } of ajustes) teste.tipo = TIPOS[teste.criterio]
 }
 // Prova legada (issue 229): o critério de preservação cuja única evidência é o teste legado aprovado
 // para ele na SPEC passa a ter prova. Só preservação: reprodução segue exigindo teste novo vermelho.
@@ -1713,22 +1866,40 @@ for (const prova of provasDeclaradas) {
   const vinculo = recusa ? null : vincularTeste(prova.comando, path)
   const filtroNoArquivoInteiro = vinculo?.filtraCasos && aprovacaoDoArquivoInteiro(prova.criterio, path)
     ? `${path} foi aprovado inteiro (todos) para ${prova.criterio}: o comando não pode filtrar casos (comando: ${prova.comando.trim()})` : null
-  if (recusa || !vinculo || filtroNoArquivoInteiro) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `prova legada recusada: ${recusa || filtroNoArquivoInteiro || `comando que não roda o próprio arquivo do legado: ${path} (comando: ${prova.comando.trim()})`}`, acao: ACAO_PROVA_LEGADA })
+  if (recusa || !vinculo || filtroNoArquivoInteiro) {
+    const b = recusar(bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `prova legada recusada: ${recusa || filtroNoArquivoInteiro || `comando que não roda o próprio arquivo do legado: ${path} (comando: ${prova.comando.trim()})`}`, acao: ACAO_PROVA_LEGADA }))
+    if (b) return b
+    continue
+  }
   provasLegadas.push({ criterio: prova.criterio, path, casosPrevistos: prova.casosPrevistos, vinculo, comandoDeclarado: prova.comando })
 }
 const casosDasProvas = provasLegadas.flatMap(p => p.casosPrevistos.map(nome => JSON.stringify([p.path, nome])))
 const casoRepetido = casosDasProvas.find((c, i) => casosDasProvas.indexOf(c) !== i)
 const pathDoCasoRepetido = casoRepetido ? JSON.parse(casoRepetido)[0] : null
 const repetidoEmArquivoInteiro = casoRepetido && [...legadosComAutorizacao.values()].some(t => t.path === pathDoCasoRepetido && t.arquivoInteiro)
-if (casoRepetido) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `caso repetido entre provas legadas: ${JSON.parse(casoRepetido).join(' — ')}`, acao: `cada caso do legado prova um só critério; um caso não pode valer por dois${repetidoEmArquivoInteiro ? `. ${pathDoCasoRepetido} tem aprovação "todos", que já cobre todos os casos do arquivo: outro critério de preservação não pode ser provado pelo mesmo arquivo; prove-o com teste novo ou mude a aprovação na SPEC (decisão do dono, run novo)` : ''}` })
+if (casoRepetido) {
+  const b = recusar(bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `caso repetido entre provas legadas: ${JSON.parse(casoRepetido).join(' — ')}`, acao: `cada caso do legado prova um só critério; um caso não pode valer por dois${repetidoEmArquivoInteiro ? `. ${pathDoCasoRepetido} tem aprovação "todos", que já cobre todos os casos do arquivo: outro critério de preservação não pode ser provado pelo mesmo arquivo; prove-o com teste novo ou mude a aprovação na SPEC (decisão do dono, run novo)` : ''}` }))
+  if (b) return b
+}
 // Provas legadas não medem vermelho: sozinhas, nada demonstra que a mudança é necessária.
-if (provasLegadas.length && !tdd.testes.length) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: 'provas legadas sem nenhum teste da SPEC: nada medido no portão demonstra a mudança', acao: 'a entrega precisa de pelo menos uma reprodução nova medida no portão; SPEC só de preservação não roda neste harness' })
+if (provasLegadas.length && !testesDeclarados.length) {
+  const b = recusar(bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: 'provas legadas sem nenhum teste da SPEC: nada medido no portão demonstra a mudança', acao: 'a entrega precisa de pelo menos uma reprodução nova medida no portão; SPEC só de preservação não roda neste harness' }))
+  if (b) return b
+}
 const chavesDeComando = [...tdd.testes.map(normalizarComando), ...provasLegadas.map(p => p.vinculo.chave)]
 const chavesRepetidas = [...new Set(chavesDeComando.filter((c, i) => chavesDeComando.indexOf(c) !== i))]
-if (chavesRepetidas.length) return bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `comando repetido entre testes e provas legadas: ${chavesRepetidas.join('; ')}`, acao: 'cada teste e cada prova legada precisam de comando próprio; um exit não pode decidir dois' })
-const criteriosComTeste = new Set([...tdd.testes.map(t => t.criterio), ...provasLegadas.map(p => p.criterio)])
+if (chavesRepetidas.length) {
+  const b = recusar(bloqueioTdd({ motivo: 'prova-legada-invalida', detalhe: `comando repetido entre testes e provas legadas: ${chavesRepetidas.join('; ')}`, acao: 'cada teste e cada prova legada precisam de comando próprio; um exit não pode decidir dois' }))
+  if (b) return b
+}
+// Teste ou prova declarados contam aqui mesmo quando o ensaio já os recusou por outro motivo:
+// a recusa já está anotada, e o critério tem declaração.
+const criteriosComTeste = new Set([...testesDeclarados.map(t => t.criterio), ...provasDeclaradas.filter(objetoPlano).map(p => p.criterio)])
 const semProva = spec.criterios.filter(c => !criteriosComTeste.has(c.id) && !idsManuais.has(c.id))
-if (semProva.length > 0) return bloqueioTdd({ detalhe: `critérios sem teste executável nem verificacaoComplementar explícita: ${semProva.map(c => c.id).join(', ')}`, acao: `mapear cada critério funcional a um teste; validação genérica não substitui esse vínculo${pathsLegados.length ? '. Critério de preservação provado pelo teste legado aprovado para ele vai em provasLegadas[]' : ''}` })
+if (semProva.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `critérios sem teste executável nem verificacaoComplementar explícita: ${semProva.map(c => c.id).join(', ')}`, acao: `mapear cada critério funcional a um teste; validação genérica não substitui esse vínculo${pathsLegados.length ? '. Critério de preservação provado pelo teste legado aprovado para ele vai em provasLegadas[]' : ''}` }))
+  if (b) return b
+}
 // Apoio do portão (2.6.0): helpers e fixtures de teste. Fica fora da detecção de implementação
 // anterior e entra na cópia da base. Caminho absoluto sob a raiz vira relativo; fora do workspace
 // bloqueia nomeando o caminho (3.0.2: antes saía da lista em silêncio e o helper não ia para a
@@ -1738,38 +1909,55 @@ if (semProva.length > 0) return bloqueioTdd({ detalhe: `critérios sem teste exe
 // pasta e bloqueia antes da execução independente; o mesmo vale, mais tarde, para o que o script de
 // hashes devolver como `nao-regular`. Os fixtures de uma pasta entram arquivo a arquivo.
 const apoioDeclaradoComoPasta = (Array.isArray(tdd.apoio) ? tdd.apoio : []).filter(p => typeof p === 'string' && p.trim().endsWith('/'))
-if (apoioDeclaradoComoPasta.length > 0) return bloqueioTdd({ detalhe: `apoio declarado como pasta: ${apoioDeclaradoComoPasta.join(', ')}`, acao: 'apoio[] leva arquivos, um por item, porque cada um é protegido por hash como os testes; listar os arquivos do helper ou da fixture em vez da pasta e repetir o portão em run novo' })
+if (apoioDeclaradoComoPasta.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `apoio declarado como pasta: ${apoioDeclaradoComoPasta.join(', ')}`, acao: 'apoio[] leva arquivos, um por item, porque cada um é protegido por hash como os testes; listar os arquivos do helper ou da fixture em vez da pasta e repetir o portão em run novo' }))
+  if (b) return b
+}
 const apoioForaDoWorkspace = (Array.isArray(tdd.apoio) ? tdd.apoio : []).filter(p => typeof p !== 'string' || (p.trim() && pathNoWorkspace(p) === null))
-if (apoioForaDoWorkspace.length > 0) return bloqueioTdd({ detalhe: `apoio fora do workspace ou inválido: ${apoioForaDoWorkspace.map(String).join(', ')}`, acao: `apoio[] leva caminhos relativos à raiz do workspace (${ARGS.workspaceRoot}), sem "..", ":" ou "\\". Se o helper foi criado fora da worktree, movê-lo para dentro; repetir o portão em run novo` })
-let apoioDoTdd = [...new Set((Array.isArray(tdd.apoio) ? tdd.apoio : []).map(p => pathNoWorkspace(p)).filter(p => p && !testesDaSpec.includes(p)))]
+if (apoioForaDoWorkspace.length > 0) {
+  const b = recusar(bloqueioTdd({ detalhe: `apoio fora do workspace ou inválido: ${apoioForaDoWorkspace.map(String).join(', ')}`, acao: `apoio[] leva caminhos relativos à raiz do workspace (${ARGS.workspaceRoot}), sem "..", ":" ou "\\". Se o helper foi criado fora da worktree, movê-lo para dentro; repetir o portão em run novo` }))
+  if (b) return b
+}
+let apoioDoTdd = [...new Set((Array.isArray(tdd.apoio) ? tdd.apoio : []).filter(p => typeof p === 'string' && !apoioDeclaradoComoPasta.includes(p)).map(p => pathNoWorkspace(p)).filter(p => p && !testesDaSpec.includes(p)))]
 const legadosNoPortao = [...testesDaSpec, ...apoioDoTdd].filter(p => unidadesDosLegados.has(p))
-if (legadosNoPortao.length) return bloqueioTdd({ detalhe: `teste legado aprovado apareceu como teste ou apoio congelado do portão: ${legadosNoPortao.join(', ')}`,
-  acao: 'Use um teste de reprodução separado e mantenha a emenda do legado na unidade.' })
+if (legadosNoPortao.length) {
+  const b = recusar(bloqueioTdd({ detalhe: `teste legado aprovado apareceu como teste ou apoio congelado do portão: ${legadosNoPortao.join(', ')}`,
+    acao: 'Use um teste de reprodução separado e mantenha a emenda do legado na unidade.' }))
+  if (b) return b
+}
 const apoioEmUnidade = apoioDoTdd.filter(emArquivoDeUnidade)
 if (apoioEmUnidade.length > 0) {
   const conflito = `apoio do portão declarado em arquivo de unidade de trabalho: ${apoioEmUnidade.join(', ')}`
-  if (!naBase && !REBASELINE) return bloqueioTdd({ detalhe: conflito, acao: 'o portão TDD não implementa produção: apoio é helper ou fixture de teste. Retirar o path de apoio (ou mover o helper para fora da unidade) e repetir o portão em run novo' })
-  // Na retomada a produção pode já estar na worktree. A única emenda admissível
-  // é retirar os conflitos da declaração, preservando o restante dos hashes.
-  const apoioSemConflito = apoioDoTdd.filter(p => !emArquivoDeUnidade(p))
-  const recoleta = 'recoleta:apoio:tdd'
-  try {
-    apoioDoTdd = await evidenciaComRecoleta({
-      campo: 'apoio', valor: apoioDoTdd, label: recoleta, fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
-      valida: caminhos => {
-        if (!Array.isArray(caminhos) || caminhos.length !== apoioSemConflito.length || !apoioSemConflito.every(p => caminhos.includes(p))) throw new Error(`${conflito}. A lista precisa conservar o apoio já declarado fora das unidades: ${JSON.stringify(apoioSemConflito)}; recebido: ${JSON.stringify(caminhos)}`)
-        return apoioSemConflito
-      },
-      pedir: () => ({
-        prompt: `Reconcilie somente a declaração de apoio do portão, em leitura. A SPEC ${ARGS.specPath} atribui estes caminhos a unidades: ${JSON.stringify(apoioEmUnidade)}. A declaração do portão foi ${JSON.stringify(apoioDoTdd)}. Confira se os caminhos conflitantes pertencem à implementação e devolva a lista completa dos helpers e fixtures restantes, com seus caminhos relativos literais. Se o teste realmente exigir um desses caminhos como apoio, mantenha o conflito na resposta para o controlador indicar a revisão da SPEC. Não edite arquivos, não rode os testes nem reescreva suas declarações.`,
-        schema: soCampo('apoio', TDD_SCHEMA.properties.apoio), extrair: r => r.apoio,
-      }),
-    })
-  } catch (e) {
-    return { ...erroDeEvidencia({ fase: 'TDD', campo: 'apoio', chamada: 'tdd:portao', recoleta, detalhe: e.message }),
-      acao: `conferir na SPEC a classificação de ${apoioEmUnidade.join(', ')} antes de um run novo: apoio precisa estar fora das unidades, e caminho de produção continua na detecção da implementação. Preserve a worktree.` }
+  // No ensaio a reconciliação da retomada não se aplica: o apoio planejado já sai sem arquivo de unidade.
+  if (ensaio || (!naBase && !REBASELINE)) {
+    const b = recusar(bloqueioTdd({ detalhe: conflito, acao: 'o portão TDD não implementa produção: apoio é helper ou fixture de teste. Retirar o path de apoio (ou mover o helper para fora da unidade) e repetir o portão em run novo' }))
+    if (b) return b
+  } else {
+    // Na retomada a produção pode já estar na worktree. A única emenda admissível
+    // é retirar os conflitos da declaração, preservando o restante dos hashes.
+    const apoioSemConflito = apoioDoTdd.filter(p => !emArquivoDeUnidade(p))
+    const recoleta = 'recoleta:apoio:tdd'
+    try {
+      apoioDoTdd = await evidenciaComRecoleta({
+        campo: 'apoio', valor: apoioDoTdd, label: recoleta, fase: 'TDD', step: 'tdd', agente: agenteDoRevisor('confirmacao'),
+        valida: caminhos => {
+          if (!Array.isArray(caminhos) || caminhos.length !== apoioSemConflito.length || !apoioSemConflito.every(p => caminhos.includes(p))) throw new Error(`${conflito}. A lista precisa conservar o apoio já declarado fora das unidades: ${JSON.stringify(apoioSemConflito)}; recebido: ${JSON.stringify(caminhos)}`)
+          return apoioSemConflito
+        },
+        pedir: () => ({
+          prompt: `Reconcilie somente a declaração de apoio do portão, em leitura. A SPEC ${ARGS.specPath} atribui estes caminhos a unidades: ${JSON.stringify(apoioEmUnidade)}. A declaração do portão foi ${JSON.stringify(apoioDoTdd)}. Confira se os caminhos conflitantes pertencem à implementação e devolva a lista completa dos helpers e fixtures restantes, com seus caminhos relativos literais. Se o teste realmente exigir um desses caminhos como apoio, mantenha o conflito na resposta para o controlador indicar a revisão da SPEC. Não edite arquivos, não rode os testes nem reescreva suas declarações.`,
+          schema: soCampo('apoio', TDD_SCHEMA.properties.apoio), extrair: r => r.apoio,
+        }),
+      })
+    } catch (e) {
+      return { ...erroDeEvidencia({ fase: 'TDD', campo: 'apoio', chamada: 'tdd:portao', recoleta, detalhe: e.message }),
+        acao: `conferir na SPEC a classificação de ${apoioEmUnidade.join(', ')} antes de um run novo: apoio precisa estar fora das unidades, e caminho de produção continua na detecção da implementação. Preserve a worktree.` }
+    }
   }
 }
+
+// O ensaio termina aqui: o que vem depois mede testes escritos, e no ensaio nada foi escrito.
+if (ensaio) return await concluirEnsaio()
 
 // Identidade de cada teste no run: T1..Tn na ordem do portão. É ela que liga a execução
 // independente, a validação de cada iteração e o relatório ao critério e ao tipo do teste.
