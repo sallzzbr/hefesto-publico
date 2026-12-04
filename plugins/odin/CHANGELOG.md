@@ -1,5 +1,35 @@
 # Changelog — odin
 
+## 4.0.9 (2026-12-04)
+
+Caso novo em arquivo de teste que já existe na base. O portão já aceitava a reprodução num arquivo
+de teste da base fora da tabela de testes existentes, mas nada conferia que os casos antigos dele
+ficavam intactos: o arquivo era congelado já alterado, e a edição de um caso antigo apontada pela
+auditoria virava só pendência, porque o filtro pulava os arquivos congelados.
+
+- `inspecionar-git.mjs acrescimos` mede contra a `baseRef`, para cada teste da SPEC que a base
+  tem, as linhas da base que faltam no arquivo atual, na mesma ordem, as acrescentadas e as marcas
+  de foco ou pulo acrescentadas. CRLF, BOM, espaço no fim da linha e quebra final não contam, e
+  import de uma linha que só ganhou nomes vale como o da base. As marcas se ancoram nas APIs de
+  teste (`.only`, `.skip`, `.todo`, `.runIf`, `xit`, `fit`, opção `skip: true` após o nome do
+  caso, `pytest.mark.skip`, `skipif`, `xfail`, `pytestmark`, `importorskip`, `__test__`,
+  `load_tests`, `skipTest` e afins, e `def test_` repetido), sem contar `model.fit(` ou
+  `query.skip(3)`. Cada item traz uma conferência CRC-32.
+- O portão pede a medida na execução independente. Linha da base alterada, removida ou
+  reordenada, ou marca acrescentada, bloqueia com `teste-da-base-alterado` antes da
+  implementação. Medida ausente ou mal transcrita pede uma recoleta; sem ela, erro no TDD.
+- `tdd.arquivosDaBaseComCasosNovos` lista os arquivos da base com linha acrescentada. A auditoria
+  os recebe para apontar linha acrescentada que altere ou desligue um caso da base, e o apontamento
+  escala com `teste-legado-editado-sem-aprovacao`. A lista vale só na auditoria; a validação segue
+  tratando o arquivo como teste da SPEC.
+- O prompt do portão orienta o operário: num arquivo da base, só acrescentar casos, com o
+  comando isolando os novos.
+
+Limite declarado: o script não prova que uma linha inserida no corpo de um caso antigo, ou um setup
+novo, deixe esse caso intacto; esse juízo fica com a auditoria. Apoio da base (`conftest.py`,
+setup do runner) não é medido, e import quebrado pelo formatador em várias linhas conta como linha
+removida. A tabela de testes existentes continua fora do portão.
+
 ## 4.0.8 (2026-12-04)
 
 Reconhecimento da base e perfil salvo no workspace. Em código existente, fatos que um script mede

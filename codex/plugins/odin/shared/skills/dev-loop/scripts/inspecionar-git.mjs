@@ -6,7 +6,8 @@
 // viam. alteracoes lista os nomes alterados (contra HEAD ou contra a base) para o portão TDD
 // medir implementação anterior ao portão e saber quais arquivos a entrega CRIA. Nenhum modo
 // escreve no workspace, no índice ou nas refs. Argumento a mais é recusado: ignorá-lo deixava
-// uma base passada na posição errada sem efeito e sem aviso.
+// uma base passada na posição errada sem efeito e sem aviso. acrescimos (4.0.9) mede, para cada
+// arquivo de teste da SPEC que já existia na base, se a entrega só acrescentou linhas a ele.
 // Não prova autorização humana nem isola um shell malicioso. A sessão confere o escopo.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -49,7 +50,7 @@ function gitSparse(subcomando, args, input) {
   return resultado;
 }
 const list = text => text.split('\0').filter(Boolean);
-const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base] | base-loop <registros JSON da origem> [branch]';
+const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base] | acrescimos <array JSON de paths relativos> <base> | base-loop <registros JSON da origem> [branch]';
 // Base opcional = commit anterior à implementação. Sem ela, compara com HEAD. A ref é validada
 // antes de chegar ao git: opção ('-x'), intervalo ('a..b') e texto com espaço não são commit.
 function resolverBase(ref) {
@@ -397,6 +398,103 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   return result;
 }
 // Mesmo limiar do LIMITE_DE_LINHAS do loop.mjs: abaixo dele o harness não consulta a base.
+// 4.0.9 (P7 de "odin em código existente"): caso novo num arquivo de teste que já existe na base.
+// O portão congela o arquivo depois de medir o vermelho; sem esta medida, uma linha da base
+// alterada ou removida antes disso ficava congelada junto. Cada linha da base precisa continuar no
+// arquivo atual, na mesma ordem (subsequência, conferida por varredura gulosa, que acha a
+// subsequência sempre que ela existe), e nenhuma marca de foco ou pulo pode aparecer mais vezes do
+// que na base: `.only` acrescentado desliga os casos da base sem remover linha. CRLF, espaço no fim
+// da linha, BOM e a falta de quebra no fim do arquivo não contam como alteração, e uma linha de
+// import que só ganhou nomes vale como a da base. As marcas se ancoram nas APIs de teste
+// (`model.fit(` e `query.skip(3)` não contam). Não prova que uma linha inserida dentro de um caso
+// existente, um comentário em bloco em volta dele ou um setup novo deixem o caso intacto: isso fica
+// com a auditoria.
+const RECEPTOR_DE_TESTE = String.raw`\b(?:it|test|describe|context|suite|specify|bench|concurrent|t|this|self|pytest|mark|unittest)\s*\.\s*`;
+const MARCAS_DE_FOCO_OU_PULO = [
+  ['.only', new RegExp(`${RECEPTOR_DE_TESTE}only\\b`, 'g')],
+  ['.skip', new RegExp(`${RECEPTOR_DE_TESTE}skip(?:If)?\\b`, 'g')],
+  ['.runIf', new RegExp(`${RECEPTOR_DE_TESTE}runIf\\b`, 'g')],
+  ['.todo', new RegExp(`${RECEPTOR_DE_TESTE}todo\\b`, 'g')],
+  ['fit/xit', /(?<![.\w$])(?:fit|fdescribe|ftest|xit|xdescribe|xtest|xcontext|xspecify)\s*\(/g],
+  // Opções logo depois do nome do caso: test('x', { skip: true }, fn), como no node:test e no vitest.
+  ['only/skip/todo: true', /\b(?:it|test|describe|suite)\s*\(\s*(['"`])[^\n]*?\1\s*,\s*\{[^}\n]*\b(?:only|skip|todo)\s*:\s*(?:true\b|['"`])/g],
+  ['.skipif', /\bmark\s*\.\s*skipif\b/g],
+  ['xfail', /\b(?:mark|pytest)\s*\.\s*xfail\b/g],
+  ['pytestmark', /\bpytestmark\b/g],
+  ['importorskip', /\bimportorskip\b/g],
+  ['__test__', /\b__test__\s*=/g],
+  ['load_tests', /\bdef\s+load_tests\b/g],
+  ['skipTest/SkipTest/skipIf/expectedFailure', /\b(?:skipTest|SkipTest|skipIf|skipUnless|expectedFailure)\b/g],
+];
+// `def test_x` repetido no mesmo arquivo: o segundo esconde o primeiro (Python não reclama).
+const repetidosDeTestePython = texto => {
+  const nomes = [...texto.matchAll(/^[ \t]*(?:async[ \t]+)?def[ \t]+(test\w*)/gm)].map(m => m[1]);
+  return nomes.length - new Set(nomes).size;
+};
+const linhasNormalizadas = texto => {
+  const linhas = texto.split('\n').map(l => l.replace(/[ \t\r]+$/, ''));
+  if (linhas.at(-1) === '') linhas.pop();
+  return linhas;
+};
+// Linha de import numa linha só: módulo, parte fora das chaves (default, `type`) e nomes.
+function importDeUmaLinha(linha) {
+  const js = /^(\s*import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?)\{([^{}]*)\}(\s*from\s*['"][^'"]+['"]\s*;?)$/.exec(linha);
+  if (js) return { chave: `${js[1].replace(/\s+/g, ' ')}|${js[3].trim()}`, nomes: js[2].split(',').map(n => n.trim()).filter(Boolean) };
+  const py = /^(\s*from\s+\S+\s+import\s+)\(?([^()]*?)\)?\s*$/.exec(linha);
+  if (py) return { chave: py[1].replace(/\s+/g, ' '), nomes: py[2].split(',').map(n => n.trim()).filter(Boolean) };
+  return null;
+}
+function cobre(linhaBase, linhaAtual) {
+  if (linhaBase === linhaAtual) return true;
+  const base = importDeUmaLinha(linhaBase), atual = base && importDeUmaLinha(linhaAtual);
+  return !!atual && base.chave === atual.chave && base.nomes.every(n => atual.nomes.includes(n));
+}
+function textoDoArquivo(bytes, path) {
+  if (bytes.includes(0)) throw new Error(`arquivo de teste binário: ${path}`);
+  // O TextDecoder já descarta o BOM inicial: base e arquivo atual se comparam sem ele.
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch (error) { if (error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') throw new Error(`arquivo de teste fora de UTF-8: ${path}`); throw error; }
+}
+function lerDaWorktree(root, path) {
+  const file = resolve(root, path);
+  let stat;
+  try { stat = lstatSync(file); }
+  catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null; throw error; }
+  const rel = relative(root, realpathSync(file));
+  if (!stat.isFile() || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error(`arquivo de teste não regular ou fora do workspace: ${path}`);
+  return readFileSync(file);
+}
+function medirAcrescimos(textoBase, textoAtual) {
+  const base = linhasNormalizadas(textoBase), atual = linhasNormalizadas(textoAtual);
+  let j = 0, removidas = 0, primeiraAusente = null;
+  for (const [i, linha] of base.entries()) {
+    let k = j;
+    while (k < atual.length && !cobre(linha, atual[k])) k++;
+    if (k < atual.length) j = k + 1;
+    else { removidas++; primeiraAusente ??= i + 1; }
+  }
+  const acrescentadas = atual.length - (base.length - removidas);
+  const contar = (texto, re) => (texto.match(re) ?? []).length;
+  const marcas = MARCAS_DE_FOCO_OU_PULO.filter(([, re]) => contar(textoAtual, re) > contar(textoBase, re)).map(([nome]) => nome);
+  if (repetidosDeTestePython(textoAtual) > repetidosDeTestePython(textoBase)) marcas.push('def test_ repetido');
+  return { removidas, primeiraAusente, acrescentadas, marcas };
+}
+function acrescimos(paths, base, root) {
+  const arquivos = [...paths].sort().map(path => {
+    const linha = gitComOpcoes(['ls-tree', '-z', '--full-tree', base.sha, '--', path], { env: { ...env, GIT_LITERAL_PATHSPECS: '1' } }).split('\0').find(l => l.endsWith('\t' + path));
+    let medida = { naBase: false, removidas: 0, primeiraAusente: null, acrescentadas: 0, marcas: [] };
+    if (linha) {
+      const [modo, tipo, oid] = linha.split('\t')[0].split(' ');
+      if (tipo !== 'blob' || !['100644', '100755'].includes(modo)) throw new Error(`na base, o teste não é arquivo regular: ${path}`);
+      const textoBase = textoDoArquivo(gitComOpcoes(['cat-file', 'blob', oid], { encoding: 'buffer' }), path);
+      const bytes = lerDaWorktree(root, path);
+      medida = { naBase: true, ...medirAcrescimos(textoBase, bytes === null ? '' : textoDoArquivo(bytes, path)) };
+    }
+    const { naBase, removidas, primeiraAusente, acrescentadas, marcas } = medida;
+    return { path, naBase, removidas, primeiraAusente, acrescentadas, marcas, conferencia: crc32(JSON.stringify([path, base.sha, naBase, removidas, primeiraAusente, acrescentadas, marcas])) };
+  });
+  return { comparadoCom: base.ref, sha: base.sha, arquivos };
+}
 const LIMIAR_LINHAS_NA_BASE = 400;
 // null = binário (NUL ou UTF-8 inválido); senão, linhas como o inventário sempre contou.
 function linhasDeTexto(bytes) {
@@ -421,7 +519,7 @@ function emitirInventario(inventario) {
   console.log(JSON.stringify(inventario));
 }
 try {
-  const aridade = { diff: [1, 2], quality: [1, 3], staged: [1, 1], alteracoes: [0, 1], 'base-loop': [1, 2] }[mode];
+  const aridade = { diff: [1, 2], quality: [1, 3], staged: [1, 1], alteracoes: [0, 1], acrescimos: [2, 2], 'base-loop': [1, 2] }[mode];
   if (!aridade || resto.length < aridade[0] || resto.length > aridade[1]) throw new Error(USO);
   if (comRecibo) {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pedido ?? '')) throw new Error('--recibo exige --pedido <UUID> do run');
@@ -451,6 +549,10 @@ function inspecionar(root) {
       console.error(`ERRO: ${inventory.errors.join('; ')}`);
       process.exitCode = 1;
     }
+  } else if (mode === 'acrescimos') {
+    const base = resolverBase(resto[1]);
+    recusarFiltros(base.sha);
+    console.log(JSON.stringify(acrescimos(paths, base, root)));
   } else if (mode === 'alteracoes') {
     // alterados = worktree contra a base (rastreados, inclusive o já commitado) e não rastreados
     // não ignorados. adicionados = os que a base não tem: diff `A` e não rastreado que não

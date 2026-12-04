@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { argsComOrigemFixture, preflightDaFixture } from './fixtures-harness.mjs';
+import { argsComOrigemFixture, completarAcrescimos, preflightDaFixture } from './fixtures-harness.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
@@ -122,7 +122,7 @@ export async function runHarness({ quality = contract(), overrides = {}, options
     if (opts.label === 'spec:ids') response = preflightDaFixture(response, prompt);
     if (opts.label === 'tdd:portao') for (const path of response?.apoio || []) apoio.add(path);
     completarHashesDeApoio(prompt, response, apoio);
-    return response;
+    return completarAcrescimos(opts.label, prompt, response);
   }, unexpected);
   const entrada = { ...args, ...options };
   // Casos que executam os helpers contra um Git descartável usam a origem real da

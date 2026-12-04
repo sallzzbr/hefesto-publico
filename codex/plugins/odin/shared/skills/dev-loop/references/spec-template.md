@@ -124,6 +124,8 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   Atribua o arquivo a uma única unidade que cobre o critério. Quando a lista estiver vazia,
   substitua a tabela pela linha `Nenhum, conferido com <comando>`. SPECs antigas sem a seção
   seguem válidas. Escreva a nova reprodução em arquivo separado dos testes legados a editar.
+  Um arquivo de teste da base que fica fora desta tabela pode receber casos novos no portão,
+  quando a convenção é um arquivo por módulo: só acréscimos, conferidos por script contra a base.
 
 - **Legado como prova de critério de preservação.** Quando o critério é de `preservação` e a
   evidência dele é o próprio teste legado (por exemplo, "a suíte legada continua verde com só o

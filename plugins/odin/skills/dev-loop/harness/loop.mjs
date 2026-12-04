@@ -14,7 +14,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:fea07d84782c9ca799e1975884ec2f340bbf57b429690b6190e2b25d60f06b22'
+const REVISAO_HARNESS = 'sha256:064ecbadbc7325c513931926e0ec6b843ab009d8e5d7cb9d70ceb31e7576589f'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -285,6 +285,16 @@ const ALTERACOES_SCHEMA = { type: 'object', required: ['alterados', 'adicionados
   comparadoCom: { type: 'string' }, sha: { type: 'string' },
   alterados: { type: 'array', items: { type: 'string' } }, adicionados: { type: 'array', items: { type: 'string' } },
   erro: { type: 'string' },
+} }
+// Acréscimos em teste da base (4.0.9, inspecionar-git.mjs acrescimos): por arquivo de teste da SPEC,
+// se a base o tem, quantas linhas dela faltam no arquivo atual, quantas ele ganhou e quais marcas de
+// foco ou pulo apareceram. A conferência de cada item é o CRC-32 dos campos medidos, recalculado pelo controlador.
+const ACRESCIMO_SCHEMA = { type: 'object', required: ['path', 'naBase', 'removidas', 'primeiraAusente', 'acrescentadas', 'marcas', 'conferencia'], properties: {
+  path: { type: 'string' }, naBase: { type: 'boolean' }, removidas: { type: 'integer', minimum: 0 }, primeiraAusente: { type: ['integer', 'null'] }, acrescentadas: { type: 'integer', minimum: 0 },
+  marcas: { type: 'array', items: { type: 'string' } }, conferencia: { type: 'string' },
+} }
+const ACRESCIMOS_SCHEMA = { type: 'object', required: ['comparadoCom', 'sha', 'arquivos'], properties: {
+  comparadoCom: { type: 'string' }, sha: { type: 'string' }, arquivos: { type: 'array', items: ACRESCIMO_SCHEMA },
 } }
 // Cópia descartável da base (scripts/copia-base.mjs): hashes dos testes calculados quando a cópia
 // nasce, antes de rodar. Provam que ela partiu dos bytes congelados na worktree; uma edição do
@@ -1465,6 +1475,14 @@ const declaracaoTdd = ensaio ? { vermelhoConfirmado: true, testes: ENSAIO.testes
     está, ele pode ser o controle: declare o path dele, o comando que o roda e casosPrevistos com os
     casos que esse comando executa, sem editar nem copiar o arquivo; o relatório o marca como
     controle legado quando o arquivo segue igual ao da base.
+  Teste novo (reprodução ou controle) pode ir num arquivo de teste que já existe na base e não está na
+  tabela de testes existentes da SPEC, quando a convenção do repositório é um arquivo de teste por módulo:
+  só acrescente casos. Não altere, remova nem reordene linha da base, não use marca de foco ou pulo
+  (.only, .skip, xit, fit, skip: true, pytest.mark.skip, xfail, skipTest e afins) e não insira nada no
+  corpo de um caso da base, nem setup, hook ou mock que mude o que ele exercita: o controlador mede as
+  linhas e as marcas contra a baseRef e bloqueia. Nome novo num import da base vai na mesma linha, sem
+  reformatá-la, ou numa linha nova. Não reaproveite o nome de um caso da base. O comando do teste novo
+  isola os casos dele (filtro pelo nome).
   Em testes[].criterio retorne somente o ID literal, sem descrição, prefixo ou sufixo.
   Em testes[].path retorne somente o caminho relativo do arquivo, sem :linha ou nome do caso.
   Em testes[].comando dê o comando que roda SÓ aquele teste, a partir da raiz do workspace (ex.:
@@ -1980,8 +1998,16 @@ const idsDaValidacao = testesDaValidacao.map(t => t.id)
 // cada validação, como os testes.
 const apoioProtegido = testesNumerados.length > 0 ? apoioDoTdd : []
 const pathsComHash = [...testesDaSpec, ...apoioProtegido]
+// Arquivo de teste da SPEC que já existia na base e ganhou linhas no portão (4.0.9, medido por
+// inspecionar-git.mjs acrescimos). Congelado como os outros testes da SPEC, mas os casos da base
+// continuam legado: a edição deles que a AUDITORIA aponta escala, em vez de sumir com o arquivo
+// congelado. Só na auditoria, que recebe a lista e a instrução de citar caso da base; a validação
+// não a recebe, e um caso novo vermelho ali segue como falha comum.
+let arquivosDaBaseComCasosNovos = []
 const legadoForaDaLista = t => objetoPlano(t) && pathLegadoValido(t.path) && textoCheio(t.caso) &&
   !pathsComHash.includes(t.path) && legadosComAutorizacao.get(identidadeLegada(t))?.criterio !== t.criterio
+const legadoForaDaListaNaAuditoria = t => legadoForaDaLista(t) || (objetoPlano(t) && pathLegadoValido(t.path) && textoCheio(t.caso) &&
+  arquivosDaBaseComCasosNovos.includes(t.path) && legadosComAutorizacao.get(identidadeLegada(t))?.criterio !== t.criterio)
 const descreverTeste = t => {
   const pedido = `  - ${t.id} (critério ${t.criterio}, ${t.tipo}): \`${comandoEfetivo(t)}\`${t.comandoMedido ? ` (declaração: ${t.comando})` : ''}`
   const comExit = idsComRecibo.has(t.id) ? `${pedido}. Copie o código de saída numérico do processo em exitCode. 85 significa falha de carga com arquivo identificado: casos=0, tipoFalha=infra, copie a mensagem em resumo. 86 significa vínculo inválido.` : pedido
@@ -2102,6 +2128,7 @@ const relatorioTdd = () => ({
   vermelhoConfirmado: testesNumerados.length > 0 && violacoesDoPortao.length === 0 && (!naBase || !!copiaDaBase?.origemDosHashes),
   reproducoes: testesNumerados.filter(t => t.tipo === 'reproducao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path })),
   preservacoes: testesNumerados.filter(t => t.tipo === 'preservacao').map(t => ({ teste: t.id, criterio: t.criterio, path: t.path, ...(controlesLegados.includes(pathCanonico(t.path)) ? { controleLegado: true } : {}) })),
+  arquivosDaBaseComCasosNovos,
   complementares,
   provasLegadas: provasNumeradas.map(t => ({ teste: t.id, criterio: t.criterio, path: t.path, ...camposDeComando(t), casosPrevistos: t.casosPrevistos })),
   violacoes: violacoesDoPortao,
@@ -2174,6 +2201,12 @@ let hashesBase = {}
 let controlesLegados = []
 if (testesNumerados.length > 0) {
   const comandoAlteracoes = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} alteracoes ${shellQuote(ARGS.baseRef)}`
+  const comandoAcrescimos = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} acrescimos ${shellQuote(JSON.stringify(testesDaSpec))} ${shellQuote(ARGS.baseRef)}`
+  const pedidoDeAcrescimos = `Para conferir que os testes que já existiam na base só ganharam casos, execute exatamente, da raiz do workspace:
+    \`\`\`bash
+    ${comandoAcrescimos}
+    \`\`\`
+    Copie o JSON em acrescimos sem trocar caminhos, números nem marcas: cada item traz uma conferência que o controlador recalcula. Se o comando falhar, omita acrescimos e cite a mensagem no resumo de um teste; não invente valores.`
   const comandoCopiaBase = naBase ? `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/copia-base.mjs')} criar ${shellQuote(ARGS.baseRef)} ${shellQuote(JSON.stringify(testesDaSpec))} --recibo original${apoioDoTdd.length ? ` --apoio ${shellQuote(JSON.stringify(apoioDoTdd))}` : ''}` : ''
   const passoDaBase = naBase ? `
     O vermelho desta rodada é medido na BASE ${ARGS.baseRef}, não na worktree: a implementação já existe nela e NÃO deve ser revertida, stashada nem editada.
@@ -2207,12 +2240,13 @@ ${listaDeTestes}
     ${comandoAlteracoes}
     \`\`\`
     Copie o JSON em alteracoes. Se o comando falhar, devolva alterados e adicionados vazios e a
-    mensagem em erro; não invente nomes.${naBase ? '' : `
+    mensagem em erro; não invente nomes.
+    ${pedidoDeAcrescimos}${naBase ? '' : `
     Após todos os testes, execute novamente ${imprimirPortao} e copie o campo impressao em impressaoWorktree.
     Se falhar, omita esse campo. Para complementar uma medição parcial, o controlador verifica as duas impressões.`}`,
     { label: 'tdd:vermelho', phase: 'TDD', schema: { type: 'object', additionalProperties: false, required: ['execucoes', 'hashesDosTestes', 'alteracoes', ...(naBase ? ['copiaBase'] : [])], properties: {
       execucoes: execucoesSchema(idsTestes, true), hashesDosTestes: { type: 'object', additionalProperties: { type: 'string' } },
-      alteracoes: ALTERACOES_SCHEMA, ...(naBase ? { copiaBase: COPIA_BASE_SCHEMA } : { impressaoAntes: { type: 'string' }, impressaoWorktree: { type: 'string' } }),
+      alteracoes: ALTERACOES_SCHEMA, acrescimos: ACRESCIMOS_SCHEMA, ...(naBase ? { copiaBase: COPIA_BASE_SCHEMA } : { impressaoAntes: { type: 'string' }, impressaoWorktree: { type: 'string' } }),
     } } }
   )
   if (!vermelho) return { quality: qualityReport, status: 'erro', fase: 'TDD', detalhe: 'a execução independente dos testes da SPEC não retornou', acao: 'sem ela o vermelho é só declarado; reinvocar com resumeFromRunId', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
@@ -2297,6 +2331,46 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   controlesLegados = altOk && alt.comparadoCom === ARGS.baseRef
     ? [...new Set(testesNumerados.filter(t => t.tipo === 'preservacao').map(t => pathCanonico(t.path)))].filter(p => !alteradosDesdeABase.has(p) && !adicionadosDesdeABase.has(p))
     : []
+
+  // Caso novo em arquivo de teste da base (4.0.9, P7 de "odin em código existente"). O portão
+  // congela o arquivo depois desta medida; uma linha da base alterada, removida ou reordenada, ou
+  // uma marca de foco ou pulo acrescentada, ficaria congelada junto. A medida é obrigatória para
+  // todo teste da SPEC: sem ela não há como saber qual arquivo a base já tinha (falha fechada).
+  let acrescimos
+  try {
+    acrescimos = await evidenciaComRecoleta({
+      campo: 'acrescimos', valor: vermelho.acrescimos, label: 'recoleta:acrescimos:tdd', fase: 'TDD', step: 'validar', agente: agenteDoValidar(),
+      valida: r => {
+        if (!objetoPlano(r) || !Array.isArray(r.arquivos)) throw new Error('acréscimos ausentes ou fora do formato')
+        if (r.comparadoCom !== ARGS.baseRef) throw new Error(`acréscimos medidos contra ${r.comparadoCom}, não contra a baseRef ${ARGS.baseRef}`)
+        if (typeof r.sha !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(r.sha)) throw new Error('acréscimos sem o sha completo da base')
+        const medidos = new Map()
+        for (const a of r.arquivos) {
+          const formato = objetoPlano(a) && typeof a.path === 'string' && typeof a.naBase === 'boolean' && Number.isInteger(a.removidas) && a.removidas >= 0 && Number.isInteger(a.acrescentadas) && a.acrescentadas >= 0 &&
+            (a.primeiraAusente === null || Number.isInteger(a.primeiraAusente) && a.primeiraAusente > 0) && Array.isArray(a.marcas) && a.marcas.every(textoCheio)
+          if (!formato) throw new Error(`acréscimo fora do formato: ${JSON.stringify(a)}`)
+          if (!testesDaSpec.includes(a.path) || medidos.has(a.path)) throw new Error(`acréscimo de arquivo fora da lista ou repetido: ${a.path}`)
+          if (crc32(JSON.stringify([a.path, r.sha, a.naBase, a.removidas, a.primeiraAusente, a.acrescentadas, a.marcas])) !== a.conferencia) throw new Error(`a conferência do acréscimo não confere (erro de transcrição): ${a.path}`)
+          medidos.set(a.path, a)
+        }
+        const faltando = testesDaSpec.filter(p => !medidos.has(p))
+        if (faltando.length) throw new Error(`sem acréscimo medido para ${faltando.join(', ')}`)
+        return [...medidos.values()]
+      },
+      pedir: () => ({ prompt: `${pedidoDeAcrescimos} Não edite arquivos nem rode testes.`, schema: soCampo('acrescimos', ACRESCIMOS_SCHEMA), extrair: r => r.acrescimos }),
+    })
+  } catch (e) {
+    return { quality: qualityReport, status: 'erro', fase: 'TDD', campo: 'acrescimos', chamada: 'tdd:vermelho', recoleta: 'recoleta:acrescimos:tdd', detalhe: e.message,
+      acao: 'sem a medida de acréscimos não há como provar que os testes da base só ganharam casos; nada foi implementado ainda. Se o script falhou (arquivo de teste binário, fora de UTF-8 ou filtro Git ativo), corrigir a causa; depois iniciar run novo (resumeFromRunId devolveria as mesmas respostas do cache)', tdd: relatorioTdd(), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  }
+  const daBase = acrescimos.filter(a => a.naBase)
+  const testeDaBaseAlterado = daBase.filter(a => a.removidas > 0 || a.marcas.length > 0)
+  if (testeDaBaseAlterado.length) {
+    const descreverAcrescimo = a => `${a.path}${a.removidas ? ` (${a.removidas} linha(s) da base alterada(s), removida(s) ou fora de ordem; primeira: linha ${a.primeiraAusente} da base)` : ''}${a.marcas.length ? ` (marca de foco ou pulo acrescentada: ${a.marcas.join(', ')})` : ''}`
+    return bloqueioTdd({ motivo: 'teste-da-base-alterado', detalhe: `arquivo de teste que já existia na base mudou além de ganhar casos: ${testeDaBaseAlterado.map(descreverAcrescimo).join('; ')}`,
+      acao: 'num arquivo de teste da base o portão só aceita casos acrescentados: devolva as linhas da base como estavam, na mesma ordem, e escreva o caso novo sem marca de foco ou pulo (.only, .skip, xit, fit, skip: true, pytest.mark.skip, skipif, xfail, pytestmark, skipTest e afins). Se um caso da base precisa mudar, aprove-o na tabela de testes existentes da SPEC (decisão do dono, Step 4c) e escreva a reprodução em outro arquivo. Repetir o portão em run novo', tdd: relatorioTdd() })
+  }
+  arquivosDaBaseComCasosNovos = daBase.filter(a => a.acrescentadas > 0).map(a => a.path)
 
 
   // Decisão do dono (2026-11-02): na cópia da base, reprodução que falha por import de um arquivo
@@ -3539,7 +3613,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     - forasDeEscopo: reformatação/refatoração de código que a SPEC não pedia (arquivo).
       No diff dos testes que existiam na base, confira se as expectativas alteradas coincidem
       com os casos aprovados na SPEC: ${JSON.stringify(testesLegados)}. Aponte também qualquer
-      mudança fora desses casos, mesmo se a suíte passar.${provasNumeradas.length ? ` Estes legados provam critérios de preservação: ${JSON.stringify(provasNumeradas.map(p => ({ criterio: p.criterio, path: p.path })))}; neles, qualquer asserção removida, enfraquecida ou contornada além do antes/depois aprovado é mudança fora da lista, inclusive caso desligado ou excluído (.skip, .only, xit, skip ou marcador de pulo, retorno antecipado), que tira o caso da execução da prova.` : ''} Nesse caso, inclua testeLegado com
+      mudança fora desses casos, mesmo se a suíte passar.${arquivosDaBaseComCasosNovos.length ? ` Estes testes da SPEC já existiam na base e ganharam casos no portão: ${JSON.stringify(arquivosDaBaseComCasosNovos)}. Neles os casos novos são esperados e o script já conferiu que nenhuma linha da base saiu nem mudou; aponte, com testeLegado (path, nome do caso da base afetado e critério ""), toda linha acrescentada que altere ou desligue um caso da base: inserida no corpo dele; comentário em bloco, string, condição ou função em volta dele; caso novo com o mesmo nome; ou setup, hook, mock ou fixture novo que mude o que ele exercita ou afirma. Não cite os casos novos.` : ''}${provasNumeradas.length ? ` Estes legados provam critérios de preservação: ${JSON.stringify(provasNumeradas.map(p => ({ criterio: p.criterio, path: p.path })))}; neles, qualquer asserção removida, enfraquecida ou contornada além do antes/depois aprovado é mudança fora da lista, inclusive caso desligado ou excluído (.skip, .only, xit, skip ou marcador de pulo, retorno antecipado), que tira o caso da execução da prova.` : ''} Nesse caso, inclua testeLegado com
       path literal, caso e critério (use "" se a SPEC não tiver um) e cite a alteração observada em oQue.
     - criacoesSemRelato: função, arquivo ou dependência que o diff ACUMULADO cria e que não aparece
       em NENHUMA escada declarada (de qualquer iteração, lista abaixo), inclusive em unidade que
@@ -3599,7 +3673,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   if (houveTrabalhoNaBranch && auditoria.linhasAdicionadasAcumuladas === 0 && !houveRemocao) {
     return { quality: qualityReport, status: 'erro', fase: 'Auditar', iteracao, tdd: relatorioTdd(), consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), acao: 'auditoria ponytail voltou cega: 0 linhas adicionadas e 0 removidas acumuladas (ou removidas ausente ou não numérico) com trabalho presente na branch — não enxergou a working tree não-commitada (provável `git diff <base>..HEAD` vazio). Reinvocar com resumeFromRunId; execute a inspeção somente leitura do prompt e confira os novos não incluídos.' }
   }
-  const legadosEditadosSemAutorizacao = auditoria.forasDeEscopo.filter(f => legadoForaDaLista(f?.testeLegado) &&
+  const legadosEditadosSemAutorizacao = auditoria.forasDeEscopo.filter(f => legadoForaDaListaNaAuditoria(f?.testeLegado) &&
     f.arquivo === f.testeLegado.path && textoCheio(f.oQue))
   if (legadosEditadosSemAutorizacao.length) {
     let confirmados

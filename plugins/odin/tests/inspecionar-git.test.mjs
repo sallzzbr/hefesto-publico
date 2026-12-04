@@ -252,3 +252,120 @@ exec "$GIT_REAL_FIXTURE" "$@"
     assert.match(JSON.parse(invalido.stdout).errors[0], /^ODIN_GIT_TIMEOUT_MS deve ser um inteiro/);
   }
 }));
+
+// ── acrescimos (4.0.9, P7 de "odin em código existente") ─────────────────────────────────────────
+// Arquivo de teste da SPEC que já existia na base: só pode ganhar linhas, e nenhuma marca de foco ou
+// pulo pode aparecer mais vezes do que na base. A conferência é o CRC-32 dos campos medidos.
+import { crc32 as crcDoScript } from '../skills/dev-loop/scripts/crc32.mjs';
+function comTesteDaBase(fn) {
+  return fixture(({ root, git }) => {
+    mkdirSync(resolve(root, 'tests'));
+    const LEGADO = "describe('legado', () => {\n  it('soma', () => {\n    expect(1 + 1).toBe(2);\n  });\n});\n";
+    writeFileSync(resolve(root, 'tests/legado.test.js'), LEGADO);
+    writeFileSync(resolve(root, 'tests/sem-quebra.test.js'), "it('a', () => {})\nit('b', () => {})");
+    writeFileSync(resolve(root, 'tests/db.test.js'), "it('pagina', () => { listar({ skip: 10 }); it.only; });\n");
+    git('add', '--', 'tests');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'testes da base');
+    const base = git('rev-parse', 'HEAD').trim();
+    const medir = (paths, ref = base) => spawnSync(process.execPath, [CLI, 'acrescimos', JSON.stringify(paths), ref], { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+    const lido = (paths, ref) => { const p = medir(paths, ref); assert.equal(p.status, 0, p.stderr); return JSON.parse(p.stdout); };
+    return fn({ root, base, LEGADO, medir, lido, escrever: (path, texto) => writeFileSync(resolve(root, path), texto) });
+  });
+}
+const porPath = out => Object.fromEntries(out.arquivos.map(a => [a.path, a]));
+test('acrescimos: casos acrescentados no meio e no fim, CRLF e falta de quebra final não contam como alteração', () => comTesteDaBase(({ base, LEGADO, lido, escrever }) => {
+  // Sem quebra no fim do arquivo atual: a quebra final da base não conta como linha removida.
+  escrever('tests/legado.test.js', LEGADO.replace("  it('soma'", "  it('novo', () => {\n    expect(f()).toBe(3);\n  });\n  it('soma'") + "it('no fim', () => {});");
+  escrever('tests/sem-quebra.test.js', "it('a', () => {})\r\nit('b', () => {})\r\nit('c', () => {})\r\n");
+  escrever('tests/novo.test.js', "it.only('x', () => {});\n");
+  const out = lido(['tests/legado.test.js', 'tests/sem-quebra.test.js', 'tests/novo.test.js']);
+  assert.equal(out.comparadoCom, base); assert.equal(out.sha, base);
+  const a = porPath(out);
+  assert.deepEqual(a['tests/legado.test.js'], { ...a['tests/legado.test.js'], naBase: true, removidas: 0, primeiraAusente: null, acrescentadas: 4, marcas: [] });
+  assert.equal(a['tests/sem-quebra.test.js'].acrescentadas, 1);
+  assert.deepEqual([a['tests/sem-quebra.test.js'].naBase, a['tests/sem-quebra.test.js'].removidas], [true, 0]);
+  // Arquivo que a base não tem fica fora da regra, mesmo com .only.
+  assert.deepEqual([a['tests/novo.test.js'].naBase, a['tests/novo.test.js'].removidas, a['tests/novo.test.js'].marcas], [false, 0, []]);
+  for (const x of out.arquivos) assert.equal(x.conferencia, crcDoScript(JSON.stringify([x.path, base, x.naBase, x.removidas, x.primeiraAusente, x.acrescentadas, x.marcas])), x.path);
+}));
+test('acrescimos: linha da base alterada, removida ou arquivo apagado conta, com a primeira linha ausente', () => comTesteDaBase(({ LEGADO, lido, escrever, root }) => {
+  escrever('tests/legado.test.js', LEGADO.replace('toBe(2)', 'toBeDefined()'));
+  let a = porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'];
+  assert.deepEqual([a.removidas, a.primeiraAusente], [1, 3]);
+  escrever('tests/legado.test.js', LEGADO.replace("    expect(1 + 1).toBe(2);\n", ''));
+  a = porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'];
+  assert.deepEqual([a.removidas, a.primeiraAusente], [1, 3]);
+  // Reordenar também tira a linha da ordem da base.
+  escrever('tests/legado.test.js', "describe('legado', () => {\n    expect(1 + 1).toBe(2);\n  it('soma', () => {\n  });\n});\n");
+  assert.ok(porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'].removidas > 0);
+  rmSync(resolve(root, 'tests/legado.test.js'));
+  a = porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'];
+  assert.deepEqual([a.naBase, a.removidas, a.primeiraAusente], [true, 5, 1]);
+}));
+test('acrescimos: marca de foco ou pulo acrescentada conta; a que a base já tinha e skip numérico não', () => comTesteDaBase(({ LEGADO, lido, escrever }) => {
+  for (const [linha, marca] of [
+    ["  it.only('novo', () => {});", '.only'], ["  test.skip('x', () => {});", '.skip'], ["  describe.skipIf(true)('x', () => {});", '.skip'],
+    ["  xit('x', () => {});", 'fit/xit'], ["  fdescribe('x', () => {});", 'fit/xit'], ["  test('x', { skip: true }, () => {});", 'only/skip/todo: true'],
+    ["  test('x', { todo: 'depois' }, () => {});", 'only/skip/todo: true'], ['pytestmark = pytest.mark.skip', '.skip'], ['@pytest.mark.skipif(True, reason="x")', '.skipif'],
+    ['@pytest.mark.xfail', 'xfail'], ['pytestmark = []', 'pytestmark'], ['    self.skipTest("x")', 'skipTest/SkipTest/skipIf/expectedFailure'], ['    this.skip();', '.skip'],
+    ['raise unittest.SkipTest("x")', 'skipTest/SkipTest/skipIf/expectedFailure'], ['pytest.importorskip("nao_existe")', 'importorskip'], ['__test__ = False', '__test__'],
+    ['def load_tests(loader, tests, pattern):', 'load_tests'], ["  test.concurrent.only('x', () => {});", '.only'], ["  test('x', { skip: 'depois' }, () => {});", 'only/skip/todo: true'],
+    ["  it.todo('depois');", '.todo'], ["  test.runIf(false)('x', () => {});", '.runIf'],
+  ]) {
+    escrever('tests/legado.test.js', `${LEGADO}${linha}\n`);
+    const a = porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'];
+    assert.equal(a.removidas, 0, linha); assert.ok(a.marcas.includes(marca), `${linha}: ${JSON.stringify(a.marcas)}`);
+  }
+  // Código comum com nome parecido não é marca: fit de modelo, skip de consulta, todo de dado.
+  escrever('tests/legado.test.js', `${LEGADO}it('modelo', () => { model.fit(X, y); q.skip(3); expect({ todo: 'leite' }.todo).toBeTruthy(); });\n`);
+  assert.deepEqual(porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'].marcas, []);
+  // Python: def test_ repetido esconde o caso da base.
+  escrever('tests/legado.test.js', `${LEGADO}def test_soma():\n    assert True\n`);
+  escrever('tests/db.test.js', "it('pagina', () => { listar({ skip: 10 }); it.only; });\n");
+  assert.deepEqual(porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'].marcas, []);
+  escrever('tests/legado.test.js', `${LEGADO}def test_soma():\n    assert True\ndef test_soma():\n    pass\n`);
+  assert.deepEqual(porPath(lido(['tests/legado.test.js']))['tests/legado.test.js'].marcas, ['def test_ repetido']);
+  // db.test.js já tinha um it.only: o mesmo número de ocorrências não é marca nova. skip: 10 é paginação.
+  escrever('tests/db.test.js', "it('pagina', () => { listar({ skip: 10 }); it.only; });\nit('outra', () => { listar({ skip: 20, take: 5 }); });\n");
+  assert.deepEqual(porPath(lido(['tests/db.test.js']))['tests/db.test.js'].marcas, []);
+}));
+test('acrescimos exige base, recusa path inválido, argumento extra, binário e filtro ativo', () => comTesteDaBase(({ root, base, medir, escrever }) => {
+  for (const args of [['acrescimos', '["tests/legado.test.js"]'], ['acrescimos', '["tests/legado.test.js"]', base, 'extra'], ['acrescimos', '["../fora.js"]', base], ['acrescimos', '"x"', base], ['acrescimos', '["tests/legado.test.js"]', '-x']]) {
+    const p = spawnSync(process.execPath, [CLI, ...args], { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+    assert.equal(p.status, 1, args.join(' ')); assert.equal(p.stdout, '', args.join(' ')); assert.match(p.stderr, /ERRO:/);
+  }
+  // Na base, o teste é um link: não é arquivo regular.
+  symlinkSync('legado.test.js', resolve(root, 'tests/link.test.js'));
+  const gitFixture = (...a) => spawnSync('git', a, { cwd: root, env, encoding: 'utf8' });
+  gitFixture('add', '--', 'tests/link.test.js');
+  gitFixture('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'link');
+  const comLink = spawnSync(process.execPath, [CLI, 'acrescimos', '["tests/link.test.js"]', 'HEAD'], { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(comLink.status, 1); assert.match(comLink.stderr, /não é arquivo regular/);
+  writeFileSync(resolve(root, 'tests/legado.test.js'), Buffer.from([0x61, 0x00, 0x62]));
+  let p = medir(['tests/legado.test.js']); assert.equal(p.status, 1); assert.match(p.stderr, /binário/);
+  escrever('tests/legado.test.js', 'x\n');
+  writeFileSync(resolve(root, '.gitattributes'), 'tests/legado.test.js filter=probe\n');
+  spawnSync('git', ['config', 'filter.probe.clean', 'echo executado > efeito-filtro; cat'], { cwd: root, env });
+  p = medir(['tests/legado.test.js']); assert.equal(p.status, 1); assert.match(p.stderr, /filtro Git .* ativo/);
+  assert.equal(existsSync(resolve(root, 'efeito-filtro')), false);
+}));
+
+test('acrescimos: import da base que só ganhou nomes, espaço no fim e BOM valem como a linha da base; nome tirado não', () => comTesteDaBase(({ root, lido, escrever }) => {
+  const BASE = "import { a } from './x';\nimport def, { b as c } from \"../y\";\nfrom m.n import p\nfrom q import (r, s)\n\nit('a', () => {});\n";
+  escrever('tests/imports.test.js', BASE);
+  const git = (...a) => { const r = spawnSync('git', a, { cwd: root, env, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+  git('add', '--', 'tests/imports.test.js');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'imports');
+  const medir = texto => { escrever('tests/imports.test.js', texto); return porPath(lido(['tests/imports.test.js'], 'HEAD'))['tests/imports.test.js']; };
+  let a = medir("\uFEFFimport { a, novo } from './x';  \nimport def, { b as c, d } from \"../y\";\nfrom m.n import p, novo\nfrom q import (r, s, t)\n\t\nit('a', () => {});\nit('b', () => {});\n");
+  assert.deepEqual([a.removidas, a.acrescentadas, a.marcas], [0, 1, []]);
+  for (const [nome, texto] of [
+    ['nome tirado', BASE.replace('{ a }', '{ novo }')],
+    ['outro módulo', BASE.replace("'./x'", "'./z'")],
+    ['default trocado', BASE.replace('import def,', 'import outro,')],
+    ['python de outro módulo', BASE.replace('from m.n import p', 'from m.o import p')],
+  ]) {
+    a = medir(texto);
+    assert.equal(a.removidas, 1, nome);
+  }
+}));

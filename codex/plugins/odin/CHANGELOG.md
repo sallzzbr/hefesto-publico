@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.9 (2026-12-04)
+
+Caso novo em arquivo de teste que já existe na base (odin 4.0.9). `inspecionar-git.mjs acrescimos`
+mede contra a `baseRef` as linhas da base que faltam em cada teste da SPEC, as acrescentadas e as
+marcas de foco ou pulo acrescentadas, ancoradas nas APIs de teste, com conferência CRC-32 por item.
+Formatação (CRLF, BOM, espaço no fim) e import de uma linha que só ganhou nomes não contam como
+alteração. Mudança além de acréscimo bloqueia o portão com
+`teste-da-base-alterado`; `tdd.arquivosDaBaseComCasosNovos` lista os arquivos da base que ganharam
+casos, e edição de caso da base neles, apontada pela auditoria, escala; a lista vale só na
+auditoria. Apoio da base não é medido.
+
 ## 2.0.8 (2026-12-04)
 
 Reconhecimento da base (odin 4.0.8). O script `reconhecer-base.mjs` mede a base pelo git, sem

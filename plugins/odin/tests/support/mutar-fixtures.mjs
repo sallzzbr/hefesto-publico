@@ -1,4 +1,4 @@
-import { argsComOrigemFixture, preflightDaFixture } from './fixtures-harness.mjs';
+import { argsComOrigemFixture, completarAcrescimos, preflightDaFixture } from './fixtures-harness.mjs';
 // Apoio dos testes da fase Mutar (odin 3.1.0): o contrato do JSON de `mutantes.mjs medir` e um
 // agente falso que o devolve ao harness, sem rodar mutante nenhum.
 //
@@ -121,7 +121,7 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
     if (opts.label === 'spec:ids') resposta = preflightDaFixture(resposta, prompt);
     if (opts.label === 'tdd:portao') for (const p of resposta?.apoio || []) apoio.add(p);
     if (resposta && typeof resposta === 'object' && resposta.hashesDosTestes) completarHashesDeApoio(prompt, resposta, apoio);
-    return resposta;
+    return completarAcrescimos(opts.label, prompt, resposta);
   }, inesperadas);
   if (transporte) {
     const resultado = await transporte(argsComOrigemFixture(args), agent);

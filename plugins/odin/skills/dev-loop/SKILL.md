@@ -613,6 +613,30 @@ adicionados, ele aparece com `controleLegado: true` em `tdd.preservacoes`; sem e
 `baseRef`, nenhum controle é marcado. O arquivo continua na revisão: intacto, o diff dele é vazio.
 Controle acrescentado a um teste existente ou num arquivo novo segue como antes, sem marca.
 
+**Caso novo em teste existente (4.0.9).** Quando a convenção do repositório é um arquivo de teste
+por módulo, a reprodução ou o controle novo pode ir num arquivo de teste que já existe na base e
+não está na tabela de testes existentes da SPEC. O operário só acrescenta casos, e o comando do
+teste novo isola os casos dele. Na execução independente do portão,
+`inspecionar-git.mjs acrescimos` mede contra a `baseRef` cada teste da SPEC: se a base o tem, quantas linhas dela
+faltam no arquivo atual, na mesma ordem, quantas foram acrescentadas e quais marcas de foco ou
+pulo ele ganhou. CRLF, BOM, espaço no fim da linha e quebra final não contam, e uma linha de import
+que só ganhou nomes vale como a da base. As marcas se ancoram nas APIs de teste (`.only`, `.skip`,
+`.todo`, `.runIf`, `xit`, `fit`, opção `skip: true` logo após o nome do caso, `pytest.mark.skip`,
+`skipif`, `xfail`, `pytestmark`, `importorskip`, `__test__`, `load_tests`, `skipTest` e afins, e
+`def test_` repetido); `model.fit(` ou `query.skip(3)` não contam. Linha da base alterada, removida
+ou reordenada, ou marca acrescentada, bloqueia com `teste-da-base-alterado`. A medida é obrigatória: ausente ou mal
+transcrita (cada item traz uma conferência CRC-32 que o controlador recalcula), pede uma recoleta,
+e sem ela o run termina em erro no TDD, com `campo: "acrescimos"`. Arquivo da base com ao menos
+uma linha acrescentada aparece em `tdd.arquivosDaBaseComCasosNovos`; a auditoria o recebe para
+apontar linha acrescentada que altere ou desligue um caso da base (no corpo dele; comentário em
+bloco, string, condição ou função em volta; caso novo com o mesmo nome; setup, hook, mock ou fixture
+novo), e esse apontamento escala com `teste-legado-editado-sem-aprovacao`, como edição de legado
+fora da lista. Só a auditoria usa essa lista: a validação segue tratando o arquivo como teste da
+SPEC. O script não prova que uma inclusão deixa os casos da base intactos: esse juízo fica com a
+auditoria. Arquivo de apoio da base (`conftest.py`, setup do runner) não é medido, e um import que
+o formatador quebrou em várias linhas conta como linha removida. Teste da tabela de testes existentes continua fora do portão, e a reprodução de critério
+aprovado nele continua em outro arquivo.
+
 Quando a validação observar um teste anterior incompatível com um critério aprovado,
 informe o nome do caso, o path e o critério em `falhas[].testeLegado`. A saída do runner
 vai em `evidencia`. O controlador confirma o arquivo na base. Um caso identificado fora
@@ -917,7 +941,10 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
   mapa de tipos da SPEC ausente ou inválido, teste sem tipo ou sem comando, ou um `motivo` do
   portão: `evidencia-invalida` (corrigir ambiente ou teste; nenhuma autorização cobre),
   `controle-vermelho` (controle precisa nascer verde; em arquivo dividido com uma reprodução,
-  conferir antes se o comando isola o caso), `sem-vermelho` (cortar, reescrever, rebaseline ou
+  conferir antes se o comando isola o caso), `teste-da-base-alterado` (teste que já existia na
+  base mudou além de ganhar casos: devolver as linhas da base e tirar a marca de foco ou pulo, ou
+  aprovar a mudança na tabela de testes existentes e escrever a reprodução em outro arquivo),
+  `sem-vermelho` (cortar, reescrever, rebaseline ou
   autorização do dono; nunca reverter; ler `tdd.violacoes` para separar reprodução verde de suíte
   sem vermelho), `tipo-divergente` (o teste contradiz a coluna `Tipo`; mudar o tipo é decisão do
   dono na SPEC), `implementacao-preexistente` (a implementação já existe; não reverter, run novo

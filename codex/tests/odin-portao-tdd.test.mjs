@@ -896,7 +896,7 @@ test('o mecânico mede somente o argumento de arquivo protegido e retoma o pedid
     };
     const { resultado, chamadas } = await replay(t, args, {
       'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ criterio: 'C1', casosPrevistos: ['a.test.js raiz'], tipo: 'reproducao', path: arquivo, comando, motivoFalha: 'o valor deveria ser verdadeiro' }] }),
-      'tdd:vermelho': p => ({ execucoes: executarPedido(p), hashesDosTestes: hashes(), alteracoes: { comparadoCom: 'HEAD', alterados: [arquivo], adicionados: [arquivo] } }),
+      'tdd:vermelho': p => ({ execucoes: executarPedido(p), hashesDosTestes: hashes(), alteracoes: { comparadoCom: 'HEAD', alterados: [arquivo], adicionados: [arquivo] }, acrescimos: odinFixtures.acrescimosDoPedido(p.prompt) }),
       'impl:': () => { writeFileSync(join(root, 'valor.js'), 'module.exports = true;\n'); return DEFAULTS['impl:'](); },
       'validar:': p => ({ ...DEFAULTS['validar:'](p), hashesDosTestes: hashes(), execucoes: executarPedido(p), qualityInventory: DEFAULTS['spec:inventario'](p).qualityInventory }),
     }, p => p.label === 'tdd:vermelho');

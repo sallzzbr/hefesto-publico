@@ -34,7 +34,7 @@ import { candidatosDoModulo, compactar, conferirAliasesNaBase } from '../skills/
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'dev-loop', 'harness', 'loop.mjs');
 const FONTE = readFileSync(HARNESS, 'utf8');
 import { specification } from './support/quality-fixtures.mjs';
-import { argsComOrigemFixture, preflightDaFixture, SHA_ORIGEM_FIXTURE } from './support/fixtures-harness.mjs';
+import { acrescimosDoPedido, argsComOrigemFixture, completarAcrescimos, itemDeAcrescimo, preflightDaFixture, SHA_ORIGEM_FIXTURE } from './support/fixtures-harness.mjs';
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 function corpoDoScript(src) {
@@ -107,6 +107,7 @@ async function rodar({ args, overrides = {}, atraso = 0, semResposta = [], orige
       for (const path of response?.apoio || []) { const canonico = addQualityPath(path); if (canonico) apoioDoRun.add(canonico); }
     }
     if (response && !HASHES_LITERAIS.has(response.hashesDosTestes)) completarHashesDeApoio(prompt, response, apoioDoRun);
+    completarAcrescimos(opts.label, prompt, response);
     if (opts.label.startsWith('impl:') && response?.arquivosTocados) {
       for (const path of response.arquivosTocados) addQualityPath(path);
     }
@@ -441,8 +442,8 @@ test('comandos transportados executam os helpers reais com espaços e aspas no c
   execFileSync('git', ['add', '--', specPath, 'src/a.js'], { cwd: root });
   execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base'], { cwd: root });
   let comandos = 0;
-  function executar(prompt) {
-    const command = /```bash\s*\n([\s\S]*?)```/.exec(prompt)?.[1].trim();
+  function executar(prompt, script = '') {
+    const command = [...prompt.matchAll(/```bash\s*\n([\s\S]*?)```/g)].map(m => m[1].trim()).find(c => c.includes(script));
     assert.ok(command, 'o prompt fornece o comando isolado da pontuação da prosa');
     const r = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
@@ -455,11 +456,13 @@ test('comandos transportados executam os helpers reais com espaços e aspas no c
     'spec:ids': (_opts, _chamadas, prompt) => executar(prompt),
     'spec:inventario': (_opts, _chamadas, prompt) => ({ qualityInventory: executar(prompt) }),
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1', path), comando: `node --test "${path}"` }] }),
-    'tdd:vermelho': (o, _chamadas, prompt) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: executar(prompt) }),
+    // 4.0.9: a medida de acréscimos também roda o script real, com a mesma conferência dos dois lados.
+    'tdd:vermelho': (o, _chamadas, prompt) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: executar(prompt), acrescimos: executar(prompt, 'acrescimos') }),
     'validar:': (o, _chamadas, prompt) => ({ verde: true, falhas: [], execucoes: idsDoSchema(o).map((t) => execucao(t, true)), hashesDosTestes: executar(prompt) }),
   } });
-  assert.equal(comandos, 4);
+  assert.equal(comandos, 5);
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.deepEqual(resultado.tdd.arquivosDaBaseComCasosNovos, [], 'o teste não existe na base');
 });
 
 // OM-01: o cache reaproveita o veredito, não apaga bloqueante ainda observado.
@@ -6277,4 +6280,105 @@ test('407-P3: sem a medida das alterações contra a baseRef nenhum controle é 
     assert.notEqual(resultado.status, 'erro', `${nome}: ${JSON.stringify(resultado.detalhe ?? resultado)}`);
     assert.deepEqual(resultado.tdd?.preservacoes?.filter(p => p.controleLegado) ?? [], [], nome);
   }
+});
+
+// ── odin 4.0.9 (P7): caso novo em arquivo de teste que já existe na base ─────────────────────────
+// A medida vem de inspecionar-git.mjs acrescimos, pedida na mesma execução independente do portão:
+// arquivo da base só pode ganhar linhas, sem marca de foco ou pulo. Os casos da base seguem legado
+// para a auditoria, mesmo com o arquivo congelado como teste da SPEC.
+const medidaDaBase = (medida = {}) => (o, _c, prompt) => ({ ...vermelhoCom([false])(o), acrescimos: acrescimosDoPedido(prompt, { [TESTE]: { naBase: true, acrescentadas: 4, ...medida } }) });
+const PEDIDO_ACRESCIMOS = `inspecionar-git.mjs' acrescimos '${JSON.stringify([TESTE])}' '${SHA_ORIGEM_FIXTURE}'`;
+
+test('409-A1: reprodução acrescentada a um teste da base que só ganhou linhas segue verde e fica listada para a auditoria', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'tdd:vermelho': medidaDaBase() } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.deepEqual(resultado.tdd.arquivosDaBaseComCasosNovos, [TESTE]);
+  const prompt = c => chamadas.find(x => x.label === c).prompt;
+  assert.ok(prompt('tdd:vermelho').includes(PEDIDO_ACRESCIMOS), 'a medida roda na execução independente, contra a baseRef');
+  assert.match(prompt('tdd:portao'), /só acrescente casos/);
+  assert.ok(chamadas.filter(c => c.label.startsWith('ponytail:')).every(c => c.prompt.includes('ganharam casos no portão') && c.prompt.includes(TESTE)));
+  assert.ok(!chamadas.some(c => c.label === 'recoleta:acrescimos:tdd'), 'medida conferida não pede recoleta');
+});
+
+test('409-A2: teste da SPEC fora da base não entra na lista, e controle legado intacto também não', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.deepEqual(resultado.tdd.arquivosDaBaseComCasosNovos, []);
+  assert.ok(chamadas.filter(c => c.label.startsWith('ponytail:')).every(c => !c.prompt.includes('ganharam casos no portão')));
+  const cenario = cenarioControleLegado();
+  const base = cenario['tdd:vermelho'];
+  cenario['tdd:vermelho'] = (o, c, prompt) => ({ ...base(o), acrescimos: acrescimosDoPedido(prompt, { [CONTROLE_LEGADO]: { naBase: true } }) });
+  const legado = await rodar({ args: ARGS, overrides: cenario });
+  assert.equal(legado.resultado.status, 'verde', JSON.stringify(legado.resultado.detalhe ?? legado.resultado));
+  assert.deepEqual(marcados(legado.resultado), [CONTROLE_LEGADO]);
+  assert.deepEqual(legado.resultado.tdd.arquivosDaBaseComCasosNovos, []);
+  // A lista sai do que o script mediu, não da medida de alterações: sem ela, o controle intacto segue fora.
+  const semAlteracoes = cenarioControleLegado(alteracoesDaBase({ comparadoCom: 'HEAD' }));
+  const semBase = semAlteracoes['tdd:vermelho'];
+  semAlteracoes['tdd:vermelho'] = (o, c, prompt) => ({ ...semBase(o), acrescimos: acrescimosDoPedido(prompt, { [CONTROLE_LEGADO]: { naBase: true } }) });
+  const indeterminado = await rodar({ args: ARGS, overrides: semAlteracoes });
+  assert.equal(indeterminado.resultado.status, 'verde', JSON.stringify(indeterminado.resultado.detalhe ?? indeterminado.resultado));
+  assert.deepEqual(indeterminado.resultado.tdd.arquivosDaBaseComCasosNovos, []);
+});
+
+test('409-A3: linha da base alterada ou marca de foco ou pulo acrescentada bloqueia o portão antes da implementação', async () => {
+  for (const [nome, medida, texto] of [
+    ['linha alterada', { removidas: 2, primeiraAusente: 7 }, /2 linha\(s\) da base .*linha 7 da base/],
+    ['marca acrescentada', { marcas: ['.only'] }, /marca de foco ou pulo acrescentada: \.only/],
+    ['as duas', { removidas: 1, primeiraAusente: 3, marcas: ['xfail', 'pytestmark'] }, /linha 3 da base.*xfail, pytestmark/],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'tdd:vermelho': medidaDaBase(medida) } });
+    assert.equal(resultado.status, 'bloqueado', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.equal(resultado.fase, 'TDD', nome);
+    assert.equal(resultado.motivo, 'teste-da-base-alterado', nome);
+    assert.match(resultado.detalhe, texto, nome);
+    assert.match(resultado.acao, /tabela de testes existentes/, nome);
+    assert.ok(resultado.tdd, `${nome}: o bloqueio leva o relatório do portão`);
+    assert.ok(!chamadas.some(c => c.label.startsWith('impl:')), `${nome}: nada implementado`);
+  }
+});
+
+test('409-A4: medida de acréscimos ausente ou mal transcrita pede uma recoleta; sem conferir, o portão para com erro', async () => {
+  const certo = prompt => acrescimosDoPedido(prompt);
+  const ruins = {
+    ausente: () => undefined,
+    'conferência trocada': prompt => { const r = certo(prompt); r.arquivos[0].conferencia = '00000000'; return r; },
+    'outra base': prompt => ({ ...certo(prompt), comparadoCom: 'HEAD' }),
+    'arquivo faltando': prompt => ({ ...certo(prompt), arquivos: [] }),
+    'arquivo fora da lista': prompt => { const r = certo(prompt); r.arquivos.push(itemDeAcrescimo('tests/outro.test.js', r.sha)); return r; },
+    'número trocado': prompt => { const r = certo(prompt); r.arquivos[0].removidas = 1; return r; },
+    // Conferência coerente com o sha abreviado: só a exigência do sha completo o recusa.
+    'sha abreviado': prompt => { const r = certo(prompt), sha = r.sha.slice(0, 12); return { ...r, sha, arquivos: r.arquivos.map(a => itemDeAcrescimo(a.path, sha)) }; },
+  };
+  for (const [nome, gerar] of Object.entries(ruins)) {
+    const vermelho = (o, _c, prompt) => ({ ...vermelhoCom([false])(o), acrescimos: gerar(prompt) });
+    // A recoleta conferida salva o run.
+    const salvo = await rodar({ args: ARGS, overrides: { 'tdd:vermelho': vermelho, 'recoleta:acrescimos:tdd': (_o, c) => ({ acrescimos: certo(c.find(x => x.label === 'tdd:vermelho').prompt) }) } });
+    assert.equal(salvo.resultado.status, 'verde', `${nome}: ${JSON.stringify(salvo.resultado.detalhe ?? salvo.resultado)}`);
+    assert.equal(salvo.chamadas.filter(c => c.label === 'recoleta:acrescimos:tdd').length, 1, nome);
+    // Recoleta que também não confere: erro, sem implementação.
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'tdd:vermelho': vermelho, 'recoleta:acrescimos:tdd': (_o, c) => ({ acrescimos: gerar(c.find(x => x.label === 'tdd:vermelho').prompt) ?? null }) } });
+    assert.equal(resultado.status, 'erro', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.equal(resultado.fase, 'TDD', nome);
+    assert.equal(resultado.campo, 'acrescimos', nome);
+    assert.ok(!chamadas.some(c => c.label.startsWith('impl:')), `${nome}: nada implementado`);
+  }
+});
+
+test('409-A5: edição de caso da base num teste que ganhou casos, apontada pela auditoria, escala em vez de virar pendência', async () => {
+  const achado = { arquivo: TESTE, oQue: 'return inserido no corpo do caso soma', testeLegado: { path: TESTE, caso: 'soma', criterio: '' } };
+  const overrides = naBase => ({
+    'tdd:vermelho': naBase ? medidaDaBase() : vermelhoCom([false]),
+    'ponytail:': o => ({ ...DEFAULTS['ponytail:'](o), forasDeEscopo: [achado] }),
+    'legados:auditoria:': () => ({ hashesDosTestes: hashesLiterais({ [TESTE]: hashDeApoio(TESTE, 'b') }) }),
+  });
+  const { resultado } = await rodar({ args: ARGS, overrides: overrides(true) });
+  assert.equal(resultado.status, 'escalado', JSON.stringify(resultado));
+  assert.equal(resultado.fase, 'Auditar');
+  assert.equal(resultado.motivo, 'teste-legado-editado-sem-aprovacao');
+  assert.deepEqual(resultado.detalhe.map(f => f.testeLegado), [achado.testeLegado]);
+  // Teste novo da SPEC, fora da base: o arquivo inteiro é do portão, e o achado segue como pendência.
+  const novo = await rodar({ args: ARGS, overrides: overrides(false), semResposta: ['legados:auditoria:i1'] });
+  assert.notEqual(novo.resultado.status, 'escalado', JSON.stringify(novo.resultado));
+  assert.ok(!novo.chamadas.some(c => c.label.startsWith('legados:auditoria')));
 });

@@ -332,7 +332,8 @@ const MOTIVOS_LEGADOS = {
 const MOTIVOS_ESCALADA = [...MOTIVOS_LEGADOS.escalado, 'defeito-em-teste-congelado', 'mutante-real-ausente'];
 // 3.4.1: o inventário pode bloquear por dois-pontos, e um tamanho recorrente pede decisão na SPEC.
 // 4.0.6: o ensaio do portão bloqueia na conferência dos aliases de importAliases.
-const MOTIVOS_BLOQUEIO_ESPERADOS = unicos([...MOTIVOS_DA_3_0_3, ...MOTIVOS_LEGADOS.bloqueado, 'caminho-com-dois-pontos', 'decomposicao-pendente', 'alias-nao-conferido', 'aliases-sem-conferencia']);
+// 4.0.9: teste que já existia na base mudou além de ganhar casos no portão.
+const MOTIVOS_BLOQUEIO_ESPERADOS = unicos([...MOTIVOS_DA_3_0_3, ...MOTIVOS_LEGADOS.bloqueado, 'caminho-com-dois-pontos', 'decomposicao-pendente', 'alias-nao-conferido', 'aliases-sem-conferencia', 'teste-da-base-alterado']);
 const MOTIVOS_ESPERADOS = unicos([...MOTIVOS_BLOQUEIO_ESPERADOS, ...MOTIVOS_ESCALADA, ...MOTIVOS_LEGADOS.erro]);
 // 3.1.0 acrescenta `mutacao` (sobrevivente real da fase Mutar).
 const NATUREZAS_DA_3_0_3 = ['dependencia', 'evidencia', 'funcional', 'indeterminada', 'integridade-do-apoio', 'integridade-dos-testes', 'mutacao', 'peso-de-diff', 'procedimento', 'qualidade', 'revisao'];

@@ -1,4 +1,5 @@
 // Respostas de fixture compartilhadas pelas suítes Claude e Codex.
+import { crc32 as crc32DoScript } from '../../skills/dev-loop/scripts/crc32.mjs';
 export const SHA_ORIGEM_FIXTURE = 'd'.repeat(40);
 export function argsComOrigemFixture(args) {
   if (!args || typeof args !== 'object' || Array.isArray(args) || Object.hasOwn(args, 'origemBase')) return args;
@@ -74,7 +75,11 @@ export const DEFAULTS = {
   }),
   'spec:inventario': (o, _c, prompt) => ({ qualityInventory: inventarioDoPedido(prompt ?? o?.prompt) }),
   'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [repro('C1')] }),
-  'tdd:vermelho': (o) => ({ execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: { [TESTE]: HASH_A }, alteracoes: ALTERACOES }),
+  // Os executores Codex passam o pedido inteiro (com prompt) como primeiro argumento.
+  'tdd:vermelho': (o, _c, p) => {
+    const acrescimos = acrescimosDoPedido(p ?? o?.prompt);
+    return { execucoes: idsDoSchema(o).map((t) => execucao(t, false)), hashesDosTestes: { [TESTE]: HASH_A }, alteracoes: ALTERACOES, ...(acrescimos ? { acrescimos } : {}) };
+  },
   'tdd:inventario': (o, _c, prompt) => ({ qualityInventory: inventarioDoPedido(prompt ?? o?.prompt) }),
   'impl:': () => ({ status: 'concluida', resumo: 'ok', escada: [{ item: 'fn', degrau: 7, porque: 'nada reusável' }], arquivosTocados: ['src/a.js'] }),
   'consulta:': () => ({ decisao: 'use A', porque: 'mais simples' }),
@@ -87,3 +92,27 @@ export const DEFAULTS = {
   'confirmar:': () => ({ real: false, porque: 'não reproduz' }),
   'mutar:medir:': (o, _c, prompt) => medicaoSemCandidato(prompt ?? o?.prompt),
 };
+
+// Acréscimos em teste da base (4.0.9): o portão pede `inspecionar-git.mjs acrescimos` na medição
+// independente. Os casos que não tratam disso respondem sem o campo; este complemento devolve o que o
+// script daria com todos os testes da SPEC novos (fora da base), lendo paths e base do próprio comando
+// do pedido. Resposta que já traz `acrescimos` (mesmo inválido) segue como está.
+export function acrescimosDoPedido(prompt, naBase = {}) {
+  // Argumentos em aspas simples do shell, com a aspa interna escrita como '"'"'.
+  const arg = `('(?:[^'\\n]|'"'"')*')`;
+  const achado = typeof prompt === 'string' ? new RegExp(`inspecionar-git\\.mjs' acrescimos ${arg} ${arg}`).exec(prompt) : null;
+  if (!achado) return null;
+  const desfazer = q => q.slice(1, -1).replaceAll(`'"'"'`, `'`);
+  const [paths, base] = [JSON.parse(desfazer(achado[1])), desfazer(achado[2])];
+  const sha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base) ? base : SHA_ORIGEM_FIXTURE;
+  return { comparadoCom: base, sha, arquivos: [...paths].sort().map(path => itemDeAcrescimo(path, sha, naBase[path])) };
+}
+export function itemDeAcrescimo(path, sha, { naBase = false, removidas = 0, primeiraAusente = null, acrescentadas = 0, marcas = [] } = {}) {
+  return { path, naBase, removidas, primeiraAusente, acrescentadas, marcas, conferencia: crc32DoScript(JSON.stringify([path, sha, naBase, removidas, primeiraAusente, acrescentadas, marcas])) };
+}
+export function completarAcrescimos(label, prompt, resposta) {
+  if (label !== 'tdd:vermelho' || !resposta || typeof resposta !== 'object' || Object.hasOwn(resposta, 'acrescimos')) return resposta;
+  const medida = acrescimosDoPedido(prompt);
+  if (medida) resposta.acrescimos = medida;
+  return resposta;
+}
