@@ -4219,6 +4219,108 @@ test('A22: aliases malformado (canônico fora de files, nomes que diferem além 
   assert.equal(semAliases.resultado.iteracoes, 1);
 });
 
+// 4.0.10 (issue 245): caminho do relato escrito a partir do pacote num monorepo.
+const NA_RAIZ = { requested: 'feat/use.js', path: 'apps/m/feat/use.js' };
+const comNaRaiz = (paths, naRaiz) => inventarioLiteral({ ...INVENTARIO_COM(...paths), naRaiz });
+const INVENTARIO_NA_RAIZ = () => comNaRaiz(['src/a.js', 'apps/m/feat/use.js', TESTE, 'docs/plans/spec.md'], [NA_RAIZ]);
+// A saída real do mecânico no run que motivou a correção: o inventário relatado em falhas.
+const FALHA_DO_INVENTARIO = { comando: `node inspecionar-git.mjs quality [...lista de paths do contrato...] ${'7'.repeat(40)} docs/pendencias.md`, resumo: 'O inventário saiu com exit 1 porque a lista traz um path relativo ao app. Não é falha de validação nem de teste.', evidencia: 'ERRO: feat/use.js: arquivo ausente ou ignorado: feat/use.js', natureza: 'indeterminada' };
+
+test('4.0.10: caminho do relato vai marcado em --relatados e, resolvido em naRaiz, vira o nome da raiz no relato, no diff da auditoria e no relatório, sem correção ao operário', async () => {
+  const { resultado, chamadas, logs } = await rodar({ args: ARGS, overrides: { 'impl:': implRelata('src/a.js', 'feat/use.js'),
+    'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: INVENTARIO_NA_RAIZ() }) } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.equal(resultado.iteracoes, 1, 'sem correção ao operário');
+  const comando = comandoQuality(promptDe(chamadas, 'validar:i1'));
+  assert.ok(comando.endsWith(` --relatados '["feat/use.js"]'`), `só o caminho do relato vai marcado, não o alvo do contrato: ${comando}`);
+  const relato = resultado.ponytail.escada.find(e => e.semCriacao);
+  assert.deepEqual(relato.arquivos, ['src/a.js', 'apps/m/feat/use.js'], 'o relato leva o caminho a partir da raiz');
+  const diff = comandoDiff(promptDe(chamadas, 'ponytail:i1'));
+  assert.ok(diff.includes('"apps/m/feat/use.js"') && !diff.includes('"feat/use.js"'), diff);
+  assert.deepEqual(resultado.quality.iterations[0].pathsFromRoot, [{ iteracao: 1, relatado: 'feat/use.js', path: 'apps/m/feat/use.js', unidades: ['U1'] }]);
+  assert.ok(logs.some(l => l.includes('feat/use.js → apps/m/feat/use.js')), logs.join('\n'));
+  // Na iteração seguinte o inventário pede o caminho a partir da raiz, nunca o relatado.
+  let vezImpl = 0, vezVal = 0;
+  const duas = await rodar({ args: ARGS, overrides: { 'impl:': () => implRelata('src/a.js', vezImpl++ === 0 ? 'feat/use.js' : 'apps/m/feat/use.js')(),
+    'validar:': o => vezVal++ === 0
+      ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_FUNCIONAL], qualityInventory: INVENTARIO_NA_RAIZ() }
+      : { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral(INVENTARIO_COM('src/a.js', 'apps/m/feat/use.js', TESTE, 'docs/plans/spec.md')) },
+  } });
+  assert.equal(duas.resultado.status, 'verde', JSON.stringify(duas.resultado.detalhe ?? duas.resultado));
+  assert.equal(duas.resultado.iteracoes, 2);
+  const segundo = comandoQuality(promptDe(duas.chamadas, 'validar:i2'));
+  assert.ok(segundo.includes(`--relatados '["apps/m/feat/use.js"]'`) && !segundo.includes('"feat/use.js"'), segundo);
+});
+
+test('4.0.10: naRaiz de pedido não marcado como relato, com nome fora de files ou que não termina no relatado é erro na Validar nomeando o par', async () => {
+  const casos = [
+    ['alvo do contrato não vai marcado', { requested: 'src/a.js', path: 'apps/m/src/a.js' }, ['src/a.js', 'apps/m/src/a.js', 'apps/m/feat/use.js'], [NA_RAIZ]],
+    ['nome fora de files', NA_RAIZ, ['src/a.js']],
+    ['nome que não termina no relatado', { requested: 'feat/use.js', path: 'apps/m/feat/outro.js' }, ['src/a.js', 'apps/m/feat/outro.js']],
+    ['nome que só termina sem a barra', { requested: 'feat/use.js', path: 'apps/mfeat/use.js' }, ['src/a.js', 'apps/mfeat/use.js']],
+  ];
+  for (const [nome, par, files, validos = []] of casos) {
+    const { resultado } = await rodar({ args: ARGS, overrides: { 'impl:': implRelata('src/a.js', 'feat/use.js'),
+      'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: comNaRaiz([...files, TESTE, 'docs/plans/spec.md'], [...validos, par]) }) } });
+    assert.equal(resultado.status, 'erro', `${nome}: ${JSON.stringify(resultado)}`);
+    assert.equal(resultado.fase, 'Validar', nome);
+    assert.ok(JSON.stringify(resultado.detalhe).includes(`naRaiz: ${par.requested} -> ${par.path}`), `${nome}: ${JSON.stringify(resultado.detalhe)}`);
+  }
+});
+
+test('4.0.10: falha do inventário relatada em falhas não é validação do projeto; verde=false explicado só por ela pede uma recoleta, e o relato sem resolução volta ao operário com os nomes da entrega', async () => {
+  for (const verde of [true, false]) {
+    let vezImpl = 0, vezVal = 0;
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'recoleta:falhas:': () => ({ falhas: [] }),
+      'impl:': () => implRelata('src/a.js', vezImpl++ === 0 ? 'feat/use.js' : 'apps/m/feat/use.js')(),
+      'validar:': o => vezVal++ === 0
+        ? { ...DEFAULTS['validar:'](o), verde, falhas: [FALHA_DO_INVENTARIO], qualityInventory: inventarioLiteral({
+          files: ['src/a.js', 'apps/m/feat/use.js', 'apps/n/feat/use.js', TESTE, 'docs/plans/spec.md'].map(linhaInventario),
+          uninspected: ['feat/use.js'], errors: ['feat/use.js: arquivo ausente ou ignorado: feat/use.js'] }) }
+        : { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral(INVENTARIO_COM('src/a.js', 'apps/m/feat/use.js', 'apps/n/feat/use.js', TESTE, 'docs/plans/spec.md')) },
+    } });
+    assert.equal(resultado.status, 'verde', `verde=${verde}: ${JSON.stringify(resultado.detalhe ?? resultado)}`);
+    assert.equal(resultado.iteracoes, 2, `verde=${verde}`);
+    assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, verde ? 0 : 1, `verde=${verde}: recoleta só com o vermelho declarado`);
+    const correcao = chamadas.filter(c => c.label.startsWith('impl:'))[1].prompt;
+    assert.ok(correcao.includes('apps/m/feat/use.js, apps/n/feat/use.js') && correcao.includes('nunca ao pacote'), correcao);
+    assert.deepEqual(resultado.quality.iterations[0].evidenceFailures, [{ comando: FALHA_DO_INVENTARIO.comando, resumo: FALHA_DO_INVENTARIO.resumo }]);
+    assert.ok(!JSON.stringify(resultado).includes('nenhuma validação de projeto executada'));
+  }
+});
+
+test('4.0.10: com o projeto verde, o erro que sobra só do inventário diz que é do inventário do harness e cita o caminho; com falha do projeto, não', async () => {
+  const inventarioComErro = () => inventarioLiteral({ files: ['src/a.js', TESTE, 'docs/plans/spec.md'].map(linhaInventario), uninspected: ['outro/z.js'], errors: ['outro/z.js: arquivo não regular: outro/z.js'] });
+  const so = await rodar({ args: ARGS, overrides: { 'recoleta:falhas:': () => ({ falhas: [] }), 'validar:': o => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_DO_INVENTARIO], qualityInventory: inventarioComErro() }) } });
+  assert.equal(so.resultado.status, 'erro', JSON.stringify(so.resultado));
+  assert.equal(so.resultado.fase, 'Validar');
+  assert.equal(so.resultado.motivo, 'inventario-do-harness');
+  assert.deepEqual(so.resultado.caminhos, ['outro/z.js']);
+  assert.match(so.resultado.detalhe[0], /^A única falha da Validar é do inventário de qualidade do harness .*Caminhos com problema: outro\/z\.js\./);
+  assert.ok(!JSON.stringify(so.resultado).includes('nenhuma validação de projeto executada'));
+  assert.equal(so.chamadas.filter(c => c.label.startsWith('recoleta:falhas:')).length, 1, 'o vermelho declarado é conferido uma vez');
+  const comProjeto = await rodar({ args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_DO_INVENTARIO, FALHA_FUNCIONAL], qualityInventory: inventarioComErro() }) } });
+  assert.equal(comProjeto.resultado.status, 'erro');
+  assert.equal(comProjeto.resultado.motivo, undefined, 'falha do projeto não vira erro só do inventário');
+  assert.ok(!JSON.stringify(comProjeto.resultado.detalhe).includes('única falha'));
+});
+
+test('4.0.10: falha do inventário não esconde falha do projeto relatada junto, e comando do projeto que cita o script não sai das falhas', async () => {
+  let vez = 0;
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+    'validar:': o => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_DO_INVENTARIO, FALHA_FUNCIONAL] } : DEFAULTS['validar:'](o) } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.equal(resultado.iteracoes, 2);
+  assert.match(chamadas.filter(c => c.label.startsWith('impl:'))[1].prompt, /soma errada em 2 \+ 2/);
+  const doProjeto = { ...FALHA_FUNCIONAL, comando: 'node scripts/inspecionar-git.mjs --self-test' };
+  let outra = 0;
+  const projeto = await rodar({ args: { ...ARGS, validacoes: [doProjeto.comando] }, overrides: {
+    'validar:': o => outra++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [doProjeto] } : DEFAULTS['validar:'](o) } });
+  assert.equal(projeto.resultado.iteracoes, 2, 'o comando aprovado do projeto continua falha do projeto');
+  assert.equal(projeto.resultado.quality.iterations[0].evidenceFailures, undefined);
+});
+
 // A23/A24: guarda de auditoria cega.
 test('A23: entrega só de remoção (0 linhas adicionadas, remoções > 0) não cai na guarda de auditoria cega e o relatório registra as linhas removidas', async () => {
   const { resultado } = await rodar({ args: ARGS, overrides: sinaisDaAuditoria({ linhasAdicionadasAcumuladas: 0, linhasRemovidasAcumuladas: 7 }) });
@@ -6382,3 +6484,82 @@ test('409-A5: edição de caso da base num teste que ganhou casos, apontada pela
   assert.notEqual(novo.resultado.status, 'escalado', JSON.stringify(novo.resultado));
   assert.ok(!novo.chamadas.some(c => c.label.startsWith('legados:auditoria')));
 });
+
+// 4.0.10, revisão adversarial: cada guarda nova tem um caso que a vê rodando.
+test('4.0.10: verde=false com só a falha do inventário não vira verde se a recoleta traz falha do projeto, nem se a recoleta só repete o inventário', async () => {
+  let vez = 0;
+  const projeto = await rodar({ args: ARGS, overrides: {
+    'recoleta:falhas:': () => ({ falhas: [FALHA_FUNCIONAL] }),
+    'validar:': o => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_DO_INVENTARIO] } : DEFAULTS['validar:'](o) } });
+  assert.equal(projeto.resultado.iteracoes, 2, 'a falha do projeto trazida pela recoleta volta ao operário');
+  assert.match(projeto.chamadas.filter(c => c.label.startsWith('impl:'))[1].prompt, /soma errada em 2 \+ 2/);
+  // A recoleta que só repete o inventário reexecutou as validações sem falha do projeto: a lista filtrada é vazia.
+  const repetida = await rodar({ args: ARGS, overrides: {
+    'recoleta:falhas:': () => ({ falhas: [FALHA_DO_INVENTARIO] }),
+    'validar:': o => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_DO_INVENTARIO] }) } });
+  assert.equal(repetida.resultado.status, 'verde', JSON.stringify(repetida.resultado.detalhe ?? repetida.resultado));
+  assert.equal(repetida.resultado.iteracoes, 1);
+  // Sem a recoleta (agente que não responde), o vermelho declarado não vira verde.
+  const semRecoleta = await rodar({ args: ARGS, semResposta: ['recoleta:falhas:i1'], overrides: {
+    'validar:': o => ({ ...DEFAULTS['validar:'](o), verde: false, falhas: [FALHA_DO_INVENTARIO] }) } });
+  assert.notEqual(semRecoleta.resultado.status, 'verde', JSON.stringify(semRecoleta.resultado));
+});
+
+test('4.0.10: falha do inventário escrita de outro jeito sai das falhas do projeto; comando do projeto prefixado que contém o aprovado fica', async () => {
+  const entreParenteses = { ...FALHA_DO_INVENTARIO, comando: 'inventário de qualidade (inspecionar-git.mjs)' };
+  const viaHashes = { ...FALHA_DO_INVENTARIO, comando: "node '/plugin/scripts/hashes-testes.mjs' '[\"tests/a.test.js\"]'" };
+  for (const falha of [entreParenteses, viaHashes]) {
+    const { resultado } = await rodar({ args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), falhas: [falha] }) } });
+    assert.equal(resultado.status, 'verde', `${falha.comando}: ${JSON.stringify(resultado.detalhe ?? resultado)}`);
+    assert.equal(resultado.iteracoes, 1, falha.comando);
+    assert.deepEqual(resultado.quality.iterations[0].evidenceFailures, [{ comando: falha.comando, resumo: falha.resumo }]);
+  }
+  const aprovado = 'node scripts/inspecionar-git.mjs --self-test';
+  const prefixado = { ...FALHA_FUNCIONAL, comando: `cd pacote && ${aprovado}` };
+  let vez = 0;
+  const { resultado } = await rodar({ args: { ...ARGS, validacoes: [aprovado] }, overrides: {
+    'recoleta:falhas:': () => ({ falhas: [{ ...FALHA_FUNCIONAL, comando: aprovado }] }),
+    'validar:': o => vez++ === 0 ? { ...DEFAULTS['validar:'](o), verde: false, falhas: [prefixado] } : DEFAULTS['validar:'](o) } });
+  assert.equal(resultado.iteracoes, 2, 'a validação aprovada do projeto continua falha do projeto');
+  assert.equal(resultado.quality.iterations[0].evidenceFailures, undefined);
+});
+
+test('4.0.10: naRaiz que aponta o arquivo de pendências é erro nomeando o par', async () => {
+  const par = { requested: 'pendencias.md', path: 'docs/pendencias.md' };
+  const { resultado } = await rodar({ args: { ...ARGS, pendenciasPath: 'docs/pendencias.md' }, overrides: { 'impl:': implRelata('src/a.js', 'pendencias.md'),
+    'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: comNaRaiz(['src/a.js', 'docs/pendencias.md', TESTE, 'docs/plans/spec.md'], [par]) }) } });
+  assert.equal(resultado.status, 'erro', JSON.stringify(resultado));
+  assert.equal(resultado.fase, 'Validar');
+  assert.ok(JSON.stringify(resultado.detalhe).includes('naRaiz: pendencias.md -> docs/pendencias.md (o nome na raiz é o arquivo de pendências)'), JSON.stringify(resultado.detalhe));
+});
+
+test('4.0.10: naRaiz que aponta um não rastreado anterior ao run não reescreve o relato: volta ao operário citando o nome', async () => {
+  const anterior = 'apps/m/feat/use.js';
+  let vezImpl = 0, vezVal = 0;
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+    'spec:inventario': medicaoSintetica((_o, _c, p) => ({ qualityInventory: { ...inventarioDoPedido(p), uninspected: [anterior], untrackedHashes: { [anterior]: hashDeApoio(anterior) } } })),
+    'impl:': () => implRelata('src/a.js', vezImpl++ === 0 ? 'feat/use.js' : 'src/a.js')(),
+    'validar:': o => vezVal++ === 0
+      ? { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ ...INVENTARIO_COM('src/a.js', anterior, TESTE, 'docs/plans/spec.md'), naRaiz: [NA_RAIZ] }) }
+      : { ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ ...INVENTARIO_COM('src/a.js', TESTE, 'docs/plans/spec.md'), uninspected: [anterior], untrackedHashes: { [anterior]: hashDeApoio(anterior) } }) },
+  } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
+  assert.equal(resultado.iteracoes, 2, 'o relato volta ao operário');
+  assert.equal(resultado.quality.iterations[0].pathsFromRoot, undefined, 'nada reescrito');
+  const correcao = chamadas.filter(c => c.label.startsWith('impl:'))[1].prompt;
+  assert.ok(correcao.includes(`terminam em feat/use.js: ${anterior}`), correcao);
+  assert.ok(!comandoDiff(promptDe(chamadas, 'ponytail:i1')).includes(`"${anterior}"`), 'o arquivo anterior não entra no diff da auditoria');
+});
+
+test('4.0.10: com teste da SPEC vermelho ou recusa global do script, o erro do inventário não vira inventario-do-harness por engano e não inventa caminho', async () => {
+  const inventarioComErro = () => inventarioLiteral({ files: ['src/a.js', TESTE, 'docs/plans/spec.md'].map(linhaInventario), uninspected: ['outro/z.js'], errors: ['outro/z.js: arquivo não regular: outro/z.js'] });
+  const specVermelha = await rodar({ args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), execucoes: idsDoSchema(o).map(t => execucao(t, false, 'assercao')), qualityInventory: inventarioComErro() }) } });
+  assert.notEqual(specVermelha.resultado.motivo, 'inventario-do-harness', JSON.stringify(specVermelha.resultado));
+  const MSG = 'flag Git skip-worktree ou assume-unchanged no índice: src/a.js';
+  const global = await rodar({ args: ARGS, overrides: { 'validar:': o => ({ ...DEFAULTS['validar:'](o), qualityInventory: inventarioLiteral({ files: [], uninspected: [], errors: [MSG] }) }) } });
+  assert.equal(global.resultado.motivo, 'inventario-do-harness', JSON.stringify(global.resultado));
+  assert.deepEqual(global.resultado.caminhos, []);
+  assert.ok(global.resultado.detalhe[0].includes(`O script recusou a medição inteira: ${MSG}.`), global.resultado.detalhe[0]);
+  assert.match(global.resultado.acao, /git update-index --no-skip-worktree/);
+});
+

@@ -465,3 +465,29 @@ test('o dono não pode declarar seu próprio arquivo de produção como reforço
     f.origem === 'reforco-recusado' && f.arquivo === path && /arquivo de produção/.test(f.resumo)));
   for (const c of medicoes(chamadas)) assert.ok(!argumentosDoComandoMutar(c.prompt).comandos.includes(comando));
 });
+
+test('4.0.10: reforço declarado a partir do pacote é recusado dizendo o caminho a partir da raiz, sem ir à medição', async () => {
+  const path = 'tests/reforco-a.test.js';
+  const comando = `pnpm -C pkg exec vitest run ${path}`;
+  let chamadasImpl = 0;
+  const { resultado, chamadas } = await rodarMutar({
+    overrides: { 'impl:': () => ++chamadasImpl === 1 ? IMPL_OK : {
+      ...IMPL_OK, reforcos: [{ path, comando, mutante: SOBREVIVENTE.id }],
+    } },
+    mutar: c => c.evidencia({ mutantes: [SOBREVIVENTE], candidatos: 1, amostrados: 1 }),
+    confirmarMutante: () => ({ real: true, porque: 'a igualdade muda o resultado' }),
+  });
+  const recusa = resultado.historico.flatMap(i => i.findings).find(f => f.origem === 'reforco-recusado' && f.arquivo === path);
+  assert.ok(recusa, textoDe(resultado.historico));
+  assert.match(recusa.resumo, /escrito a partir do pacote pkg; declare pkg\/tests\/reforco-a\.test\.js, o caminho a partir da raiz/);
+  for (const c of medicoes(chamadas)) assert.ok(!argumentosDoComandoMutar(c.prompt).comandos.includes(comando));
+  // Sem -C, o motivo continua o de antes.
+  const semPacote = 'node --test tests/outro.test.js';
+  let vez = 0;
+  const outro = await rodarMutar({
+    overrides: { 'impl:': () => ++vez === 1 ? IMPL_OK : { ...IMPL_OK, reforcos: [{ path, comando: semPacote, mutante: SOBREVIVENTE.id }] } },
+    mutar: c => c.evidencia({ mutantes: [SOBREVIVENTE], candidatos: 1, amostrados: 1 }),
+    confirmarMutante: () => ({ real: true, porque: 'a igualdade muda o resultado' }),
+  });
+  assert.ok(outro.resultado.historico.flatMap(i => i.findings).some(f => f.origem === 'reforco-recusado' && /não cita o path do reforço/.test(f.resumo)));
+});

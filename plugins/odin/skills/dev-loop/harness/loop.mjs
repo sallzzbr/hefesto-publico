@@ -14,7 +14,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:064ecbadbc7325c513931926e0ec6b843ab009d8e5d7cb9d70ceb31e7576589f'
+const REVISAO_HARNESS = 'sha256:b0a0aec657af98b72a98970ef1c17d94a2aaa0c82a6ef27322bfaf4eca88412f'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -383,6 +383,9 @@ const QUALITY_INVENTORY_SCHEMA = { type: 'object', additionalProperties: false, 
   // 3.0.3: `inspecionar-git.mjs quality` só emite `aliases` quando trocou o pedido pelo nome do git
   // (core.ignoreCase=true e pedido que difere só na caixa). O harness valida cada par antes de usá-lo.
   aliases: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['requested', 'path'], properties: { requested: qualityText, path: qualityText } } },
+  // 4.0.10: com `--relatados`, o caminho do relato escrito a partir do pacote que o script trocou pelo
+  // único nome da entrega que termina nele. O harness confere cada par antes de usá-lo.
+  naRaiz: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['requested', 'path'], properties: { requested: qualityText, path: qualityText } } },
   files: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['path', 'lines', 'bytes', 'status'], properties: { path: qualityText, lines: { type: 'integer', minimum: 0 }, bytes: { type: 'integer', minimum: 0 }, status: { enum: ['text', 'binary', 'deleted', 'symlink'] } } } },
   uninspected: { type: 'array', items: qualityText }, errors: { type: 'array', items: qualityText },
   untrackedHashes: { type: 'object', additionalProperties: qualityText },
@@ -823,6 +826,8 @@ function resolverRelativo(teste, especificador) {
 // Valores especiais do script de hashes (3.0.3): caminho inexistente (ENOENT/ENOTDIR) ou que não é
 // arquivo regular. Chegam como texto puro, sem conferência de transporte, e nunca como hash.
 const SENTINELAS_DE_HASH = ['ausente', 'nao-regular'];
+// Scripts de evidência que o harness manda executar na Validar (4.0.10): falha deles não é do projeto.
+const COMANDO_DE_EVIDENCIA = /\b(?:inspecionar-git|hashes-testes)\.mjs\b/
 function lerHash(caminho, valor) {
   const texto = typeof valor === 'string' ? valor.trim().toLowerCase() : '';
   return SENTINELAS_DE_HASH.includes(texto) ? texto : conferido(caminho, valor);
@@ -862,10 +867,10 @@ const comandoHashes = paths => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${s
 // rastreados (as pendências, `EXCLUIDOS_NAO_RASTREADOS`). O script as põe no hash, então só confere
 // quem recalcula com as mesmas listas.
 const comandoImpressao = (excluidos = EXCLUIDOS_IMPRESSAO, novos = EXCLUIDOS_NAO_RASTREADOS) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/hashes-testes.mjs')} --impressao${excluidos.length || novos.length ? ` ${shellQuote(JSON.stringify(excluidos))}` : ''}${novos.length ? ` ${shellQuote(JSON.stringify(novos))}` : ''}`;
-// Comando do inventário de qualidade, o mesmo na validação e nas medições cedo (3.0.4). `pendencias` só vai
-// na validação. A aspa simples sai do JSON
+// Comando do inventário de qualidade, o mesmo na validação e nas medições cedo (3.0.4). `pendencias` e
+// `relatados` (4.0.10: os pedidos que vêm só do relato dos operários) só vão na validação. A aspa simples sai do JSON
 // como \u0027 (JSON.parse devolve o mesmo caminho): o argumento não precisa de escape de shell por dentro.
-const comandoInventario = (paths, pendencias = null, comRecibo = false) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality${comRecibo ? ' --recibo' : ''} ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))} ${shellQuote(ARGS.baseRef)}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}${comRecibo ? ' --pedido ' + shellQuote(idEvidencia) : ''}`;
+const comandoInventario = (paths, pendencias = null, comRecibo = false, relatados = []) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality${comRecibo ? ' --recibo' : ''} ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))} ${shellQuote(ARGS.baseRef)}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}${comRecibo ? ' --pedido ' + shellQuote(idEvidencia) : ''}${relatados.length ? ` --relatados ${shellQuote(JSON.stringify(relatados).replace(/'/g, '\\u0027'))}` : ''}`;
 // Impressão da worktree: mesmo formato e mesma conferência dos hashes (CRC-32 de `worktree\n<sha>`).
 // null = ausente ou transcrição errada: nunca autoriza reuso de validação.
 function impressaoConferida(valor) {
@@ -1197,7 +1202,7 @@ const diagnosticoDoInventario = (inv, omitidos) => {
 // aliases[].requested. Recusa global do script (files e uninspected vazios, errors preenchido) é a saída
 // literal dele, não falha de transporte: passa, e o chamador mostra o diagnóstico. Não toca o estado do run.
 function inventarioUtilizavel(inv, pedidos, { iniciais = new Map(), reciboInicial = false } = {}) {
-  if (!inventarioEmLista(inv) || (inv.aliases !== undefined && !Array.isArray(inv.aliases))) throw new Error(diagnosticoDoInventario(inv, pedidos))
+  if (!inventarioEmLista(inv) || (inv.aliases !== undefined && !Array.isArray(inv.aliases)) || (inv.naRaiz !== undefined && !Array.isArray(inv.naRaiz))) throw new Error(diagnosticoDoInventario(inv, pedidos))
   // Erro por caminho pedido sempre vem com o caminho em uninspected (o script põe os dois): só erros nessa
   // forma, sem o caminho, é transcrição incompleta, não recusa global, e cai na regra dos omitidos abaixo.
   if (!inv.files.length && !inv.uninspected.length && inv.errors.length && !inv.errors.some(e => pedidos.some(p => String(e).startsWith(`${p}: `)))) return inv
@@ -1206,7 +1211,7 @@ function inventarioUtilizavel(inv, pedidos, { iniciais = new Map(), reciboInicia
   const semHashAtual = inv.uninspected.filter(p => iniciais.get(p) && (!hashes || !Object.hasOwn(hashes, p)) && !pedidos.includes(p) && !inv.errors.some(e => String(e).startsWith(p + ': ')));
   if (semHashAtual.length) throw new Error(`qualityInventory.untrackedHashes: falta a impressão atual de ${semHashAtual.join(', ')}; execute o inventário para medi-la`);
   const nomes = inv.files.map(f => objetoPlano(f) ? f.path : undefined)
-  const omitidos = pedidos.filter(p => !nomes.includes(p) && !inv.uninspected.includes(p) && !(inv.aliases || []).some(a => objetoPlano(a) && a.requested === p))
+  const omitidos = pedidos.filter(p => !nomes.includes(p) && !inv.uninspected.includes(p) && ![...(inv.aliases || []), ...(inv.naRaiz || [])].some(a => objetoPlano(a) && a.requested === p))
   const defeituosos = inv.files.filter(f => !arquivoDeInventarioBemFormado(f)).map(f => objetoPlano(f) ? String(f.path) : String(f))
   const repetidos = [...new Set(nomes.filter((n, i) => nomes.indexOf(n) !== i))]
   // 3.1.1: fora da recusa global, o script só põe caminhos em uninspected e cada erro começa por
@@ -1225,7 +1230,7 @@ function inventarioUtilizavel(inv, pedidos, { iniciais = new Map(), reciboInicia
 }
 const pedidoDeInventario = (paths, pendencias, falha = null, comando = comandoInventario(paths, pendencias)) => `Execute somente este comando, sem editar nada, e cole em qualityInventory o JSON literal do stdout (inclusive quando sair 1: recusa e erro por caminho fazem parte do JSON). Só execute e copie, não edite nada: não reconcilie, não omita erro nem invente medida. Não execute filtros ou conversores Git.${falha ? `
     A resposta anterior não serviu: ${falha}
-    Confira que todo caminho pedido aparece em files, em uninspected ou em aliases[].requested, e que cada item de files tem path, lines, bytes e status.
+    Confira que todo caminho pedido aparece em files, em uninspected, em aliases[].requested ou em naRaiz[].requested, e que cada item de files tem path, lines, bytes e status.
     Copie uninspected e errors como o script os emite, incluindo untrackedHashes quando presente, sem nota sua: checks \`review\` são do auditor e não entram em qualityInventory.` : ''}
     \`\`\`bash
     ${comando}
@@ -2824,10 +2829,16 @@ function analisarReforco(x, unidade) {
   const path = objetoPlano(x) && typeof x.path === 'string' ? pathNoWorkspace(x.path.replace(/\\/g, '/')) : null
   const comando = path && textoCheio(x.comando) ? vincularTeste(x.comando, path) : null
   const anterior = path ? reforcos.get(path) : undefined
+  // 4.0.10: com `pnpm -C <dir>`, o comando roda o alvo a partir do pacote. Path declarado a partir do
+  // pacote não fecha o vínculo; a recusa diz o caminho a partir da raiz em vez de reescrever a declaração.
+  const dirDoPacote = path && textoCheio(x.comando) && !comando ? /\bpnpm\s+(?:-C\s+|--dir(?:=|\s+))(['"]?)([^\s'"]+)\1/.exec(x.comando)?.[2] : undefined
+  const pathNaRaiz = dirDoPacote && pathCanonico(`${dirDoPacote}/${path}`)
+  const relativoAoPacote = pathNaRaiz && vincularTeste(x.comando, pathNaRaiz) ? pathNaRaiz : null
   const motivo = !objetoPlano(x) ? 'a declaração não é um objeto { path, comando, mutante }'
     : !path ? 'path vazio, fora do workspace ou inválido'
     : [...testesDaSpec, ...apoioDoTdd, qualitySpecPath, PENDENCIAS].includes(path) ? 'é teste da SPEC, apoio do portão, SPEC ou arquivo de pendências, que ficam congelados'
     : !textoCheio(x.comando) || /[\r\n`]/.test(x.comando) ? 'comando vazio, com quebra de linha ou crase'
+    : relativoAoPacote ? `o path está escrito a partir do pacote ${dirDoPacote}; declare ${relativoAoPacote}, o caminho a partir da raiz do workspace, em reforcos[] e em arquivosTocados`
     : !comando ? 'o comando não cita o path do reforço (precisa rodar só esse arquivo)'
     : !textoCheio(x.mutante) ? 'mutante (id do sobrevivente) ausente'
     : !anterior && arquivoDeProducao(path, x.mutante) ? 'é arquivo de produção (arquivo de unidade, com linhas medidas ou onde o mutante sobreviveu): reforço é arquivo de teste novo, e declarar produção só o tiraria da mutação'
@@ -3062,6 +3073,11 @@ async function executarRodada() {
   const qualityTargets = [...new Set([...alvosDoContrato, ...[...arquivosParaRevisao].filter(p => !testesDaSpec.includes(p))])]
   const qualityInventoryPaths = [...new Set([...qualityTargets, ...pathsLegados, ...testesDaSpec, ...apoioDoTdd, ...(qualitySpecPath === null ? [] : [qualitySpecPath])])]
   const qualityPendingPath = PENDENCIAS !== null && !pendenciasNaAreaDeTrabalho && !qualityInventoryPaths.includes(PENDENCIAS) ? PENDENCIAS : null
+  // 4.0.10: os pedidos que vêm só do relato vão marcados ao inventário, que troca o caminho escrito a
+  // partir do pacote pelo único nome da entrega que termina nele (naRaiz, conferido mais abaixo).
+  // Alvo aprovado, teste, apoio e SPEC nunca vão marcados: declaração aprovada não é reescrita.
+  const pedidosDoRelato = qualityInventoryPaths.filter(p => relatadosPeloOperario.has(p))
+  const comandoDoInventario = comandoInventario(qualityInventoryPaths, qualityPendingPath, false, pedidosDoRelato)
 
   entrarNaFase('Validar')
   if (continuacao) {
@@ -3149,13 +3165,15 @@ ${listaDaValidacao}
     identifique alvo e resultado. Exit 0 sem alvo/relatório não prova qualidade.
     Falha de comando de qualidade também entra em falhas, com natureza e evidencia. Preserve
     a saída medida e use indeterminada quando ela não sustentar o diagnóstico.
-    Cole em qualityInventory o JSON literal deste inventário seguro; copie uninspected e errors como o script os emite, incluindo untrackedHashes quando presente,
+    Cole em qualityInventory o JSON literal deste inventário seguro; copie uninspected e errors como o script os emite, incluindo untrackedHashes, aliases e naRaiz quando presentes,
     sem nota sua, sem omitir erro nem inventar medida. A lista inclui arquivos autorizados, testes, apoio e SPEC;
     extras ficam em uninspected como o script os lista e o controlador os confronta com o escopo. Nunca inclua notas privadas automaticamente.
     Checks \`review\` são do auditor e não entram em qualityInventory nem em qualityExecutions.
     Não execute filtros ou conversores Git.
+    Se esse comando sair diferente de 0, a saída dele vai só em qualityInventory: não é validação do
+    projeto, não entra em falhas e não muda verde.
     \`\`\`bash
-    ${comandoInventario(qualityInventoryPaths, qualityPendingPath)}
+    ${comandoDoInventario}
     \`\`\``,
     { label: `validar:i${iteracao}`, phase: 'Validar', schema: { type: 'object', additionalProperties: false, required: [...(idsDaValidacao.length ? ['verde', 'execucoes', 'hashesDosTestes'] : ['verde', 'hashesDosTestes']), 'qualityExecutions', 'qualityInventory'], properties: {
       qualityExecutions: QUALITY_EXECUTIONS_SCHEMA, qualityInventory: QUALITY_INVENTORY_SCHEMA,
@@ -3230,9 +3248,28 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   }
   qualityIteration.executions = executedQuality
 
-  let falhasRelatadas = Array.isArray(val.falhas) ? val.falhas : []
   const falhasDeQualidade = executedQuality.filter(e => e.exitCode !== 0)
   const comandosDoProjeto = new Set((reaproveitar ? [] : validacoes).map(c => c.trim()))
+  // Comando de evidência do harness (4.0.10): inventário, hashes e impressão têm campo próprio
+  // (qualityInventory, hashesDosTestes, impressaoWorktree), conferido adiante. A saída deles relatada em
+  // falhas não é validação do projeto: antes ia à conferência das falhas como comando desconhecido e o
+  // run terminava em erro culpando a validação do projeto, sem chegar ao inventário. Sai daqui, fica no
+  // relatório da iteração, e o desfecho é o da própria evidência. verde=false explicado só por ela não
+  // é falha de validação do projeto.
+  // Comando aprovado do projeto que cita um desses scripts, mesmo transcrito com prefixo, segue do projeto.
+  const relatadas = Array.isArray(val.falhas) ? val.falhas : []
+  const ehFalhaDeEvidencia = f => objetoPlano(f) && typeof f.comando === 'string' && COMANDO_DE_EVIDENCIA.test(f.comando) &&
+    ![...comandosDoProjeto].some(c => f.comando.includes(c))
+  const falhasDeEvidencia = relatadas.filter(ehFalhaDeEvidencia)
+  let falhasRelatadas = relatadas.filter(f => !ehFalhaDeEvidencia(f))
+  // verde=false com só falha de evidência listada continua pedindo a recoleta, que reexecuta as
+  // validações do projeto: só ela, devolvendo nenhuma falha do projeto, prova que o projeto passou.
+  const soEvidencia = val.verde === false && falhasDeEvidencia.length > 0 && falhasRelatadas.length === 0
+  let verdeDeclarado = val.verde === true
+  if (falhasDeEvidencia.length) {
+    qualityIteration.evidenceFailures = falhasDeEvidencia.map(f => ({ comando: f.comando, resumo: f.resumo }))
+    log(`Validação da iteração ${iteracao}: ${falhasDeEvidencia.length} falha(s) relatada(s) de comando de evidência do harness, não de validação do projeto; o desfecho é o da evidência`)
+  }
   const ERRO_DO_SISTEMA = /\b(?:EPERM|EACCES|EROFS|ENOSPC|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EMFILE)\b|PermissionError|permission denied|read-only file system|no space left|command not found|\bgetaddrinfo\s+EAI_AGAIN\b|\bspawn(?:Sync)?\s+\S+\s+ENOENT\b/i
   // Compare a mensagem observada, incluindo o recurso quando constar da saída. Um código de
   // sistema citado em asserção ou erro de sintaxe também pode ser parte do texto sob teste.
@@ -3250,10 +3287,20 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       && Object.keys(hashesBase).every(path => hashesAgora[path] === hashesBase[path])) {
     const chamada = `validar:i${iteracao}`
     const label = `recoleta:falhas:i${iteracao}`
+    let recolhidaDeFato = false
     try {
       falhasRelatadas = await evidenciaComRecoleta({
         campo: 'falhas', valor: falhasRelatadas, label, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
-        valida: lista => {
+        valida: recolhida => {
+          const lista = Array.isArray(recolhida) ? recolhida.filter(f => !ehFalhaDeEvidencia(f)) : recolhida
+          // Só a lista vazia da recoleta, que reexecutou as validações, vale; a original sempre recolhe.
+          const daRecoleta = recolhidaDeFato
+          recolhidaDeFato = true
+          if (soEvidencia && daRecoleta && Array.isArray(lista) && !lista.length) {
+            verdeDeclarado = true
+            log(`Validação da iteração ${iteracao}: a recoleta reexecutou as validações do projeto sem falha; o vermelho declarado vinha só da evidência do harness`)
+            return lista
+          }
           if (!Array.isArray(lista) || !lista.length || !lista.every(relatoComEvidencia)) {
             throw new Error('validação exige comando e causa da falha com saída observada')
           }
@@ -3262,7 +3309,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
           }
           return lista
         },
-        pedir: () => ({ prompt: `A validação ${chamada} indicou falha, mas o relato não conferiu. Confira o log disponível. Sem acesso à saída anterior, execute novamente apenas os comandos aprovados da lista que puder repetir com segurança: ${JSON.stringify([...comandosDoProjeto])}. Devolva a lista completa de falhas com o comando exato, resumo, natureza e a saída observada em evidencia. Para ambiente, cite a mensagem do sistema; se a natureza for incerta, use indeterminada. Conserve testeLegado quando o caso, o arquivo e o critério aparecem na evidência da falha de uma expectativa anterior. Sem causa verificável, devolva a lista vazia. Preserve a worktree.`,
+        pedir: () => ({ prompt: `A validação ${chamada} indicou falha, mas o relato não conferiu. Confira o log disponível. Sem acesso à saída anterior, execute novamente apenas os comandos aprovados da lista que puder repetir com segurança: ${JSON.stringify([...comandosDoProjeto])}. Devolva a lista completa de falhas com o comando exato, resumo, natureza e a saída observada em evidencia. Para ambiente, cite a mensagem do sistema; se a natureza for incerta, use indeterminada. Conserve testeLegado quando o caso, o arquivo e o critério aparecem na evidência da falha de uma expectativa anterior. Sem causa verificável, devolva a lista vazia. Falha do inventário de qualidade ou do script de hashes do harness não é validação do projeto e não entra na lista. Preserve a worktree.`,
           schema: soCampo('falhas', FALHAS_SCHEMA), extrair: r => r.falhas }),
       })
     } catch (e) {
@@ -3309,7 +3356,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   // e no fechamento. Normalizado uma vez aqui; daqui em diante só `validacaoVerde` é lido. A falha
   // listada segue o fluxo normal de falha e a incoerência fica no log e no histórico.
   const verdeDeclaradoComFalhas = val.verde === true && falhasDaValidacao.length > 0
-  const validacaoVerde = val.verde === true && falhasDaValidacao.length === 0
+  const validacaoVerde = verdeDeclarado && falhasDaValidacao.length === 0
   if (verdeDeclaradoComFalhas) log(`Validação incoerente na iteração ${iteracao}: declarou verde=true e listou ${falhasDaValidacao.length} falha(s); tratada como não verde`)
 
   const conflitosLegados = relatosComEvidencia.filter(f => {
@@ -3374,7 +3421,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   try {
     inventory = await evidenciaComRecoleta({
       campo: 'qualityInventory', valor: val.qualityInventory, valida: v => inventarioUtilizavel(v, qualityInventoryPaths, { iniciais: naoRastreadosIniciais }), label: rotuloRecoletaInventario, fase: 'Validar', step: 'validar', agente: agenteDoValidar(),
-      pedir: falha => ({ prompt: pedidoDeInventario(qualityInventoryPaths, qualityPendingPath, falha), schema: soCampo('qualityInventory', QUALITY_INVENTORY_SCHEMA), extrair: r => r.qualityInventory }),
+      pedir: falha => ({ prompt: pedidoDeInventario(qualityInventoryPaths, qualityPendingPath, falha, comandoDoInventario), schema: soCampo('qualityInventory', QUALITY_INVENTORY_SCHEMA), extrair: r => r.qualityInventory }),
     })
   } catch (e) {
     qualityErrors.push(e.message)
@@ -3413,6 +3460,39 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       if (alvosDoContrato.has(a.requested)) correcoesDeRelato.push({ path: a.requested, tipo: 'alvo-ausente', nomeDoGit: a.path })
       else nomesCanonicos.set(a.requested, a.path)
     }
+  }
+  // Caminho do relato escrito a partir do pacote (4.0.10): `naRaiz` só existe quando o script trocou um
+  // pedido marcado como relato pelo único nome da entrega que termina nele. Cada par é conferido com a
+  // mesma falha fechada dos aliases e, aceito, reescreve o relato como o nome canônico: inventário,
+  // diff dos revisores e pedidos seguintes passam a usar o caminho a partir da raiz.
+  const errosDeNaRaiz = []
+  const caminhosNaRaiz = []
+  if (inventory.naRaiz !== undefined) {
+    const nomesDoInventario = new Set(inventory.files.map(f => f.path))
+    for (const a of inventory.naRaiz) {
+      const nome = objetoPlano(a) ? `${a.requested} -> ${a.path}` : JSON.stringify(a)
+      const motivo = !objetoPlano(a) || !textoCheio(a.requested) || !textoCheio(a.path) ? 'par sem requested e path textuais'
+        : !pedidosDoRelato.includes(a.requested) ? 'o harness não marcou esse caminho como relato'
+        : nomesCanonicos.has(a.requested) || correcoesDeRelato.some(c => c.path === a.requested) ? 'pedido repetido em aliases ou naRaiz'
+        : !nomesDoInventario.has(a.path) ? 'o nome na raiz não consta em files'
+        : pathNoWorkspace(a.path) !== a.path || !a.path.endsWith('/' + a.requested) ? 'o nome na raiz não termina no caminho relatado'
+        : a.path === PENDENCIAS ? 'o nome na raiz é o arquivo de pendências'
+        : null
+      if (motivo) { errosDeNaRaiz.push(`${nome} (${motivo})`); continue }
+      // Não rastreado que já existia antes do run (nota, arquivo do dono) não é resolvido pelo sufixo:
+      // o harness não prova que o operário o tocou. O relato volta como correção citando o nome.
+      if (naoRastreadosIniciais.has(a.path)) {
+        correcoesDeRelato.push({ path: a.requested, tipo: 'ausente', candidatos: [a.path] }); arquivosParaRevisao.delete(a.requested); relatadosPeloOperario.delete(a.requested)
+        continue
+      }
+      nomesCanonicos.set(a.requested, a.path)
+      caminhosNaRaiz.push({ iteracao, relatado: a.requested, path: a.path, unidades: resultados.filter(r => r.arquivosTocados?.includes(a.requested)).map(r => r.unidade) })
+    }
+  }
+  if (errosDeNaRaiz.length) return { status: 'erro', fase: 'Validar', iteracao, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), detalhe: [`qualityInventory.naRaiz: ${errosDeNaRaiz.join('; ')}`], quality: qualityReport, tdd: relatorioTdd(), acao: 'o inventário devolveu naRaiz que o harness não aceita (pedido que ele não marcou como relato, nome fora de files, nome que não termina no caminho relatado); conferir a saída literal de inspecionar-git.mjs quality e iniciar run novo (resumeFromRunId devolveria o mesmo inventário do cache)' }
+  if (caminhosNaRaiz.length) {
+    qualityIteration.pathsFromRoot = caminhosNaRaiz
+    log(`Relato da iteração ${iteracao} com caminho a partir do pacote, trocado pelo único nome da entrega que termina nele: ${caminhosNaRaiz.map(c => `${c.relatado} → ${c.path}`).join(', ')}`)
   }
   if (errosDeAlias.length) return { status: 'erro', fase: 'Validar', iteracao, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), detalhe: [`qualityInventory.aliases: ${errosDeAlias.join('; ')}`], quality: qualityReport, tdd: relatorioTdd(), acao: 'o inventário devolveu aliases que o harness não aceita (pedido que ele não fez, nome canônico fora de files, nomes que diferem além da caixa ou alias de teste, apoio ou SPEC); conferir a saída literal de inspecionar-git.mjs quality e iniciar run novo (resumeFromRunId devolveria o mesmo inventário do cache)' }
   const nomeDoGit = p => nomesCanonicos.get(p) ?? p
@@ -3461,7 +3541,9 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   if (ausentes.every(p => p !== null && (relatadosPeloOperario.has(p) || ehAlvoAusente(p))) && restante.length === 0 && ausentes.length + naoRelatados.length > 0) {
     for (const p of ausentes) {
       if (ehAlvoAusente(p)) { correcoesDeRelato.push({ path: p, tipo: 'alvo-ausente' }); continue }
-      correcoesDeRelato.push({ path: p, tipo: 'ausente' }); arquivosParaRevisao.delete(p); relatadosPeloOperario.delete(p)
+      // 4.0.10: sem resolução única pelo script, os nomes da entrega que terminam no relatado vão na correção.
+      const candidatos = [...new Set([...inventory.files.map(f => f.path), ...inventory.uninspected])].filter(n => n.endsWith('/' + p)).sort()
+      correcoesDeRelato.push({ path: p, tipo: 'ausente', candidatos }); arquivosParaRevisao.delete(p); relatadosPeloOperario.delete(p)
     }
     // Não relatado que já voltou como correção e reaparece não é relato: é artefato que a
     // validação recria (cache, saída de teste). Repetir a correção só gastaria o teto.
@@ -3488,7 +3570,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   } : {
     arquivo: c.path,
     resumo: c.tipo === 'ausente' ? `Relato de arquivo inexistente: ${c.path} está em arquivosTocados, mas não existe na worktree ou é ignorado pelo git` : `Arquivo novo não relatado: ${c.path} apareceu na worktree e não está em arquivosTocados`,
-    cenario: c.tipo === 'ausente' ? `Corrija o relato: liste em arquivosTocados só arquivos que existem, com o caminho relativo à raiz do workspace. Se ${c.path} devia existir, crie-o; se foi apagado de propósito e era rastreado, ele aparece como removido.` : `Se você criou ${c.path}, inclua-o em arquivosTocados. Se não foi você (artefato de teste, cache, arquivo do dono), não apague: reporte como pendência, sem relatá-lo.`,
+    cenario: c.tipo === 'ausente' ? `Corrija o relato: liste em arquivosTocados só arquivos que existem, com o caminho relativo à raiz do workspace, nunca ao pacote.${c.candidatos?.length ? ` Na entrega, terminam em ${c.path}: ${c.candidatos.join(', ')}; relate o que você tocou com o caminho inteiro a partir da raiz.` : ''} Se ${c.path} devia existir, crie-o; se foi apagado de propósito e era rastreado, ele aparece como removido.` : `Se você criou ${c.path}, inclua-o em arquivosTocados. Se não foi você (artefato de teste, cache, arquivo do dono), não apague: reporte como pendência, sem relatá-lo.`,
     severidade: 'bloqueante', confianca: 'confirmado', origem: 'inventario-quality', natureza: 'procedimento',
   }
   const pedidosAoInventario = pedidosCanonicos.filter(p => !sentinelasConfirmadas.has(p) && !correcoesDeRelato.some(c => (c.tipo === 'ausente' || c.tipo === 'alvo-ausente') && c.path === p))
@@ -3499,7 +3581,21 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     const omitidos = pedidosAoInventario.filter(p => !inventory.files.some(f => f.path === p))
     qualityErrors.push(diagnosticoDoInventario(inventory, omitidos))
   }
-  if (qualityErrors.length) return { status: 'erro', fase: 'Validar', iteracao, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), detalhe: qualityErrors, quality: qualityReport, tdd: relatorioTdd(), acao: 'Completar evidência de qualidade; não converter omissão em sucesso.' }
+  if (qualityErrors.length) {
+    // 4.0.10: com as validações do projeto, os testes da SPEC e os checks de qualidade passando, a única
+    // falha é do inventário do próprio harness. O relatório diz isso e cita os caminhos, em vez de
+    // deixar a leitura de que a validação do projeto falhou.
+    const soInventario = validacaoVerde && execucoesLidas.problemas.length === 0 && [...execucoesLidas.mapa.values()].every(r => r.exitZero)
+    // Recusa global do script (nada medido) não tem caminho próprio: o detalhe traz a recusa literal.
+    const recusaGlobal = !inventory.files.length && !inventory.uninspected.length
+    const caminhos = recusaGlobal ? [] : [...new Set([...inventory.uninspected, ...pedidosAoInventario.filter(p => !inventory.files.some(f => f.path === p))])]
+    return { status: 'erro', fase: 'Validar', iteracao, consultas: consultasLog, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ponytail: ponytailAteAgora(), quality: qualityReport, tdd: relatorioTdd(),
+      ...(soInventario ? {
+        motivo: 'inventario-do-harness', caminhos,
+        detalhe: [`A única falha da Validar é do inventário de qualidade do harness (inspecionar-git.mjs quality), não da validação do projeto: as validações do projeto, os testes da SPEC e os checks de qualidade passaram. ${recusaGlobal ? `O script recusou a medição inteira: ${inventory.errors.join('; ')}.` : `Caminhos com problema: ${caminhos.join(', ')}.`}`, ...qualityErrors],
+        acao: recusaGlobal ? `A implementação está na worktree: não reverter nem fazer stash. ${acaoDaRecusa(inventory.errors)}` : 'Conferir cada caminho citado na worktree (relato com caminho relativo ao pacote ou que não existe, arquivo ignorado pelo git, extra não relatado). A implementação está na worktree: não reverter nem fazer stash. Corrigida a causa, iniciar run novo (resumeFromRunId devolveria o mesmo inventário do cache).',
+      } : { detalhe: qualityErrors, acao: 'Completar evidência de qualidade; não converter omissão em sucesso.' }) }
+  }
 
   // Arquivo de texto acima de 400 linhas sem decisão em decomposition (3.0.4). Antes era `erro` aqui, depois do
   // trabalho caro. SPEC, teste e apoio com o hash do portão não se editam no loop: a decisão é do dono e o

@@ -50,7 +50,7 @@ function gitSparse(subcomando, args, input) {
   return resultado;
 }
 const list = text => text.split('\0').filter(Boolean);
-const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base] | acrescimos <array JSON de paths relativos> <base> | base-loop <registros JSON da origem> [branch]';
+const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] [--relatados <array JSON dos pedidos que vêm do relato>] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base] | acrescimos <array JSON de paths relativos> <base> | base-loop <registros JSON da origem> [branch]';
 // Base opcional = commit anterior à implementação. Sem ela, compara com HEAD. A ref é validada
 // antes de chegar ao git: opção ('-x'), intervalo ('a..b') e texto com espaço não são commit.
 function resolverBase(ref) {
@@ -229,6 +229,32 @@ function canonicalizeRequestedPaths(paths, gitNames, ignoreCase) {
   }
   return { paths: resolved, aliases };
 }
+// odin 4.0.10: em monorepo o operário relata às vezes o caminho a partir do pacote (src/x.ts) em vez
+// da raiz (apps/app/src/x.ts), e o pedido saía ausente. Só para os pedidos que o harness marca como
+// relato (nunca alvo aprovado, teste, apoio ou SPEC): pedido que o git não conhece troca pelo único
+// nome conhecido do git (base, índice, não rastreado não ignorado) que termina em /<pedido>, desde que
+// esse nome esteja na entrega (alterado contra a base ou novo). Nenhum ou mais de um candidato, ou o
+// candidato fora da entrega: o pedido segue e sai ausente. Pedido que existe no disco (arquivo
+// ignorado, por exemplo) nunca é trocado: o diagnóstico "ausente ou ignorado" dele continua. O par
+// vai em `naRaiz`. Os candidatos vêm de nomes do git: os rastreados já passaram pela guarda de
+// ancestrais, e os não rastreados o git só lista atravessando diretórios reais.
+function existeNoDisco(root, path) {
+  try { lstatSync(resolve(root, path)); return true; }
+  catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false; throw error; }
+}
+function resolverRelatados(paths, relatados, gitNames, naEntrega, pendingPath, root) {
+  const naRaiz = [];
+  const resolved = new Set();
+  for (const requested of paths) {
+    if (!relatados.has(requested) || gitNames.has(requested) || existeNoDisco(root, requested)) { resolved.add(requested); continue; }
+    const candidatos = [...gitNames].filter(name => name.endsWith('/' + requested));
+    if (candidatos.length === 1 && naEntrega.has(candidatos[0]) && candidatos[0] !== pendingPath) {
+      naRaiz.push({ requested, path: candidatos[0] });
+      resolved.add(candidatos[0]);
+    } else resolved.add(requested);
+  }
+  return { paths: resolved, naRaiz };
+}
 // Impressão do extra sem abrir o destino de links nem devolver os bytes ao executor.
 function hashNaoRastreado(path, root, buffer) {
   const abs = resolve(root, path);
@@ -259,7 +285,7 @@ function hashNaoRastreado(path, root, buffer) {
   return `${sha}-${crc32(`${path}\n${sha}`)}`;
 }
 
-function qualityInventory(requestedPaths, root, base, pendingPath) {
+function qualityInventory(requestedPaths, root, base, pendingPath, relatados = new Set()) {
   const indexed = new Set(list(git('ls-files', '--cached', '-z')));
   const tracked = new Set([...indexed, ...list(git('ls-tree', '-r', '--name-only', '-z', base.sha))]);
   const gitNames = new Set([...tracked, ...list(git('ls-files', '--others', '--exclude-standard', '-z'))]);
@@ -267,7 +293,7 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   let ignoreCase = false;
   try { ignoreCase = git('config', '--bool', '--get', 'core.ignoreCase').trim() === 'true'; }
   catch (error) { if (error.status !== 1) throw error; }
-  const { paths, aliases } = canonicalizeRequestedPaths(requestedPaths, gitNames, ignoreCase);
+  let { paths, aliases } = canonicalizeRequestedPaths(requestedPaths, gitNames, ignoreCase);
   let excludedPending;
   // Até o diff de nomes pode ler arquivos para detectar alterações. Verificar os
   // ancestrais primeiro impede que um diretório trocado por symlink escape da raiz.
@@ -303,11 +329,13 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   try { sparseCheckout = git('config', '--bool', '--get', 'core.sparseCheckout').trim() === 'true'; }
   catch (error) { if (error.status !== 1) throw error; }
   const sparseCandidates = [];
+  const sinalizados = new Set();
   // Bits ocultam o diff: conferir bytes literais preserva o índice e não executa filtros.
   for (const entry of list(git('ls-files', '-v', '-z'))) {
     if (entry[0] !== 'S' && !/^[a-z]$/.test(entry[0])) continue;
     const path = entry.slice(2);
     const diagnostic = `flag Git skip-worktree ou assume-unchanged no índice: ${path}`;
+    sinalizados.add(path);
     if (paths.has(path) || path === pendingPath) throw new Error(diagnostic);
     const indexedEntry = indexEntries.get(path);
     if (!indexedEntry) throw new Error(`${diagnostic}: entrada sem estágio zero`);
@@ -338,6 +366,14 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   // arquivo:linha e mantém os caminhos portáveis. Reporte como recusa do script, não como item.
   const comDoisPontos = [...changed, ...untracked].find(path => path.includes(':'));
   if (comDoisPontos) throw new Error(`nome com dois-pontos não suportado pelo inventário: ${JSON.stringify(comDoisPontos)}`);
+  // Depois do diff, que define a entrega; o nome resolvido passa pelas mesmas guardas dos pedidos.
+  let naRaiz = [];
+  if (relatados.size) {
+    ({ paths, naRaiz } = resolverRelatados(paths, relatados, gitNames, new Set([...changed, ...untracked]), pendingPath, root));
+    for (const { path } of naRaiz) {
+      if (sinalizados.has(path)) throw new Error(`flag Git skip-worktree ou assume-unchanged no índice: ${path}`);
+    }
+  }
   const result = { files: [], uninspected: [...untracked].filter(path => !paths.has(path) && path !== excludedPending).sort(), errors: [] };
   if (result.uninspected.length) {
     result.untrackedHashes = Object.create(null);
@@ -378,6 +414,7 @@ function qualityInventory(requestedPaths, root, base, pendingPath) {
   }
   result.uninspected.sort();
   if (aliases.length) result.aliases = aliases;
+  if (naRaiz.length) result.naRaiz = naRaiz;
   // 4.0.5: o limite de linhas do harness mede crescimento. Para texto acima do limiar que já existia
   // como arquivo regular na base, o inventário traz também as linhas da base, pela mesma contagem.
   const grandes = result.files.filter(f => f.status === 'text' && f.lines > LIMIAR_LINHAS_NA_BASE);
@@ -507,6 +544,7 @@ function linhasDeTexto(bytes) {
 const [mode, ...resto] = process.argv.slice(2);
 const comRecibo = mode === 'quality' && resto[0] === '--recibo';
 if (comRecibo) resto.shift();
+const relatadosArg = mode === 'quality' && !comRecibo && resto.at(-2) === '--relatados' ? resto.splice(-2)[1] : null;
 const pedido = comRecibo && resto.at(-2) === '--pedido' ? resto.splice(-2)[1] : null;
 let pathsDoRecibo = resto[0];
 function emitirInventario(inventario) {
@@ -536,14 +574,20 @@ try {
 }
 
 function inspecionar(root) {
-  let paths;
+  let paths, relatados;
   if (mode === 'quality') {
     const input = JSON.parse(resto[0]);
     if (!Array.isArray(input)) throw new Error(USO);
     paths = new Set(input.map(path => validateQualityPath(path, { root })));
+    relatados = new Set();
+    if (relatadosArg !== null) {
+      const lista = JSON.parse(relatadosArg ?? '');
+      if (!Array.isArray(lista) || lista.some(path => typeof path !== 'string' || !paths.has(path))) throw new Error('--relatados exige array JSON de caminhos que também estão nos pedidos');
+      relatados = new Set(lista);
+    }
   } else paths = mode === 'alteracoes' ? null : escopo(resto[0]);
   if (mode === 'quality') {
-    const inventory = qualityInventory(paths, root, resolverBase(resto[1]), resto[2]);
+    const inventory = qualityInventory(paths, root, resolverBase(resto[1]), resto[2], relatados);
     emitirInventario(inventory);
     if (inventory.errors.length) {
       console.error(`ERRO: ${inventory.errors.join('; ')}`);

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.10 (2026-12-05)
+
+Caminho do relato escrito a partir do pacote (odin 4.0.10). Os pedidos do inventário que vêm só do
+relato vão em `inspecionar-git.mjs quality ... --relatados`; o script troca o pedido que o git não
+conhece pelo único nome do git que termina em `/<pedido>` e está na entrega, devolve o par em
+`naRaiz`, e o harness o confere e passa a usar o caminho a partir da raiz. Pedido que existe no
+disco, mesmo ignorado, nunca é trocado, e nome não rastreado anterior ao run volta como correção. Sem resolução única, a
+correção ao operário lista os nomes da entrega que terminam no caminho. Falha do inventário ou do
+script de hashes relatada em `falhas` não é falha de validação do projeto (`verde=false` explicado só por ela pede
+uma recoleta das falhas); com o projeto verde, o
+erro que sobra só do inventário sai com `motivo: "inventario-do-harness"` e os caminhos.
+
 ## 2.0.9 (2026-12-04)
 
 Caso novo em arquivo de teste que já existe na base (odin 4.0.9). `inspecionar-git.mjs acrescimos`

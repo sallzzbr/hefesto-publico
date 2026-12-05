@@ -214,6 +214,86 @@ test('A20: sem ignoreCase, com dois nomes do git iguais sem caixa ou sem nome co
   assert.equal(Object.hasOwn(saida(exato), 'aliases'), false, 'pedido que já é nome do git devolve o JSON sem o campo aliases');
 }));
 
+// 4.0.10 (issue 245): relato escrito a partir do pacote num monorepo.
+const comPacotes = fn => fixture(({ root, git, cli }) => {
+  for (const dir of ['apps/m/src/feat', 'apps/n/src/feat', 'apps/n/src/outro']) mkdirSync(resolve(root, dir), { recursive: true });
+  writeFileSync(resolve(root, 'apps/m/src/feat/use.ts'), 'export const a = 1\n');
+  writeFileSync(resolve(root, 'apps/n/src/feat/repetido.ts'), 'base\n');
+  writeFileSync(resolve(root, 'apps/m/src/feat/repetido.ts'), 'base\n');
+  writeFileSync(resolve(root, 'apps/n/src/outro/parado.ts'), 'base\n');
+  git('add', '--', 'apps');
+  git(...identidade, 'commit', '-qm', 'pacotes');
+  const relatados = (pedidos, marcados) => spawnSync(process.execPath, [CLI, 'quality', JSON.stringify(pedidos), 'HEAD', '--relatados', JSON.stringify(marcados)], { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+  return fn({ root, git, cli, relatados });
+});
+test('4.0.10: pedido do relato escrito a partir do pacote é medido pelo único nome da entrega que termina nele e sai em naRaiz', () => comPacotes(({ root, relatados }) => {
+  writeFileSync(resolve(root, 'apps/m/src/feat/use.ts'), 'export const a = 2\nexport const b = 3\n');
+  writeFileSync(resolve(root, 'apps/m/src/feat/novo.ts'), 'novo\n');
+  const p = relatados(['src/a.js', 'src/feat/use.ts', 'feat/novo.ts'], ['src/feat/use.ts', 'feat/novo.ts']);
+  assert.equal(p.status, 0, p.stderr);
+  const out = saida(p);
+  assert.deepEqual(porPedido(out.naRaiz), [{ requested: 'feat/novo.ts', path: 'apps/m/src/feat/novo.ts' }, { requested: 'src/feat/use.ts', path: 'apps/m/src/feat/use.ts' }]);
+  const medido = Object.fromEntries(out.files.map(f => [f.path, f]));
+  assert.deepEqual(medido['apps/m/src/feat/use.ts'], { path: 'apps/m/src/feat/use.ts', lines: 2, bytes: 38, status: 'text' }, 'rastreado alterado');
+  assert.deepEqual(medido['apps/m/src/feat/novo.ts'], { path: 'apps/m/src/feat/novo.ts', lines: 1, bytes: 5, status: 'text' }, 'novo não rastreado');
+  assert.deepEqual(out.errors, []);
+  assert.deepEqual(out.uninspected, []);
+  assert.ok(!out.files.some(f => f.path === 'src/feat/use.ts' || f.path === 'feat/novo.ts'), 'o nome relatado não vira entrada de files');
+}));
+test('4.0.10: sem marca de relato, com dois nomes, com o nome fora da entrega ou com o nome do arquivo de pendências, o pedido segue ausente e sem naRaiz', () => comPacotes(({ root, git, cli, relatados }) => {
+  writeFileSync(resolve(root, 'apps/m/src/feat/use.ts'), 'mudou\n');
+  writeFileSync(resolve(root, 'apps/m/src/feat/repetido.ts'), 'mudou\n');
+  const ausente = (p, pedido, nome) => {
+    assert.equal(p.status, 1, `${nome}: ${p.stdout}`);
+    const out = saida(p);
+    assert.ok(out.errors.includes(`${pedido}: arquivo ausente ou ignorado: ${pedido}`), `${nome}: ${out.errors}`);
+    assert.equal(Object.hasOwn(out, 'naRaiz'), false, `${nome}: sem naRaiz`);
+  };
+  ausente(cli('quality', ['src/feat/use.ts']), 'src/feat/use.ts', 'pedido sem --relatados (alvo aprovado, teste, apoio, SPEC)');
+  ausente(relatados(['src/a.js', 'src/feat/use.ts'], ['src/a.js']), 'src/feat/use.ts', 'pedido fora da marca de relato');
+  ausente(relatados(['src/feat/repetido.ts'], ['src/feat/repetido.ts']), 'src/feat/repetido.ts', 'dois nomes do git terminam no pedido, um só alterado');
+  ausente(relatados(['outro/parado.ts'], ['outro/parado.ts']), 'outro/parado.ts', 'nome único, mas sem alteração contra a base');
+  ausente(relatados(['feat/x.ts'], ['feat/x.ts']), 'feat/x.ts', 'nenhum nome termina no pedido');
+  mkdirSync(resolve(root, 'docs'));
+  writeFileSync(resolve(root, 'docs/pendencias.md'), 'nota\n');
+  ausente(spawnSync(process.execPath, [CLI, 'quality', '["pendencias.md"]', 'HEAD', 'docs/pendencias.md', '--relatados', '["pendencias.md"]'], { cwd: root, env, encoding: 'utf8' }), 'pendencias.md', 'o único nome é o arquivo de pendências');
+  git('add', '--', 'apps');
+  const exato = relatados(['apps/m/src/feat/use.ts'], ['apps/m/src/feat/use.ts']);
+  assert.equal(exato.status, 0, exato.stderr);
+  assert.equal(Object.hasOwn(saida(exato), 'naRaiz'), false, 'pedido que já é nome do git devolve o JSON sem naRaiz');
+}));
+test('4.0.10: --relatados recusa marca fora dos pedidos, JSON que não é lista e combinação com --recibo', () => comPacotes(({ root, relatados }) => {
+  for (const [marcados, nome] of [[['src/b.js'], 'marca fora dos pedidos'], [{ a: 1 }, 'objeto']]) {
+    const p = relatados(['src/a.js'], marcados);
+    assert.equal(p.status, 1, nome);
+    assert.match(saida(p).errors.join(';'), /--relatados exige/, nome);
+  }
+  const comRecibo = spawnSync(process.execPath, [CLI, 'quality', '--recibo', '["src/a.js"]', 'HEAD', '--relatados', '[]', '--pedido', '00000000-0000-0000-0000-000000000000'], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(comRecibo.status, 1, comRecibo.stdout);
+}));
+
+test('4.0.10: pedido do relato que existe no disco, mesmo ignorado, nunca é trocado pelo nome do pacote', () => comPacotes(({ root, relatados }) => {
+  writeFileSync(resolve(root, 'apps/m/src/feat/use.ts'), 'mudou\n');
+  mkdirSync(resolve(root, 'src/feat'), { recursive: true });
+  writeFileSync(resolve(root, 'src/feat/use.ts'), 'gerado\n');
+  writeFileSync(resolve(root, '.git/info/exclude'), 'src/feat/use.ts\n');
+  const p = relatados(['src/feat/use.ts'], ['src/feat/use.ts']);
+  assert.equal(p.status, 1, p.stdout);
+  const out = saida(p);
+  assert.ok(out.errors.includes('src/feat/use.ts: arquivo ausente ou ignorado: src/feat/use.ts'), out.errors.join(';'));
+  assert.equal(Object.hasOwn(out, 'naRaiz'), false);
+}));
+test('4.0.10: nome resolvido com flag skip-worktree ou assume-unchanged no índice é recusado como o pedido direto', () => comPacotes(({ root, git }) => {
+  const base = git('rev-parse', 'HEAD').trim();
+  writeFileSync(resolve(root, 'apps/m/src/feat/use.ts'), 'commitado depois da base\n');
+  git('add', '--', 'apps/m/src/feat/use.ts');
+  git(...identidade, 'commit', '-qm', 'depois da base');
+  git('update-index', '--assume-unchanged', '--', 'apps/m/src/feat/use.ts');
+  const p = spawnSync(process.execPath, [CLI, 'quality', '["feat/use.ts"]', base, '--relatados', '["feat/use.ts"]'], { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(p.status, 1, p.stdout);
+  assert.match(saida(p).errors.join(';'), /flag Git skip-worktree ou assume-unchanged no índice: apps\/m\/src\/feat\/use\.ts/);
+}));
+
 test('quality nomeia dois-pontos de arquivo não rastreado e respeita o ignore do Git', { skip: process.platform === 'win32' }, () => fixture(({ root, cli }) => {
   const nome = 'src/saída:12.txt';
   writeFileSync(resolve(root, nome), 'saída da fixture\n');

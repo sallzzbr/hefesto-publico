@@ -1,5 +1,37 @@
 # Changelog — odin
 
+## 4.0.10 (2026-12-05)
+
+Caminho do relato escrito a partir do pacote (issue 245). Num monorepo, um operário relatou em
+`arquivosTocados` o caminho relativo ao pacote (`src/x.ts`) em vez do caminho a partir da raiz
+(`apps/app/src/x.ts`). O caminho chegava cru ao inventário de qualidade, que saía 1; o mecânico
+relatava essa saída em `falhas`, a conferência das falhas a tomava por validação do projeto
+desconhecida e o run terminava em `erro` na Validar dizendo que nenhuma validação do projeto
+correspondia ao comando, com testes e checks verdes.
+
+- `inspecionar-git.mjs quality ... --relatados '<json>'`: só para os pedidos que vêm do relato
+  (nunca alvo do contrato, teste, apoio ou SPEC), pedido que o git não conhece troca pelo único
+  nome do git (base, índice ou não rastreado não ignorado) que termina em `/<pedido>`, desde que
+  esse nome esteja na entrega (alterado contra a base ou novo) e não seja o arquivo de
+  pendências. Pedido que existe no disco, mesmo ignorado pelo git, nunca é trocado. O nome resolvido passa pelas guardas de ancestral e de flag do índice. O par sai
+  em `naRaiz`. Nenhum candidato, dois ou mais, ou o único fora da entrega: o pedido segue ausente.
+- O harness marca os pedidos do relato, confere cada par de `naRaiz` (pedido marcado, nome em
+  `files`, nome que termina no relatado, nome que não é o arquivo de pendências) e passa a usar o caminho a partir da raiz no relato, no
+  inventário seguinte e no diff dos revisores; o par fica em
+  `quality.iterations[].pathsFromRoot`. `naRaiz` malformado é `erro` nomeando o par. Nome que já existia
+  não rastreado antes do run não reescreve o relato: volta como correção citando-o. Sem
+  resolução, a correção ao operário lista os nomes da entrega que terminam no caminho relatado.
+- Falha relatada em `falhas` cujo comando é do inventário ou do script de hashes, e não uma
+  validação aprovada do projeto, não é falha do projeto: sai da conferência das falhas, fica em
+  `quality.iterations[].evidenceFailures`. `verde=false` explicado só por ela pede uma recoleta
+  das falhas, e só a lista vazia da recoleta vale como verde. O desfecho é o da própria evidência.
+- Quando o inventário é a única falha e termina em erro, o relatório traz
+  `motivo: "inventario-do-harness"`, os `caminhos` e o detalhe dizendo que validações do projeto,
+  testes da SPEC e checks de qualidade passaram. Na recusa global do script, `caminhos` fica
+  vazio e o detalhe traz a recusa literal com a ação dela.
+- Reforço declarado a partir do pacote de um `pnpm -C <dir>` é recusado dizendo o caminho a partir
+  da raiz.
+
 ## 4.0.9 (2026-12-04)
 
 Caso novo em arquivo de teste que já existe na base. O portão já aceitava a reprodução num arquivo
