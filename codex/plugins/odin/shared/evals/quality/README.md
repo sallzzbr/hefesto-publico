@@ -30,4 +30,4 @@ O bloco `continuity` de `cases.json` mantém o mesmo histórico, o mesmo Log e a
 
 ## Limitações e roadmap
 
-O conjunto é pequeno, não estima taxa universal de acerto nem substitui pilotos de projetos. Memória/aprendizados e decision model permanecem no roadmap.
+O conjunto é pequeno, não estima taxa universal de acerto nem substitui pilotos de projetos. O piloto de aprendizados locais já permite consulta no planejamento e revisão. Cada gravação exige confirmação individual no próprio chat e usa Markdown local no workspace consumidor. Integrações externas ficam fora do piloto. A decisão sobre um roteador adicional continua pendente.

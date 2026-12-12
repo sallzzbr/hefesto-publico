@@ -406,12 +406,16 @@ export function conferirCarimbo(linhas) {
   return { sha: m[1], corpo };
 }
 // Para o spec-ids.mjs: erros da seção Base existente da SPEC. SPEC sem a seção segue válida.
-export function errosDaBaseExistente(texto) {
+export function errosDaBaseExistente(texto, baseAprovada) {
   const secoes = secoesDeNivel2(texto, TITULO_SECAO);
   if (!secoes.length) return [];
   if (secoes.length > 1) return [`${TITULO_SECAO}: seção duplicada`];
   const r = conferirCarimbo(secoes[0]);
-  return r.motivo ? [`${TITULO_SECAO}: ${r.motivo}`] : [];
+  if (r.motivo) return [`${TITULO_SECAO}: ${r.motivo}`];
+  if (baseAprovada && r.sha !== baseAprovada) {
+    return [`${TITULO_SECAO}: medição em ${r.sha} diverge da origem aprovada ${baseAprovada}. Gere a seção inteira com reconhecer-base.mjs no SHA aprovado e revise as diferenças antes de retomar. Preserve a worktree.`];
+  }
+  return [];
 }
 
 // --- perfil salvo (P6) ---------------------------------------------------------------------------
@@ -536,7 +540,14 @@ export function secaoDaSpec(baseRef, alvosBrutos, { perfil = null, arquivoPerfil
     '', '### Pacotes dos arquivos-alvo', '',
     ...(medidas.length ? tabelaDePacotes(medidas) : ['Nenhum arquivo-alvo dentro de um pacote com `package.json` ou `pyproject.toml`.']),
   ];
-  const aliases = medidas.flatMap(m => m.aliases);
+  // O contrato aceita um destino por prefixo. As medições e os imports locais continuam por pacote.
+  const porPrefixo = Map.groupBy(medidas.flatMap(m => m.aliases), a => a.prefix);
+  const aliases = [];
+  for (const [prefix, grupo] of porPrefixo) {
+    const destinos = [...new Set(grupo.map(a => a.target))];
+    if (destinos.length === 1) aliases.push(grupo[0]);
+    else linhas.push('', `Conflito de alias ${crases(prefix)} entre ${destinos.map(crases).join(', ')}. Omitido de importAliases. Separe o escopo por pacote ou use imports relativos se a convenção permitir.`);
+  }
   if (aliases.length) linhas.push('', `importAliases para o contrato de qualidade: \`${JSON.stringify(aliases.map(({ prefix, target, source }) => ({ prefix, target, source })))}\``);
   linhas.push('', '### Arquivos-alvo', '', '| Arquivo | Na base | Linhas | Pacote | Limite de 400 linhas |', '|---|---|---|---|---|',
     ...medidosAlvos.map(a => '| ' + [crases(a.path), a.naBase, a.linhas, a.pacote === null ? '—' : crases(a.pacote), a.limite].map(celula).join(' | ') + ' |'));

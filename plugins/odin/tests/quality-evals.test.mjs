@@ -35,7 +35,11 @@ test('A6 synthetic corpus provides traceable defect and legitimate-boundary cont
   const readmePath = resolve(directory, 'README.md');
   assert.ok(existsSync(readmePath));
   const readme = readFileSync(readmePath, 'utf8');
-  assert.match(readme, /mem[oó]ria/i); assert.match(readme, /decision model/i);
+  assert.match(readme, /aprendizados locais.*consulta.*planejamento e revisão/i);
+  assert.match(readme, /confirmação individual.*chat.*Markdown local.*workspace/i);
+  assert.match(readme, /integrações externas.*fora do piloto/i);
+  assert.match(readme, /roteador adicional.*pendente/i);
+  assert.doesNotMatch(readme, /(?:memória|aprendizados)[^.]*roadmap/i);
 });
 
 test('continuidade: três retomadas da mesma entrega têm contexto e oráculo separados', () => {

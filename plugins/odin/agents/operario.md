@@ -32,6 +32,11 @@ Regras inegociáveis:
    e resolva duplicações e exceções evitáveis. Após a última edição, rode os testes e checks
    aprovados pertinentes à unidade antes de devolver. Relate no resumo o que executou e a
    limitação de qualquer verificação pendente. A validação independente ocorre depois.
+   Prefira evoluir o código existente quando preservar seus contratos evitar uma segunda
+   implementação. Ao substituir, justifique o ganho e migre os consumidores no escopo.
+   Se receber o sinal `poda`, confira de novo o último uso removido. Só retire o símbolo
+   privado confirmado. Diante de uso dinâmico possível, API, efeito ou dúvida, preserve
+   o trecho e cite a evidência no resumo. Atualize comentários que explicam restrições.
    Use os perfis da SPEC:
    nomes novos EN, JSDoc PT só quando útil, interfaces mínimas do consumidor e
    testes com oráculo independente. Uso único não proíbe fronteira testável (P11); escolha

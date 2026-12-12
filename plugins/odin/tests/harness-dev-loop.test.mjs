@@ -1595,11 +1595,12 @@ test('R10: validacaoFinal sem impressão é aceita como validacaoAnterior, sem r
 });
 
 test('R11: SPEC só de verificação manual não reporta vermelho confirmado, e o desfecho manual traz validacaoFinal', async () => {
-  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+  const overrides = {
     'spec:ids': () => ({ ok: true, ids: ['C1'], erros: [], verificacoesComplementares: { C1: 'revisar a tela' }, tipos: { C1: 'reproducao' } }),
     'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [] }),
     'validar:': (o) => ({ verde: true, falhas: [], hashesDosTestes: {}, impressaoWorktree: IMP_D }),
-  } });
+  };
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides });
   assert.equal(resultado.status, 'bloqueado', JSON.stringify(resultado));
   assert.equal(resultado.fase, 'VerificacaoManual');
   assert.equal(resultado.tdd.vermelhoConfirmado, false);
@@ -1607,6 +1608,10 @@ test('R11: SPEC só de verificação manual não reporta vermelho confirmado, e 
   assert.deepEqual(chamadas.slice(0, custo.fixas.length).map(c => c.label), custo.fixas);
   assert.equal(custo.chamadasAoFecharNaIteracao, chamadas.length);
   assert.deepEqual(resultado.validacaoFinal, { impressao: IMP_D, comandos: ['npm test'], verde: true, reaproveitada: false, excluidos: ['docs/plans/spec.md'], excluidosNaoRastreados: [] });
+  const manual = await rodar({ args: { ...ARGS, perfil: 'balanceado', orcamentoChamadas: 9 },
+    overrides: { ...falhasPorCaso([]), ...overrides } });
+  assert.equal(manual.resultado.fase, 'VerificacaoManual');
+  assert.equal(manual.chamadas.length, 9);
 });
 
 test('R12: escalada na implementação depois de continuidade autorizada traz o bloco tdd', async () => {
@@ -6563,3 +6568,430 @@ test('4.0.10: com teste da SPEC vermelho ou recusa global do script, o erro do i
   assert.match(global.resultado.acao, /git update-index --no-skip-worktree/);
 });
 
+
+test('ensaio de preservação antecipa sem-vermelho e aponta só os controles descobertos, sem entrar no TDD', async () => {
+  const overrides = specCom(['C1', 'C2'], preserva('C1', 'C2'));
+  for (const ensaio of [true, { testes: [controle('C1'), controle('C2')] }]) {
+    for (const args of [ARGS, { ...MAX, autorizacoesTdd: [AUT] }]) {
+      const { resultado, chamadas } = await rodar({ args: { ...args, ensaio }, overrides });
+      assert.deepEqual(chamadas.map(c => c.label), CHAMADAS_DO_ENSAIO);
+      assert.equal(resultado.ensaio.pronto, false);
+      assert.deepEqual(resultado.ensaio.bloqueios.map(b => b.motivo), ['sem-vermelho']);
+      const [b] = resultado.ensaio.bloqueios;
+      assert.match(b.detalhe, /C2/);
+      assert.equal(b.detalhe.includes('C1'), !args.autorizacoesTdd);
+      assert.match(b.acao, /refatora/i);
+      assert.match(b.acao, /autorizacoesTdd/);
+    }
+  }
+});
+
+test('ensaio de preservação aceita escopo coberto e suíte mista sem dispensar a medição real', async () => {
+  for (const ensaio of [true, { testes: [controle('C1')] }]) {
+    for (const args of [{ ...MAX, autorizacoesTdd: [AUT] }, { ...MAX, rebaselineTdd: REB }]) {
+      const { resultado } = await rodar({ args: { ...args, ensaio }, overrides: specCom(['C1'], preserva('C1')) });
+      assert.equal(resultado.status, 'ensaiado', JSON.stringify(resultado.ensaio));
+    }
+  }
+  const { resultado } = await rodar({ args: { ...ARGS, ensaio: { testes: [controle('C1'), repro('C2')] } },
+    overrides: specCom(['C1', 'C2'], preserva('C1')) });
+  assert.equal(resultado.ensaio.pronto, true, JSON.stringify(resultado.ensaio));
+});
+
+test('ensaio de preservação distingue prova legada isolada, controle autorizado e conferência manual', async () => {
+  const semPlano = (overrides, args = ARGS) => rodar({ args: { ...args, ensaio: true }, overrides });
+  const legado = await semPlano(cenarioLegado({ ids: ['C2'], tipos: preserva('C2') }));
+  assert.deepEqual(legado.resultado.ensaio.bloqueios.map(b => b.motivo), ['sem-vermelho']);
+  const coberto = await semPlano(cenarioLegado({ tipos: preserva('C1', 'C2') }), { ...MAX, autorizacoesTdd: [AUT] });
+  assert.equal(coberto.resultado.status, 'ensaiado', JSON.stringify(coberto.resultado.ensaio));
+  const manual = await semPlano({ 'spec:ids': () => ({ ok: true, ids: ['C1'], erros: [],
+    verificacoesComplementares: { C1: 'revisar a tela' }, tipos: preserva('C1') }) });
+  assert.equal(manual.resultado.status, 'ensaiado', JSON.stringify(manual.resultado.ensaio));
+});
+
+test('custo do Loop inclui uma recoleta de relato por unidade em cada rodada autorizada, até o teto ampliado', () => {
+  const duas = estimar({ perfil: 'balanceado', unidades: 2, testesExecutaveis: true, iteracoes: 5, rodadasExtras: 2 });
+  assert.equal(duas.limiteIteracoes, 5);
+  assert.equal(duas.tetoAteTresIteracoesComConsultas, 51);
+  // Seis chamadas fixas. Por rodada, seis normais, oito nas consultas, uma medição e duas recoletas.
+  assert.equal(duas.tetoComRodadasExtras, 91);
+  assert.equal(duas.piso, 36);
+  assert.equal(duas.chamadasAoFecharNaIteracao, 37);
+  const uma = estimar({ perfil: 'economico', unidades: 1, testesExecutaveis: false, iteracoes: 1, rodadasExtras: 1 });
+  assert.equal(uma.limiteIteracoes, 4);
+  assert.equal(uma.tetoAteTresIteracoesComConsultas, 28);
+  assert.equal(uma.tetoComRodadasExtras, 40);
+  assert.equal(uma.chamadasAoFecharNaIteracao, 8);
+});
+
+test('custo do Loop preserva o orçamento sem extensão e recusa extrapolar o número de rodadas extras', () => {
+  const plano = { perfil: 'economico', unidades: 1, testesExecutaveis: true, iteracoes: 3 };
+  const normal = estimar(plano);
+  assert.deepEqual(estimar({ ...plano, rodadasExtras: 0 }), normal);
+  assert.ok(!Object.hasOwn(normal, 'limiteIteracoes'));
+  assert.ok(!Object.hasOwn(normal, 'tetoComRodadasExtras'));
+  for (const rodadasExtras of [-1, 0.5, 3, '2', true, null]) {
+    assert.throws(() => estimar({ ...plano, rodadasExtras }), /rodadasExtras/);
+  }
+  assert.throws(() => estimar({ ...plano, iteracoes: 4 }), /iterações/);
+  assert.throws(() => estimar({ ...plano, rodadasExtras: 1, iteracoes: 5 }), /iterações/);
+  assert.throws(() => estimar({ ...plano, rodadasExtras: 2, iteracoes: 6 }), /iterações/);
+});
+
+const COM_AUTONOMIA = { ...ARGS, rodadasExtras: 2 };
+const ACHADO_LOCAL = { ...LENTE_C1, confianca: 'confirmado' };
+const SEM_RELATO = () => ({ ...DEFAULTS['impl:'](), escada: [], semCriacao: false });
+
+test('autonomia: só aceita o orçamento de zero a duas rodadas antes de chamar agentes', async () => {
+  for (const rodadasExtras of [null, true, '2', -1, 0.5, 3]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, rodadasExtras } });
+    assert.equal(resultado.fase, 'Args');
+    assert.equal(chamadas.length, 0);
+  }
+});
+
+test('autonomia: recupera apenas o relato antes de validar e entrega a escada à auditoria', async () => {
+  for (const escada of [[], [{ item: ' ', degrau: 2, porque: '' }], [{ item: 'f', degrau: 2.5, porque: 'x' }]]) {
+    const { resultado, chamadas } = await rodar({ args: COM_AUTONOMIA, overrides: {
+      'impl:': () => ({ ...SEM_RELATO(), escada }),
+      'recoleta:escada:': () => ({ escada: [{ item: 'somaRecuperada', degrau: 7, porque: 'nenhum equivalente' }], semCriacao: false }),
+    } });
+    assert.equal(resultado.status, 'verde');
+    const labels = chamadas.map(c => c.label);
+    assert.equal(labels.filter(l => l.startsWith('impl:')).length, 1);
+    assert.deepEqual(labels.slice(labels.indexOf('impl:U1'), labels.indexOf('validar:i1')), ['impl:U1', 'recoleta:escada:U1:i1']);
+    assert.match(chamadas.find(c => c.label === 'ponytail:i1').prompt, /somaRecuperada/);
+    assert.equal(resultado.quality.autonomia.relatos[0].recuperado, true);
+  }
+});
+
+test('autonomia: omissão de arquivo não apaga relato pendente nem converte falha de coleta em verde', async () => {
+  let i = 0;
+  const { resultado, chamadas } = await rodar({ args: COM_AUTONOMIA, overrides: {
+    'impl:': () => i++ === 0 ? SEM_RELATO() : { ...SEM_RELATO(), arquivosTocados: [], semCriacao: true },
+    'recoleta:escada:': () => ({ escada: [], semCriacao: false }),
+  } });
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.resumoDaEscalada.somenteProcedimento, true);
+  assert.equal(resultado.historico.at(-1).findings[0].arquivo, 'src/a.js');
+  assert.equal(chamadas.filter(c => c.label.startsWith('recoleta:escada:')).length, 3);
+});
+
+function validacaoComProgresso(o) {
+  const i = Number(o.label.split(':i')[1]);
+  return { ...DEFAULTS['validar:'](o), impressaoWorktree: i < 3 ? IMP_C : IMP_D,
+    verde: i >= 3, falhas: i < 3 ? [FALHA_FUNCIONAL] : [] };
+}
+
+test('autonomia: validação que vira verde no teto permite concluir a revisão na quarta rodada', async () => {
+  const { resultado, chamadas } = await rodar({ args: COM_AUTONOMIA, overrides: {
+    'validar:': validacaoComProgresso,
+    'rev:corretude:i3': () => ({ findings: [ACHADO_LOCAL] }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.equal(resultado.numeros.iteracoes, 4);
+  assert.equal(resultado.quality.autonomia.rodadas[0].motivo, 'validacao-recuperada');
+  for (const label of ['validar:i4', 'ponytail:i4', 'rev:corretude:i4']) assert.ok(chamadas.some(c => c.label === label));
+  assert.equal(chamadas.filter(c => c.label === 'tdd:portao').length, 1);
+});
+
+test('autonomia: bloqueantes reescritos, árvore repetida ou sem prova não liberam rodada', async () => {
+  for (const caso of ['mesmo-achado', 'arvore-repetida', 'sem-impressao']) {
+    const { resultado, chamadas } = await rodar({ args: COM_AUTONOMIA, overrides: {
+      'validar:': o => caso === 'mesmo-achado'
+        ? { ...DEFAULTS['validar:'](o), impressaoWorktree: o.label === 'validar:i3' ? IMP_D : IMP_C }
+        : { ...validacaoComProgresso(o), impressaoWorktree: caso === 'arvore-repetida' ? IMP_C : 'crc-incorreto' },
+      'rev:': o => ({ findings: caso === 'mesmo-achado' || o.label.endsWith('i3') ? [{ ...ACHADO_LOCAL, resumo: o.label }] : [] }),
+    } });
+    assert.equal(resultado.status, 'escalado');
+    assert.equal(resultado.numeros.iteracoes, 3);
+    assert.ok(resultado.quality.autonomia.parada);
+    assert.equal(chamadas.some(c => c.label === 'validar:i4'), false);
+  }
+});
+
+test('autonomia: só restringe correção com dona inequívoca na tabela, mantendo revisão global', async () => {
+  for (const conflito of [false, true]) {
+    const unidades = [{ id: 'U1', arquivos: ['src/a.js'] }, { id: 'U2', arquivos: [conflito ? 'src/' : 'src/b.js'] }];
+    const { resultado, chamadas } = await rodar({ args: COM_AUTONOMIA, overrides: {
+      'spec:ids': () => ({ ...DEFAULTS['spec:ids'](), unidades }),
+      'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), unidades: unidades.map(u => ({ ...u, arquivos: 'resumo', titulo: u.id, criterios: ['C1'] })) }),
+      'impl:U2': () => ({ ...DEFAULTS['impl:'](), arquivosTocados: ['src/b.js'] }),
+      'rev:corretude:i1': () => ({ findings: [ACHADO_LOCAL] }),
+    } });
+    assert.equal(resultado.status, 'verde');
+    assert.equal(chamadas.filter(c => c.label === 'impl:U2').length, conflito ? 2 : 1);
+    for (const label of ['validar:i2', 'ponytail:i2', 'rev:corretude:i2']) assert.match(chamadas.find(c => c.label === label).prompt, /src\/b\.js/);
+  }
+});
+
+test('autonomia: escada válida sem lista de arquivos permanece no relatório e na auditoria', async () => {
+  for (const arquivosTocados of [undefined, [], null]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'impl:': () => ({ ...DEFAULTS['impl:'](), arquivosTocados }),
+    } });
+    assert.equal(resultado.status, 'verde');
+    assert.equal(resultado.ponytail.escada[0].item, 'fn');
+    assert.match(promptDe(chamadas, 'ponytail:i1'), /"item":"fn"/);
+  }
+});
+
+test('autonomia: uma prova vermelha da SPEC que passa na terceira libera correção da revisão sem descongelar o teste', async () => {
+  const { resultado, chamadas } = await rodar({ args: COM_AUTONOMIA, overrides: {
+    'validar:': o => ({ ...validacaoComProgresso(o), execucoes: [execucao('T1', !/i[12]$/.test(o.label))] }),
+    'rev:corretude:i3': () => ({ findings: [ACHADO_LOCAL] }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.equal(resultado.numeros.iteracoes, 4);
+  assert.equal(chamadas.filter(c => c.label === 'tdd:portao').length, 1);
+});
+
+test('autonomia: só a redução de comandos que falham libera nova tentativa, sem exceder o saldo', async () => {
+  const comandos = ['npm test', 'npm run lint', 'npm run types'];
+  for (const rodadasExtras of [1, 2]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, validacoes: comandos, rodadasExtras }, overrides: {
+      'validar:': o => {
+        const i = Number(o.label.split(':i')[1]);
+        const falhas = comandos.slice(0, 5 - i).map(comando => ({ ...FALHA_FUNCIONAL, comando }));
+        return { ...DEFAULTS['validar:'](o), falhas, verde: !falhas.length,
+          impressaoWorktree: i < 3 ? IMP_C : i === 3 ? IMP_D : 'e'.repeat(64) + '-84413140' };
+      },
+    } });
+    assert.equal(resultado.status, rodadasExtras === 1 ? 'escalado' : 'verde');
+    assert.equal(resultado.numeros.iteracoes, 3 + rodadasExtras);
+    assert.equal(resultado.quality.autonomia.rodadas.length, rodadasExtras);
+    if (rodadasExtras === 1) assert.equal(resultado.quality.autonomia.parada, 'orcamento-esgotado');
+    assert.equal(chamadas.filter(c => c.label.startsWith('rev:')).length, 3 + rodadasExtras);
+  }
+});
+
+test('autonomia: mesmo com saldo, integridade, ambiente e pendências sem responsável impedem extensão', async () => {
+  for (const caso of ['hash', 'ambiente', 'fora', 'indeterminada', 'linha-invalida']) {
+    const { resultado, chamadas } = await rodar({ args: COM_AUTONOMIA, overrides: {
+      'validar:': o => {
+        const v = validacaoComProgresso(o);
+        if (o.label !== 'validar:i3') return v;
+        if (caso === 'hash') v.hashesDosTestes = { [TESTE]: HASH_B };
+        if (caso === 'ambiente' || caso === 'indeterminada') {
+          v.verde = false;
+          v.falhas = [{ ...EPERM, comando: 'npm test', natureza: caso }];
+        }
+        return v;
+      },
+      'rev:corretude:i3': () => ({ findings: [{ ...ACHADO_LOCAL, linha: caso === 'linha-invalida' ? 9999 : 7, arquivo: caso === 'fora' ? 'outro.js' : 'src/a.js' }] }),
+    } });
+    assert.equal(resultado.status, caso === 'ambiente' ? 'erro' : 'escalado', caso);
+    assert.ok(!chamadas.some(c => c.label === 'validar:i4'));
+  }
+});
+
+test('custo adaptativo separa o teto de chamadas do piso, do fechamento e dos custos eventuais', () => {
+  const custo = estimar({ perfil: 'balanceado', unidades: 3, iteracoes: 6, testesExecutaveis: true, orcamentoChamadas: 80 });
+  assert.equal(custo.orcamentoChamadas, 80);
+  assert.equal(custo.chamadasPorIteracao, 7);
+  assert.equal(custo.avaliacoesDeArquiteto, 1);
+  assert.equal(custo.piso, 49); // 6 de preparação, 6 rodadas completas de 7 e uma avaliação.
+  assert.equal(custo.chamadasAoFecharNaIteracao, 50);
+  assert.equal(custo.maximoConsultasPorIteracao, 6);
+  assert.equal(custo.maximoChamadasConsultaPorIteracao, 12);
+  assert.equal(custo.maximoRecoletasDeRelatoPorIteracao, 3);
+  assert.equal(custo.chamadasPorParecerIndependente, 1);
+  for (const campo of ['limiteIteracoes', 'tetoComRodadasExtras', 'tetoAteTresIteracoesComConsultas']) {
+    assert.ok(!Object.hasOwn(custo, campo));
+  }
+});
+
+test('custo adaptativo aceita o piso exato e cobra uma avaliação antes de cada rodada da sexta em diante', () => {
+  const plano = { perfil: 'economico', unidades: 1, testesExecutaveis: false };
+  for (const [iteracoes, piso, avaliacoes] of [[1, 8, 0], [5, 24, 0], [6, 29, 1], [7, 34, 2], [1000, 4999, 995]]) {
+    const custo = estimar({ ...plano, iteracoes, orcamentoChamadas: piso });
+    assert.equal(custo.piso, piso);
+    assert.equal(custo.chamadasAoFecharNaIteracao, piso);
+    assert.equal(custo.avaliacoesDeArquiteto, avaliacoes);
+    assert.throws(() => estimar({ ...plano, iteracoes, orcamentoChamadas: piso - 1 }), /piso/);
+  }
+});
+
+test('custo adaptativo exige orçamento inteiro positivo seguro e exclui extensões por rodadas', () => {
+  const plano = { perfil: 'maximo', unidades: 1, iteracoes: 1, testesExecutaveis: true };
+  for (const orcamentoChamadas of [null, false, '80', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => estimar({ ...plano, orcamentoChamadas }), /orcamentoChamadas/);
+  }
+  const adaptativo = { ...plano, orcamentoChamadas: Number.MAX_SAFE_INTEGER };
+  for (const rodadasExtras of [1, 2]) {
+    assert.throws(() => estimar({ ...adaptativo, rodadasExtras }), /rodadasExtras/);
+  }
+  for (const iteracoes of [0, -1, 1.5, '1', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => estimar({ ...adaptativo, iteracoes }), /iterações/);
+  }
+  assert.deepEqual(estimar({ ...adaptativo, rodadasExtras: 0 }), estimar(adaptativo));
+  assert.ok(!Object.hasOwn(estimar(plano), 'orcamentoChamadas'));
+});
+
+const ADAPTATIVO = { ...ARGS, orcamentoChamadas: 80 };
+const estrategiaLocal = (estrategia = 'Isolar a transformação do valor no consumidor existente') => ({
+  decisao: 'mudar', causa: 'arredondamento antes de somar', dentroDaSpec: true,
+  risco: 'alterar a precisão das demais parcelas', estrategia, verificacao: 'repetir o caso com duas parcelas e o controle com uma',
+});
+function falhasPorCaso(contagens) {
+  return {
+    'ponytail:': o => ({ ...DEFAULTS['ponytail:'](o), poda: { antes: 'soma usada em a.js:1', depois: 'mesmo uso em a.js:1', candidatos: [] } }),
+    'validar:': o => {
+      const i = Number(o.label.split(':i')[1]);
+      const falhas = Array.from({ length: contagens[i - 1] ?? 0 }, (_, k) => ({
+        ...FALHA_FUNCIONAL, caso: 'soma ' + k, evidencia: 'soma ' + k + ': AssertionError 3 !== 4',
+      }));
+      return { ...DEFAULTS['validar:'](o), verde: !falhas.length, falhas, impressaoWorktree: hashDeApoio('worktree', 'abcdef0123456789'[i - 1]) };
+    },
+  };
+}
+
+test('adaptativo: três casos vermelhos de um só comando caem para dois, um e zero sem chamar arquiteto', async () => {
+  const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: falhasPorCaso([3, 2, 1]) });
+  assert.equal(resultado.status, 'verde');
+  assert.equal(resultado.numeros.iteracoes, 4);
+  assert.equal(resultado.quality.autonomia.rodadas[0].motivo, 'menos-bloqueios');
+  assert.ok(!chamadas.some(c => c.label.startsWith('estrategia:')));
+});
+
+test('adaptativo: a mesma lente no mesmo arquivo distingue cenários e ignora duplicações', async () => {
+  for (const duplicado of [false, true]) {
+    const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: {
+      ...falhasPorCaso([]),
+      'rev:': o => {
+        const i = Number(o.label.split(':i')[1]);
+        return { findings: i > 3 ? [] : [ACHADO_LOCAL, ...(i < 3 ? [{ ...ACHADO_LOCAL, cenario: duplicado ? ' entrada  vazia devolve 0 ' : 'segunda parcela negativa' }] : [])] };
+      },
+      'estrategia:': () => ({ ...estrategiaLocal(), decisao: 'parar' }),
+    } });
+    assert.equal(resultado.status, duplicado ? 'escalado' : 'verde');
+    assert.equal(chamadas.some(c => c.label === 'estrategia:i3'), duplicado);
+  }
+});
+
+test('adaptativo: quinta e sexta pedem avaliação de risco para prosseguir até a sétima sem refazer o TDD', async () => {
+  const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: {
+    ...falhasPorCaso([6, 5, 4, 3, 2, 1]), 'estrategia:': () => ({ ...estrategiaLocal(), decisao: 'continuar' }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.deepEqual(chamadas.filter(c => c.label.startsWith('estrategia:')).map(label), ['estrategia:i5', 'estrategia:i6']);
+  assert.equal(chamadas.filter(c => c.label === 'tdd:portao').length, 1);
+  assert.equal(resultado.numeros.iteracoes, 7);
+  assert.equal(resultado.numeros.orcamento.usadas, chamadas.length);
+  assert.match(promptDe(chamadas, 'estrategia:i5'), /saldo/i);
+  assert.equal(resultado.quality.autonomia.avaliacoes.length, 2);
+});
+
+test('adaptativo: segunda estratégia exige parecer independente e chega ao operário só se aprovada', async () => {
+  for (const aprovar of [true, false]) {
+    const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: {
+      ...falhasPorCaso([1, 1, 1, 1]),
+      'estrategia:i3': () => estrategiaLocal(),
+      'estrategia:i4': () => estrategiaLocal('Centralizar a conversão antes da divisão'),
+      'parecer:': () => ({ aprovar, porque: 'Conferi o cálculo contra as duas entradas' }),
+    } });
+    assert.equal(resultado.status, aprovar ? 'verde' : 'escalado');
+    const pedidos = chamadas.filter(c => c.label === 'impl:U1');
+    assert.equal(pedidos.length, aprovar ? 5 : 4);
+    assert.match(pedidos[3].prompt, /Isolar a transformação/);
+    if (aprovar) assert.match(pedidos[4].prompt, /Centralizar a conversão/);
+    assert.equal(chamadas.find(c => c.label === 'parecer:i4').opts.agentType, 'odin:revisor');
+    assert.equal(chamadas.find(c => c.label === 'estrategia:i3').opts.agentType, 'odin:arquiteto');
+  }
+});
+
+test('adaptativo: estagnação, veto de escopo e repetição de estratégia não viram licença para insistir', async () => {
+  for (const caso of ['sem-mudanca', 'fora', 'sem-causa', 'repetida', 'esgotadas']) {
+    const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: {
+      ...falhasPorCaso([1, 1, 1, 1, 1]),
+      'estrategia:': o => {
+        if (caso === 'sem-mudanca') return { ...estrategiaLocal(), decisao: 'continuar' };
+        if (caso === 'fora') return { ...estrategiaLocal(), dentroDaSpec: false };
+        if (caso === 'sem-causa') return { ...estrategiaLocal(), causa: ' ' };
+        if (caso === 'esgotadas') return estrategiaLocal('Isolar parcela ' + o.label);
+        return estrategiaLocal();
+      },
+      'parecer:': () => ({ aprovar: true, porque: 'A hipótese se sustenta' }),
+    } });
+    assert.equal(resultado.status, 'escalado', caso);
+    assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, caso === 'repetida' ? 4 : caso === 'esgotadas' ? 5 : 3);
+    assert.ok(resultado.quality.autonomia.parada);
+  }
+});
+
+test('adaptativo: só despacha se couber no orçamento, inclusive em recoleta e em fallback', async () => {
+  for (const orcamentoChamadas of [1, 6, 9, 10, 13, 18, 22, 23]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ADAPTATIVO, orcamentoChamadas }, overrides: {
+      ...falhasPorCaso([1, 1, 1]), 'estrategia:': () => null,
+    } });
+    assert.ok(chamadas.length <= orcamentoChamadas, String(orcamentoChamadas));
+    assert.notEqual(resultado.status, 'verde');
+    assert.deepEqual(resultado.numeros.orcamento, { limite: orcamentoChamadas, usadas: chamadas.length, restantes: orcamentoChamadas - chamadas.length });
+    if (orcamentoChamadas < 10) assert.ok(!chamadas.some(c => c.label.startsWith('impl:')));
+  }
+  const { resultado, chamadas } = await rodar({ args: { ...ADAPTATIVO, orcamentoChamadas: 10 }, overrides: {
+    ...falhasPorCaso([]), 'impl:': SEM_RELATO, 'recoleta:escada:': () => ({ escada: [], semCriacao: true }),
+  } });
+  assert.equal(chamadas.length, 10);
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.quality.autonomia.parada, 'orcamento-esgotado');
+});
+
+test('adaptativo: args incoerentes são recusados antes de gastar uma chamada', async () => {
+  for (const campos of [{ orcamentoChamadas: '50' }, { orcamentoChamadas: null }, { orcamentoChamadas: 0 },
+    { orcamentoChamadas: 1.1 }, { orcamentoChamadas: Number.MAX_SAFE_INTEGER + 1 }, { rodadasExtras: 1 }]) {
+    const { chamadas, resultado } = await rodar({ args: { ...ADAPTATIVO, ...campos } });
+    assert.equal(resultado.fase, 'Args');
+    assert.equal(chamadas.length, 0);
+  }
+});
+
+test('adaptativo: oscilação de árvore, falta de prova e teste adulterado não chegam ao arquiteto', async () => {
+  for (const caso of ['oscilacao', 'sem-prova', 'integridade']) {
+    const base = falhasPorCaso([3, 2, 1]);
+    const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: {
+      ...base, 'validar:': o => {
+        const v = base['validar:'](o);
+        if (o.label !== 'validar:i3') return v;
+        if (caso === 'integridade') v.hashesDosTestes = { [TESTE]: HASH_B };
+        else v.impressaoWorktree = caso === 'oscilacao' ? hashDeApoio('worktree', 'a') : 'invalida';
+        return v;
+      },
+    } });
+    assert.equal(resultado.status, 'escalado');
+    assert.ok(resultado.quality.autonomia.parada);
+    assert.equal(chamadas.some(c => c.label.startsWith('estrategia:')), false);
+  }
+});
+
+test('adaptativo: voltar ao mesmo conjunto de falhas em uma árvore nova não renova o saldo de estratégias', async () => {
+  const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: {
+    ...falhasPorCaso([1, 1, 2, 1, 2, 1]),
+    'estrategia:': o => estrategiaLocal('Investigar a ordem dos cálculos ' + o.label),
+    'parecer:': () => ({ aprovar: true, porque: 'Nova hipótese verificável' }),
+  } });
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.quality.autonomia.parada, 'estrategias-esgotadas');
+  assert.equal(chamadas.filter(c => c.label === 'parecer:i4').length, 1);
+  assert.equal(resultado.numeros.iteracoes, 5);
+});
+
+test('adaptativo: casos medidos pelo runner dentro de T1 distinguem três falhas, duas e uma', async () => {
+  const casosPrevistos = ['entrada vazia', 'duas parcelas', 'decimal'];
+  function medir(n) {
+    return { ...execucao('T1', n === 0), casos: 3, resultadosDosCasos: casosPrevistos.map((nome, i) => ({
+      nome, resultado: i < n ? 'assercao' : 'passou',
+    })) };
+  }
+  const base = falhasPorCaso([1, 1, 1]);
+  const { resultado, chamadas } = await rodar({ args: ADAPTATIVO, overrides: {
+    ...base,
+    'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [{ ...repro('C1'), casosPrevistos }] }),
+    'tdd:vermelho': () => ({ ...DEFAULTS['tdd:vermelho'](), execucoes: [medir(3)] }),
+    'validar:': o => ({ ...base['validar:'](o), execucoes: [medir(4 - Number(o.label.split(':i')[1]))] }),
+    'estrategia:': () => ({ ...estrategiaLocal(), decisao: 'parar' }),
+  } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe));
+  assert.equal(resultado.numeros.iteracoes, 4);
+  assert.ok(!chamadas.some(c => c.label.startsWith('estrategia:')));
+});

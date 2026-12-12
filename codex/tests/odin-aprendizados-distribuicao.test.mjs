@@ -11,6 +11,16 @@ const read = (path) => readFileSync(url(path), 'utf8');
 test('A9 — pacote Codex leva o mesmo protocolo local de Claude e aciona a referência no agente principal', () => {
   const skill = read('skills/entregar/SKILL.md');
   assert.match(skill, /aprendizados\.md/);
+  for (const pagina of [readFileSync(new URL('../../plugins/odin/README.md', import.meta.url), 'utf8'),
+    read('shared/evals/quality/README.md'), read('skills/dev-loop/references/execucao.md')]) {
+    const texto = pagina.replace(/\s+/g, ' ');
+    assert.doesNotMatch(texto, /(?:memória|aprendizados)[^.]*roadmap/i);
+    assert.match(texto, /aprendizados locais/i);
+    assert.match(texto, /(?:aceite|confirmação).*?chat/i);
+    assert.match(texto, /Markdown local.*?workspace/i);
+    assert.match(texto, /planejamento e (?:revisão|review)/i);
+    assert.match(texto, /roteador adicional/i);
+  }
   const contract = read('shared/skills/entregar/references/aprendizados.md');
   assert.match(contract, /agente principal conduz o piloto no mesmo chat/);
   assert.equal(contract, readFileSync(

@@ -14,7 +14,8 @@ Para propor, confirmar, editar, retirar ou consultar um aprendizado em ação po
 mesmo chat. Use o helper da mesma raiz para consultar ou gravar. Encerre a ação ao mostrar
 a proposta ou o resultado.
 
-Para uma entrega solicitada ou em curso, rode o portão de desafio (Step 0.5) antes de planejar.
-Siga entrega → SPEC aprovada → branch →
-implementação (Solo ou dev-loop, com portão TDD) → validações → commit/PR, sempre com OK explícito
-por step. Registre o rastro no Log de execução do arquivo da entrega.
+Com revisão, SPEC indicada ou trabalho em curso, siga “Entrada pelo meio” em
+`${CLAUDE_PLUGIN_ROOT}/skills/entregar/references/steps-detalhados.md`. Só análise termina em leitura.
+Com execução autorizada, avance a partir do primeiro gate pendente. Confira o portão de desafio
+(Step 0.5), a SPEC aprovada, a branch e o portão TDD antes da implementação de software.
+Respeite os OKs já válidos e as autorizações de commit e PR. Registre o progresso no Log.

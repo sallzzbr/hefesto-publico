@@ -26,7 +26,7 @@ Para bug/correção, focar em: **PROBLEMA**, **CAUSA RAIZ (se conhecida)**, **CO
 
 ## Step 2 — arquivo da entrega
 
-A entrega vive em `<dirDesafios>/<slug>/entregas/<entrega-slug>.md` (entrega de um desafio; `docs/desafios/` é o default — resolução no contrato da `capa-template.md`) ou em `<dirSpecs>/YYYY-MM-DD-<slug>-spec.md` (entrega avulsa, sem desafio; default `docs/plans/`).
+Para criar uma entrega nova, use `<dirDesafios>/<slug>/entregas/<entrega-slug>.md` (entrega de um desafio; `docs/desafios/` é o default — resolução no contrato da `capa-template.md`) ou `<dirSpecs>/YYYY-MM-DD-<slug>-spec.md` (entrega avulsa, sem desafio; default `docs/plans/`).
 
 Estrutura do arquivo:
 
@@ -157,14 +157,68 @@ confirmado.
 
 Cada entrada é acrescentada ao `## Log de execução` na hora — vira uma entrada no log, não um comentário à parte.
 
+## Entrada pelo meio
+
+1. **Leia o pedido antes de abrir uma entrega.** Para só entender ou revisar, siga a inspeção
+   do item 1 de [trabalho iniciado fora do Odin](#trabalho-iniciado-fora-do-odin) e pare sem escrita,
+   inclusive no Log. Mostre o fluxo, os achados com arquivo e linha, como reproduzir e o que
+   ficou sem verificar. Em “revise e corrija”, use a revisão para delimitar a correção já
+   autorizada e siga ao primeiro gate pendente sem esperar outro “continue”. Se o dono
+   reservou a decisão, pare na revisão. Ela não substitui revisão independente.
+2. **Priorize a SPEC indicada**, mesmo fora de `<dirSpecs>` ou sem o sufixo habitual. Se
+   o arquivo indicado não existir ou conflitar com a entrega registrada, esclareça antes de
+   escrever. Use o arquivo autorizado no workspace como `specPath`, sem mover, duplicar ou
+   refazer o plano. Preserve a fonte externa ou colada. Se precisar de arquivo local, use o Step 2
+   com o conteúdo aproveitado. Para software, confira `spec-ids.mjs <spec> --quality`.
+   A existência da SPEC não prova aprovação. Se faltar contrato, proponha só o complemento
+   e siga o Step 4 para aprová-lo antes de executar.
+3. **Confira a posição.** Com registro, use o protocolo de retomada abaixo e confronte
+   Log, relatório e árvore atual. Sem registro, aplique a adoção abaixo. No acesso direto
+   ao Loop com SPEC avulsa aprovada, registre a origem em `origemBase.avulsa`. Preserve
+   a branch autorizada e os limites de custo e escopo. Diga em uma linha o que aproveitou
+   e de onde segue. Código pronto ou testes verdes hoje não comprovam TDD. Faltou a prova
+   do vermelho com implementação presente? Meça na base isolada (`vermelhoNaBase` no Loop).
+   Retome um run só pelo mecanismo do host, sem inventar uma fase de entrada.
+
+## Trabalho iniciado fora do Odin
+
+Sem registro da entrega, um pedido para continuar código, plano ou projeto existente começa
+por leitura. Um repositório com histórico, por si só, pode receber uma entrega nova.
+
+1. Localize o pedido original, as instruções, o plano ou a issue, os artefatos e testes pertinentes.
+   Em Git, examine branch e worktree, histórico curto, `git status --short`, `git diff --stat`
+   e `git diff --cached --stat`. Leia os trechos relevantes e confira arquivos novos do escopo.
+   Não inclua segredos nem atribua todas as mudanças da árvore à entrega. Fora de Git, preserve
+   os artefatos e indique o que ainda falta para software entrar no Loop. Não inicialize um repo.
+2. Resuma o que já funciona com evidência, o que foi começado, o que falta e o que pertence
+   a outro trabalho. Reaproveite decisões rastreáveis. Plano sem aprovação, testes antigos e
+   código presente não autorizam implementar. Registre as fontes no Log ao criar a entrega.
+   Passe pelos gates de entrada e complete apenas decisões, contrato e provas que faltarem.
+3. Para adotar uma implementação, identifique o commit **anterior ao trabalho da entrega**.
+   Use a origem documentada ou proponha o ancestral comum com a base de destino após conferir
+   o intervalo. Se só houver alterações locais sobre uma ponta intacta, essa ponta é candidata.
+   Confirme o SHA completo e o recorte com o dono se ainda não aprovados. Nunca escolha o HEAD
+   que já inclui o trabalho por conveniência. Confira `git merge-base --is-ancestor "$shaBaseAprovado" HEAD`.
+4. Com associação e escopo autorizados, aceite a branch de trabalho **já ativa**, fora da
+   principal, com alterações da própria entrega. Aplique os passos de branch existente antes
+   da primeira escrita e registre `[branch-spec]` com a origem conferida. Sem troca, stash,
+   reset ou recriação. Se houver alterações alheias, conflito, histórico incerto ou trabalho
+   na principal, preserve tudo e resolva a separação antes de escrever. Outra worktree parte
+   do commit escolhido e não leva automaticamente as edições locais.
+5. Com código já feito, compare a mesma seleção de testes na base isolada e no trabalho atual.
+   No Loop use `baseRef` com o SHA completo da origem aprovada e `vermelhoNaBase: true`. Se a base não puder ser medida, siga as
+   regras de `rebaselineTdd`. Registre falhas anteriores e diferenças de ambiente. Sem prova
+   comparável, mantenha a falha em aberto. Preserve os testes e as aprovações de cada etapa.
+
 ## Protocolo de retomada (re-entrada após falha, interrupção ou compactação)
 
 Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entrega:
 
-1. **Localizar a entrega:** varrer `<dirDesafios>/*/entregas/*.md` e
+1. **Localizar a entrega:** com arquivo indicado, siga [Entrada pelo meio](#entrada-pelo-meio).
+   Sem indicação, varrer `<dirDesafios>/*/entregas/*.md` e
    `<dirSpecs>/*-spec.md` pela entrega do pedido. Considere aberta uma entrega ainda não
    concluída ou cujo fechamento esteja por confirmar no destino escolhido; 1 match → é essa;
-   2+ → perguntar qual; nenhum → não é retomada, é entrega nova. Buscar no default literal quando o
+   2+ → perguntar qual; nenhum → verificar [trabalho iniciado fora do Odin](#trabalho-iniciado-fora-do-odin). Buscar no default literal quando o
    workspace resolveu outro diretório é o que faz a retomada virar entrega duplicada.
 2. **Reconstituir a posição lendo, nunca assumindo:** abrir o arquivo da entrega; o campo
    `**Estado:**` + a última entrada `[Step N]` do Log dizem onde parou (divergindo entre si,
@@ -184,9 +238,9 @@ Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entr
    recriam nem se reescrevem em retomada — reabrir só com pedido explícito do dono (e aí é
    revisão registrada, não retomada). Steps 0.5 e 1 não se repetem quando registrados: classificação,
    tipo vêm do Log; `branchBase` e `branchTrabalho` vêm do Step 5 ou de `[branch-spec]`. Campos ausentes seguem "Branch local no planejamento /spec", sem presumir registro existente.
-4. **Working tree sujo é esperado numa retomada** (é o trabalho parcial), não a anomalia que o
-   Step 0 trata: não pare por causa dele — reportar o que está sujo e seguir. A regra do Step 0
-   vale pra entrega nova, antes de criar branch.
+4. **Working tree sujo é esperado numa retomada.** Na branch associada, preserve o trabalho
+   parcial conferido e siga. Separe alterações alheias ou de autoria incerta antes de escrever.
+   Nunca troque de branch com mudanças pendentes.
 5. **Registrar a retomada:** para os Steps 9–11, use o recibo idempotente descrito em
    [Fechamento versionado](#fechamento-versionado-steps-911). Nos demais passos, uma entrada `[retomada]` no Log — "retomando do Step N: <como a
    posição foi confirmada>" — e seguir do step aberto. Antes de seguir, `[pendente]` sem resposta (ou linha da capa com a Decisão vazia): reapresente a pergunta, nunca presuma a resposta. `[autorização]` registrada vale para a mesma ação, escopo e custo igual ou menor, sem perguntar de novo, salvo mutação externa (item 6). Não duplicar: se a última entrada já
@@ -288,9 +342,9 @@ Antes de cada step principal, anunciar em 1 frase — curto, específico, escane
 
 O Step 6 da entrega direta usa esta mesma preparação. Para artefatos versionados no repo, em `/spec` ou pedido de gerar SPEC sem implementar, antecipar a preparação da branch para antes de gravar o arquivo da entrega/SPEC do Step 2. Isso não autoriza implementação, opt-in de execução, commit, push ou PR. Preservar a exceção de `tipos-de-entrega.md` para artefatos fora de Git: registrar destino/versionamento, sem inventar branch ou inicializar repositório.
 
-1. Ler Estado e Log existentes antes de escrever. Inspecionar `git status --short` e a branch atual. Entrega nova exige árvore limpa no início. No Step 6 direto, identificar também as alterações de planejamento desta entrega já autorizadas nos Steps 2–5. Alteração alheia ou de origem incerta exige decisão antes de qualquer troca; não trocar de branch com alterações pendentes. Na retomada, alterações da própria entrega podem permanecer na branch correta; se seria necessário trocar de branch, parar e pedir decisão. Prosseguir sem stash, reset ou pull automáticos.
-2. Resolver `branchBase` pelo Step 3, somente por leitura. Obter o SHA completo da branch local com `git rev-parse --verify "refs/heads/${branchBase}^{commit}"` e guardá-lo em `shaBaseAprovado`. Falha encerra a preparação. Um candidato inequívoco é anunciado; múltiplos candidatos ou detecção falha exigem uma pergunta. Não escolher silenciosamente outra base nem criar repositório quando Git não estiver disponível.
-3. Propor `branchTrabalho` legível pela `convencao_branch` (default `feat/<entrega-slug>`; com issue, propor `feat/<N>-<entrega-slug>` pelo vínculo). Validar com `git check-ref-format --branch`. Apresentar nome, base e SHA e obter OK para criar/entrar na branch antes de gravar a SPEC. Uma pergunta por vez; reutilizar autorização da sessão para a mesma ação e entrega.
+1. Ler Estado e Log existentes antes de escrever. Inspecionar `git status --short` e a branch atual. Entrega nova exige árvore limpa no início. Na adoção autorizada de trabalho iniciado fora do Odin, siga a regra de retomada na branch ativa. No Step 6 direto, identificar também as alterações de planejamento desta entrega já autorizadas nos Steps 2–5. Alteração alheia ou de origem incerta exige decisão antes de qualquer troca; não trocar de branch com alterações pendentes. Na retomada, alterações da própria entrega podem permanecer na branch correta; se seria necessário trocar de branch, parar e pedir decisão. Prosseguir sem stash, reset ou pull automáticos.
+2. Na retomada ou adoção, confira e preserve a origem aprovada, mesmo se a base avançou. Para entrega nova, resolver `branchBase` pelo Step 3, somente por leitura. Obter o SHA completo da branch local com `git rev-parse --verify "refs/heads/${branchBase}^{commit}"` e guardá-lo em `shaBaseAprovado`. Falha encerra a preparação. Um candidato inequívoco é anunciado; múltiplos candidatos ou detecção falha exigem uma pergunta. Não escolher silenciosamente outra base nem criar repositório quando Git não estiver disponível.
+3. Para branch nova, propor `branchTrabalho` legível pela `convencao_branch` (default `feat/<entrega-slug>`; com issue, propor `feat/<N>-<entrega-slug>` pelo vínculo). Validar com `git check-ref-format --branch`. Apresentar nome, base e SHA e obter OK para criar/entrar na branch antes de gravar a SPEC. Uma pergunta por vez; reutilizar autorização da sessão para a mesma ação e entrega.
 4. Branch inexistente: executar o bloco abaixo com os valores já aprovados, na worktree da entrega. A base pode estar aberta em outra worktree. Se a referência local avançou desde a aprovação, parar e resolver a revisão com o dono. Qualquer falha interrompe a escrita da SPEC e o Step 7; conservar a árvore e registrar o diagnóstico.
 
    ```bash
@@ -301,7 +355,7 @@ O Step 6 da entrega direta usa esta mesma preparação. Para artefatos versionad
    test "$(git branch --show-current)" = "$branchTrabalho" &&
    test "$(git rev-parse --verify HEAD)" = "$shaBaseAprovado"
    ```
-5. Branch existente: conferir o Log, o path da SPEC e o estado real. Associação inequívoca à mesma entrega permite reutilizar sem recriar, renomear ou repetir autorização já registrada. Conferir o nome da branch ativa e, com origem registrada, executar `git merge-base --is-ancestor "$shaBaseAprovado" HEAD` depois de entrar nela. Falha interrompe a retomada; os commits posteriores à criação podem existir. Se pertencer a outra entrega ou a associação estiver ausente/ambígua, perguntar antes de reutilizar ou escolher outro nome; nunca sobrescrever, deletar ou acrescentar sufixo automaticamente. Se estiver ocupada em outra worktree, informar onde está e pedir decisão, sem forçar a troca.
+5. Branch existente: conferir o Log, o path da SPEC e o estado real. Na primeira adoção, a confirmação explícita do escopo, da branch ativa e da origem pelo dono fornece o vínculo ainda ausente do Log. Associação inequívoca à mesma entrega permite reutilizar sem recriar, renomear ou repetir autorização já registrada. Conferir o nome da branch ativa e, com origem registrada, executar `git merge-base --is-ancestor "$shaBaseAprovado" HEAD` depois de entrar nela. Falha interrompe a retomada; os commits posteriores à criação podem existir. Se pertencer a outra entrega ou a associação estiver ausente/ambígua, perguntar antes de reutilizar ou escolher outro nome; nunca sobrescrever, deletar ou acrescentar sufixo automaticamente. Se estiver ocupada em outra worktree, informar onde está e pedir decisão, sem forçar a troca.
 6. Já na branch correta, gravar SPEC e uma entrada `[branch-spec]` no Log com `branchBase`, `shaBaseAprovado`, `branchTrabalho`, path da SPEC e autorização usada. Registrar aprovação da SPEC no Step 4, mesmo sem Step 5. Manter Estado de planejamento até aprovação. Sem commit automático: arquivos não commitados pertencem à árvore de trabalho, não ficam isolados na branch por si só; informar esse estado ao dono.
 7. Ao pedir implementação depois, reaproveitar SPEC aprovada e `[branch-spec]`; completar modo/perfil e contrato do Step 5 sem mudar a associação. Step 6 apenas verifica a branch já preparada. SPEC legada sem branchBase ou branchTrabalho exige resolver os campos ausentes e obter autorização antes de criar/trocar branch; registrar a associação somente após conferir a branch correta, sem refazer planejamento aprovado. Não confundir branchBase (nome da base) com baseRef (SHA completo exigido pelo dev-loop).
 

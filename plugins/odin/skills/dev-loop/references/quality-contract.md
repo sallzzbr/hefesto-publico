@@ -45,6 +45,32 @@ registre o achado semântico no check pertinente de `qualityReview` para confirm
 independente; no Solo, declare a autorrevisão. Preferência de estilo sem regra do
 projeto ou custo demonstrado não justifica retrabalho.
 
+### Evolução do código e poda incremental
+
+Prefira evoluir a implementação existente quando os contratos coincidem e a regra
+pode continuar num único lugar. Se substituir um trecho reduzir acoplamento ou corrigir
+um contrato inadequado, mostre o ganho, preserve o comportamento aprovado com testes e
+migre os consumidores no escopo. Atualize comentários afetados, preserve justificativas,
+unidades e restrições úteis e descarte explicações obsoletas ou que só repetem o código.
+
+No Loop adaptativo, a auditoria registra em `poda` a comparação da base com o diff
+acumulado. Por exemplo, se uma regra compartilhada substituiu o último chamador de
+uma função privada, procure também usos em testes, arquivos novos, configuração,
+registros, reflexão e reexports. Cite comandos, resultados e o chamador perdido.
+Uma busca textual vazia sozinha é insuficiente.
+
+Apenas o operário da unidade responsável remove o símbolo, após confirmação independente
+e nova conferência local. O arquivo precisa estar na entrega e ter dona inequívoca na
+tabela da SPEC. A validação e a revisão da entrega inteira se repetem. APIs, efeitos de
+inicialização, uso duvidoso, dívida anterior e arquivos fora do escopo ficam preservados
+como pendências. A revisão final permanece somente leitura.
+
+Após uma correção, registre em `poda.reexame` cada par de `arquivo` e `simbolo` pedido
+uma única vez. Informe `removido` como booleano e a busca com resultado em `evidencia`.
+Se o símbolo continuar no arquivo, mantenha o par em `candidatos` para nova análise.
+Um homônimo em outro arquivo não resolve a pendência. O controlador pede uma recoleta
+se faltar prova ou houver contradição e recusa o verde se ela persistir.
+
 **Revisão independente no Solo.** Depois da autorrevisão, deixe o diff, a SPEC e as
 verificações disponíveis para revisão humana no PR ou para um revisor em outro contexto
 já autorizado pelo usuário. A escolha de Solo por si só não autoriza despachar agentes
@@ -120,6 +146,26 @@ Antes do TDD, preencha uma única seção `## Contrato de qualidade`, com um ún
 Extraia com `spec-ids.mjs <spec> --quality`; ausência/ambiguidade/invalidez bloqueia antes do
 TDD. A CLI histórica sem a flag não valida este piso e não substitui o preflight novo.
 O operário recebe o contrato aprovado e recorta sua unidade; não reabre escolha por gosto.
+
+## Refatoração de legado
+
+Escolha uma responsabilidade por vez e siga um consumidor real até a regra ou o efeito.
+Antes de editar, registre na SPEC a restrição do projeto com fonte, o problema observado,
+o resultado verificável e o comportamento que permanece. Proteja entradas, erros e efeitos
+com casos de caracterização que já passam na base. Preserve interfaces e dados. Mudança de
+contrato exige aprovação, migração e reversão compatíveis com o projeto.
+
+Exemplo de critério estrutural quando o projeto proíbe acesso direto ao armazenamento no
+domínio. Um teste executável detecta a dependência na base e passa após isolar o acesso.
+Cubra também a mesma operação e o mesmo erro público antes e depois. Confira caminhos
+indiretos e registre evidência em `Q-BOUNDARIES` e `Q-TESTABILITY`. Use as ferramentas da
+base. Evite testes de nome de arquivo ou de uma implementação específica.
+
+Compare o mesmo recorte na origem aprovada e no resultado. Registre a dependência removida
+ou outra melhora observável e a evidência de preservação. Só alegue ganho de desempenho
+com medição comparável. Se só houver controles verdes, sinalize isso no planejamento e
+aplique a regra de ausência de vermelho. Não invente requisito, falha ou autorização.
+Dívida anterior fora do escopo segue para pendências com fonte e impacto.
 
 ## Decomposição antes e durante a implementação
 
@@ -232,8 +278,7 @@ alvo está vazio, por que isso é intencional e como foi inspecionado. Não inve
 alvo nem acrescente conteúdo para satisfazer a guarda. Texto com conteúdo não recebe essa
 exceção; sua evidência continua vinculada às linhas reais dos alvos aprovados.
 
-Confronte perfis, inventário e decisões de decomposição, lendo conteúdo. Texto >400 sem
-decisão impede verde. Ausência/duplicata/evidência inválida é erro estrutural com diagnóstico;
+Confronte perfis, inventário e decisões de decomposição, lendo conteúdo. A falta de uma decisão exigida pela regra de decomposição acima impede verde. Ausência/duplicata/evidência inválida é erro estrutural com diagnóstico;
 issue semântico segue confirmação e pode ser refutado. Bloqueante confirmado volta ao
 operário. Não transforme contagem de chamadores em aprovação ou refutação de fronteira.
 

@@ -8,6 +8,8 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { errosDaBaseExistente, lerPerfil, perfilCompleto, secaoDaSpec } from '../skills/dev-loop/scripts/reconhecer-base.mjs';
+import { contract, specification } from './support/quality-fixtures.mjs';
+import { validateQualityContract } from '../skills/dev-loop/scripts/quality-contract.mjs';
 
 const SCRIPTS = resolve(import.meta.dirname, '../skills/dev-loop/scripts');
 const SCRIPT = join(SCRIPTS, 'reconhecer-base.mjs');
@@ -260,4 +262,47 @@ test('revisão: fim da seção em --- e setext, cercas desencontradas e tabela r
   const realinhada = secao.split('\n').map(l => l.startsWith('|') ? l.replace(/ \| /g, '   |   ').replace(/\| --- /g, '|:-----') : l).join('\n').normalize('NFD');
   assert.notEqual(realinhada, secao);
   assert.deepEqual(errosDaBaseExistente(realinhada), []);
+});
+
+test('origem aprovada e medição da SPEC precisam apontar para o mesmo commit, mesmo com HEAD adiante', t => {
+  const { dir, base, commit } = repo(t, { 'src/a.js': linhas(2) });
+  const atual = commit({ 'src/a.js': linhas(401) });
+  const branch = execFileSync('git', ['branch', '--show-current'], { cwd: dir, encoding: 'utf8' }).trim();
+  const conferir = (medida, aprovada) => {
+    const secao = medida ? emRepo(dir, () => secaoDaSpec(medida, ['src/a.js'])) : '';
+    writeFileSync(join(dir, 'spec.md'), specification(contract()) + '\n' + secao);
+    const args = aprovada ? ['--origem-loop', JSON.stringify({ step5: aprovada }), branch] : [];
+    const r = spawnSync(process.execPath, [join(SCRIPTS, 'spec-ids.mjs'), 'spec.md', '--quality', ...args], { cwd: dir, encoding: 'utf8' });
+    return JSON.parse(r.stdout);
+  };
+  assert.deepEqual(conferir(base, base).erros, []);
+  assert.deepEqual(conferir(null, atual).erros, []);
+  assert.deepEqual(conferir(base).erros, []);
+  for (const [medida, aprovada] of [[base, atual], [atual, base]]) {
+    const r = conferir(medida, aprovada);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some(e => e.includes(medida) && e.includes(aprovada) && e.includes('reconhecer-base.mjs')));
+  }
+});
+
+test('monorepo com prefixo repetido conserva os fatos por pacote e só sugere aliases válidos no contrato global', t => {
+  const { dir, base } = repo(t, {
+    ...MONOREPO,
+    'apps/b/package.json': {},
+    'apps/b/tsconfig.json': { compilerOptions: { paths: { '~/*': ['./src/*'], '@b/*': ['./src/*'] } } },
+    'apps/b/src/util.ts': linhas(5),
+    'apps/b/src/util.test.ts': "import '~/util';\n",
+  });
+  const medir = alvos => emRepo(dir, () => secaoDaSpec(base, alvos));
+  const secao = medir(['apps/app/src/util.ts', 'apps/b/src/util.ts']);
+  const sugeridos = s => JSON.parse(s.match(/importAliases para o contrato de qualidade: `([^`]+)`/)[1]);
+  const importAliases = sugeridos(secao);
+  emRepo(dir, () => validateQualityContract({ ...contract(), importAliases }));
+  assert.deepEqual(importAliases.map(a => a.prefix), ['@b/']);
+  assert.match(secao, /conflito.*~\//i);
+  assert.match(secao, /`~\/` → `apps\/app\/src`/);
+  assert.match(secao, /`~\/` → `apps\/b\/src`/);
+  assert.match(secao, /- `apps\/b\/src\/util\.ts`: `apps\/b\/src\/util\.test\.ts`/);
+  assert.equal(sugeridos(medir(['apps/app/src/util.ts']))[0].prefix, '~/');
+  assert.deepEqual(errosDaBaseExistente(secao), []);
 });

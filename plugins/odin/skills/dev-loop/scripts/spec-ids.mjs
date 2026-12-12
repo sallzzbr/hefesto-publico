@@ -19,8 +19,6 @@ const tipos = {};
 const TIPOS = { reproducao: 'reproducao', preservacao: 'preservacao' };
 try {
   const texto = readFileSync(process.argv[2], 'utf8');
-  // Base existente (4.0.8): seção medida por reconhecer-base.mjs; editada à mão, o carimbo não confere.
-  erros.push(...errosDaBaseExistente(texto));
   if (includeQuality) {
     const [qualityFlag, origemFlag, registros, branch, ...extras] = process.argv.slice(3);
     if (qualityFlag !== '--quality' || extras.length ||
@@ -34,8 +32,10 @@ try {
       if (resultado.status !== 0) throw new Error(resultado.stderr.trim() || 'a conferência Git da origem do Loop falhou');
       baseConferida = resultado.stdout.trim();
     }
-    quality = parseQualityContract(texto);
   }
+  // A origem conferida pelo Git pode ser anterior ao HEAD de uma retomada.
+  erros.push(...errosDaBaseExistente(texto, baseConferida));
+  if (includeQuality) quality = parseQualityContract(texto);
   let ativa = false, cerca = false, secoes = 0, tabela = null, secaoLegada = null, secaoUnidades = null;
   const secoesLegadas = [];
   const secoesUnidades = [];

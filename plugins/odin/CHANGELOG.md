@@ -1,5 +1,16 @@
 # Changelog — odin
 
+## 4.0.11 (2026-12-12)
+
+- O Loop aproveita uma SPEC indicada e distingue revisão em leitura de revisão com correção autorizada. Recupera relatos incompletos em leitura e direciona correções às unidades responsáveis. Validação, auditoria e lentes seguem globais.
+- Com `orcamentoChamadas` aprovado, o Loop mede progresso por caso e cenário. O arquiteto avalia a estagnação e cada extensão da quinta rodada em diante. Um segundo redirecionamento sem avanço exige parecer independente. Sem esse orçamento, continua disponível o limite anterior com até duas rodadas extras.
+- O plano usa a Iris uma vez para orientar a escolha de modelos por papel. A auditoria adaptativa compara os usos antes e depois da mudança, confirma o código privado que perdeu os consumidores na entrega e exige reexame após a correção.
+- A pendência de relato sobrevive à omissão dos arquivos na rodada seguinte. Cada criação exige item, motivo e degrau inteiro de 1 a 7.
+
+- A entrega reconhece trabalho iniciado fora do Odin e orienta a refatoração com testes de caracterização e metas verificáveis. O preflight do Loop compara a medição com a origem aprovada.
+- O ensaio identifica controles de preservação sem reprodução ou exceção suficiente. O reconhecimento separa aliases conflitantes por pacote antes de sugerir o mapa global.
+- Os pedidos agrupam campos idênticos dos checks quando o texto encolhe. O relatório mantém o contrato integral. O plano confere capacidades do host e as referências descrevem o piloto de aprendizados locais.
+
 ## 4.0.10 (2026-12-05)
 
 Caminho do relato escrito a partir do pacote (issue 245). Num monorepo, um operário relatou em

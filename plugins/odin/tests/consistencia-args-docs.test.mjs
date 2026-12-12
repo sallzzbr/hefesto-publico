@@ -280,7 +280,7 @@ test('retomada de SPEC verifica associação e não presume branchBase já regis
 // ninguém usa, e item documentado sem código manda a sessão montar invocação que o harness recusa.
 // A 3.0.3 acrescenta a natureza `integridade-do-apoio` e a origem `apoio-intacto`, os campos
 // `aliases` e `linhasRemovidasAcumuladas` e nenhum arg, motivo ou modo de script novo.
-const ARGS_ACEITOS = ['autorizacoesTdd', 'baseRef', 'branch', 'contratosPapeis', 'ensaio', 'hoje', 'modeloArquiteto', 'origemBase', 'papeis', 'pendenciasPath', 'perfil', 'rebaselineTdd', 'recuperacaoInventarioSpec', 'riscoRevisao', 'scriptsDir', 'specPath', 'tiering', 'validacoes', 'vermelhoNaBase', 'versaoPlugin', 'vinculoExecucaoTdd', 'workspaceRoot'];
+const ARGS_ACEITOS = ['autorizacoesTdd', 'baseRef', 'branch', 'contratosPapeis', 'ensaio', 'hoje', 'modeloArquiteto', 'orcamentoChamadas', 'origemBase', 'papeis', 'pendenciasPath', 'perfil', 'rebaselineTdd', 'recuperacaoInventarioSpec', 'riscoRevisao', 'rodadasExtras', 'scriptsDir', 'specPath', 'tiering', 'validacoes', 'vermelhoNaBase', 'versaoPlugin', 'vinculoExecucaoTdd', 'workspaceRoot'];
 test('A28: inventário explícito de args; motivos, naturezas e modos de script do código e das docs coincidem, nos dois sentidos', () => {
   // O inventário inclui os argumentos de revisão e papéis da versão 3.3.
   assert.deepEqual(argsDoCabecalho(), ARGS_ACEITOS, 'arg novo (ou removido) no cabeçalho do loop.mjs');

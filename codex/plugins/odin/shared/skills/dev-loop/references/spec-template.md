@@ -19,7 +19,7 @@
 <1-3 frases. Se veio de um desafio: qual hipótese testa e qual métrica do placar observa.>
 
 ## Base existente
-<Saída de `reconhecer-base.mjs <base> <arquivos das unidades>...`, colada sem editar. Termina na
+<Saída de `reconhecer-base.mjs <shaDaBase> <arquivos das unidades>...`, colada sem editar. Termina na
 linha "Medido por reconhecer-base.mjs na base <sha>; conferência <crc>.", que o preflight confere.>
 
 ## Critérios de aceite (TODOS verificáveis, TODOS com teste)
@@ -106,13 +106,20 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   área, convenções e decisões de decomposição são parte da aprovação, não checklist posterior.
   Nenhuma regra base omitida; dispensa só contextual e justificada; alvos relativos concretos.
 
+- **Retomada de SPEC antiga.** Preserve a versão aprovada. Antes de chamar agentes, rode
+  `spec-ids.mjs <spec> --quality` e mostre só o ajuste necessário. Se a tabela de unidades
+  mistura caminhos com e sem crases, confira cada arquivo no Git e na decisão original.
+  Liste cada caminho entre crases na mesma unidade. Escopo incerto pede confirmação.
+  Revalide a SPEC revisada e obtenha aprovação do que mudou antes de um run novo.
+
 - **Base existente medida, não escrita.** Em SPEC de software nova, a seção vem do
   `reconhecer-base.mjs`, rodado com a base da entrega e os arquivos da tabela de unidades, e é
   colada sem edição: o `spec-ids.mjs` recalcula o CRC do texto e reprova a seção editada, sem a
   linha de medição ou duplicada. São fatos (pacote, runner, comando derivado, aliases conferidos,
   linhas, testes que importam os alvos), não decisão: tipo, testes existentes alterados e
-  decomposição continuam nas seções próprias, aprovados pelo dono. Os aliases medidos já saem no
-  formato de `importAliases`. Comando derivado é sugestão: o Step 4a o valida rodando na base um
+  decomposição continuam nas seções próprias, aprovados pelo dono. O SHA medido deve coincidir com
+  a origem aprovada do Loop. A sugestão de `importAliases` omite prefixos com destinos em
+  conflito. Confira a tabela por pacote antes de usar a sugestão. Comando derivado é sugestão: o Step 4a o valida rodando na base um
   teste existente. Import por nome de pacote e módulo Python não são seguidos. SPEC antiga sem a
   seção segue válida.
 

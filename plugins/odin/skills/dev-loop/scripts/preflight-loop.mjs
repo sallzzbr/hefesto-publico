@@ -10,12 +10,24 @@ const LIMITE_CONSULTAS = 2;
 const TAMANHO_LOTE = 4;
 const MARCA = /^const REVISAO_HARNESS = 'sha256:([a-f0-9]{64}|RECALCULAR)'$/m;
 
-export function estimar({ perfil, unidades, iteracoes, testesExecutaveis, limiteRuntime }) {
+export function estimar({ perfil, unidades, iteracoes, testesExecutaveis, limiteRuntime, rodadasExtras = 0, orcamentoChamadas }) {
+  if (!Number.isInteger(rodadasExtras) || rodadasExtras < 0 || rodadasExtras > 2) {
+    throw new Error('rodadasExtras deve ser um inteiro de 0 a 2');
+  }
+  const adaptativo = orcamentoChamadas !== undefined;
+  if (adaptativo && (!Number.isSafeInteger(orcamentoChamadas) || orcamentoChamadas < 1)) {
+    throw new Error('orcamentoChamadas deve ser um inteiro positivo seguro');
+  }
+  if (adaptativo && rodadasExtras > 0) {
+    throw new Error('orcamentoChamadas é incompatível com rodadasExtras positivo');
+  }
+  const limiteIteracoes = LIMITE_ITERACOES + rodadasExtras;
   if (!Object.hasOwn(LENTES, perfil) || !Number.isSafeInteger(unidades) || unidades < 1 ||
-      !Number.isInteger(iteracoes) || iteracoes < 1 || iteracoes > LIMITE_ITERACOES ||
+      !Number.isSafeInteger(iteracoes) || iteracoes < 1 || (!adaptativo && iteracoes > limiteIteracoes) ||
       typeof testesExecutaveis !== 'boolean' ||
       (limiteRuntime !== undefined && (!Number.isSafeInteger(limiteRuntime) || limiteRuntime < 1))) {
-    throw new Error('custo exige perfil válido, unidades positivas, 1 a 3 iterações, testesExecutaveis booleano e limiteRuntime positivo quando conhecido');
+    const faixa = adaptativo ? 'iterações inteiras positivas' : `1 a ${limiteIteracoes} iterações`;
+    throw new Error(`custo exige perfil válido, unidades positivas, ${faixa}, testesExecutaveis booleano e limiteRuntime positivo quando conhecido`);
   }
   const lentes = LENTES[perfil];
   const fixas = ['spec:ids', 'spec:validar', 'spec:inventario', 'tdd:portao'];
@@ -23,16 +35,30 @@ export function estimar({ perfil, unidades, iteracoes, testesExecutaveis, limite
 
   const chamadasPorIteracao = unidades + lentes + 2; // Implementar, lentes, Validar e Auditar.
   const medicaoDeMutacao = perfil !== 'economico' && testesExecutaveis;
-  const piso = fixas.length + iteracoes * chamadasPorIteracao;
+  // Projeção de rodadas completas. A partir da sexta, cada rodada exige uma avaliação prévia.
+  const avaliacoesDeArquiteto = adaptativo ? Math.max(0, iteracoes - 5) : 0;
+  const piso = fixas.length + iteracoes * chamadasPorIteracao + avaliacoesDeArquiteto;
+  if (adaptativo && piso > orcamentoChamadas) {
+    throw new Error(`o piso de ${iteracoes} iterações completas excede orcamentoChamadas (${orcamentoChamadas})`);
+  }
   const maximoConsultasPorIteracao = unidades * LIMITE_CONSULTAS;
   const maximoChamadasConsultaPorIteracao = 2 * maximoConsultasPorIteracao;
+  const tetoPorIteracao = chamadasPorIteracao + maximoChamadasConsultaPorIteracao + Number(medicaoDeMutacao);
   const limiteOperarios = Math.min(unidades, perfil === 'economico' ? 1 : TAMANHO_LOTE);
   return {
     perfil, unidades, iteracoes, lentes, fixas, chamadasPorIteracao, piso,
     medicaoDeMutacao, chamadasAoFecharNaIteracao: piso + Number(medicaoDeMutacao),
     maximoConsultasPorIteracao, maximoChamadasConsultaPorIteracao,
-    tetoAteTresIteracoesComConsultas: fixas.length + LIMITE_ITERACOES *
-      (chamadasPorIteracao + maximoChamadasConsultaPorIteracao + Number(medicaoDeMutacao)),
+    ...(adaptativo ? {
+      // O teto cobre todos os despachos, inclusive os custos eventuais abaixo.
+      orcamentoChamadas, avaliacoesDeArquiteto,
+      maximoRecoletasDeRelatoPorIteracao: unidades, chamadasPorParecerIndependente: 1,
+    } : { tetoAteTresIteracoesComConsultas: fixas.length + LIMITE_ITERACOES * tetoPorIteracao }),
+    ...(rodadasExtras > 0 ? {
+      limiteIteracoes,
+      // Até uma recoleta de relato por unidade em cada iteração, inclusive nas três iniciais.
+      tetoComRodadasExtras: fixas.length + limiteIteracoes * (tetoPorIteracao + unidades),
+    } : {}),
     concorrencia: {
       limiteOdin: limiteOperarios, limiteRuntime: limiteRuntime ?? null,
       efetiva: limiteOperarios === 1 ? 1 : limiteRuntime === undefined ? null : Math.min(limiteOperarios, limiteRuntime),

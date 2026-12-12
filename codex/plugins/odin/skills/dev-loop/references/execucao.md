@@ -4,15 +4,72 @@ Esta referência substitui integralmente a invocação e os modelos da plataform
 
 ## Plano de custo e instalação
 
-Antes do opt-in, execute o mesmo estimador usado no Claude, com os dados da SPEC aprovada:
+Para um run novo, use `iris:delegar-agente` uma vez no agente principal conforme
+[DEPENDENCIAS.md](../../../DEPENDENCIAS.md). Confira a preferência do usuário, os modelos,
+o esforço, o isolamento de contexto e a concorrência disponíveis no host. A CLI no PATH
+pode ser outra instalação. Siga [MODELOS.md](../../../MODELOS.md).
+
+Monte o mapa por papel para esta SPEC conforme dificuldade e risco. Reserve a coleta
+prescrita ao mecânico e a implementação ao operário. Para decisões difíceis, proponha
+reforçar o arquiteto ou o revisor dentro da disponibilidade verificada. Mostre o motivo,
+modelo e esforço propostos por papel, inclusive os herdados. No único opt-in, apresente
+perfil, mapa opcional e teto de chamadas. Permita autorizar o Loop com a herança da sessão.
+Só aplique escolhas explícitas em `execucaoCodex.papeis`. Sem pedido explícito de modelo,
+omita esse campo. Preserve o mapa aprovado entre rodadas e no replay. Não use `tiering`
+nem mude a configuração global. Se uma preferência autorizada estiver indisponível,
+siga o protocolo de erro, sem substituição silenciosa.
+
+### Propor o roteamento
+
+Se o host permitir escolher modelos, prefira oferecer o mapa junto do orçamento
+adaptativo. Consulte o catálogo real da sessão (por exemplo, `list_agent_models`).
+A Iris seleciona e ordena candidatos por papel, priorizando coleta barata, implementação
+competente e julgamento independente. Não deduza aptidão pelo nome ou pela versão.
+Use um arquivo fora do repositório ou ignorado, sem credenciais. Exemplo fictício de
+`catalogo.json`, a substituir pelas opções e esforços permitidos pelo host e pela tarefa.
+
+```json
+[
+  {"modelo":"gpt-coleta","efforts":["low","medium"],"papeis":["mecanico"]},
+  {"modelo":"gpt-codigo","efforts":["medium","high"],"papeis":["operario"]},
+  {"modelo":"gpt-juizo","efforts":["high","xhigh"],"papeis":["arquiteto","revisor"]}
+]
+```
 
 ```sh
-node "<PLUGIN_ROOT>/shared/skills/dev-loop/scripts/preflight-loop.mjs" custo '{"perfil":"balanceado","unidades":3,"iteracoes":1,"testesExecutaveis":true}'
+node "<PLUGIN_ROOT>/runtime/odin.mjs" plano "<catalogo.json>"
+```
+
+O comando propõe o primeiro candidato apto por papel e o menor esforço compatível
+da lista fornecida. O piso é `low` para mecânico, `medium` para operário e `high`
+para julgamento. Para risco maior, restrinja os esforços ofertados para aquele papel.
+O catálogo é uma entrada do plano. O comando não descobre disponibilidade nem chama modelos.
+Mostre o mapa resultante na autorização. Use-o somente com escolha explícita do usuário
+para esses modelos e esforços. Se o usuário escolher herança, omita o mapa.
+Papéis ausentes também herdam. O perfil de rigor controla as revisões e os testes.
+
+### Perfil e teto
+
+Sugira Econômico para ajuste isolado de baixo risco, Balanceado para integração moderada
+e Máximo para arquitetura, dados sensíveis ou regressão ampla. `autorizacoesTdd` exige
+Máximo e autorização específica. Confirme que o host permite revisão independente antes
+de propor Loop. Quando faltar essa capacidade, confira **Modelo, custo e disponibilidade**.
+
+No Balanceado, registre no plano aprovado o risco dominante e a justificativa ligada à SPEC. Passe `riscoRevisao: {tipo, justificativa}`. Use `regra-compartilhada` ou `arquitetura` para R3 (ponytail e arquitetura), `permissao` ou `bordas` para R2 (segurança e bordas). São exatamente dois despachos sequenciais, começando pela corretude. Transcreva `quality.revisaoBalanceada` no Log.
+
+Execute o mesmo estimador usado no Claude, com os dados da SPEC aprovada:
+
+```sh
+node "<PLUGIN_ROOT>/shared/skills/dev-loop/scripts/preflight-loop.mjs" custo '{"perfil":"balanceado","unidades":3,"iteracoes":6,"testesExecutaveis":true,"orcamentoChamadas":80}'
 node "<PLUGIN_ROOT>/shared/skills/dev-loop/scripts/preflight-loop.mjs" instalacao codex "<PLUGIN_ROOT>" "<MARKETPLACE_LOCAL>"
 ```
 
-Apresente o piso, a previsão ao fechar na iteração escolhida e o teto de três iterações com
-consultas, conforme a seção Plano de custo/rigor do contrato de domínio. Meça o tempo pelo
+Recomende o orçamento adaptativo e registre o plano aprovado no Log. Aqui `piso` projeta
+49 chamadas em seis rodadas completas, incluindo uma avaliação do arquiteto. Com a medição
+de mutação, `chamadasAoFecharNaIteracao` projeta 50. Só `orcamentoChamadas` limita o run,
+inclusive preparação, fallback, consulta, parecer, recoleta, confirmação e mutação. Uma
+correção seletiva pode custar menos. O saldo pode acabar antes da previsão. Explicite
+custos anteriores ao run e de eventual ensaio separado no plano. Meça o tempo pelo
 menor limite entre quatro operários por lote e a concorrência que a ferramenta autoriza e
 suporta, sem presumir quatro se o limite é desconhecido. O Econômico é sequencial.
 Quando houver execução anterior comparável no Log, apresente o observado junto da previsão.
@@ -31,6 +88,7 @@ Compare as duas com o preflight e com o run de origem em retomadas.
 
 ## Base da entrega no Loop
 
+Com SPEC indicada ou trabalho em curso, confira a [entrada pelo meio](../../../shared/skills/entregar/references/steps-detalhados.md#entrada-pelo-meio).
 Antes de `iniciar` um run novo de uma entrega, siga o [protocolo da base do Loop](../../../shared/skills/entregar/references/steps-detalhados.md#base-da-entrega-no-loop).
 Na raiz física da worktree da entrega, com a branch de trabalho ativa, execute:
 
@@ -45,15 +103,38 @@ Use `proximo` para continuar um run já persistido com o pacote compatível.
 ## Contrato de replay
 
 1. Valide os gates do domínio e autorização do escopo/custo; reaproveite a autorização registrada no Log quando escopo e custo não aumentaram, sem perguntar de novo (commit, push, PR e publicação continuam exigindo OK na sessão corrente). Escreva `args.json` com os campos da seção abaixo: objeto puro, sem wrapper, `scriptPath`, `tiering`, `modeloArquiteto` ou credenciais. O bridge escolhe o controlador pelo manifesto do pacote. Ele não chama modelo, API ou conector; os efeitos reais são executados por você e pelos subagentes autorizados.
-2. Execute da raiz física do workspace:
+2. Execute da raiz física do workspace. Neste pacote prefira a interface compacta
+   `runtime/odin.mjs` sobre o bridge do RUNTIME. Ela usa o mesmo estado e os mesmos
+   controles. Com mapa aprovado, salve a saída exata de `plano` em arquivo ignorado ou
+   externo e acrescente esse caminho após `args.json`. O adaptador aplica esse mapa a
+   `execucaoCodex` antes de iniciar. Nunca combine o arquivo com `execucaoCodex` nos args.
 
    ```sh
-   node "<PLUGIN_ROOT>/runtime/bridge.mjs" iniciar "<RUN_DIR>" "<args.json>"
+   node "<PLUGIN_ROOT>/runtime/odin.mjs" iniciar "<RUN_DIR>" "<args.json>" "<mapa-aprovado.json>"
    ```
 
    O diretório pai do run precisa existir e ser gravável; `RUN_DIR` deve ser novo e, dentro do workspace, ignorado pelo Git (ex.: `.git/info/exclude`): o `state.json` muda depois da última validação, e um diretório de run não ignorado muda a impressão e desliga o reuso. Não escreva os args dentro de `RUN_DIR` antes de iniciar: grave `args.json` fora do workspace (diretório temporário) ou num caminho ignorado pelo Git, e `resposta.json` dentro de `RUN_DIR`. Arquivo não rastreado e não ignorado no workspace conta como alteração anterior à implementação e muda a impressão. O controlador é o arquivo byte-idêntico listado abaixo, dentro de shared; nunca o importe para substituir o protocolo com um loop de prosa.
-3. Leia JSON de saída. `status: "aguardando"` traz `solicitacoes` com `id`, `papel`, `prompt`, `schema`, `modeloSolicitado`, `effort` e, quando presentes, `label`/`fase`. Execute somente solicitações realmente emitidas. Leia o contrato do papel pela tabela abaixo junto do RUNTIME; repasse prompt e schema completos, paths reais e escopo de escrita. Uma solicitação não autoriza ampliar escopo ou gastos.
-4. Use ferramentas Codex disponíveis. Mecânica pode ser realizada pela sessão, preservando independência da execução dos testes e coleta de evidências. Autoria, seleção/revisão e confirmação exigem contextos independentes quando o protocolo pede: o autor nunca valida seu próprio trabalho. Use um subagente apropriado por solicitação de papel; não reutilize um autor como revisor. Revisores são somente leitura, inclusive shell; não mutam arquivos nem delegam novos trabalhos. Antes de executar testes ou comandos, o revisor lê sua definição e os scripts invocados para conferir os efeitos. Gravar log, cache ou artefato é mutação, mesmo em arquivo ignorado pelo Git. Se o comando muta ou seus efeitos não puderem ser determinados, use evidências existentes e registre a lacuna de verificação; não execute nem delegue por conta própria. Não trate uma lacuna como teste executado ou ausência confirmada de problema. Lentes rodam na ordem emitida; chamadas independentes podem executar em paralelo dentro do teto do domínio e da ferramenta, desde que autorizado.
+   Em herança ou com preferências já explícitas nos args, omita o último argumento.
+
+3. Em `status: "aguardando"`, cada item de `solicitacoes` resume `id`, `papel`, `label`,
+   `fase`, `parametros` e eventual `tipoAgente`. Despache uma única vez por ID. Um ID
+   ainda pendente pode já estar em execução. Confira o vínculo com o executor antes
+   de retomar, inclusive após falhas. Nunca identifique o pedido só pelo rótulo.
+   Aplique os `parametros` aprovados no despacho real (`model` e `reasoning_effort`
+   quando presentes). Com `{}`, omita ambos. Sem suporte à preferência aprovada,
+   registre erro conforme [MODELOS.md](../../../MODELOS.md). O executor obtém em
+   leitura o pedido pendente com `prompt`, `schema`, `modeloSolicitado` e `effort`.
+
+   ```sh
+   node "<PLUGIN_ROOT>/runtime/odin.mjs" pedido "<RUN_DIR>" "<request-id>"
+   ```
+
+   Siga [Controlador e contratos de papel](#controlador-e-contratos-de-papel).
+   Confira ID, papel e parâmetros contra o despacho antes de agir. Um resumo nunca
+   basta para executar. Em caso de ID antigo ou terminal, reconcilie o
+   estado. No final, confira o relatório integral. A interface compacta mantém inclusive
+   as evidências de falha e os pedidos interrompidos.
+4. Use ferramentas Codex disponíveis. Mecânica sem preferência explícita pode ser realizada pela sessão, preservando independência da execução dos testes e coleta de evidências. Autoria, seleção/revisão e confirmação exigem contextos independentes quando o protocolo pede: o autor nunca valida seu próprio trabalho. Use um subagente apropriado por solicitação de papel; não reutilize um autor como revisor. Revisores são somente leitura, inclusive shell; não mutam arquivos nem delegam novos trabalhos. Antes de executar testes ou comandos, o revisor lê sua definição e os scripts invocados para conferir os efeitos. Gravar log, cache ou artefato é mutação, mesmo em arquivo ignorado pelo Git. Se o comando muta ou seus efeitos não puderem ser determinados, use evidências existentes e registre a lacuna de verificação; não execute nem delegue por conta própria. Não trate uma lacuna como teste executado ou ausência confirmada de problema. Lentes rodam na ordem emitida; chamadas independentes podem executar em paralelo dentro do teto do domínio e da ferramenta, desde que autorizado.
 5. Registre outputs/arquivos realmente observados. Capture comandos, exit codes e referências de evidência; não invente hashes, checks, leitura de imagem, status ou achados para preencher schema. Escreva `resposta.json` com envelope:
 
    ```json
@@ -68,8 +149,13 @@ Use `proximo` para continuar um run já persistido com o pacote compatível.
 6. Persista a resposta com:
 
    ```sh
-   node "<PLUGIN_ROOT>/runtime/bridge.mjs" responder "<RUN_DIR>" "<request-id>" "<resposta.json>"
-   node "<PLUGIN_ROOT>/runtime/bridge.mjs" proximo "<RUN_DIR>"
+   node "<PLUGIN_ROOT>/runtime/odin.mjs" responder "<RUN_DIR>" "<request-id>" "<resposta.json>"
+   ```
+
+   Use o retorno direto. Só para retomar após interrupção ou perda da resposta, execute
+
+   ```sh
+   node "<PLUGIN_ROOT>/runtime/odin.mjs" proximo "<RUN_DIR>"
    ```
 
    Inspecione cada retorno e repita até `status: "concluido"`. O bridge valida schema e id pendente antes de aceitar; resposta rejeitada não vale como execução concluída. Não responda id antigo ou pertencente a outro run. Se `responder` já trouxe saída atual, use-a sem repetir trabalho. `proximo` recupera estado persistido após interrupção; não requer reiniciar o run. Se uma decisão humana for necessária no meio do run, faça antes o trabalho que não depende dela, pare e pergunte (a pergunta encerra o turno); o estado persiste e `proximo` retoma depois da resposta. Antes de repetir um efeito cuja resposta não foi persistida, confira o arquivo/estado real para não sobrescrever nem gastar duas vezes.
@@ -83,7 +169,24 @@ Sem subagentes disponíveis/autorizados, não simule revisão independente preen
 
 ## Controlador e contratos de papel
 
-Controlador: [loop.mjs](../../../shared/skills/dev-loop/harness/loop.mjs).
+Use o [controlador](../../../shared/skills/dev-loop/harness/loop.mjs) pelo bridge.
+Antes do despacho, confira o papel abaixo e as permissões do runtime.
+
+- Prepare um brief autossuficiente por solicitação. Use `fork_turns: "none"` se disponível
+  ou o mecanismo equivalente verificado no host. Revisão e confirmação exigem contexto
+  independente do autor. Sem isolamento, registre a pendência e a limitação do executor.
+- Para o executor com acesso ao pacote, passe o comando `pedido` com caminhos concretos
+  e ID completo. Ele lê o pedido integral uma vez em seu próprio contexto. Evite copiar
+  a saída no chat principal. Sem esse acesso, o principal lê o pedido e repassa
+  `prompt` e `schema` integrais. Complete só o que faltar para executar sem a
+  conversa anterior, incluindo objetivo, critério, raiz e paths reais, escopo de escrita,
+  comandos, evidências disponíveis e condição de parada. Preserve as restrições do papel.
+  Não antecipe o veredito ao revisor.
+- Se o contrato do papel já vier no pedido remapeado, não o duplique. Caso contrário,
+  indique o arquivo canônico do pacote ou forneça o texto integral se o agente não puder
+  lê-lo. Aponte apenas as seções pertinentes da SPEC e as referências da fase, com acesso
+  às fontes completas. Reutilize evidências válidas da mesma árvore só onde o protocolo
+  permitir. Mantenha as medições independentes e os comandos sem cache exigidos.
 
 | Papel emitido | Contrato a ler |
 |---|---|
@@ -114,6 +217,7 @@ O comando emitido é `inspecionar-git.mjs diff <paths> <baseRef>`. A leitura ras
   "branch": "<branch de trabalho já criada e confirmada>",
   "origemBase": { "step5": "<SHA completo aprovado no Log>" },
   "perfil": "economico",
+  "orcamentoChamadas": 80,
   "validacoes": ["<comando real do projeto>"],
   "hoje": "<data ISO real>"
 }
@@ -121,10 +225,13 @@ O comando emitido é `inspecionar-git.mjs diff <paths> <baseRef>`. A leitura ras
 
 `perfil` aceita `economico`, `balanceado` ou `maximo` sem diferença de caixa ou acento; perfil desconhecido é erro na fase Args, antes de qualquer agente.
 
+- `orcamentoChamadas` é opcional e exige inteiro seguro positivo aprovado. Substitua 80 pelo teto real. É incompatível com `rodadasExtras` positivo (modo anterior, inteiro de 0 a 2). Sem ambos, valem três iterações gerais. Não altere args no replay.
 - `origemBase` é obrigatória. Passe os SHAs do Step 5 (`step5`) ou de `[branch-spec]` (`branchSpec`) e a `baseRef` registrada, quando houver. Em SPEC avulsa, confirme o commit de origem com o dono, registre no relatório e passe `avulsa`. Em entrega nova pode ser o commit inicial da branch de trabalho.
 - No primeiro pedido `spec:ids`, execute integralmente o comando emitido com `--quality --origem-loop`. Ele confere a branch ativa e se a origem é ancestral. O bridge só libera o julgamento da SPEC após receber o mesmo SHA em `baseConferida`.
 
-Campos opcionais da retomada e do portão TDD (controlador 2.6.0), sempre num run novo:
+Campos opcionais de custo, retomada e portão TDD para um run novo
+
+- `rodadasExtras` admite de 0 a 2 no modo anterior. Omita no modo adaptativo.
 
 Se chegar `recoleta:comandos:tdd`, confira em leitura o arquivo, a classe e o método declarados. Devolva somente os comandos dos IDs solicitados. Ao executar o comando emendado com `-v`, copie em `resultadoUnittest` as linhas literais em que o runner identifica o método e registra seu resultado, incluindo a descrição se o status aparecer em outra linha. Para um subteste use a linha que traz o método, o parâmetro e o resultado. Em `resumo`, registre a mensagem de falha observada. Use os dois campos também nas validações seguintes. Depois da implementação, uma contagem incompatível ou um resultado que não identifica o método bloqueia o verde. Preserve o código e o teste enquanto a validação confere o caso executado. Na medição independente da worktree, execute `hashes-testes.mjs --impressao` antes de rodar os testes e ao terminar. Preencha `impressaoAntes` e `impressaoWorktree` com esses resultados. Em `recoleta:execucoes:tdd`, repita as duas medições em torno dos comandos dos IDs pedidos e envie também os hashes dos arquivos protegidos. Depois de uma interrupção, `proximo` devolve o pedido pendente com o mesmo ID.
 
@@ -160,9 +267,20 @@ Nunca rode na branch principal nem invente branch/comandos. `workspaceRoot` e `s
 
 Ao executar testes ou reforços, use o comando indicado pelo controlador. No unittest ele confere a origem do módulo no processo que roda o teste. Em Vitest, Mocha e pytest ele confere os arquivos e casos registrados pelo runner. Em todos esses medidores, copie o `exitCode` literal na execução. Em Vitest e pytest, 85 identifica falha ao carregar a suíte do arquivo protegido, com zero casos. Copie o diagnóstico em `resumo` e, na base, o `moduloAusente` observado. O controlador invalida a medição com código 86, inclusive quando o Mocha aborta antes de gerar o recibo. No Jest, a seleção por caminho exato evita filtros que atingem outros arquivos.
 
-No portão, execute [spec-ids.mjs](../../../shared/skills/dev-loop/scripts/spec-ids.mjs) com `--quality` para IDs, tipos originais e contrato canônico de qualidade e [hashes-testes.mjs](../../../shared/skills/dev-loop/scripts/hashes-testes.mjs) para SHA-256 real conforme prompt/CLI dos helpers. SPEC precisa mapear critérios a testes executáveis; duplicatas, referência inexistente, unidade sem contrato/disjunção, prontidão aberta e SPEC-lite bloqueiam. A coluna `Tipo` da SPEC decide se o critério é de reprodução ou de preservação (ausente = reprodução; sufixo `(R)`/`(P)` no texto não é lido): critério de reprodução sem teste de reprodução, ou de preservação com teste de reprodução, admite uma conferência em leitura se a emenda for inequívoca. Divergência persistente ou ambígua bloqueia com `tipo-divergente`. Cada teste declara tipo e comando próprio: uma linha, sem crase, citando o arquivo do teste e diferente do comando dos outros testes; em arquivo dividido, o comando isola o caso (variantes só de `./` ou espaço contam como repetidas). O operário declara em `apoio` os helpers e fixtures do portão fora da lista de testes: entram na cópia da base e não contam como implementação; apoio em arquivo de unidade exige a conferência descrita acima nas retomadas e bloqueia no portão comum. A execução independente roda um por vez e informa exit, tipo de falha (asserção, infraestrutura, nenhuma) e `casos` executados; sair 0 sem executar caso não é verde. Reprodução precisa falhar por asserção; controle precisa passar; erro de import, sintaxe ou infraestrutura é evidência inválida, nunca vermelho. Reprodução que nasce verde e suíte sem nenhum vermelho válido não abrem implementação sem `rebaselineTdd` ou `autorizacoesTdd`; sem vermelho na suíte, todo critério com teste precisa de cobertura (o rebaseline cobre critérios aprovados: reprodução verde vira implementação anterior declarada e controle verde fica coberto). O "não" do operário não dispensa a medição: com testes, a execução independente roda antes e os bloqueios medidos têm precedência, com as ressalvas dele no detalhe; sem violação que o explique, sai `nao-confirmado` com `tdd`; sem teste para medir, também `nao-confirmado`, sem medição. Com exceção ou rebaseline, o "não" julga só os critérios fora do escopo coberto. Com `vermelhoNaBase`, o prompt define `vermelhoConfirmado` uma vez só (testes prontos e cobrindo os critérios, porque as reproduções passam na worktree), e o "não" bloqueia com `nao-confirmado` depois da medição: o vermelho na cópia da base, inclusive o import de módulo criado pela entrega, não mostra se o teste cobre o critério. A execução também lista os arquivos alterados (`inspecionar-git.mjs alteracoes <baseRef>`): reprodução verde com implementação anterior detectada (fora dos testes, do `apoio`, da SPEC e do `pendenciasPath` que a base não tem) sai `implementacao-preexistente`, sem reverter. Com `vermelhoNaBase`, os testes rodam com o mesmo comando dentro da cópia da base, e a identidade da cópia é conferida antes de qualquer bloqueio (o que não confere é erro na fase TDD, porque o vermelho medido em outra cópia não vale como vermelho na base): hashes dos testes na cópia iguais aos da worktree; `alteracoes` medido contra a mesma base (`comparadoCom` igual à `baseRef`); `copiaBase.sha` e o sha de `alteracoes`, quando ele existe, iguais à `baseRef`, sem diferença de caixa (os helpers devolvem minúsculas). Com a `baseRef` sempre completa, a cópia confere mesmo quando `alteracoes` vem sem sha ou com erro. SHA de tag anotada o git resolve para o commit, e a cópia não confere: passe o SHA do commit (`git rev-parse --verify '<ref>^{commit}'`); reprodução vermelha por asserção na base é vermelho válido; teste que falha na cópia por import de um módulo que a entrega cria (adicionado em `alteracoes` contra a base) conta como vermelho válido, e qualquer outro erro de import, sintaxe ou infraestrutura continua evidência inválida; teste que passa também na base é inútil, e `rebaselineTdd` não o cobre ali. O relatório `tdd` sai em todo desfecho depois da classificação do portão e traz `tdd.execucoes` (resultado medido de cada teste no portão, diferente de `modelos.execucoes` do bridge), `declaracaoDoOperario` (o que o operário relatou) e `tdd.continuidade`. O controlador pode pedir uma medição dos IDs ausentes ou duplicados na worktree. Prossiga conforme o resultado da conferência. Depois da implementação, reprodução ou controle vermelho é bloqueante automático. Cada falha da validação do projeto vem com `natureza` (`funcional`, `ambiente`, `indeterminada`) e `evidencia` com a saída observada do comando. Para atribuir a falha ao ambiente, registre nesse campo a mensagem do sistema e o recurso afetado. A classificação do teste da SPEC fica em `tipoFalha`. Registre a linha de erro observada em `execucoes[].resumo`. Uma divergência com a explicação de ambiente do mesmo comando volta para correção com as duas evidências. Validação que declara `verde: true` e lista falha não é verde: segue como falha (inclusive para a parada por ambiente), com a incoerência no log e `verdeDeclaradoComFalhas: true` no histórico da iteração; na parada por ambiente, que sai antes de a iteração entrar no histórico, a marca fica no topo do relatório de erro, ao lado de `motivo: "ambiente"`. Quando todas as falhas da iteração são de ambiente, nenhum teste da SPEC falhou por asserção e nenhum mudou, o run termina como erro com `motivo: "ambiente"` na fase Validar, com `historico` e `tdd`. Falha de ambiente não se corrige mudando código nem teste; cache ou temporário gravável entra como variável no próprio comando de `validacoes` (ex.: `UV_CACHE_DIR=.cache/uv uv run pytest`), com o diretório fora da árvore ou ignorado. Com `validacaoAnterior`, cada iteração mede a árvore com `hashes-testes.mjs --impressao '<excluídos do diff>' '<excluídos só dos não rastreados>'`: impressão igual e conferida, mesmos comandos e validação anterior verde dispensam a suíte longa (registro em `validacoesReaproveitadas`); os testes da SPEC rodam sempre. O relatório verde (e o de verificação manual) traz `validacaoFinal` para uma retomada futura; com `impressao` null ele é aceito, mas não há reuso. A impressão deixa de fora o `specPath` (do diff) e o `pendenciasPath` (só dos não rastreados), e inclui o tipo e o bit de execução dos arquivos novos. As listas entram no hash e voltam em `validacaoFinal.excluidos` e `validacaoFinal.excluidosNaoRastreados`; comando de validação que lê esses arquivos, como lint de markdown, não se reaproveita. A impressão não cobre arquivos ignorados nem o ambiente (venv, node_modules, `.env`): se mudaram, não passe `validacaoAnterior`. Submódulo, repositório aninhado ou bit `assume-unchanged`/`skip-worktree` fazem o script recusar a impressão. Implementador não altera os testes protegidos; hash muda gera bloqueante automático, erro de coleta não prova adulteração. O helper emite cada valor como `<sha256>-<conferência>`: transporte o valor inteiro, sem reformatar. O controlador recalcula a conferência; quando ela não confere, ele emite uma solicitação de recoleta (`tdd:hashes` ou `hashes:i<N>`). Responda executando o helper de novo, nunca corrigindo o valor à mão. Duas falhas seguidas encerram como erro de evidência, que não é teste alterado.
+No portão, execute [spec-ids.mjs](../../../shared/skills/dev-loop/scripts/spec-ids.mjs) com `--quality --origem-loop <registros-json> <branch>` conforme o pedido, para IDs, tipos originais e contrato canônico de qualidade e [hashes-testes.mjs](../../../shared/skills/dev-loop/scripts/hashes-testes.mjs) para SHA-256 real conforme prompt/CLI dos helpers. SPEC precisa mapear critérios a testes executáveis; duplicatas, referência inexistente, unidade sem contrato/disjunção, prontidão aberta e SPEC-lite bloqueiam. A coluna `Tipo` da SPEC decide se o critério é de reprodução ou de preservação (ausente = reprodução; sufixo `(R)`/`(P)` no texto não é lido): critério de reprodução sem teste de reprodução, ou de preservação com teste de reprodução, admite uma conferência em leitura se a emenda for inequívoca. Divergência persistente ou ambígua bloqueia com `tipo-divergente`. Cada teste declara tipo e comando próprio: uma linha, sem crase, citando o arquivo do teste e diferente do comando dos outros testes; em arquivo dividido, o comando isola o caso (variantes só de `./` ou espaço contam como repetidas). O operário declara em `apoio` os helpers e fixtures do portão fora da lista de testes: entram na cópia da base e não contam como implementação; apoio em arquivo de unidade exige a conferência descrita acima nas retomadas e bloqueia no portão comum. A execução independente roda um por vez e informa exit, tipo de falha (asserção, infraestrutura, nenhuma) e `casos` executados; sair 0 sem executar caso não é verde. Reprodução precisa falhar por asserção; controle precisa passar; erro de import, sintaxe ou infraestrutura é evidência inválida, nunca vermelho. Reprodução que nasce verde e suíte sem nenhum vermelho válido não abrem implementação sem `rebaselineTdd` ou `autorizacoesTdd`; sem vermelho na suíte, todo critério com teste precisa de cobertura (o rebaseline cobre critérios aprovados: reprodução verde vira implementação anterior declarada e controle verde fica coberto). O "não" do operário não dispensa a medição: com testes, a execução independente roda antes e os bloqueios medidos têm precedência, com as ressalvas dele no detalhe; sem violação que o explique, sai `nao-confirmado` com `tdd`; sem teste para medir, também `nao-confirmado`, sem medição. Com exceção ou rebaseline, o "não" julga só os critérios fora do escopo coberto. Com `vermelhoNaBase`, o prompt define `vermelhoConfirmado` uma vez só (testes prontos e cobrindo os critérios, porque as reproduções passam na worktree), e o "não" bloqueia com `nao-confirmado` depois da medição: o vermelho na cópia da base, inclusive o import de módulo criado pela entrega, não mostra se o teste cobre o critério. A execução também lista os arquivos alterados (`inspecionar-git.mjs alteracoes <baseRef>`): reprodução verde com implementação anterior detectada (fora dos testes, do `apoio`, da SPEC e do `pendenciasPath` que a base não tem) sai `implementacao-preexistente`, sem reverter. Com `vermelhoNaBase`, os testes rodam com o mesmo comando dentro da cópia da base, e a identidade da cópia é conferida antes de qualquer bloqueio (o que não confere é erro na fase TDD, porque o vermelho medido em outra cópia não vale como vermelho na base): hashes dos testes na cópia iguais aos da worktree; `alteracoes` medido contra a mesma base (`comparadoCom` igual à `baseRef`); `copiaBase.sha` e o sha de `alteracoes`, quando ele existe, iguais à `baseRef`, sem diferença de caixa (os helpers devolvem minúsculas). Com a `baseRef` sempre completa, a cópia confere mesmo quando `alteracoes` vem sem sha ou com erro. SHA de tag anotada o git resolve para o commit, e a cópia não confere: passe o SHA do commit (`git rev-parse --verify '<ref>^{commit}'`); reprodução vermelha por asserção na base é vermelho válido; teste que falha na cópia por import de um módulo que a entrega cria (adicionado em `alteracoes` contra a base) conta como vermelho válido, e qualquer outro erro de import, sintaxe ou infraestrutura continua evidência inválida; teste que passa também na base é inútil, e `rebaselineTdd` não o cobre ali. O relatório `tdd` sai em todo desfecho depois da classificação do portão e traz `tdd.execucoes` (resultado medido de cada teste no portão, diferente de `modelos.execucoes` do bridge), `declaracaoDoOperario` (o que o operário relatou) e `tdd.continuidade`. O controlador pode pedir uma medição dos IDs ausentes ou duplicados na worktree. Prossiga conforme o resultado da conferência. Depois da implementação, reprodução ou controle vermelho é bloqueante automático. Cada falha da validação do projeto vem com `natureza` (`funcional`, `ambiente`, `indeterminada`) e `evidencia` com a saída observada do comando. Para atribuir a falha ao ambiente, registre nesse campo a mensagem do sistema e o recurso afetado. A classificação do teste da SPEC fica em `tipoFalha`. Registre a linha de erro observada em `execucoes[].resumo`. Uma divergência com a explicação de ambiente do mesmo comando volta para correção com as duas evidências. Validação que declara `verde: true` e lista falha não é verde: segue como falha (inclusive para a parada por ambiente), com a incoerência no log e `verdeDeclaradoComFalhas: true` no histórico da iteração; na parada por ambiente, que sai antes de a iteração entrar no histórico, a marca fica no topo do relatório de erro, ao lado de `motivo: "ambiente"`. Quando todas as falhas da iteração são de ambiente, nenhum teste da SPEC falhou por asserção e nenhum mudou, o run termina como erro com `motivo: "ambiente"` na fase Validar, com `historico` e `tdd`. Falha de ambiente não se corrige mudando código nem teste; cache ou temporário gravável entra como variável no próprio comando de `validacoes` (ex.: `UV_CACHE_DIR=.cache/uv uv run pytest`), com o diretório fora da árvore ou ignorado. Com `validacaoAnterior`, cada iteração mede a árvore com `hashes-testes.mjs --impressao '<excluídos do diff>' '<excluídos só dos não rastreados>'`: impressão igual e conferida, mesmos comandos e validação anterior verde dispensam a suíte longa (registro em `validacoesReaproveitadas`); os testes da SPEC rodam sempre. O relatório verde (e o de verificação manual) traz `validacaoFinal` para uma retomada futura; com `impressao` null ele é aceito, mas não há reuso. A impressão deixa de fora o `specPath` (do diff) e o `pendenciasPath` (só dos não rastreados), e inclui o tipo e o bit de execução dos arquivos novos. As listas entram no hash e voltam em `validacaoFinal.excluidos` e `validacaoFinal.excluidosNaoRastreados`; comando de validação que lê esses arquivos, como lint de markdown, não se reaproveita. A impressão não cobre arquivos ignorados nem o ambiente (venv, node_modules, `.env`): se mudaram, não passe `validacaoAnterior`. Submódulo, repositório aninhado ou bit `assume-unchanged`/`skip-worktree` fazem o script recusar a impressão. Implementador não altera os testes protegidos; hash muda gera bloqueante automático, erro de coleta não prova adulteração. O helper emite cada valor como `<sha256>-<conferência>`: transporte o valor inteiro, sem reformatar. O controlador recalcula a conferência; quando ela não confere, ele emite uma solicitação de recoleta (`tdd:hashes` ou `hashes:i<N>`). Responda executando o helper de novo, nunca corrigindo o valor à mão. Duas falhas seguidas encerram como erro de evidência, que não é teste alterado.
 
-Perfil: econômico, 1 lente corretude; balanceado, corretude+segurança/bordas; máximo acrescenta ponytail/arquitetura. Auditoria ponytail em todas as iterações, máximo 3. Dependência nova sem justificativa escrita em fonte verificável (arquivo:linha ou URL com âncora e contexto do porquê) bloqueia; escada vazia em unidade com arquivos tocados também, salvo quando a unidade declara `semCriacao: true` (só modificou o existente). A auditoria confronta o diff acumulado com todas as escadas declaradas e lista em `criacoesSemRelato` a criação sem relato (sinal plausível, natureza procedimento, julgado pelo confirmador); "uso único" só se reporta com a busca de chamadores declarada em `buscaChamadores`, e afirmação mecânica de lente (nenhum chamador, afeta só Y) só é confirmada com a busca executada e recontada. Sinal de duplicação/abstração da auditoria em arquivo da lista de testes protegidos vira pendência sem confirmação, porque ninguém no loop pode editá-lo; achado de lente nesses testes continua bloqueando. Na confirmação de sinal da auditoria ou de bloqueante R3, o schema pede `real` e `bloqueante` separados: fato que existe e não bloqueia é `real=true` com `bloqueante=false`. Origem e roteamento do finding de lente são do controlador: ele copia só os campos do schema da revisão (`arquivo`, `linha`, `resumo`, `cenario`, `severidade`, `confianca`) e fixa `origem: "lente"` e `natureza: "revisao"`; `origem`, `sinal` ou `buscaChamadores` vindos da lente são descartados, e o roteiro usa a lente efetivamente solicitada. Cada bloqueante de R3 passa por confirmação independente de impacto, inclusive quando a própria lente o marcou confirmado. R1/R2 preservam a severidade da lente. Não recrie esses julgamentos fora das solicitações.
+O Econômico usa corretude (R1). O Balanceado usa R1 e uma segunda lente conforme o risco aprovado. O Máximo usa as três. Auditoria ponytail em todas as iterações, inclusive nas extensões. Dependência nova sem justificativa escrita em fonte verificável (arquivo:linha ou URL com âncora e contexto do porquê) bloqueia; escada ainda vazia em unidade com arquivos tocados após eventual recoleta também, salvo quando a unidade declara `semCriacao: true` (só modificou o existente). A auditoria confronta o diff acumulado com todas as escadas declaradas e lista em `criacoesSemRelato` a criação sem relato (sinal plausível, natureza procedimento, julgado pelo confirmador); "uso único" só se reporta com a busca de chamadores declarada em `buscaChamadores`, e afirmação mecânica de lente (nenhum chamador, afeta só Y) só é confirmada com a busca executada e recontada. Sinal de duplicação/abstração da auditoria em arquivo da lista de testes protegidos vira pendência sem confirmação, porque ninguém no loop pode editá-lo; achado de lente nesses testes continua bloqueando. Na confirmação de sinal da auditoria ou de bloqueante R3, o schema pede `real` e `bloqueante` separados: fato que existe e não bloqueia é `real=true` com `bloqueante=false`. Origem e roteamento do finding de lente são do controlador: ele copia só os campos do schema da revisão (`arquivo`, `linha`, `resumo`, `cenario`, `severidade`, `confianca`) e fixa `origem: "lente"` e `natureza: "revisao"`; `origem`, `sinal` ou `buscaChamadores` vindos da lente são descartados, e o roteiro usa a lente efetivamente solicitada. Cada bloqueante de R3 passa por confirmação independente de impacto, inclusive quando a própria lente o marcou confirmado. R1/R2 preservam a severidade da lente. Não recrie esses julgamentos fora das solicitações.
+
+Com orçamento adaptativo ou `rodadasExtras` positivo, preserve o papel solicitado para conferir em
+leitura o relato de escada ausente ou inválido antes de Validar, no máximo uma recoleta
+por unidade e iteração. Na correção de achados localizados, despache só as unidades
+solicitadas pelo bridge conforme a tabela da SPEC. Validação e revisão continuam globais. A partir da terceira rodada, o controlador aplica a
+[regra de progresso](../../../shared/skills/dev-loop/CONTRATO.md#quando-o-loop-pode-continuar)
+uma rodada por vez. No adaptativo, respeite `estrategia:i<N>` do arquiteto e
+`parecer:i<N>` do revisor em contexto independente. Para poda de código morto, só a unidade
+responsável corrige após confirmação independente. Confira `quality.iterations[].poda`,
+`quality.autonomia` e `numeros.orcamento` (`limite`, `usadas` e `restantes`) quando presentes.
+Nunca reinicie para renovar orçamento ou contornar estado terminal.
 
 ## Desfecho e Solo
 
@@ -224,7 +342,7 @@ O revisor julga a primeira sobrevivência de cada troca em `confirmar:mutante:i<
 Sobrevivente real vira bloqueante de natureza `mutacao` na correção exclusiva da unidade que contém o arquivo do mutante. Sem dona única, o controlador escala com a medição e as unidades concluídas. A unidade atribuída escreve caso novo em arquivo de reforço e o declara em `reforcos[]` (`path`, `comando`, `mutante`); o controlador recusa path de teste da SPEC, apoio, SPEC, pendências ou fora do workspace, e o reforço só é aceito quando a fase Mutar seguinte mostra a mesma troca morta pelo comando dele (`mortoPor`), passando a ser protegido por hash (origem `reforco-intacto`). O sobrevivente real fica pendente até essa prova, identificado pela troca (path, `trecho`, operador, de, para): a medição seguinte o recebe em `--prioridade`; se a troca não reaparecer na primeira medição válida seguinte, o controlador escala em Mutar e preserva a troca original no relatório. A enumeração válida com zero candidatos também permite detectar a ausência. Falha do medidor, do controle ou de integridade mantém a pendência até o teto. A amostra dá a cada arquivo uma cota em rodízio e, dentro dele, um mutante por linha, espalhado do começo ao fim.
 Sobrevivente equivalente não bloqueia e aparece em `mutacao.equivalentes` com o porquê do revisor; sobrevivente real que continua vivo ao fim da última iteração termina o run como `escalado`, com `mutacao.sobreviventes` e a ação do que reforçar, nunca `verde` nem `erro`.
 Os desfechos `verde`, `VerificacaoManual` e `escalado` trazem `paraConferir`, com no máximo três linhas (mutação não medida ou com equivalentes; finding bloqueante refutado pelo confirmador; arquivo de produção com mais linhas acrescentadas e o comando de `inspecionar-git.mjs diff` dele), e `numeros`, com testes, mutantes mortos, amostrados e candidatos, e iterações; grave os dois no Log de execução antes do resto do relatório.
-Quando as duas primeiras rodadas consumiram correções e a primeira medição de Mutar encontra somente sobreviventes reais na terceira, o controlador abre uma única rodada automática de reforço. Ele confere a árvore medida, encaminha cada pedido à unidade responsável e limita o diff aos testes novos declarados. Depois executa Validar, Auditar, Revisar e Mutar com as regras normais do perfil. Cada pedido precisa de controle verde e morte da troca pelo comando do próprio reforço. Uma mudança fora desses arquivos, um bloqueante ou uma prova insuficiente encerra a tentativa. O relatório registra o motivo, as unidades, as trocas e as fases executadas em `continuacao`. Ao estimar o custo, inclua as chamadas das unidades responsáveis, as três conferências da árvore e uma passagem pelas fases de verificação. O bridge pode retomar essa mesma rodada em outro processo pelo diretório do run.
+Quando a primeira medição de Mutar ocorre no limite atual (terceira iteração ou posterior) e só restam sobreviventes reais, cabe um único reforço restrito dentro do orçamento, sem extensões posteriores. Da quinta em diante, exige concordância do arquiteto, sem nova estratégia. Ele confere a árvore medida, encaminha cada pedido à unidade responsável e limita o diff aos testes novos declarados. Depois executa Validar, Auditar, Revisar e Mutar com as regras normais do perfil. Cada pedido precisa de controle verde e morte da troca pelo comando do próprio reforço. Uma mudança fora desses arquivos, um bloqueante ou uma prova insuficiente encerra a tentativa. O relatório registra o motivo, as unidades, as trocas e as fases executadas em `continuacao`. Ao estimar o custo, inclua as chamadas das unidades responsáveis, as três conferências da árvore e uma passagem pelas fases de verificação. O bridge pode retomar essa mesma rodada em outro processo pelo diretório do run.
 Todo terminal informa `numeros.agentes` por fase, papel e label e `numeros.duracaoMs`, do início
 persistido ao primeiro fechamento do run. O replay de uma resposta existente preserva
 a duração final e não soma novo despacho. Em falha operacional, o total usa pedidos com
@@ -245,6 +363,8 @@ Para concluir a revisão independente depois do Solo, vincule ao Log a revisão 
 no PR ou o parecer de um revisor em contexto independente autorizado sobre o diff
 entregue. Registre **revisão independente pendente** enquanto essa evidência faltar.
 
+Nos pedidos, quando `checks` vier como objeto, aplique todos os campos de `comuns` a cada entrada em `itens`. Confira os comandos, caminhos e dispensas na SPEC. Preserve o formato canônico no relatório e nas respostas do bridge.
+
 O preflight inclui `quality`; perfis selecionados e sete IDs base são obrigatórios. Leia
 [quality-contract.md](../../../shared/skills/dev-loop/references/quality-contract.md) e as especialidades.
 O schema de validar exige `qualityExecutions` (cada check required/command, mesmos command e paths,
@@ -259,9 +379,10 @@ acima de 400 linhas que é novo, cruza o limite ou cresce mais de 40 linhas sobr
 decisão em `decomposition`, confirmada por leitura semântica do auditor; legado dentro da margem
 vira `quality.debitoDeTamanho`, e SPEC e Markdown ficam fora da medição.
 
-Evidência com falha de formato não mata o run na primeira falha (3.0.4). A recoleta é única por campo e por chamada de origem: o controlador emite um pedido próprio com o prefixo `recoleta:` e o que falhou no prompt, registrado em `fallbacks`.
+Evidência com falha de formato não mata o run na primeira falha (3.0.4). A recoleta é única por campo e por chamada de origem: o controlador emite um pedido próprio com o prefixo `recoleta:` e o que falhou no prompt, registrado em `resultado.recoletas`. Se o bridge recusar o schema, corrija a transcrição no mesmo ID sem repetir a implementação.
 O revisor recolhe `qualityReview` (`recoleta:quality-review:i<N>`); o operário recolhe `qualityExecutions`, `qualityInventory` e `execucoes` (`recoleta:quality-executions:i<N>`, `recoleta:quality-inventory:<tdd ou i<N>>`, `recoleta:execucoes:i<N>`), nunca o mecânico, só executando e copiando, sem editar nada.
-Na segunda falha o desfecho é `erro` com `campo`, `chamada` e `recoleta` (o label), as duas mensagens em `detalhe` e `acao` que manda iniciar run novo, porque a mesma resposta voltaria do cache. A exceção é `execucoes`: na segunda falha a iteração leva o bloqueante de hoje (origem `portao-tdd`, natureza `evidencia`), cujo cenário cita a recoleta, e a iteração seguinte recolhe de novo.
+Na segunda falha desses campos o desfecho é `erro` com `campo`, `chamada` e `recoleta` (o label), as duas mensagens em `detalhe` e `acao` que manda iniciar run novo, porque a mesma resposta voltaria do cache. A exceção é `execucoes`: na segunda falha a iteração leva o bloqueante de hoje (origem `portao-tdd`, natureza `evidencia`), cujo cenário cita a recoleta, e a iteração seguinte recolhe de novo.
+Com orçamento adaptativo ou rodadas extras, o revisor também recebe `recoleta:escada:<unidade>:i<N>` quando falta relato consistente. Outra resposta insuficiente mantém a pendência. Confira `quality.autonomia.relatos`.
 Recoleta válida não dispensa a prova: execução com `exitCode` diferente de 0, alvo `required` ausente, reprodução vermelha e dependência nova sem justificativa seguem como antes, e erro que o próprio script do inventário reporta não dispara recoleta.
 Na Spec, uma transcrição inicial inválida mantém o portão fechado e a recuperação do stdout cabe ao executor principal. Essa fase usa o UUID do pedido no comando de inventário. O inventário também é medido cedo: `spec:inventario` depois de `spec:validar` e antes de `tdd:portao`, e `tdd:inventario` depois de `tdd:vermelho` e antes de qualquer implementação (não roda sem teste executável).
 Filtro ativo sobre arquivo rastreado (driver `clean` ou `process`, como os dois que o Git LFS configura; a ação manda achar o nome com `git check-attr filter` e desligar os dois), flag `skip-worktree` ou `assume-unchanged`, índice unmerged e SPEC ausente ou ignorada bloqueiam antes da implementação, na fase Spec ou TDD, com o diagnóstico do script. Um alvo que ainda será criado pode estar ausente. Um rascunho não rastreado pode ficar na worktree se o inventário conseguir medi-lo. Se a leitura for recusada ou o arquivo mudar durante a medição, a saída identifica o caminho e o erro. Preserve o arquivo, combine com o dono o acesso de leitura ou um momento estável para a medição e siga a ação do terminal.
@@ -281,8 +402,6 @@ bloqueante separadas; somente bloqueante confirmado gera retrabalho. Incompletud
 O relatório `quality` guarda contrato, iterações com execuções/inventário/revisão/confirmações e
 limitações. Formato completo não substitui execução ou leitura real. Use run novo após completar
 SPEC antiga; não tente retomar estado de pacote anterior. P11 considera fronteira e testabilidade,
-não só contagem de chamadores. O corpus sintético documenta controles de qualidade. O principal confere a continuidade antes da ação. Memória e decision model seguem no roadmap.
-
-No Balanceado, registre no plano aprovado o risco dominante e a justificativa ligada à SPEC. Passe `riscoRevisao: {tipo, justificativa}`: use `regra-compartilhada` ou `arquitetura` para R3, `permissao` ou `bordas` para R2. São exatamente duas passadas sequenciais, começando pela corretude. Transcreva `quality.revisaoBalanceada` no Log.
+não só contagem de chamadores. O corpus sintético documenta controles de qualidade. O principal confere a continuidade antes da ação. O piloto de aprendizados locais já permite consulta no planejamento e revisão. Cada gravação exige confirmação individual no próprio chat e usa Markdown local no workspace consumidor. Integrações externas ficam fora do piloto. A decisão sobre um roteador adicional continua pendente.
 
 Para usar tipos disponíveis, informe `papeis` em args, por exemplo `{"revisor":"explorer"}`. O bridge conserva `papel` e preferências por papel, lê o contrato integral do pacote e emite `tipoAgente` na solicitação. Use esse tipo somente quando disponível, com custo autorizado, contexto independente e permissões conferidas no runtime (escrita limitada ao operário, sem delegação pelos revisores). Falta de autorização ou de restrição equivalente encerra o pedido com erro. O texto do papel não concede ferramentas nem o opt-in multiagente. MODELOS.md prevalece sobre qualquer modelo no contrato histórico.

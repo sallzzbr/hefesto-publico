@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { entrega } from '../../plugins/odin/tests/support/entrega-mutacao.mjs';
 import * as odinFixtures from '../../plugins/odin/tests/support/fixtures-harness.mjs';
-import { specification } from '../../plugins/odin/tests/support/quality-fixtures.mjs';
+import { hashDeApoio, specification } from '../../plugins/odin/tests/support/quality-fixtures.mjs';
 import { iniciar as iniciarBridge, proximo, responder as responderBridge } from '../runtime/bridge.mjs';
 
 const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1319,6 +1319,9 @@ for (const modo of ['ambiguo', 'parametrizado', 'troca']) {
 }
 
 test('Balanceado despacha duas revisões conforme o risco da SPEC', async t => {
+  const instrucao = ler('skills/dev-loop/references/execucao.md');
+  assert.doesNotMatch(instrucao, /balanceado, corretude\+segurança\/bordas/i);
+  assert.match(instrucao, /regra-compartilhada.*?R3.*?permissao.*?R2/);
   for (const [tipo, lente] of [['regra-compartilhada', 'ponytail-arquitetura'], ['permissao', 'seguranca-bordas']]) {
     const riscoRevisao = { tipo, justificativa: tipo === 'permissao' ? 'Somente o titular cancela.' : 'Prévia e cancelamento aplicam o mesmo prazo.' };
     const args = { ...ARGS, perfil: 'balanceado', riscoRevisao };
@@ -1343,4 +1346,99 @@ test('bridge remapeia tipo disponível preservando identidade, contrato canônic
     assert.ok(c.prompt.includes(ler('shared/agents/revisor.md')));
   }
   assert.ok(chamadas.filter(c => c.papel !== 'odin:revisor').every(c => !c.tipoAgente));
+});
+
+test('replay Codex: ensaio de preservação impede uma falsa prontidão sem despachar TDD', async t => {
+  const { DEFAULTS, controle } = fixtures();
+  const { resultado, chamadas } = await replay(t, { ...ARGS, ensaio: { testes: [controle('C1')] } },
+    specCom(DEFAULTS, ['C1'], ['C1']));
+  assert.equal(resultado.ensaio.pronto, false);
+  assert.deepEqual(resultado.ensaio.bloqueios.map(b => b.motivo), ['sem-vermelho']);
+  assert.deepEqual(chamadas.map(c => c.label), ['spec:ids', 'spec:validar', 'spec:inventario']);
+});
+
+test('autonomia: o bridge retoma a recoleta sem refazer a implementação e encerra na quarta rodada', async t => {
+  const { DEFAULTS, IMP_C, IMP_D } = fixtures();
+  const { resultado, chamadas, runDir } = await replay(t, { ...ARGS, rodadasExtras: 1 }, {
+    'impl:': () => ({ ...DEFAULTS['impl:'](), escada: [] }),
+    'recoleta:escada:': () => ({ escada: [], semCriacao: true }),
+    'validar:': o => {
+      const i = Number(o.label.split(':i')[1]);
+      return { ...DEFAULTS['validar:'](o), ...(i >= 2 ? { impressaoWorktree: i === 2 ? IMP_C : IMP_D } : {}),
+        verde: i >= 3, falhas: i < 3 ? [{ comando: 'npm test', natureza: 'funcional', resumo: 'soma errada', evidencia: 'AssertionError' }] : [] };
+    },
+    'rev:': o => ({ findings: o.label.endsWith('i3') ? [{ arquivo: 'src/a.js', linha: 2, resumo: 'faltou zero', cenario: 'entrada vazia', severidade: 'bloqueante', confianca: 'confirmado' }] : [] }),
+  }, pedido => pedido.label === 'recoleta:escada:U1:i1');
+  assert.equal(resultado.status, 'verde');
+  assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, 4);
+  const recoleta = chamadas.find(c => c.label === 'recoleta:escada:U1:i1');
+  assert.equal(recoleta.papel, 'odin:revisor');
+  assert.deepEqual(recoleta.schema.required, ['escada', 'semCriacao']);
+  assert.equal(resultado.recoletas.filter(r => r.chamada === recoleta.label).length, 1);
+  assert.equal(resultado.quality.autonomia.relatos.filter(r => r.recuperado).length, 4);
+  assert.deepEqual((await proximo(PACOTE, runDir)).resultado.quality.autonomia, resultado.quality.autonomia);
+});
+
+const aprovacaoEstrategia = { decisao: 'continuar', dentroDaSpec: true, causa: 'falta normalizar o último caso', risco: 'erro de precisão',
+  estrategia: 'Manter a mesma correção no último consumidor', verificacao: 'Comparar valores inteiros e decimais' };
+function roteiroAdaptativo() {
+  const { DEFAULTS } = fixtures();
+  return {
+    'ponytail:': o => ({ ...DEFAULTS['ponytail:'](o), poda: { antes: 'função usada em a.js:2', depois: 'continua em uso', candidatos: [] } }),
+    'validar:': o => {
+      const i = Number(o.label.split(':i')[1]);
+      const falhas = Array.from({ length: 6 - i }, (_, k) => ({ comando: 'npm test', caso: 'caso ' + k, resumo: 'erro na soma',
+        natureza: 'funcional', evidencia: 'caso ' + k + ' obteve 3 em vez de 4' }));
+      return { ...DEFAULTS['validar:'](o), impressaoWorktree: hashDeApoio('worktree', 'abcdef'[i - 1]), verde: !falhas.length, falhas };
+    },
+    'estrategia:': () => aprovacaoEstrategia,
+  };
+}
+test('adaptativo: o bridge retoma o parecer do arquiteto com o modelo aprovado e contabiliza só os pedidos reais', async t => {
+  const args = { ...ARGS, orcamentoChamadas: 31, execucaoCodex: { papeis: { 'odin:arquiteto': { modelo: 'gpt-exemplo', effort: 'high' } } } };
+  const { resultado, chamadas, runDir } = await replay(t, args, roteiroAdaptativo(), o => o.label === 'estrategia:i5');
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe));
+  assert.equal(resultado.numeros.iteracoes, 6);
+  assert.equal(chamadas.length, 31);
+  assert.deepEqual(resultado.numeros.orcamento, { limite: 31, usadas: 31, restantes: 0 });
+  const avaliador = chamadas.find(c => c.label === 'estrategia:i5');
+  assert.equal(avaliador.papel, 'odin:arquiteto');
+  assert.equal(avaliador.modeloSolicitado, 'gpt-exemplo');
+  assert.equal(avaliador.effort, 'high');
+  assert.ok(chamadas.filter(c => c.papel !== 'odin:arquiteto').every(c => c.modeloSolicitado === null));
+  assert.deepEqual((await proximo(PACOTE, runDir)).resultado.numeros.orcamento, resultado.numeros.orcamento);
+});
+test('adaptativo: sem saldo para avaliar e corrigir, o replay preserva a quinta rodada e os bloqueios', async t => {
+  const { resultado, chamadas } = await replay(t, { ...ARGS, orcamentoChamadas: 30 }, roteiroAdaptativo());
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.quality.autonomia.parada, 'orcamento-esgotado');
+  assert.equal(resultado.historico.at(-1).validacoes[0].caso, 'caso 0');
+  assert.equal(chamadas.length, 26);
+  assert.equal(resultado.numeros.orcamento.restantes, 4);
+  assert.ok(!chamadas.some(o => o.label === 'estrategia:i5'));
+});
+
+test('adaptativo: o replay de consultas paralelas em ordem inversa respeita o teto e preserva todos os despachos', async t => {
+  const { DEFAULTS } = fixtures();
+  const unidades = ['U1', 'U2'].map(id => ({ id, titulo: id, arquivos: 'src/' + id + '.js', criterios: ['C1'] }));
+  const tentativas = new Map();
+  const orcamentoChamadas = 13;
+  // replay responde ao último pedido disponível. U2 chega antes de U1 e ambas precisam de duas consultas.
+  const { resultado, chamadas, runDir } = await replay(t, { ...ARGS, perfil: 'balanceado', orcamentoChamadas }, {
+    'spec:validar': () => ({ ...DEFAULTS['spec:validar'](), unidades }),
+    'impl:': o => {
+      const tentativa = (tentativas.get(o.label) || 0) + 1;
+      tentativas.set(o.label, tentativa);
+      return tentativa <= 2
+        ? { status: 'bloqueada', resumo: 'Dúvida de arquitetura', consulta: { decisaoNecessaria: 'Qual política usar?' } }
+        : { ...DEFAULTS['impl:'](), arquivosTocados: ['src/' + o.label.split(':')[1] + '.js'] };
+    },
+  }, o => o.label === 'consulta:U1');
+  assert.equal(chamadas.find(o => o.label.startsWith('impl:')).label, 'impl:U2');
+  assert.ok(chamadas.length <= orcamentoChamadas, `${chamadas.length} despachos para um teto de ${orcamentoChamadas}`);
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.numeros.orcamento.usadas, chamadas.length);
+  const ids = chamadas.map(c => c.id).sort();
+  assert.deepEqual(resultado.modelos.execucoes.map(c => c.id).sort(), ids);
+  assert.deepEqual((await proximo(PACOTE, runDir)).resultado.modelos.execucoes.map(c => c.id).sort(), ids);
 });

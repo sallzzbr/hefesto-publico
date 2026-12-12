@@ -665,6 +665,10 @@
       "target": "plugins/odin/runtime/bridge.mjs"
     },
     {
+      "source": "codex/runtime/odin.mjs",
+      "target": "plugins/odin/runtime/odin.mjs"
+    },
+    {
       "source": "codex/runtime/schema.mjs",
       "target": "plugins/odin/runtime/schema.mjs"
     },

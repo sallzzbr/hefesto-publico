@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.11 (2026-12-12)
+
+- O plano propõe modelos e esforços por papel a partir das opções do host. O usuário pode escolher o mapa junto com o orçamento adaptativo ou manter a herança da sessão.
+- A interface `runtime/odin.mjs` resume a fila para o agente principal. Cada executor lê seu pedido integral por ID, com o mesmo schema, as mesmas evidências e o mesmo controle de retomada.
+- O Loop parte da SPEC ou de uma revisão do trabalho existente. Com `orcamentoChamadas` aprovado, mede progresso por caso e cenário e consulta o arquiteto na estagnação e da quinta rodada em diante. O plano usa a Iris uma vez. A auditoria confirma e reexamina código privado que perdeu os usos na entrega.
+- A retomada preserva o custo das consultas mesmo com respostas paralelas fora de ordem. O relatório explica extensões e paradas. O modo anterior com até duas rodadas extras continua disponível.
+
+- Sincroniza o Odin 4.0.11. Adoção de trabalho iniciado, refatoração guiada por evidências, origem conferida, ensaio de preservação, aliases de monorepo e pedidos de qualidade compactos.
+- A leitura segue as etapas do Loop. O plano confere capacidades do host e seleciona a segunda revisão do Balanceado pelo risco. A referência descreve o piloto de aprendizados locais.
+
 ## 2.0.10 (2026-12-05)
 
 Caminho do relato escrito a partir do pacote (odin 4.0.10). Os pedidos do inventário que vêm só do

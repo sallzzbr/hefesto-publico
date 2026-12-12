@@ -88,9 +88,43 @@ Não existe um dashboard à parte — o acompanhamento é o próprio repositóri
 | Agent | Modelo (piso) | Papel |
 |---|---|---|
 | `operario` | sonnet | Executa o plano e não decide arquitetura. |
-| `arquiteto` | fable (fallback Opus) | Responde consultas e projeta a SPEC, sem digitar código. |
+| `arquiteto` | fable (fallback Opus) | Avalia estratégias, responde consultas e projeta a SPEC, sem digitar código. |
 | `revisor` | opus | Faz revisão adversarial e tenta refutar a proposta. |
 | `mecanico` | Haiku ou Sonnet | Roda as validações mecânicas whitelisted e reporta o resultado. |
+
+## Continuar trabalho existente
+
+- “Só entenda o código e revise meu diff.” O Odin aponta evidências e dúvidas sem escrever.
+- “Revise e corrija a regressão no filtro.” `entregar` aproveita o trabalho conferido e segue
+  no primeiro gate pendente, dentro do escopo autorizado.
+- “Continue o Loop com a SPEC aprovada em `proposta/filtro.md`.” `dev-loop` usa o arquivo
+  indicado, mesmo fora da pasta de planos. Com implementação parcial, preserva a branch
+  autorizada e mede o vermelho numa cópia da base anterior ao trabalho.
+
+Veja a [entrada pelo meio](skills/entregar/references/steps-detalhados.md#entrada-pelo-meio).
+
+### Como dar autonomia ao Loop
+
+> Revise o filtro na branch atual e corrija a regressão da SPEC aprovada em
+> `proposta/filtro.md`. Use o perfil Balanceado com até 80 chamadas de agente
+> neste run. Preserve as alterações locais. Não faça commit nem abra PR.
+
+O Odin usa `iris:delegar-agente` no plano para ajustar os papéis à dificuldade, ao risco
+e aos modelos disponíveis no host. A autorização reúne perfil, escolhas e teto de chamadas.
+Com `orcamentoChamadas: 80`, a preparação, as novas tentativas e a mutação entram
+no total. É um limite de despachos, sem garantia de quantidade de iterações ou tokens.
+Veja o consumo em `numeros.orcamento` e as decisões em `quality.autonomia`.
+
+Depois da terceira tentativa, o Loop acompanha o progresso dos testes, comandos e
+cenários. Se a correção empacar, o arquiteto precisa propor outra estratégia verificável.
+A partir da quinta, avalia cada extensão. Se a primeira alternativa falhar, um revisor
+independente avalia a segunda antes de outra tentativa.
+A unidade responsável corrige falhas localizadas e remove código privado que a própria
+entrega comprovadamente deixou sem uso. Validação e revisão continuam globais.
+Veja [quando o Loop pode continuar](skills/dev-loop/SKILL.md#quando-o-loop-pode-continuar).
+
+Para chamadas antigas, omitir o orçamento mantém três iterações gerais, com até duas
+extensões se `rodadasExtras` já tiver sido autorizado. Os dois modos não se somam.
 
 ## O harness (dev-loop)
 
@@ -98,7 +132,7 @@ Desde a v2.0.0 o dev-loop é um **harness real, não um protocolo em prosa**: os
 
 Na v2.3 o modelo/effort de cada step virou **configurável por defaults** (`~/.claude/odin/defaults.md`, campos `dev_loop_*` — a skill lê e monta o arg `tiering`; o script de Workflow não tem filesystem). A regra continua sendo enforcement em código, na tabela `MODELOS_STEP` do script: **promoção só dentro do papel** (consulta: opus→fable), **rebaixamento pra Haiku só nos steps mecânicos whitelisted** — TDD, implementação e revisão nunca rebaixam, e pedido fora da whitelist é ignorado com registro no relatório. Fallbacks são simétricos e mecânicos: chamada Fable que não retorna cai pro piso Opus e desliga o override pelo resto do run; chamada Haiku que não retorna cai pro operário Sonnet e desliga o Haiku (sem distinguir tier indisponível de schema inválido — o relatório diz isso). O rollback do Haiku é 1 linha nos defaults (`dev_loop_haiku: desligado`). O plugin é público e nunca quebra o spawn de quem não tem Fable. Desde a v2.3.1 (endurecimento pós-revisão adversarial externa): o effort dos steps de julgamento tem piso `high` recusado em código (travar só o modelo deixava `auditoria=low` passar com aparência nominal), lente de revisão e confirmador de finding que não retornam **abortam o run** reinvocável em vez de falhar abertos, e toda chamada de agente tem rede contra exceção — o run sempre morre com relatório estruturado, nunca em silêncio.
 
-O que o script garante mecanicamente: portão TDD que só abre com reprodução vermelha por asserção, ao lado de controles de preservação verdes, medida teste a teste por execução independente (o tipo de cada critério vem da coluna `Tipo` da SPEC; desde a 2.5, exceção só com autorização registrada do dono em `autorizacoesTdd`, citada literalmente e, desde a 2.6, no perfil Máximo; retomada sem reverter a worktree, com o vermelho medido numa cópia da base por `baseRef` (o SHA completo da origem aprovada pelo [protocolo da base do Loop](skills/entregar/references/steps-detalhados.md#base-da-entrega-no-loop); outra forma é erro de Args) + `vermelhoNaBase`, ou por `rebaselineTdd` quando a base não pode ser medida; falha de ambiente na validação separada da funcional); teto de 3 iterações gerais e 2 consultas por unidade, com uma rodada de reforço restrita às unidades responsáveis se a primeira medição de mutação ocorrer no teto; **relato de escada obrigatório** (o operário diz em que degrau parou para cada coisa que criou, ou declara `semCriacao` quando só modificou o que existia, e a auditoria confronta o diff com o relato) e **auditoria ponytail do diff em toda iteração**, com dependência nova sem justificativa escrita **em fonte verificável** virando bloqueante automático: uma vez sinalizada pela auditoria, **nenhum modelo desfaz** — não passa por confirmação, não há rota de apelação e o arquiteto não pode autorizá-la (o auditor verifica arquivo:linha ou URL com âncora e contexto em SPEC, plano, ADR, PR ou código; o que fazer com isso é `if` no script). Auditoria que não retorna **aborta o run** em vez de degradar para "nada encontrado" — portão que falha aberto não é portão; lentes de revisão sequenciais conforme o perfil; finding plausível confirmado antes de virar retrabalho; escalada estruturada pro humano quando o teto estoura ou uma consulta revela furo na SPEC. O harness nunca commita — o diff fica na working tree e commit/push/PR seguem a `entregar`, com OK explícito.
+O que o script garante mecanicamente: portão TDD que só abre com reprodução vermelha por asserção, ao lado de controles de preservação verdes, medida teste a teste por execução independente (o tipo de cada critério vem da coluna `Tipo` da SPEC; desde a 2.5, exceção só com autorização registrada do dono em `autorizacoesTdd`, citada literalmente e, desde a 2.6, no perfil Máximo; retomada sem reverter a worktree, com o vermelho medido numa cópia da base por `baseRef` (o SHA completo da origem aprovada pelo [protocolo da base do Loop](skills/entregar/references/steps-detalhados.md#base-da-entrega-no-loop); outra forma é erro de Args) + `vermelhoNaBase`, ou por `rebaselineTdd` quando a base não pode ser medida; falha de ambiente na validação separada da funcional); até 2 consultas por unidade e iteração, com uma rodada de reforço restrita às unidades responsáveis se a primeira medição de mutação ocorrer no limite atual, sem extensões posteriores; **relato de escada obrigatório** (o operário diz em que degrau parou para cada coisa que criou, ou declara `semCriacao` quando só modificou o que existia, e a auditoria confronta o diff com o relato) e **auditoria ponytail do diff em toda iteração**, com dependência nova sem justificativa escrita **em fonte verificável** virando bloqueante automático: uma vez sinalizada pela auditoria, **nenhum modelo desfaz** — não passa por confirmação, não há rota de apelação e o arquiteto não pode autorizá-la (o auditor verifica arquivo:linha ou URL com âncora e contexto em SPEC, plano, ADR, PR ou código; o que fazer com isso é `if` no script). Auditoria que não retorna **aborta o run** em vez de degradar para "nada encontrado" — portão que falha aberto não é portão; lentes de revisão sequenciais conforme o perfil; finding plausível confirmado antes de virar retrabalho; escalada estruturada pro humano quando o teto estoura ou uma consulta revela furo na SPEC. O harness nunca commita — o diff fica na working tree e commit/push/PR seguem a `entregar`, com OK explícito.
 
 Antes de disparar, a skill apresenta o perfil de custo/rigor (Econômico, Balanceado ou Máximo — muda paralelismo e nº de lentes): a IA recomenda o menor gasto seguro, mas quem escolhe é o usuário, com opt-in explícito de custo multi-agente. Sem opt-in (ou sem a tool Workflow), o protocolo roda em fallback sequencial — mesmas regras, sem paralelismo e sem a exceção ao portão TDD, que só o harness aplica, no perfil Máximo.
 
@@ -145,7 +179,7 @@ Um consumidor pode justificar interface por fronteira e testabilidade. P10 exige
 e contexto do porquê; booleano com nome de manifesto não prova justificativa.
 
 O [corpus sintético](evals/quality/README.md) separa defeitos e controles. Testes de contrato medem
-completude e controle do fluxo; avaliação com agentes tem evidências próprias. O sinal de continuidade do agente principal confronta a instrução lembrada com o Log antes de agir. Memória e decision model continuam no roadmap.
+completude e controle do fluxo; avaliação com agentes tem evidências próprias. O sinal de continuidade do agente principal confronta a instrução lembrada com o Log antes de agir. O piloto de aprendizados locais acima exige confirmação individual no chat e grava Markdown local no workspace consumidor. Integrações externas ficam fora do piloto. A decisão sobre um roteador adicional continua pendente.
 
 ## Instalação
 

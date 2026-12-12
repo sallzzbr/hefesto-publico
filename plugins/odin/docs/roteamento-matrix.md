@@ -94,3 +94,12 @@ sua etapa diretamente. Referências históricas a comandos não exigem runtime d
 | 44 | "Registra as entregas do plano da rodada como issues" | `desenvolver` | — | registro do plano aprovado | `desenvolver` — registro do plano aprovado |
 | 45 | "Promove as pendências desta entrega a issues" | `entregar` | — | promoção das pendências da entrega | `entregar` — promoção das pendências da entrega |
 | 46 | "Fecha a issue #42" | `nenhum` | `entregar` | fechamento isolado sem entrega | `nenhum` — fechamento isolado sem entrega |
+
+## Entrada pelo meio
+
+Verificações manuais adicionais para os dois hosts, ainda sem avaliação de ativação real.
+
+- “Só entenda o código e revise meu diff.” Responder em leitura, sem iniciar entrega nem gravar Log.
+- “Revise e corrija a regressão no filtro.” `entregar` inspeciona o diff e segue no primeiro gate pendente, dentro do escopo pedido.
+- “Rode o Loop com a SPEC aprovada em `proposta/filtro.md`.” `dev-loop` usa o arquivo indicado, confere a origem e o opt-in.
+- “Já fiz metade na branch atual. Continue.” Conferir os registros e preservar as alterações. Se faltar prova de TDD, medir o vermelho na base isolada.

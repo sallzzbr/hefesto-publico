@@ -276,3 +276,168 @@ test('erro do agente falso reprova o replay mesmo quando o controlador trata a a
     } }), new RegExp(`rev:corretude:i1.*${erro?.message ?? erro}`));
   }
 });
+
+test('contrato compacto reduz os pedidos sem perder uma regra, uma exceção ou o comando original', async () => {
+  for (const quality of [contract(), contract(['base', 'typescript', 'backend', 'frontend'])]) {
+    quality.checks[0].reason = 'Identificador visível em "API", sem abreviar.';
+    quality.checks.find(c => c.id === 'Q-ERRORS').applicability = 'not-applicable';
+    const { result, calls } = await runHarness({ quality, options: { perfil: 'maximo' } });
+    assertQualityReport(result, quality);
+    assert.deepEqual(result.quality.contract, quality);
+    const pedidos = calls.filter(c => /^(impl|validar|ponytail|rev):/.test(c.label));
+    assert.equal(pedidos.length, 6);
+    for (const { prompt, label } of pedidos) {
+      const texto = prompt.match(/Contrato de qualidade aprovado .*?: (\{.*\})\. Leia quality-contract/)[1];
+      assert.ok(Buffer.byteLength(texto) < Buffer.byteLength(JSON.stringify(quality)), label);
+      const { checks, ...resto } = JSON.parse(texto);
+      const reconstituido = checks.itens.map(c => ({ ...checks.comuns, ...c }));
+      assert.deepEqual({ ...resto, checks: reconstituido }, quality, label);
+    }
+  }
+});
+
+test('autonomia: achado de qualidade com evidência em duas unidades chega às duas, mesmo se a falha está no segundo arquivo', async () => {
+  const quality = contract();
+  quality.checks.find(c => c.id === 'Q-NAMES').paths.push('src/b.js');
+  const table = responses(quality);
+  const unidades = [{ id: 'U1', arquivos: ['src/a.js'] }, { id: 'U2', arquivos: ['src/b.js'] }];
+  const finding = { summary: 'Nome ambíguo no segundo arquivo', scenario: 'src/b.js expõe id_x ao consumidor que espera idCliente.' };
+  const { result, calls } = await runHarness({ quality, options: { rodadasExtras: 1 }, overrides: {
+    'spec:ids': () => ({ ...table['spec:ids'](), unidades }),
+    'spec:validar': () => ({ ...table['spec:validar'](), unidades: unidades.map(u => ({ id: u.id, titulo: u.id, arquivos: u.arquivos[0], criterios: ['C1'] })) }),
+    'impl:U2': () => ({ ...table['impl:'](), arquivosTocados: ['src/b.js'] }),
+    'validar:': opts => {
+      const value = table['validar:'](opts);
+      value.qualityInventory.files.push({ path: 'src/b.js', lines: 8, bytes: 120, status: 'text' });
+      return value;
+    },
+    'ponytail:': opts => {
+      const audit = table['ponytail:'](opts);
+      const check = audit.qualityReview.find(c => c.id === 'Q-NAMES');
+      check.evidence.push({ path: 'src/b.js', line: 2, observation: 'Confira o identificador exportado para o consumidor.' });
+      if (opts.label === 'ponytail:i1') Object.assign(check, { status: 'issue', finding });
+      return audit;
+    },
+    'confirmar:': () => ({ real: true, bloqueante: true, porque: 'A leitura de idCliente devolve undefined.' }),
+  } });
+  assertQualityReport(result, quality);
+  for (const { id } of unidades) {
+    const pedidos = calls.filter(c => c.label === 'impl:' + id);
+    assert.equal(pedidos.length, 2, id);
+    assert.ok(pedidos[1].prompt.includes(finding.scenario), id);
+  }
+});
+
+const provaDeDesuso = {
+  privado: true, usosNaBase: 1, usosAtuais: 0, semUsoDinamico: true,
+  busca: 'git grep -n --untracked normalizar encontrou só a declaração. Na base, src/a.js:9 também chamava.',
+  dinamicos: 'Função local sem export, registro, reflexão nem efeitos de inicialização.',
+};
+const candidatoPoda = { arquivo: 'src/a.js', linha: 2, simbolo: 'normalizar', ...provaDeDesuso };
+const poda = {
+  antes: 'src/a.js:9 chamava normalizar no fluxo de entrada.',
+  depois: 'O diff substituiu a chamada em src/a.js:9 pela validação compartilhada.',
+  candidatos: [candidatoPoda],
+};
+const vereditoPoda = { ...provaDeDesuso, real: true, bloqueante: true, porque: 'Confirmei a perda do chamador no diff.' };
+const reexame = { arquivo: 'src/a.js', simbolo: 'normalizar', removido: true, evidencia: 'git grep --untracked normalizar já não encontra o símbolo em src/a.js.' };
+function ensaiarPoda(auditoria, veredito, { semTabela, removidas = 1, segunda = {} } = {}) {
+  const table = responses();
+  const unidades = [{ id: 'U1', arquivos: ['src/a.js'] }];
+  const revisao = { ...poda, depois: reexame.evidencia, reexame: [reexame], candidatos: [], ...segunda };
+  return runHarness({ options: { orcamentoChamadas: 80 }, overrides: {
+    'spec:ids': () => ({ ...table['spec:ids'](), ...(semTabela ? {} : { unidades }) }),
+    'ponytail:': opts => ({ ...table['ponytail:'](opts), linhasRemovidasAcumuladas: removidas,
+      poda: opts.label === 'ponytail:i1' ? auditoria : revisao }),
+    'recoleta:poda:i1': () => ({ poda: auditoria }),
+    'recoleta:poda:i2': () => ({ poda: revisao }),
+    'confirmar:': () => veredito,
+  } });
+}
+
+test('poda: último uso removido pela entrega exige confirmação e correção pela unidade antes de repetir todos os portões', async () => {
+  const { result, calls } = await ensaiarPoda(poda, vereditoPoda);
+  assert.equal(result.status, 'verde', JSON.stringify(result.detalhe));
+  const pedidos = calls.filter(c => c.label === 'impl:U1');
+  assert.equal(pedidos.length, 2);
+  assert.match(pedidos[0].prompt, /evoluir .*existente/);
+  assert.doesNotMatch(pedidos[0].prompt, /Para cada correção com sinal poda/);
+  assert.match(pedidos[1].prompt, /Para cada correção com sinal poda/);
+  const auditorias = calls.filter(c => c.label.startsWith('ponytail:'));
+  assert.ok(!Object.hasOwn(auditorias[0].schema.properties.poda.properties, 'reexame'));
+  assert.ok(Object.hasOwn(auditorias[1].schema.properties.poda.properties, 'reexame'));
+  assert.match(pedidos[1].prompt, /normalizar/);
+  assert.match(pedidos[1].prompt, /"sinal":"poda"/);
+  assert.match(calls.find(c => c.label === 'confirmar:i1').prompt, /somente leitura/i);
+  assert.deepEqual(calls.slice(calls.indexOf(pedidos[1]) + 1).map(c => c.label), ['validar:i2', 'ponytail:i2', 'rev:corretude:i2']);
+  assert.deepEqual(result.quality.iterations[0].poda, poda);
+  assert.match(calls.find(c => c.label === 'ponytail:i2').prompt, /normalizar/);
+  assert.deepEqual(result.quality.iterations[1].poda.reexame, [reexame]);
+});
+
+test('poda: citar o nome, trocar o arquivo, duplicar ou contradizer o reexame não salda o pedido', async () => {
+  const presente = { ...reexame, removido: false, evidencia: 'normalizar continua em src/a.js:2.' };
+  for (const segunda of [
+    { depois: 'normalizar ainda existe.', reexame: undefined },
+    { reexame: [{ ...reexame, arquivo: 'src/b.js' }] },
+    { reexame: [{ ...reexame, simbolo: 'outra' }] },
+    { reexame: [reexame, reexame] },
+    { reexame: [{ ...reexame, evidencia: ' ' }] },
+    { reexame: [{ ...reexame, removido: 'false' }] },
+    { reexame: [presente] },
+    { reexame: [presente], candidatos: [{ ...candidatoPoda, arquivo: 'src/b.js' }] },
+    { reexame: [reexame], candidatos: [{ ...candidatoPoda, privado: false }] },
+  ]) {
+    const { result, calls } = await ensaiarPoda(poda, vereditoPoda, { segunda });
+    assert.equal(result.status, 'erro', JSON.stringify(segunda));
+    assert.equal(result.campo, 'poda');
+    assert.equal(calls.filter(c => c.label === 'recoleta:poda:i2').length, 1);
+  }
+});
+
+test('poda: reexame com uso possível no mesmo arquivo preserva o símbolo como pendência', async () => {
+  const segunda = { depois: 'Registro possivelmente dinâmico em src/a.js:7.',
+    reexame: [{ ...reexame, removido: false, evidencia: 'Declaração preservada em src/a.js:2.' }],
+    candidatos: [{ ...candidatoPoda, semUsoDinamico: false, dinamicos: 'Registro por nome.' }] };
+  const { result, calls } = await ensaiarPoda(poda, vereditoPoda, { segunda });
+  assert.equal(result.status, 'verde');
+  assert.equal(result.findingsNaoBloqueantes[0].arquivo, reexame.arquivo);
+  assert.equal(result.findingsNaoBloqueantes[0].simbolo, reexame.simbolo);
+  assert.equal(calls.filter(c => c.label.startsWith('confirmar:')).length, 1);
+  assert.ok(calls.find(c => c.label === 'ponytail:i2').schema.properties.poda.properties.reexame);
+});
+
+test('poda: ambiguidade, dívida anterior, testes, API, uso dinâmico e ausência de dona ficam como pendência', async () => {
+  for (const alteracao of [{ privado: false }, { usosNaBase: 0 }, { usosAtuais: 1 }, { semUsoDinamico: false },
+    { dinamicos: ' ' }, { busca: '' }, { linha: 99 }, { arquivo: 'tests/a.test.js' }, { arquivo: 'src/fora.js' }, { semTabela: true }, { removidas: 0 }]) {
+    const { semTabela, removidas, ...dados } = alteracao;
+    const { result, calls } = await ensaiarPoda({ ...poda, candidatos: [{ ...candidatoPoda, ...dados }] }, undefined, { semTabela, removidas });
+    assert.equal(result.status, 'verde', JSON.stringify(alteracao));
+    assert.equal(result.findingsNaoBloqueantes[0].sinal, 'poda');
+    assert.equal(calls.some(c => c.label.startsWith('confirmar:')), false);
+    assert.equal(calls.filter(c => c.label.startsWith('impl:')).length, 1);
+  }
+});
+
+test('poda: veredito genérico ou contraditório não autoriza remoção', async () => {
+  for (const prova of [{}, { ...provaDeDesuso, usosAtuais: 1 }, { ...provaDeDesuso, semUsoDinamico: false }]) {
+    const { result, calls } = await ensaiarPoda(poda, { real: true, bloqueante: true, porque: 'Vi o diff.', ...prova });
+    assert.equal(result.status, 'verde');
+    assert.equal(result.findingsNaoBloqueantes[0].sinal, 'poda');
+    assert.equal(calls.filter(c => c.label.startsWith('impl:')).length, 1);
+  }
+});
+
+test('poda: ausência de evidência após recoleta impede verde e execução anterior mantém o pedido original', async () => {
+  for (const incompleta of [undefined, { ...poda, depois: '' }]) {
+    const { result, calls } = await ensaiarPoda(incompleta);
+    assert.equal(result.campo, 'poda');
+    assert.equal(result.status, 'erro');
+    assert.equal(calls.filter(c => c.label === 'recoleta:poda:i1').length, 1);
+  }
+  const { result, calls } = await runHarness();
+  assert.equal(result.status, 'verde');
+  const auditoria = calls.find(c => c.label === 'ponytail:i1');
+  assert.ok(!Object.hasOwn(auditoria.schema.properties, 'poda'));
+  assert.doesNotMatch(auditoria.prompt, /\bpoda\b/i);
+});

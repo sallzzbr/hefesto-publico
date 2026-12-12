@@ -2,7 +2,7 @@
 name: dev-loop
 description: >-
   Use quando já existe SPEC/plano aprovado e o usuário pede "roda o dev-loop", "implementa em
-  loop", "implementação multi-agente", "spec driven", "loop até passar", perfil
+  loop", "continue o loop desta SPEC", "implementação multi-agente", "spec driven", "loop até passar", perfil
   Econômico/Balanceado/Máximo de execução ou /dev-loop. Também é usado pela skill `entregar`
   (gate de implementação, modo Loop). SOMENTE software/código: entrega não-software (dashboard,
   documento, processo, experimento, prompt) roda no modo Solo da `entregar`, nunca aqui. Não use
@@ -28,8 +28,8 @@ Primeira linha, antes de qualquer outra coisa:
 
 ## O que este arquivo é (e o que ele não é mais)
 
-Os invariantes do loop — portão TDD bloqueante, teto de 3 iterações gerais e uma rodada restrita de reforço tardio, teto de 2 consultas por
-unidade, revisão adversarial com confirmação de findings, escalada pro humano — **vivem em
+Os invariantes do loop — portão TDD bloqueante, orçamento de chamadas ou limite de iterações, reforço tardio, até 2 consultas por
+unidade e iteração, revisão adversarial com confirmação de findings, escalada pro humano — **vivem em
 código** no harness `harness/loop.mjs` e nos agentes de papel fixo do plugin (`agents/`:
 `operario` = Sonnet, `revisor` = Opus, `arquiteto` = Fable por default com fallback mecânico
 pra Opus (o frontmatter fixa Opus como PISO; a promoção é override de runtime), `mecanico` =
@@ -51,12 +51,15 @@ com o porquê).
 
 ## Portas de entrada (quem autora ≠ quem executa)
 
-A spec de trabalho novo é SEMPRE autorada e aprovada na skill `entregar`. O dev-loop executa:
+Com SPEC indicada ou trabalho em curso, siga a [entrada pelo meio](../entregar/references/steps-detalhados.md#entrada-pelo-meio)
+antes do opt-in. Só revisão termina em leitura. Para continuar a implementação, preserve o diff,
+use a SPEC indicada e confirme a origem anterior ao trabalho. Contrato incompleto volta a
+`entregar` só pelo que falta. A SPEC de trabalho novo é aprovada em `entregar`.
 
 | Situação | O que fazer |
 |---|---|
-| Invocado pela `entregar` (modo Loop) | Spec aprovada + perfil + opt-in já dados; branch criada no Step 6 → invocar o harness |
-| Direto, com spec aprovada | Validar formato + gate de prontidão → Plano de custo/rigor → opt-in → **garantir branch de trabalho** (criar `feat/<slug>` com OK; NUNCA rodar na main) → invocar o harness |
+| Invocado pela `entregar` (modo Loop) | Spec aprovada + perfil + opt-in já dados; branch conferida no Step 6 → invocar o harness |
+| Direto, com spec aprovada | Validar formato + gate de prontidão → Plano de custo/rigor → opt-in → **garantir branch de trabalho** (reutilizar a branch autorizada ou criar `feat/<slug>` com OK, sempre fora da principal) → invocar o harness |
 | Direto, com plano aprovado sem spec formal | Formalizar no template (**regra do planner**, abaixo) + aprovar com o humano → seguir a linha de cima |
 | "Multi-agente"/"loop" sem spec/plano | NÃO executar; rotear pra `entregar` |
 
@@ -78,7 +81,8 @@ qualquer consulta pontual dentro do loop.
 3. **Custo consciente, escolha humana** — a IA recomenda o menor gasto seguro; o usuário escolhe.
 4. **Revisão adversarial, nunca do autor** — revisores instruídos a REFUTAR; finding plausível é
    confirmado antes de virar retrabalho; 1 revisor por vez, passadas cegas.
-5. **O loop tem fim** — 3 iterações gerais. Um sobrevivente medido pela primeira vez no teto admite uma rodada restrita de reforço. Esgotada a tentativa, o controlador escala com diagnóstico.
+5. **O loop tem fim** — o controlador limita os despachos ao orçamento aprovado e decide
+   [quando o Loop pode continuar](#quando-o-loop-pode-continuar).
 6. **Nada antes do vermelho** — testes de **reprodução** falhando pelo motivo certo abrem o
    loop, ao lado de **controles de preservação** que já passam (portão classificado, 2.5.0; o
    tipo vem da coluna `Tipo` da SPEC, nunca do agente, desde a 2.6.0); o
@@ -98,6 +102,42 @@ qualquer consulta pontual dentro do loop.
 > "Arquiteto" aqui é papel de modelo dentro do loop; decisão de comportamento/spec sobe sempre
 > pro **arquiteto humano**.
 
+### Quando o Loop pode continuar
+
+Com `orcamentoChamadas`, o controlador decide uma extensão por vez após a terceira
+iteração. Não há limite fixo de iterações. Preserve a SPEC, os testes protegidos e a base
+aprovada. Reaproveite a execução compatível. Nunca reinicie para renovar o saldo.
+
+- **Progresso.** Compare testes por ID, falhas por comando, caso e evidência, e achados
+  por cenários. Confira as impressões das duas últimas árvores. Na árvore nova, demonstre
+  redução dos bloqueios sem introduzir outros, ou a primeira validação verde com pendência
+  de revisão localizada. Reformular o relato não conta. Um ciclo A–B–A encerra.
+- **Estratégia.** Após duas tentativas sem progresso, só `mudar` com uma alternativa
+  inédita e verificável do arquiteto pode liberar nova tentativa. A partir da quinta
+  iteração, ele avalia cada extensão em `estrategia:i<N>`. Repetir uma estratégia falha
+  encerra o run. Para mudar de novo sem progresso, um revisor independente precisa aprovar
+  a segunda alternativa em `parecer:i<N>` (`aprovar` booleano e `porque` fundamentado,
+  de 1 a 500 caracteres). Duas estratégias novas consecutivas sem sucesso encerram o run.
+  Uma mudança fora da SPEC exige decisão humana. Pare com o diagnóstico quando faltar saldo
+  ou prova.
+- **Poda.** Na [poda incremental](references/quality-contract.md#evolução-do-código-e-poda-incremental), a auditoria procura código morto causado pela entrega. Em `poda` registre
+  `antes`, `depois` e `candidatos`. Só bloqueie após confirmação independente de que um
+  símbolo privado de arquivo tocado, com unidade única na tabela, perdeu o último uso
+  nesta entrega. Busque usos na base e na árvore atual, inclusive os dinâmicos.
+  API pública, uso incerto ou dívida anterior ficam em `findingsNaoBloqueantes`. Só a
+  unidade responsável remove o código na correção seguinte. Confira `quality.iterations[].poda`
+  e `confirmations`. Mantenha validação, auditoria e revisão globais.
+
+Com orçamento adaptativo ou `rodadasExtras` positivo, o controlador pode pedir antes de
+Validar uma recoleta de escada por unidade e iteração. Confira o diff em leitura. Após
+validação verde, se cada achado restante for de revisão e tiver uma única unidade na
+tabela da SPEC, só as responsáveis corrigem. As verificações cobrem a entrega inteira.
+
+Sem `orcamentoChamadas`, o limite anterior é de três iterações gerais. `rodadasExtras`
+permite até duas extensões já autorizadas, com árvore inédita e menos bloqueios ou
+primeira validação verde com pendência localizada. O reforço restrito de mutação não
+se acumula com essas extensões. Sem progresso nesse modo, siga a ação do relatório.
+
 ## Contrato de qualidade em todos os perfis
 
 Carregue `references/quality-contract.md` antes de formalizar a SPEC e antes de implementar.
@@ -105,7 +145,9 @@ Convenções com fonte, perfis por área e decisões de decomposição orientam 
 planejamento. Preflight usa `spec-ids.mjs <spec> --quality`; contrato ausente ou inválido
 bloqueia antes do TDD. A seção `## Base existente` (4.0.8), quando a SPEC a traz, é a saída de
 `scripts/reconhecer-base.mjs` colada sem edição: o preflight recalcula o carimbo e reprova a seção
-editada, sem a linha de medição ou duplicada; SPEC sem a seção segue válida. Operários, correções e lentes recebem o contrato aprovado e recorte da
+editada, sem a linha de medição ou duplicada. Com `--origem-loop`, o SHA medido precisa coincidir
+com a origem aprovada. Havendo divergência, gere a seção novamente nesse commit, confira o
+impacto no plano e aprove as alterações antes de executar. SPEC sem a seção segue válida. Operários, correções e lentes recebem o contrato aprovado e recorte da
 unidade, sem reabrir decisões por gosto. O portão TDD recebe as convenções do contrato. Arquivo
 tocado acima de 400 linhas que é novo, cruza o limite ou cresce mais de 40 linhas sobre a base
 exige `decomposition`; legado grande dentro da margem vira `quality.debitoDeTamanho`, e SPEC e
@@ -137,7 +179,8 @@ Preserve contrato, inventário, execuções, cobertura e limitações no relató
 
 Evidência com falha de formato não mata o run na primeira falha (3.0.4). A recoleta é única por campo e por chamada de origem, em chamada própria com o prefixo `recoleta:` e o que falhou no prompt, registrada em `fallbacks`.
 O revisor recolhe `qualityReview` (`recoleta:quality-review:i<N>`), porque é evidência de julgamento; o operário recolhe `qualityExecutions`, `qualityInventory` e `execucoes` (`recoleta:quality-executions:i<N>`, `recoleta:quality-inventory:<tdd ou i<N>>`, `recoleta:execucoes:i<N>`), nunca o mecânico, com "só execute e copie, não edite nada".
-Na segunda falha o desfecho é `erro` com `campo`, `chamada` e `recoleta` (o label), as duas mensagens em `detalhe` e `acao` que manda iniciar run novo, porque `resumeFromRunId` devolveria a mesma resposta do cache. A exceção é `execucoes`: na segunda falha a iteração leva o bloqueante de hoje (origem `portao-tdd`, natureza `evidencia`), cujo cenário cita a recoleta, e a iteração seguinte recolhe de novo.
+Na segunda falha desses campos o desfecho é `erro` com `campo`, `chamada` e `recoleta` (o label), as duas mensagens em `detalhe` e `acao` que manda iniciar run novo, porque `resumeFromRunId` devolveria a mesma resposta do cache. A exceção é `execucoes`: na segunda falha a iteração leva o bloqueante de hoje (origem `portao-tdd`, natureza `evidencia`), cujo cenário cita a recoleta, e a iteração seguinte recolhe de novo.
+Com orçamento adaptativo ou rodadas extras, o revisor também recebe `recoleta:escada:<unidade>:i<N>` quando falta relato consistente. Outra resposta insuficiente mantém a pendência. Confira `quality.autonomia.relatos`.
 Recoleta válida não dispensa a prova: execução com `exitCode` diferente de 0, alvo `required` ausente, reprodução vermelha e dependência nova sem justificativa seguem como antes. Erro que o próprio script do inventário reporta (recusa global, ou erro de caminho que não é do relato nem do contrato) não dispara recoleta e continua `erro` na fase Validar com o diagnóstico do script. Nota do agente no inventário dispara a recoleta (3.1.1): entrada de `uninspected` que não é caminho, ou erro que não começa por `<caminho>: ` de um caminho de `uninspected` fora da recusa global; o pedido manda copiar as duas listas como o script as emite e deixa os checks `review` fora do inventário.
 
 Na Spec, uma transcrição inicial inválida mantém o portão fechado e a recuperação do stdout cabe ao executor principal. Essa fase usa o UUID do pedido no comando de inventário. O inventário também é medido cedo: `spec:inventario` roda depois de `spec:validar` e antes de `tdd:portao`, com os alvos `required` e a SPEC; `tdd:inventario` roda depois de `tdd:vermelho` e antes de qualquer implementação, com testes e apoio, e não roda quando a SPEC não tem teste executável.
@@ -210,7 +253,7 @@ a implementação e, com a emenda autorizada pelo dono, inicie um run novo com a
 cópia da base.
 
 O **relato de escada** também é cobrado em código: unidade que fecha tocando arquivos com
-`escada` vazia **e sem `semCriacao: true`** vira bloqueante na auditoria (natureza
+`escada` ainda vazia **e sem `semCriacao: true`** após eventual recoleta vira bloqueante na auditoria (natureza
 `procedimento`). `semCriacao` é a declaração de quem só modificou o que existia (linha, texto,
 comando, configuração) sem criar função, arquivo ou dependência: até a 2.5.0 o prompt mandava
 `escada: []` nesse caso e o código bloqueava a mesma resposta, e a unidade ficava presa até o
@@ -665,8 +708,8 @@ Passar não prova que o teste perceberia o código mudando. O vermelho na base �
 - A unidade cuja área contém o arquivo do mutante recebe o caminho, a troca e o cenário confirmado. Se nenhuma ou várias unidades cobrem o arquivo, o relatório escala em Mutar com as unidades concluídas para o dono decidir a responsabilidade na SPEC. O operário designado declara o arquivo novo em `reforcos[]` (`path`, `comando`, `mutante`); o harness recusa path de teste da SPEC, apoio, SPEC, pendências ou fora do workspace, e o reforço só é aceito quando a fase Mutar seguinte mostra a mesma troca morta pelo comando dele (`mortoPor` ou `tambemMortoPor`), e a partir daí o arquivo é protegido por hash como os testes da SPEC (origem `reforco-intacto`).
 - Reforço declarado cujo comando falha no controle volta ao operário como correção, não como `nao-medida`.
 - Sobrevivente real que continua vivo ao fim da última iteração termina o run como `escalado`, com `mutacao.sobreviventes` (path:linha, troca, testes que rodaram) e a ação que diz o que reforçar; nunca `verde` nem `erro`.
-- Quando as duas primeiras rodadas consumiram correções e a primeira medição de Mutar encontra somente sobreviventes reais na terceira, o controlador abre uma única rodada automática de reforço. Ele confere a árvore medida, encaminha cada pedido à unidade responsável e limita o diff aos testes novos declarados. Depois executa Validar, Auditar, Revisar e Mutar com as regras normais do perfil. Cada pedido precisa de controle verde e morte da troca pelo comando do próprio reforço. Uma mudança fora desses arquivos, um bloqueante ou uma prova insuficiente encerra a tentativa. O relatório registra o motivo, as unidades, as trocas e as fases executadas em `continuacao`. Ao estimar o custo, inclua as chamadas das unidades responsáveis, as três conferências da árvore e uma passagem pelas fases de verificação.
-- O custo entra no piso: cada iteração que chega verde nos perfis balanceado e máximo soma 1 chamada (`mutar:medir`), e cada sobrevivente que exige julgamento soma 1 de confirmação.
+- Quando a primeira medição de Mutar ocorre no limite atual (terceira iteração ou posterior) e só restam sobreviventes reais, cabe uma única rodada restrita de reforço. Ela consome o orçamento do run e encerra as extensões gerais. Da quinta em diante, exige concordância do arquiteto, sem nova estratégia. Ele confere a árvore medida, encaminha cada pedido à unidade responsável e limita o diff aos testes novos declarados. Depois executa Validar, Auditar, Revisar e Mutar com as regras normais do perfil. Cada pedido precisa de controle verde e morte da troca pelo comando do próprio reforço. Uma mudança fora desses arquivos, um bloqueante ou uma prova insuficiente encerra a tentativa. O relatório registra o motivo, as unidades, as trocas e as fases executadas em `continuacao`. Ao estimar o custo, inclua as chamadas das unidades responsáveis, as três conferências da árvore e uma passagem pelas fases de verificação.
+- Cada iteração que chega verde nos perfis balanceado e máximo soma 1 chamada (`mutar:medir`), e cada sobrevivente que exige julgamento soma 1 de confirmação.
 - Esta fase não substitui Stryker, mutmut ou PIT quando o projeto tem um: a ferramenta do projeto segue nas `validacoes`.
 
 ## 📋 Conferência rápida no relatório (3.1.0)
@@ -674,6 +717,7 @@ Passar não prova que o teste perceberia o código mudando. O vermelho na base �
 Os desfechos `verde`, `VerificacaoManual` e `escalado` trazem `paraConferir`, com no máximo três linhas para o dono olhar primeiro, e `numeros`.
 
 - `paraConferir` segue esta prioridade: mutação não medida ou com equivalentes; finding bloqueante que o confirmador refutou; o arquivo de produção com mais linhas acrescentadas, com o comando de `inspecionar-git.mjs diff` dele (a linha some no perfil econômico ou sem medição de mutação).
+- No modo adaptativo, confira `numeros.orcamento` (`limite`, `usadas`, `restantes`). Mostre o motivo de continuação ou parada com `quality.autonomia` (`rodadas`, `avaliacoes`, `relatos` e `parada` quando presentes).
 - Todo relatório terminal tem `harness` e `numeros.agentes`, com chamadas por fase, papel e label, incluindo fallback, consulta, confirmação e recoleta. A medida é de despachos lógicos, inclusive retornos nulos. `agentesDistintos` fica nulo quando faltam IDs de execução. Na retomada do Workflow, confira no journal quais pedidos foram reaproveitados para apurar custo efetivo.
 - `numeros.duracaoMs` usa o relógio do runtime quando disponível. Se vier nulo, registre no Log a duração observada entre a invocação e a saída da ferramenta, com fonte e indicação de retomada quando houver. Sem relógio ou timestamps observáveis, registre duração desconhecida. Compare a medida e `numeros.agentes.chamadas` à previsão aprovada.
 - Quando houver medição final, `numeros` também traz testes, mutantes mortos, amostrados e candidatos, e iterações.
@@ -693,12 +737,23 @@ Classifique a complexidade e sugira um perfil — a IA recomenda o menor gasto s
 decide. Se houver `perfil_custo_padrao` nos defaults (`~/.claude/odin/defaults.md`), parta dele
 e aponte divergência quando a complexidade pedir outro.
 
+No plano de um run novo, use `iris:delegar-agente` uma vez no agente principal para
+avaliar a dificuldade e o risco de cada papel, a preferência do usuário e os modelos e
+esforços disponíveis na versão do host. Confira suporte a Workflow e retomada. Reserve
+coleta prescrita ao mecânico e implementação ao operário. Para escaladas difíceis proponha
+promover o arquiteto e o revisor dentro do papel, do custo autorizado e de `MODELOS_STEP`.
+No Claude, `tiering.modelos.consulta` admite Opus ou Fable. Para revisão, preserve Opus
+e proponha apenas esforço permitido em `tiering.efforts`. Explique no plano o que muda e
+por quê. Fixe a escolha no opt-in, sem trocar modelos por iteração. Não convoque a Iris
+de novo no replay. Registre o modelo pedido e só atribua execução efetiva com evidência
+do host. Sem recurso exigido, use só a alternativa autorizada. Mantenha a versão do pacote durante o run.
+
 **Tiering de modelo/effort por step (v2.3):** leia também os campos `dev_loop_*` dos defaults
 (`dev_loop_haiku`, `dev_loop_arquiteto`, `dev_loop_modelo_por_step`, `dev_loop_effort_por_step`
 — contrato em `../entregar/references/defaults.md`) e monte o arg `tiering` do harness a partir
 deles: `dev_loop_haiku: desligado` → inclua `validar=sonnet` (e `spec=sonnet`) no mapa de
 modelos, ignorando o mapa por step para os mecânicos; `dev_loop_arquiteto: opus` →
-`consulta=opus`. Arquivo/campos ausentes → **não pergunte nada e não monte `tiering`**. O
+`consulta=opus`. Sem preferências ou ajuste aprovado, omita `tiering`. O
 script aplica Haiku no Econômico e Sonnet no Balanceado e no Máximo no step `validar`.
 A validação usa effort `low`. A consulta usa Fable com fallback a Opus e a revisão usa
 Opus com effort `high`. Apresente o tiering efetivo junto do perfil no plano
@@ -721,8 +776,8 @@ nem se pede.
 Invariantes que NENHUM perfil remove (o controlador decide essas regras. Os testes em `tests/harness-dev-loop.test.mjs`, `tests/harness-quality.test.mjs` e `tests/harness-mutar.test.mjs` exercitam as decisões com respostas controladas): portão
 TDD com reprodução vermelha **confirmada por execução independente, teste a teste** (step
 `tdd:vermelho`, no mecânico),
-implementador não edita teste (**hash dos testes da SPEC comparado a cada iteração**), teto de
-iterações/consultas, **lotes de até 4 operários** nos perfis paralelos, revisor nunca é o
+implementador não edita teste (**hash dos testes da SPEC comparado a cada iteração**), limites de
+despachos ou iterações e de consultas, **lotes de até 4 operários** nos perfis paralelos, revisor nunca é o
 autor, auditoria ponytail em toda iteração, e **Haiku somente nos steps mecânicos whitelisted
 em código**. `validar` pode usar Haiku pelo perfil Econômico ou por override. `spec`
 só usa Haiku sob opt-in nos defaults, porque o checklist envolve julgamento. TDD, implementação, consulta de
@@ -732,25 +787,28 @@ step — promoção só dentro do papel (consulta: opus→fable), rebaixamento s
 Step em haiku que não retornar cai UMA vez pro operário (Sonnet) e desliga o haiku pelo resto
 do run — o tier barato nunca aborta um run.
 
-Apresente complexidade, perfil, razão da escolha e estimativa em **chamadas**. Execute a regra usada nas duas distribuições:
+Apresente complexidade, perfil, configuração e previsão em **chamadas**. No único
+opt-in de custo de um run novo, recomende `orcamentoChamadas` conforme a SPEC.
+O exemplo abaixo estima seis rodadas com um teto de 80 chamadas.
 
 ```sh
-node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/preflight-loop.mjs" custo '{"perfil":"balanceado","unidades":3,"iteracoes":1,"testesExecutaveis":true}'
+node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/preflight-loop.mjs" custo '{"perfil":"balanceado","unidades":3,"iteracoes":6,"testesExecutaveis":true,"orcamentoChamadas":80}'
 ```
 
-Use o número de unidades aprovado e indique se há testes executáveis na SPEC. Mostre `piso` e
-`chamadasAoFecharNaIteracao`, que inclui uma medição de mutação quando aplicável. Informe o
-`tetoAteTresIteracoesComConsultas` para o cenário de três iterações com todas as consultas
-permitidas e até uma medição por iteração. O piso conta quatro chamadas de preparação, mais
-vermelho independente e inventário do TDD quando há testes executáveis. Cada rodada completa
-conta os operários, Validar, Auditar e as lentes do perfil. Consultar custa dois despachos
-(arquiteto e nova chamada ao operário), até duas vezes por unidade por iteração.
+Use as unidades e testes reais. Aqui `piso` projeta 49 chamadas para seis rodadas completas
+(6 de preparação, 7 por rodada e uma avaliação do arquiteto). `chamadasAoFecharNaIteracao`
+projeta 50 com a medição de mutação. Correções seletivas podem custar menos. O teto de 80
+inclui **todos** os despachos do run, desde a preparação até consultas, fallback, pareceres,
+recoletas, confirmações e mutação. Não garante seis rodadas. Planejamento anterior e ensaio
+separado têm custo próprio. Inclua-os explicitamente na autorização se previstos.
+Se houver run comparável, mostre chamadas e duração reais do Log junto da projeção.
 
-O teto desse cenário exclui confirmações de achados e sobreviventes, recoletas, fallback de
-modelo, provas adicionais de retomada e a eventual rodada restrita de reforço. Explicite esses
-acréscimos ao pedir opt-in. Achados determinam o volume das confirmações, então o total sobe
-além da estimativa quando surgem. Se houver um run anterior comparável no Log, mostre as
-chamadas e a duração observadas junto da previsão e cite o perfil que as produziu.
+Registre o teto aprovado no Log e nos args como inteiro seguro positivo. Não combine
+`orcamentoChamadas` com `rodadasExtras` positivo (modo anterior, inteiro de 0 a 2).
+Sem ambos, valem três iterações gerais. Reutilize a autorização válida sem ampliar
+custo nem escopo. Se ela cobrir só o modo anterior, mantenha seus limites.
+No estimador anterior, `tetoAteTresIteracoesComConsultas` e `tetoComRodadasExtras` são
+cenários que excluem fallback, confirmações e reforço restrito.
 
 Para estimar o tempo, use o menor entre o tamanho do lote (até quatro operários) e o limite
 de concorrência do runtime, mais o tempo dos passos sequenciais. Passe `limiteRuntime` ao
@@ -790,6 +848,11 @@ recusa, o ensaio a anota e segue sem o item recusado. Todos os bloqueios saem nu
   SPEC, o comando que vai rodá-lo (o runner já validado na base no Step 4a da `entregar`), os nomes
   previstos dos casos e o motivo. O controlador confere caminho, vínculo do comando com o arquivo,
   casos e comandos repetidos, tipo, critério sem teste, provas legadas e apoio.
+- Nas duas formas, o ensaio antecipa `sem-vermelho` quando só há controles de preservação
+  sem cobertura para todos os testes necessários. Sem declaração, considera os testes
+  obrigatórios fora das verificações manuais. Provas legadas sozinhas não bastam. Para refatorar,
+  combine caracterização verde com uma restrição estrutural real que a base viole, se houver.
+  Exceções seguem a regra do portão e o ensaio nunca concede autorização.
 - Desfecho: `ensaiado`, sem bloqueio, ou `bloqueado` na fase `Ensaio`, com `ensaio.bloqueios[]`
   (fase, motivo, detalhe e ação de cada um). Bloqueio que para a fase Spec, como SPEC fora do
   formato, também entra na lista, e aí nada depois dele roda (nem a declaração nem os aliases); erro
@@ -857,6 +920,8 @@ Workflow({
     specPath: "docs/desafios/<slug>/entregas/<entrega-slug>.md",  // ou docs/plans/...
     branch: "feat/<entrega-slug>",          // já criada — o harness NÃO cria branch
     perfil: "economico" | "balanceado" | "maximo",
+    orcamentoChamadas: 80,                  // exemplo, use o teto aprovado para este run
+    rodadasExtras: 0,                       // opcional, 1 ou 2 somente sem orcamentoChamadas
     validacoes: ["<comandos do projeto: lint, typecheck, test, build>"],
     hoje: "<data ISO de hoje>",
     versaoPlugin: "<versão observada no preflight de instalação>",
@@ -966,15 +1031,15 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
   se for uma saída descartável não rastreada. Com `decomposicao-pendente`, preserve
   o arquivo e peça ao dono a decisão em `decomposition` na SPEC antes de um novo run.
 - **`bloqueado` na fase `VerificacaoManual`** encerra o trabalho automatizado. Mostre `paraConferir`, `numeros`, `mutacao`, `findingsNaoBloqueantes` e a lista de IDs com a verificação pedida. Conserve o relatório integral, incluindo `validacaoFinal`. A `entregar` coleta a evidência humana no Log e confere o destino com `continuar-manual.mjs` conforme o Step 7. Uma árvore corrigida requer revalidação e observações atuais. Quando todos forem aprovados, siga direto ao Step 8. Evidência ausente mantém a pausa. Reprovação documentada volta à implementação do critério. Standalone segue o mesmo procedimento no Relatório dev-loop da SPEC.
-- **`status: "escalado"`** → teto de iterações/consultas estourado ou furo de spec descoberto
+- **`status: "escalado"`** → orçamento ou limite de iterações ou consultas esgotado, ou furo de spec descoberto
   no meio. `mutante-real-ausente` registra a troca confirmada que sumiu da medição.
   `defeito-em-teste-congelado` pede emenda humana e um novo run com vermelho na base.
   Com `teste-legado-em-conflito`, o caso fora da lista falhou na validação.
   `teste-legado-editado-sem-aprovacao` indica que a auditoria encontrou uma edição fora da lista.
   `teste-legado-de-outra-unidade` indica autoria em desacordo com a autorização.
   `teste-legado-nao-regular` indica que o arquivo autorizado não pôde ser medido na validação.
-  Apresente o diagnóstico ao humano (`historico`, `detalhe`, `consultas` e, na escalada
-  por teto de iterações da fase Loop, a única que o traz, `resumoDaEscalada`) e espere decisão.
+  Apresente `historico`, `detalhe`, `consultas` e, quando houver, `resumoDaEscalada`.
+  Aguarde a decisão do dono.
   `resumoDaEscalada` diz se a última validação estava verde
   (`validacaoVerde`), conta as falhas de validação por natureza (`falhasDeValidacaoPorNatureza`) e
   os bloqueantes da última iteração por natureza (`bloqueantesPorNatureza`): `procedimento`
@@ -982,8 +1047,8 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
   `integridade-do-apoio` (helper ou fixture do portão alterado depois dele),
   `funcional` (teste da SPEC vermelho por asserção depois da implementação), `evidencia`
   (execução faltando ou incoerente), `qualidade` (check semântico do contrato confirmado), `mutacao` (sobrevivente real da fase Mutar), `indeterminada`, `peso-de-diff` (sinal da auditoria) e
-  `revisao` (lente). Com bloqueante funcional, loop que não converge é sinal de spec ruim, não de
-  falta de força bruta. `somenteProcedimento: true` não é verde e não é falha funcional: a última
+  `revisao` (lente). Confira `quality.autonomia` quando presente e mostre por que o Loop parou.
+  Confronte o bloqueio funcional com o critério aprovado antes de propor mudança de SPEC. `somenteProcedimento: true` não é verde e não é falha funcional: a última
   validação fechou verde, sem falha registrada, e os bloqueantes restantes são só de procedimento,
   que se resolvem sem retrabalho de implementação; diga isso ao dono. O harness não converte isso
   em verde: aceitar é decisão do dono, registrada.

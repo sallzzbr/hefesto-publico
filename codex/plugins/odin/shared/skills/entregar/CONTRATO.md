@@ -2,13 +2,13 @@
 name: entregar
 description: >-
   Write a delivery SPEC ("/spec", "não implementa") ou execute uma entrega.
-  Use também para propor, confirmar, editar ou consultar aprendizados locais do Odin em revisão
-  ou SPEC ("quero uma proposta de aprendizado", "há algum aprendizado aplicável?").
-  Use para implementar/corrigir código, implementar issue #N, promover pendências em issues,
-  criar branch/PR ou produzir artefato encomendado e entrega do plano de um desafio:
-  dashboard, prompt, skill, agente, script, automação, documento, processo, experimento.
-  Retomada: "continua a entrega X", "retoma/termina a entrega", "onde paramos na entrega",
-  "resume work on the delivery". Inclui /entregar.
+  Use para "revise e corrija", "continue desta SPEC", "retoma esse código que já comecei",
+  "refatora o legado", implementar/corrigir código, implementar issue #N, promover pendências em issues, criar branch/PR
+  ou produzir entrega do plano ou artefato encomendado ("me pediram uma tela", dashboard,
+  prompt, skill, agente, script, automação, documento, processo, experimento).
+  Inclui /entregar, "continua a entrega X", "onde paramos na entrega", "resume work on the delivery"
+  e propor, confirmar, editar ou consultar aprendizados locais do Odin em revisão ou SPEC
+  ("há algum aprendizado aplicável?").
   Não use para fechar issue isolada, resumo/status/análise da entrega, desafio sem placar
   (descobrir/definir), priorizar alavancas (desenvolver), loop com spec aprovada (dev-loop),
   re-medir desafio (acompanhar), hotfix urgente em produção ou material SOBRE o desafio
@@ -58,6 +58,10 @@ solicitada ou em curso. Preserve o step aberto e volte a ele só se houver traba
 
 ## Formas de entrada
 
+Com trabalho iniciado, SPEC indicada ou pedido de revisão, siga primeiro a
+[entrada pelo meio](references/steps-detalhados.md#entrada-pelo-meio).
+Se o pedido for só de análise, responda em leitura e encerre antes de abrir uma entrega.
+
 | Forma | Exemplo | Rota |
 |---|---|---|
 | Entrega do plano de um desafio | "faz a entrega frete-no-carrinho" | Step 2, com hipótese/métrica herdadas do `plano.md` |
@@ -73,14 +77,15 @@ regra 7 de `../descobrir/references/capa-template.md`. Exatamente um candidato e
 usado; mais de um candidato concorrente exige perguntar; nenhum candidato cai no default
 documentado. As menções literais nesta skill são ilustrativas do default, não hardcode.
 
-**Antes de classificar a forma de entrada, procure entrega em andamento:** varrer
+**Sem arquivo indicado**, antes de classificar a forma de entrada, procure entrega em andamento em
 `<dirDesafios>/*/entregas/*.md` e `<dirSpecs>/*-spec.md` pela entrega que case
 com o pedido e ainda esteja aberta. Um `entregue` com fechamento por confirmar também
 entra na retomada: confira o commit local ou a ponta remota conforme o
 [protocolo de fechamento](references/steps-detalhados.md#fechamento-versionado-steps-911).
-Achou 1 → retomada. Achou 2+ → perguntar qual (1 pergunta com a lista). Com issue, case pelo vínculo canônico conforme `references/fonte-de-tarefas.md`, inclusive se o título mudou. Nenhum → é entrega nova, siga o fluxo normal.
+Achou 1 → retomada. Achou 2+ → perguntar qual (1 pergunta com a lista). Com issue, case pelo vínculo canônico conforme `references/fonte-de-tarefas.md`, inclusive se o título mudou. Nenhum → confira se há [trabalho iniciado fora do Odin](references/steps-detalhados.md#trabalho-iniciado-fora-do-odin) antes de tratar como entrega nova.
 
-**Rede de segurança contra falso-positivo:** frase ambígua, pedido sem intenção de produzir a entrega ("resume/status/lê/análise"), ou objeto que não é uma entrega (reunião, workshop, apresentação, conversa SOBRE o desafio) → **não assuma o fluxo**; confirme em 1 pergunta curta antes de tomar conta da conversa.
+Resumo, status, reunião, workshop ou conversa SOBRE o desafio não acionam entrega.
+Pergunte só se a intenção for ambígua.
 
 ## Sinal de continuidade do agente principal
 
@@ -134,7 +139,7 @@ Validar **antes de mutar**. Falhas locais de Git ou da worktree exigem resolver 
 
 1. Quando o destino inclui PR ou a rodada usa a fonte GitHub, execute `detectar` pelo adaptador de `references/fonte-de-tarefas.md` já neste preflight. Confira autenticação no host do remoto, identidade do repositório e fork. Se o destino do PR estiver indefinido, resolva-o antes da execução que dependa dele. Falha → informe o motivo, registre no Log e ofereça `abrir_pr_padrao=commit-local` só para a rodada. Aguarde a escolha antes de assumir a troca. Com fonte local e destino local, dispense `gh`.
 2. Dentro de git repo: `git rev-parse --is-inside-work-tree`
-3. **Working tree limpo:** `git status --short` vazio (ignorar `<arquivoPendencias>`, resolvido acima — no default, `docs/pendencias.md`). Sujo → avisar e perguntar antes de criar branch.
+3. **Working tree limpo:** `git status --short` vazio (ignorar `<arquivoPendencias>`, resolvido acima — no default, `docs/pendencias.md`). Com alterações, primeiro separe retomada, trabalho iniciado fora do Odin e mudanças alheias. Não troque de branch com pendências. Antes de criar outra, obtenha a decisão que faltar.
 
 ## 🧭 Step 0.5 — Portão de desafio (anti-tarefa, OBRIGATÓRIO)
 
@@ -179,21 +184,29 @@ Identificar a forma de entrada (tabela acima) e classificar o **tipo de entrega*
 
 Em `/spec` ou planejamento sem implementação, executar antes da escrita o protocolo "Branch local no planejamento /spec" de `references/steps-detalhados.md`: base detectada, nome legível aprovado, branch local criada/reutilizada e associação registrada.
 
+Reutilize o arquivo indicado na entrada pelo meio. Para localizar ou criar os demais,
+siga a convenção da entrega.
+
 Entrega de um desafio → criar/abrir `entregas/<entrega-slug>.md` no diretório do desafio (resolução do diretório no contrato da capa); avulsa → `<dirSpecs>/YYYY-MM-DD-<slug>-spec.md`, com `dirSpecs` já resolvido acima — grave no diretório resolvido, nunca no default literal. Se a entrega pertence a um desafio, ANTES de criar/abrir o arquivo: ler a capa (`desafio.md` do desafio) e imprimir o bloco 📍 (formato no contrato: `../descobrir/references/capa-template.md`). Estrutura e template: `references/steps-detalhados.md`. Para iniciar ou prosseguir numa entrega de desafio expresso, confira GATE E e GATE 4 pela regra de retomada da capa; com gate aberto ou aprovação do plano incerta, encaminhe `descobrir` no gate aplicável antes de criar a entrega ou implementar. Entrega vinda do `plano.md` já traz hipótese/métrica — não recriar; completar as seções técnicas. Com issue aceita, inclua vínculo e retrato datado de `references/fonte-de-tarefas.md` na prévia. Propor título + descrição estruturada e **só gravar após OK**.
 
 ### Step 3 — Branch base
 
-Use a branch principal detectada e informe em uma linha, junto do anúncio do Step 4, sem parada própria; o dono corrige se for outra. Resolver `remotoBase` pelo repositório alvo configurado ou pelo único remoto local (`git remote`); se o destino continuar ambíguo, perguntar. Candidatos: a `Branch base` registrada em `references/patterns-por-projeto.md` (tem prioridade; se divergir de `git symbolic-ref refs/remotes/<remotoBase>/HEAD`, a desse remoto é um segundo candidato) ou, sem registro, a desse remoto; e a branch atual, quando não é a principal e tem commits fora dela (`git log <principal>..HEAD` não vazio: entrega empilhada). `AskUserQuestion` (**"Em qual branch devo me basear?"**) só se a detecção falhar ou houver mais de um candidato. Guardar como `branchBase` e registrar no contrato de sessão do Step 5.
+Com trabalho iniciado, preserve a origem reconciliada pelo protocolo de retomada ou de adoção. Em entrega nova, use a branch principal detectada e informe em uma linha, junto do anúncio do Step 4, sem parada própria; o dono corrige se for outra. Resolver `remotoBase` pelo repositório alvo configurado ou pelo único remoto local (`git remote`); se o destino continuar ambíguo, perguntar. Candidatos: a `Branch base` registrada em `references/patterns-por-projeto.md` (tem prioridade; se divergir de `git symbolic-ref refs/remotes/<remotoBase>/HEAD`, a desse remoto é um segundo candidato) ou, sem registro, a desse remoto; e a branch atual, quando não é a principal e tem commits fora dela (`git log <principal>..HEAD` não vazio: entrega empilhada). `AskUserQuestion` (**"Em qual branch devo me basear?"**) só se a detecção falhar ou houver mais de um candidato. Guardar como `branchBase` e registrar no contrato de sessão do Step 5.
 
 ### Step 4 — Planejamento → SPEC (OBRIGATÓRIO)
+
+Na entrada pelo meio, confira a SPEC existente e reaproveite a exploração e as decisões
+comprovadas. Aplique 4a–4c só ao que ainda exige planejamento.
 
 A arquitetura segue as **regras ponytail P1–P18** (fonte única: `../dev-loop/references/escada-ponytail.md`): antes de propor qualquer código novo, descer a escada P1–P7 e parar no primeiro degrau que resolve. **P8** é inegociável (segurança, validação de fronteiras e a11y nunca entram no corte) e **P10** exige justificativa escrita para cada dependência nova que a spec propuser.
 
 - **4a — Pré-scan + exploração:** começar econômico por padrão: varredura sequencial ou 1 agente `Explore` para estimar complexidade, riscos e áreas tocadas. Métodos concretos de investigação em `../descobrir/references/metodologias-investigacao.md`. Se antes da SPEC a entrega já mostrar risco médio/alto e houver ganho claro em paralelizar, apresentar um **perfil inicial provisório** (Econômico / Balanceado / Máximo) e deixar o usuário ajustar agentes/modelo/effort. Exploração usa Sonnet no mínimo — JAMAIS haiku. Balanceado/Máximo paralelizam agentes `Explore` por ângulo: arquitetura/padrões, candidatos a reuso, pontos de integração/regressão, `CLAUDE.md`/rules/READMEs/`<dirSpecs>/`.
   Na suíte existente, busque pelos paths, símbolos e comportamento das unidades. Rode na base
   os casos candidatos e confronte suas expectativas com o comportamento pretendido.
-  **Reconhecimento da base (software):** da raiz física do workspace, rode
-  `node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/reconhecer-base.mjs" --perfil <arquivoPerfilBase> <branchBase> <arquivos-alvo>...`
+  **Reconhecimento da base (software):** use o SHA completo da origem aprovada. Se ainda
+  estiver planejando, resolva o commit candidato do Step 3, mostre-o na aprovação e confira
+  no Step 5. Se mudar, meça de novo e revise o impacto antes de executar. Da raiz física, rode
+  `node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/reconhecer-base.mjs" --perfil <arquivoPerfilBase> <shaDaBase> <arquivos-alvo>...`
   (sem `--perfil` quando o arquivo não existe). Ele mede a base pelo git, sem executar código do
   projeto: gerenciador, pacote dono de cada alvo, runner e forma do comando que o portão aceita,
   aliases conferidos, onde os testes moram, linhas de cada alvo e testes que já o importam. Com o
@@ -218,7 +231,7 @@ Iterar até a **spec ser aprovada**. Se o pedido for apenas `/spec` ou "não imp
 
 ### Step 5 — Plano aprovado → log
 
-Registrar no `## Log de execução` do arquivo da entrega, como entrada `[Step 5]`: data, resumo do plano aprovado, hipótese que testa (ou o registro de execução sem desafio, por decisão do dono), modo escolhido (Solo/Loop + perfil) e o **contrato de sessão** — `branchBase`, seu SHA local aprovado (`shaBaseAprovado`), `branchTrabalho`, comandos de validação detectados, scope de commitlint e idioma. Inclua a restrição aprovada que governa o próximo ato, seu alcance e a referência à fonte conforme o sinal de continuidade. É esse registro que sobrevive à compactação e permite a retomada não re-perguntar nem chutar.
+Registrar no `## Log de execução` do arquivo da entrega, como entrada `[Step 5]`: data, resumo do plano aprovado, hipótese que testa (ou o registro de execução sem desafio, por decisão do dono), modo escolhido (Solo/Loop + perfil) e o **contrato de sessão** — `branchBase`, o SHA da origem aprovada (`shaBaseAprovado`, inclusive quando anterior à ponta atual), `branchTrabalho`, comandos de validação detectados, scope de commitlint e idioma. Inclua a restrição aprovada que governa o próximo ato, seu alcance e a referência à fonte conforme o sinal de continuidade. É esse registro que sobrevive à compactação e permite a retomada não re-perguntar nem chutar.
 
 ### Step 6 — Criar a branch
 
@@ -281,7 +294,7 @@ Com as fases aprovadas, rodar em paralelo (validação local é passo mecânico,
 **Reaproveitar a validação do dev-loop** (evita repetir a suíte longa na mesma árvore): se o relatório verde ou o de `VerificacaoManual` com todos os critérios aprovados trouxe `validacaoFinal` com `verde: true` e `impressao` não nula, recalcule da raiz física do workspace `node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/hashes-testes.mjs" --impressao '<validacaoFinal.excluidos em JSON>' '<validacaoFinal.excluidosNaoRastreados em JSON>'` (as mesmas listas do loop, nessa ordem: o Log da entrega, fora do diff, e o arquivo de pendências, fora só dos não rastreados, gravados depois da validação). Valor `<sha>-<conferência>` igual por inteiro → cada comando do Step 8 que está em `validacaoFinal.comandos` não roda de novo; registre no Log "validação reaproveitada do dev-loop (iteração N, impressão X)". Comando fora dessa lista roda. Impressão diferente ou nula, exit diferente de 0 do script, ou dúvida concreta sobre o ambiente (venv, `node_modules`, `.env`, versão de ferramenta, que a impressão não cobre) → rode tudo. Se algum comando de validação lê o arquivo da entrega ou o de pendências (lint de markdown, checagem de links, grep no repo), não reaproveite.
 
 **Perfil da base (software):** com as validações decididas, rode o reconhecimento com
-`--salvar-perfil <arquivoPerfilBase> <branchBase> <arquivos-alvo>...`, acrescente em
+`--salvar-perfil <arquivoPerfilBase> <shaBaseAprovado> <arquivos-alvo>...`, acrescente em
 `Comandos validados` os comandos que rodaram verdes na base nesta entrega (pacote, comando, teste,
 resultado, SHA da base, data) e restrições de teste em `Notas`. O script tira de `Comandos
 validados` as linhas de pacote cujo runner, comando, config ou aliases mudaram desde o perfil

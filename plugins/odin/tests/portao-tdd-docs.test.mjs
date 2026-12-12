@@ -20,7 +20,7 @@ const RAIZ = resolve(ODIN, '..', '..');
 const ler = (rel) => readFileSync(resolve(ODIN, rel), 'utf8');
 const CODEX = resolve(RAIZ, 'codex', 'plugins', 'odin');
 const lerCodex = (rel) => readFileSync(resolve(CODEX, rel), 'utf8');
-import { revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
+import { estimar, revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
 
 // Trecho entre dois marcadores (o fim é opcional). Marcador ausente falha alto, em vez de
 // devolver o arquivo inteiro e deixar a asserção casar em outra seção.
@@ -715,4 +715,62 @@ test('a entrega liga o default das duas distribuições ao Log e ao intervalo do
   assert.match(ler('skills/entregar/references/defaults.md'), /revisao_cruzada_pre_pr.*default: desligada/);
   assert.match(lerCodex('skills/defaults/SKILL.md'), /revisao_cruzada_pre_pr.*default desligada/);
   assert.match(lerCodex('skills/entregar/SKILL.md'), /Step 9b.*shared\/skills\/entregar\/CONTRATO.md.*revisao_cruzada_pre_pr/);
+});
+
+test('entrada pelo meio distingue revisão, SPEC indicada e retomada com evidência nos dois hosts', () => {
+  for (const lerSkill of [ler, lerCodex]) {
+    const skill = lerSkill('skills/entregar/SKILL.md');
+    assert.match(skill, /steps-detalhados\.md#entrada-pelo-meio/);
+    assert.match(recorte(skill, 'description:', '\n---'), /revise e corrija/);
+  }
+  for (const comando of ['entregar', 'dev-loop']) {
+    assert.match(ler(`commands/${comando}.md`), /entrada pelo meio/i);
+  }
+  const entrada = recorte(ler('skills/entregar/references/steps-detalhados.md'),
+    '## Entrada pelo meio', '## Trabalho iniciado fora do Odin').replace(/\s+/g, ' ');
+  assert.match(entrada, /só (?:entender|revisar).*sem escrita.*Log/i);
+  assert.match(entrada, /correção já autorizada.*primeiro gate/i);
+  assert.match(entrada, /fora de `<dirSpecs>`.*`specPath`/);
+  assert.match(entrada, /spec-ids\.mjs <spec> --quality/);
+  assert.match(entrada, /TDD.*vermelhoNaBase/);
+  assert.match(entrada, /#trabalho-iniciado-fora-do-odin/);
+});
+
+test('o exemplo de orçamento dos dois hosts executa o estimador e separa previsão e teto', () => {
+  for (const doc of [ler('skills/dev-loop/SKILL.md'), lerCodex('skills/dev-loop/references/execucao.md')]) {
+    const exemplo = doc.match(/preflight-loop[.]mjs" custo '([^']+)'/);
+    assert.ok(exemplo, 'exemplo executável de custo ausente');
+    const args = JSON.parse(exemplo[1]);
+    assert.equal(args.orcamentoChamadas, 80);
+    assert.equal(args.rodadasExtras ?? 0, 0);
+    const custo = estimar(args);
+    assert.deepEqual([custo.piso, custo.chamadasAoFecharNaIteracao, custo.orcamentoChamadas], [49, 50, 80]);
+    assert.equal(custo.limiteIteracoes, undefined);
+    assert.doesNotMatch(doc, /proponha `rodadasExtras: 2`/i);
+  }
+});
+
+test('o plano consulta a Iris e aplica a preferência pelo mecanismo de cada host', () => {
+  const claude = recorte(ler('skills/dev-loop/SKILL.md'), '## 💸 Plano de custo/rigor', '## Recuperar o inventário inicial');
+  const codex = recorte(lerCodex('skills/dev-loop/references/execucao.md'), '## Plano de custo e instalação', '## Base da entrega no Loop');
+  for (const plano of [claude, codex]) {
+    for (const termo of ['iris:delegar-agente', 'dificuldade', 'risco', 'preferência', 'arquiteto', 'revisor']) {
+      assert.ok(plano.includes(termo), `plano sem ${termo}`);
+    }
+  }
+  assert.match(claude, /tiering/);
+  assert.match(claude, /MODELOS_STEP/);
+  assert.match(codex, /execucaoCodex[.]papeis/);
+  assert.match(codex, /MODELOS[.]md/);
+  assert.match(lerCodex('skills/dev-loop/SKILL.md'), /orcamentoChamadas/);
+});
+
+test('o controlador decide extensões e a auditoria limita a poda ao que a entrega deixou sem uso', () => {
+  const regra = recorte(ler('skills/dev-loop/SKILL.md'), '### Quando o Loop pode continuar', '## Contrato de qualidade');
+  for (const termo of ['orcamentoChamadas', 'cenários', 'duas tentativas', 'quinta', 'revisor independente', 'código morto']) {
+    assert.ok(regra.includes(termo), `regra sem ${termo}`);
+  }
+  assert.match(ler('agents/arquiteto.md'), /estratégia.*falh/i);
+  assert.match(ler('docs/inventario-skills.md'), /orcamentoChamadas/);
+  assert.match(ler('README.md'), /orcamentoChamadas/);
 });
