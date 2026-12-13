@@ -1,5 +1,15 @@
 # Changelog — hestia
 
+## 1.1.0 (2026-12-12)
+
+Interpreta pesos decimais, protege cálculos de parcelas e oferece sugestões opcionais de orçamento e lista de compras.
+
+Agrupa grafias de despesas, sinaliza linhas idênticas e exige reconciliação por arquivo no Drive. Resolve apelidos do catálogo e recusa duplicatas. Soma quantidades por semana ISO, compara marcas e meses, indica ausências e calcula alocação, prazos, evolução por classe e proventos por mês.
+
+## 1.0.0 (2026-12-12)
+
+Listas de taxas passam a usar ponto e vírgula entre cenários. A vírgula é decimal. Valida datas, campos e valores antes das somas. Reconcilia recorrências uma a uma, aceita cadastros sem linhas e calcula a parcela final e o ritmo dos últimos três meses. Reconhece o cabeçalho Tipo, calcula a chegada sem arredondar a média intermediária e informa o atraso em dias e meses.
+
 ## 0.13.3
 
 Fixtures com procedência incerta substituídas por cenário sintético explícito; procedência documentada nos testes.

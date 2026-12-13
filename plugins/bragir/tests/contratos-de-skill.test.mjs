@@ -1,9 +1,5 @@
-// Contratos das skills do bragir — o plugin não tinha diretório tests/ (auditoria de 2026-09-01).
-//
-// O que trava: o contrato de personas (CRÍTICO no AGENTS.md — personas são do projeto, nunca
-// do plugin), a dependência do perfil de voz via ${CLAUDE_PLUGIN_ROOT}, frontmatter com
-// gatilhos, versões em sincronia e ausência de dado pessoal. O validar.mjs já cobre frontmatter
-// e paths; aqui entra o que é específico do bragir e que ninguém mais olha.
+// Contratos de distribuição e coerência entre as skills de voz do Bragir.
+// Os cenários em evals/ precisam de respostas reais para medir a execução editorial.
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -86,44 +82,47 @@ function frases(texto) {
 }
 
 const PESSOAL = '~/.claude/bragir/perfil-de-voz.md';
-const RESERVA = '${CLAUDE_PLUGIN_ROOT}/perfil-de-voz.md';
+const CANDIDATOS = ['./perfil-de-voz.md', './voz/perfil-de-voz.md', './voice-profile.md'];
+const nativa = (nome) => readFileSync(resolve(RAIZ, 'codex/plugins/bragir/skills', nome, 'SKILL.md'), 'utf8');
 const secaoBragirRaiz = () => /^## Plugin bragir[^\n]*\n([\s\S]*?)(?=^## )/m.exec(readFileSync(resolve(RAIZ, 'README.md'), 'utf8'))?.[1] ?? '';
 const linhaDaTabela = (texto, nome) => texto.split(/\r?\n/).find((l) => l.startsWith(`| \`${nome}\``)) ?? '';
 
-// BRAGIR-02: o override "atualiza meu perfil de voz padrão" gravava em
-// ${CLAUDE_PLUGIN_ROOT}/perfil-de-voz.md, a cópia instalada que toda atualização substitui. O perfil
-// sumia sem aviso. Decisão do dono (2026-11-02): o plugin é reserva somente leitura.
-test('analisar-voz nunca grava no plugin: toda menção a ${CLAUDE_PLUGIN_ROOT} declara a reserva somente leitura', () => {
-  const texto = skill('analisar-voz');
-  const comPlugin = frases(texto).filter((f) => f.includes('${CLAUDE_PLUGIN_ROOT}'));
-  assert.ok(comPlugin.length > 0, 'analisar-voz precisa nomear a reserva do plugin para proibi-la como destino');
-  for (const f of comPlugin) {
-    assert.match(f, /somente leitura|nunca (grave|escreva|sobrescreva)/i, `frase trata o plugin como destino de escrita: ${f}`);
-    assert.doesNotMatch(f, /(?<!(nunca|não)\s+)\b(grave|gravar|escreva|escrever|sobrescreva|sobrescrever)\s+(em|no|o)\s+`?\$\{CLAUDE_PLUGIN_ROOT\}/i, `instrução positiva de escrita no plugin: ${f}`);
+function conferirCadeia(texto, codex, delega = false) {
+  const pessoal = codex ? '<CODEX_HOME>/hefesto/bragir/perfil-de-voz.md' : PESSOAL;
+  assert.ok(texto.includes('local_voz') && texto.includes(pessoal), 'falta o nível pessoal');
+  assert.ok(!texto.includes('${CLAUDE_PLUGIN_ROOT}/perfil-de-voz.md'), 'perfil dentro do plugin');
+  assert.doesNotMatch(texto, /na mesma ordem de lá|primeiro perfil (?:local )?preenchido/i);
+  if (delega) {
+    assert.ok(texto.includes(codex ? '../escrever-como-autor/SKILL.md'
+      : '${CLAUDE_PLUGIN_ROOT}/skills/escrever-como-autor/'), 'delegação sem destino');
+    assert.match(texto, /pergunte.*perfil/i);
+    return;
+  }
+  const workspace = texto.indexOf(codex ? 'AGENTS.md' : 'CLAUDE.md');
+  const defaults = texto.indexOf(codex ? '<CODEX_HOME>/hefesto/bragir/defaults.md' : '~/.claude/bragir/defaults.md');
+  const local = CANDIDATOS.map(c => texto.indexOf(c));
+  assert.ok(workspace >= 0 && workspace < defaults && defaults < Math.min(...local)
+    && Math.max(...local) < texto.indexOf(pessoal), 'ordem dos níveis ou candidato local ausente');
+  assert.match(texto, /pergunte.*perfil/i);
+}
+
+test('todos os leitores consultam a mesma cadeia de voz no Claude e no Codex', () => {
+  for (const [ler, codex] of [[skill, false], [nativa, true]]) {
+    const leitores = SKILLS.filter(nome => /local_voz|perfil-de-voz\.md/.test(ler(nome)));
+    assert.deepEqual(leitores.sort(), ['analisar-metricas', 'analisar-voz', 'escrever-como-autor', 'revisar-naturalidade']);
+    for (const nome of leitores) {
+      conferirCadeia(ler(nome), codex, ['analisar-metricas', 'revisar-naturalidade'].includes(nome));
+    }
   }
 });
 
-// Desenho do integrador (2026-11-02), dentro da decisão do dono: o perfil pessoal é o nível (4),
-// default documentado da regra única de local_voz, e a reserva do plugin só vem depois dele. Sem
-// leitor nesse nível, o arquivo que analisar-voz grava ali ficava órfão quando ninguém registrava
-// local_voz nos defaults.
-test('todo leitor do perfil de voz lê o perfil pessoal (nível 4) antes da reserva do plugin', () => {
-  const leitores = SKILLS.filter((s) => s !== 'analisar-voz' && /local_voz|perfil-de-voz\.md/.test(skill(s)));
-  for (const s of ['escrever-como-autor', 'revisar-naturalidade', 'analisar-metricas']) {
-    assert.ok(leitores.includes(s), `${s} deixou de resolver o perfil de voz`);
+test('a verificação recusa candidato omitido, prioridade invertida e delegação quebrada', () => {
+  const escritor = skill('escrever-como-autor');
+  for (const caminho of CANDIDATOS) {
+    assert.throws(() => conferirCadeia(escritor.replaceAll(caminho, ''), false), /ordem/);
   }
-  for (const s of leitores) {
-    const texto = skill(s);
-    const pessoal = texto.indexOf(PESSOAL);
-    assert.ok(pessoal >= 0, `${s}: falta o nível (4) ${PESSOAL}`);
-    const reserva = texto.search(/\$\{CLAUDE_PLUGIN_ROOT\}\/perfil-de-voz\.md|\breserva\b/i);
-    if (reserva >= 0) assert.ok(pessoal < reserva, `${s}: a reserva do plugin aparece antes do perfil pessoal`);
-  }
-  const escrever = skill('escrever-como-autor');
-  const ordem = ['./voice-profile.md', PESSOAL].map((m) => escrever.indexOf(m));
-  assert.ok(ordem[0] >= 0 && ordem[0] < ordem[1]);
-  assert.ok(!escrever.includes(RESERVA));
-  assert.match(escrever, /Sem perfil preenchido, pare/);
+  assert.throws(() => conferirCadeia(PESSOAL + escritor, false), /ordem/);
+  assert.throws(() => conferirCadeia(nativa('analisar-metricas').replaceAll('../escrever-como-autor/SKILL.md', ''), true, true), /delegação/);
 });
 
 test('analisar-voz grava no local_voz resolvido de (1) a (4), com o perfil pessoal como default documentado', () => {
@@ -190,7 +189,7 @@ const MENCIONA_PLUGIN = /\bplugin\b|\$\{CLAUDE_PLUGIN_ROOT\}/i;
 const ASSOCIACOES = [/perfil (?:de voz )?default do plugin/i, /atualiz\w* o (?:perfil )?default/i, /atualiz\w* o perfil de voz do bragir/i];
 test('nenhuma frase das skills ou dos READMEs associa o plugin a gravar ou atualizar o perfil de voz', () => {
   const fontes = arquivosDoPlugin()
-    .filter((p) => p.endsWith('.md') && !p.endsWith('CHANGELOG.md') && p !== resolve(PLUGIN, 'perfil-de-voz.md'))
+    .filter((p) => p.endsWith('.md') && !p.endsWith('CHANGELOG.md'))
     .map((p) => [p, readFileSync(p, 'utf8')]);
   fontes.push(['README.md (raiz, seção bragir)', secaoBragirRaiz()]);
   assert.ok(fontes.some(([p]) => p.endsWith(join('analisar-voz', 'SKILL.md'))), 'varredura sem as skills');
@@ -202,11 +201,15 @@ test('nenhuma frase das skills ou dos READMEs associa o plugin a gravar ou atual
   }
 });
 
-test('READMEs anunciam a cadeia nova: perfil pessoal antes da reserva e analisar-voz sem registro nos defaults', () => {
+test('READMEs preservam o mesmo nível de descoberta e o destino pessoal', () => {
   const readmes = [[resolve(PLUGIN, 'README.md'), readFileSync(resolve(PLUGIN, 'README.md'), 'utf8')], ['README.md (raiz)', secaoBragirRaiz()]];
   for (const [arquivo, texto] of readmes) {
     const escrever = linhaDaTabela(texto, 'escrever-como-autor');
-    assert.ok(escrever.includes(PESSOAL) && !escrever.includes(RESERVA), `${arquivo}: a linha de escrever-como-autor precisa citar o perfil pessoal e a reserva`);
+    assert.ok(escrever.includes(PESSOAL), `${arquivo}: falta o destino pessoal`);
+    assert.ok(CANDIDATOS.every(c => escrever.includes(c)), `${arquivo}: faltam candidatos locais`);
+    const locais = escrever.slice(escrever.indexOf(CANDIDATOS[0]), escrever.indexOf(CANDIDATOS[2]));
+    assert.doesNotMatch(locais, /→/, `${arquivo}: a descoberta não prioriza nomes`);
+    assert.match(escrever, /pergunte/i, `${arquivo}: falta explicar a escolha entre perfis`);
     const analisar = linhaDaTabela(texto, 'analisar-voz');
     assert.ok(analisar.includes(PESSOAL), `${arquivo}: a linha de analisar-voz não diz o destino default`);
     const sobreAnalise = frases(texto).filter((f) => f.includes('analisar-voz') && f.includes('${CLAUDE_PLUGIN_ROOT}'));
@@ -217,20 +220,37 @@ test('READMEs anunciam a cadeia nova: perfil pessoal antes da reserva e analisar
   }
 });
 
-// A orientação antiga ("rode analisar-voz de novo depois de atualizar") chegava tarde: a própria
-// atualização substitui a cópia instalada e apaga o perfil personalizado. A cópia precisa vir antes.
-test('CHANGELOG 1.5.0 manda copiar o perfil personalizado antes de atualizar', () => {
-  const changelog = readFileSync(resolve(PLUGIN, 'CHANGELOG.md'), 'utf8');
-  const entrada = /^## 1\.5\.0\b[^\n]*\n([\s\S]*?)(?=^## )/m.exec(changelog)?.[1];
-  assert.ok(entrada, 'CHANGELOG sem a entrada 1.5.0');
-  const ditas = frases(entrada);
-  const antes = ditas.find((f) => /antes de atualizar/i.test(f));
-  assert.ok(antes, 'falta a instrução anterior à atualização');
-  const copia = ditas.find((f) => /cop(?:ie|iar)/i.test(f) && f.includes(PESSOAL));
-  assert.ok(copia, `falta mandar copiar o perfil do plugin para ${PESSOAL}`);
-  assert.match(copia, /local_voz/, 'a cópia também pode ir para o local_voz do projeto');
-  assert.ok(ditas.some((f) => /j[áa] atualizou/i.test(f) && /amostras/i.test(f)), 'falta o caminho de quem já atualizou: refazer a análise com as amostras');
-  assert.doesNotMatch(entrada, /de novo depois de atualizar/i, 'voltou a orientação que perde o perfil');
+test('cada avaliação editorial tem pedido independente e critérios verificáveis', () => {
+  const pasta = resolve(PLUGIN, 'evals/comportamento');
+  const casos = readdirSync(pasta);
+  const prompts = new Set();
+  for (const nome of ['01-tese', '02-chamada', '03-resumo', '04-leitura-cega', '05-perfis-concorrentes']) {
+    assert.ok(casos.includes(nome), `cenário ausente: ${nome}`);
+  }
+  for (const caso of casos) {
+    const prompt = readFileSync(join(pasta, caso, 'prompt.md'), 'utf8').trim();
+    const criterios = readFileSync(join(pasta, caso, 'graders/criteria.md'), 'utf8');
+    assert.ok(prompt && !prompts.has(prompt));
+    prompts.add(prompt);
+    assert.doesNotMatch(prompt, /^## (?:Esperado|Score)/m);
+    assert.match(criterios, /^## Esperado\s+.+[\s\S]+^## Score\s+.+/m);
+  }
+});
+
+test('escrita e revisão preservam a finalidade da peça nas duas distribuições', () => {
+  for (const ler of [skill, nativa]) {
+    for (const nome of ['escrever-como-autor', 'revisar-naturalidade']) {
+      const texto = ler(nome).replace(/\s+/g, ' ');
+      assert.match(texto, /chamada.*motivo.*convite/i);
+      assert.match(texto, /resumo/i);
+      assert.match(texto, /trechos (?:já )?aprovados/i);
+      assert.match(texto, /sem teto/i);
+    }
+    assert.match(ler('escrever-como-autor'), /3 a 5 linhas/i);
+    assert.match(ler('revisar-naturalidade'), /dois leitores/i);
+    assert.match(ler('analisar-voz'), /falhas? de transcrição/i);
+    assert.match(ler('direcionar-comunicacao-visual'), /feedback.*uma frase.*confirm/i);
+  }
 });
 
 test('referências internas CLAUDE_PLUGIN_ROOT apontam arquivos existentes', () => {
@@ -300,5 +320,16 @@ test('referência de rotina integra recursos Codex e inventário público nas du
   if(existsSync(arquivoInventario)){
     const inventario=JSON.parse(readFileSync(arquivoInventario,'utf8')).arquivos;
     assert.ok(inventario.includes(source));assert.ok(inventario.includes('codex/'+target));
+  }
+});
+
+test('leitores de voz e inventários mantêm a escolha entre perfis preenchidos', () => {
+  for (const rel of ['README.md','plugins/bragir/README.md','plugins/bragir/skills/analisar-metricas/SKILL.md','codex/plugins/bragir/skills/analisar-metricas/SKILL.md']) {
+    const texto = readFileSync(resolve(RAIZ, rel),'utf8');
+    assert.match(texto,/(?:em conjunto|concorrerem perfis locais preenchidos)[\s\S]{0,125}pergunte/i,rel);
+    assert.doesNotMatch(texto,/na mesma ordem de lá|primeiro perfil preenchido/i,rel);
+    for (const linha of texto.split('\n').filter(l=>l.startsWith('| `') && /perfil-profissional|avaliar-vagas|revisar-linkedin|curar-portfolio|preparar-candidatura|direcionar-comunicacao-visual/.test(l.split('|')[1]))) {
+      assert.ok(linha.split('|')[2].trim().length>40,linha);
+    }
   }
 });

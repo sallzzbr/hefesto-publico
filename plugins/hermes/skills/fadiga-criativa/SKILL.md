@@ -62,3 +62,7 @@ Só 1-2 condições = observar, não agir. E o contraste central:
 - SCALE só com veredito `escalar` da `regua-decisao`: conversões mínimas, CPA e intervalo entre
   degraus vivem lá (escalar cedo destrói o sinal; esta skill não repete os números).
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

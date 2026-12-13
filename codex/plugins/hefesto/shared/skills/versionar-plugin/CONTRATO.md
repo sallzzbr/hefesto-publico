@@ -29,7 +29,9 @@ documentado, nessa ordem.
    grau do conjunto de mudanças (minor ao adicionar capacidade, patch para ajustes).
 2. Para o pacote correspondente em `codex/plugins/<nome>`, aplique o grau do seu diff à série
    própria em `.codex-plugin/plugin.json`, incluindo recursos gerados de fonte Claude que
-   mudaram. Atualize `CHANGELOG.md` de cada pacote alterado com uma seção `## X.Y.Z`.
+   mudaram. Cada pacote novo ou alterado nas duas distribuições exige `CHANGELOG.md`.
+   Crie o arquivo quando faltar e inclua a seção `## X.Y.Z` da versão atual. A versão deve
+   superar a do ancestral comum com a base, comparando os três componentes numéricos.
    Atualize a fonte `codex/.agents/plugins/marketplace.json` se a entrada do catálogo precisar
    mudar. Ela referencia o path do pacote, cuja versão fica no manifesto.
 3. Rode `npm --prefix codex run sync` para materializar recursos e o manifesto raiz. Rode

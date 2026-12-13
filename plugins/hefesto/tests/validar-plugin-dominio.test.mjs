@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
+const executarCli = globalThis.executarCliMutacao ?? spawnSync;
+
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const VALIDATOR = resolve(TEST_DIR, '..', 'skills', 'validar-plugin', 'scripts', 'validar.mjs');
 
@@ -64,7 +66,7 @@ test('validar-plugin flags workspace domain paths without a resolution clause', 
       'Os dados vivem em `Financas/demo/orcamento/` no Drive do usuário.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /plugins\/demo\/skills\/observe/);
@@ -84,7 +86,7 @@ test('validar-plugin accepts domain paths when the skill declares the resolution
       'Exemplo: `Financas/demo/orcamento/`.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -100,7 +102,7 @@ test('validar-plugin flags an operational domain path outside backticks', () => 
       'Leia marketing/registry/criativos/_indice.csv antes de responder.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /plugins\/demo\/skills\/observe\/SKILL\.md/);
@@ -117,7 +119,7 @@ test('validar-plugin flags a two-segment domain directory in operational prose',
       'Liste os arquivos de marketing/registry antes de responder.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /marketing\/registry/);
@@ -135,7 +137,7 @@ test('validar-plugin flags a domain path inside a harness string', () => {
       "const prompt = 'Leia marketing/registry/criativos/_indice.csv';\n";
     writeFixture(rootDir, fixture);
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /plugins\/demo\/skills\/observe\/harness\/run\.mjs/);
@@ -153,7 +155,7 @@ test('validar-plugin does not accept an irrelevant resolution word', () => {
       'Leia `Financas/demo/orcamento/` no Drive.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /sem cláusula de resolução completa/);
@@ -171,7 +173,7 @@ test('validar-plugin does not accept a local field without the four resolution l
       'Leia `Financas/demo/orcamento/` no Drive.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /sem cláusula de resolução completa/);
@@ -193,7 +195,7 @@ test('validar-plugin does not let a sibling reference mask the file with the pat
       'Leia `Financas/demo/orcamento/` no Drive.\n';
     writeFixture(rootDir, fixture);
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /plugins\/demo\/skills\/observe\/references\/operation\.md/);
@@ -211,7 +213,7 @@ test('validar-plugin matches internal path prefixes by segment, not partial text
       'Depois leia `docs/roteamento-clientes/segredo.csv` para operar o workspace.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /docs\/roteamento-clientes\/segredo\.csv/);
@@ -230,7 +232,7 @@ test('validar-plugin ignores conceptual slash-separated alternatives', () => {
       'Acompanhe 3 posts/semana durante o ciclo.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -247,7 +249,7 @@ test('validar-plugin ignores relative links and user defaults files that are plu
       'Os defaults do usuário ficam em `~/.claude/demo/defaults.md`.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -266,7 +268,7 @@ test('validar-plugin accepts explicit delegation to a canonical resolution refer
       'Leia `Financas/demo/orcamento/` no Drive.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -290,7 +292,7 @@ test('validar-plugin accepts a complete resolution clause split across lines', (
       'Leia `Financas/demo/orcamento/` no Drive.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -307,7 +309,7 @@ test('validar-plugin ignores paths already injected through a DIR argument', () 
       "const prompt = 'Leia {DIR.marketing}/registry/criativos/_indice.csv';\n";
     writeFixture(rootDir, fixture);
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -329,7 +331,7 @@ test('validar-plugin reads a resolution clause wrapped in a markdown blockquote'
       'Leia `Financas/demo/orcamento/` no Drive.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -355,7 +357,7 @@ test('validar-plugin flags a domain path in the plugin README', () => {
     ].join('\n');
     writeFixture(rootDir, fixture);
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /plugins\/demo\/README\.md/);
@@ -375,7 +377,7 @@ test('validar-plugin does not treat a CLAUDE_PLUGIN_ROOT path as workspace struc
       'Leia o perfil default em `${CLAUDE_PLUGIN_ROOT}/perfil-de-voz.md` antes de escrever.',
     ]));
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
@@ -394,7 +396,7 @@ test('validar-plugin flags a domain path in a skill script that is not markdown 
       '#!/bin/sh\ncat marketing/registry/criativos/_indice.csv\n';
     writeFixture(rootDir, fixture);
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /plugins\/demo\/skills\/observe\/scripts\/preparar\.py/);
@@ -418,7 +420,7 @@ test('validar-plugin flags commands that hardcode workspace structure without de
     ].join('\n');
     writeFixture(rootDir, fixture);
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+    const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /plugins\/demo\/commands\/status\.md/);

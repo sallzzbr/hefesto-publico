@@ -13,13 +13,15 @@ Segurança (três camadas):
    idênticas ao remover acentos/cedilha — nunca reescreve palavra.
 
 Uso:
-    python corrigir_acentos.py <dir-do-curso> [--dry-run] [--extra de=dê,...]
+    python corrigir_acentos.py <dir-do-curso> [--dry-run [--check]] [--arquivo cap.html] [--extra de=dê,...]
 """
 import argparse
+import json
 import re
 import sys
 import unicodedata
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
+from html.parser import HTMLParser
 from pathlib import Path
 
 from bs4 import BeautifulSoup, Comment, NavigableString
@@ -37,6 +39,8 @@ BLOCKLIST = {
     "secretaria", "de", "da", "do", "no", "na", "as", "os", "la", "sao",
     "porque", "e", "a", "o", "pelo", "regiao", "numero", "sede", "area",
     # Verbos cuja forma sem acento é correta (o substantivo/forma com acento é homógrafo):
+    "publico", "valido", "calculo", "inicio", "pratico", "especifico", "critico",
+    "negocio", "comercio", "digito", "credito", "deposito", "sabia",
     "referencia", "copia", "analise", "critica", "pratica", "indica",
     "deixa", "completa", "continua", "conecta", "junta", "chama", "usa",
 }
@@ -90,9 +94,28 @@ def _match_case(source: str, target: str) -> str:
     return target
 
 
-def apply_to_file(path: Path, mapping: dict) -> list[tuple[str, str]]:
+class _Linhas(HTMLParser):
+    """Posição inicial de cada nó textual, inclusive repetições em código e prosa."""
+    def __init__(self, html):
+        super().__init__()
+        self.inicios = defaultdict(deque)
+        self.feed(html)
+        self.close()
+
+    def handle_data(self, data):
+        self.inicios[data].append(self.getpos()[0])
+
+
+def apply_to_file(path: Path, mapping: dict, *, dry_run=False, linhas=None) -> list[tuple[str, str]]:
     """Aplica as correções a um arquivo. Retorna [(de, para), ...] do que mudou."""
-    soup = BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
+    html = path.read_text(encoding="utf-8")
+    soup = BeautifulSoup(html, "html.parser")
+    inicios = {}
+    if linhas is not None:
+        posicoes = _Linhas(html).inicios
+        for node in soup.find_all(string=True):
+            if not isinstance(node, Comment) and posicoes.get(str(node)):
+                inicios[id(node)] = posicoes[str(node)].popleft()
     changes: list[tuple[str, str]] = []
 
     def repl(match: re.Match) -> str:
@@ -106,33 +129,35 @@ def apply_to_file(path: Path, mapping: dict) -> list[tuple[str, str]]:
         fixed = _match_case(word, target)
         if fixed != word:
             changes.append((word, fixed))
+            if linhas is not None and inicio is not None:
+                linhas[(word, fixed)].append(inicio + match.string.count("\n", 0, match.start()))
         return fixed
 
     for node in list(_visible_strings(soup)):
+        inicio = inicios.get(id(node))
         new_text = WORD_RE.sub(repl, str(node))
         if new_text != str(node):
             node.replace_with(new_text)
 
-    if changes:
+    if changes and not dry_run:
         path.write_text(str(soup), encoding="utf-8")
     return changes
 
 
-def run(course_dir: str, dry_run: bool, extra: dict) -> dict:
+def por_arquivo(course_dir, dry_run, extra):
     mapping = build_corpus_map(course_dir)
     mapping.update(extra)
+    raiz = Path(course_dir)
+    for html in sorted(raiz.rglob("*.html")):
+        linhas = defaultdict(list)
+        pares = apply_to_file(html, mapping, dry_run=dry_run, linhas=linhas if dry_run else None)
+        yield html.relative_to(raiz).as_posix(), Counter(pares), linhas
+
+
+def run(course_dir: str, dry_run: bool, extra: dict) -> dict:
     total = Counter()
-    for html in sorted(Path(course_dir).rglob("*.html")):
-        if dry_run:
-            soup = BeautifulSoup(html.read_text(encoding="utf-8"), "html.parser")
-            for node in _visible_strings(soup):
-                for word in WORD_RE.findall(str(node)):
-                    t = mapping.get(word.lower())
-                    if t and strip_diacritics(word).lower() == strip_diacritics(t).lower() and _match_case(word, t) != word:
-                        total[(word, _match_case(word, t))] += 1
-        else:
-            for de, para in apply_to_file(html, mapping):
-                total[(de, para)] += 1
+    for _, contagem, _ in por_arquivo(course_dir, dry_run, extra):
+        total.update(contagem)
     return total
 
 
@@ -140,6 +165,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Restaura acentos no texto visível do curso.")
     parser.add_argument("course_dir")
     parser.add_argument("--dry-run", action="store_true", help="Só reporta, não grava.")
+    parser.add_argument("--check", action="store_true", help="Em dry-run, termina com código 1 se houver correções no escopo.")
+    parser.add_argument("--arquivo", action="append", help="Capítulo relativo ao curso, repetível. Dry-run em JSON.")
     parser.add_argument("--extra", default="", help="Pares extra forma=acentuada,sep por vírgula.")
     args = parser.parse_args()
 
@@ -150,7 +177,37 @@ if __name__ == "__main__":
             if k and v:
                 extra[k.strip().lower()] = v.strip()
 
-    counts = run(args.course_dir, args.dry_run, extra)
-    for (de, para), n in sorted(counts.items(), key=lambda x: -x[1]):
-        print(f"{n:3}  {de!r} -> {para!r}")
-    print(f"\n{'(dry-run) ' if args.dry_run else ''}{sum(counts.values())} substituição(ões) em {len(counts)} forma(s).")
+    if (args.arquivo or args.check) and not args.dry_run:
+        parser.error("--arquivo e --check exigem --dry-run")
+    if not Path(args.course_dir).is_dir():
+        parser.error("diretório do curso ausente")
+    alvos = set(args.arquivo or [])
+    counts = Counter()
+    falhas, avisos = [], []
+    examinados = set()
+    for arquivo, pares, linhas in por_arquivo(args.course_dir, args.dry_run, extra):
+        if alvos and arquivo not in alvos:
+            if pares:
+                avisos.append({"arquivo": arquivo, "quantidade": sum(pares.values())})
+            continue
+        examinados.add(arquivo)
+        counts.update(pares)
+        for (de, para), n in pares.most_common():
+            if alvos:
+                falhas.append({"arquivo": arquivo, "de": de, "para": para, "quantidade": n,
+                               "linhas": sorted(set(linhas[(de, para)]))})
+            elif linhas[(de, para)]:
+                for linha, qtd in Counter(linhas[(de, para)]).items():
+                    print(f"{arquivo}:{linha}: {qtd:3}  {de!r} -> {para!r}")
+            else:
+                print(f"{arquivo}: {n:3}  {de!r} -> {para!r}")
+    if alvos:
+        if alvos != examinados:
+            parser.error("capítulo ausente ou fora do curso: " + ", ".join(sorted(alvos - examinados)))
+        print(json.dumps({"arquivosAnalisados": len(examinados), "falhas": falhas, "avisos": avisos}, ensure_ascii=False))
+    else:
+        if not examinados:
+            parser.error("nenhum arquivo HTML encontrado")
+        print(f"\n{'(dry-run) ' if args.dry_run else ''}{sum(counts.values())} substituição(ões) em {len(counts)} forma(s).")
+        print(f"{len(examinados)} arquivo(s) analisado(s).")
+    sys.exit(1 if args.check and counts else 0)

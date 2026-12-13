@@ -41,10 +41,11 @@ def improve_file(path: Path, dry_run: bool = False) -> bool:
     """Aplica ou mostra as melhorias. Retorna True se há conteúdo a alterar."""
     original = path.read_text(encoding="utf-8")
     improved = improve_html(original)
-    if improved != original:
+    normalizado = str(BeautifulSoup(original, "html.parser"))
+    if improved != normalizado:
         if dry_run:
             print("\n".join(unified_diff(
-                original.splitlines(), improved.splitlines(),
+                normalizado.splitlines(), improved.splitlines(),
                 fromfile=str(path), tofile=f"{path} (proposto)", lineterm="",
             )))
         else:
@@ -53,14 +54,19 @@ def improve_file(path: Path, dry_run: bool = False) -> bool:
     return False
 
 
-def improve_tree(target_path: str, dry_run: bool = False) -> list[Path]:
+def improve_tree(target_path: str, dry_run: bool = False, *, report_count: bool = False) -> list[Path]:
     """Aplica a um arquivo ou a todos os .html sob um diretório.
 
     Retorna a lista de arquivos alterados ou com mudanças propostas no dry-run.
     """
     target = Path(target_path)
-    files = [target] if target.is_file() else sorted(target.rglob("*.html"))
-    return [f for f in files if improve_file(f, dry_run=dry_run)]
+    files = [target] if target.is_file() and target.suffix.lower() == ".html" else sorted(target.rglob("*.html"))
+    if not files:
+        raise ValueError(f"Nenhum arquivo HTML encontrado em {target}")
+    changed = [f for f in files if improve_file(f, dry_run=dry_run)]
+    if report_count:
+        print(f"{len(files)} arquivo(s) analisado(s).")
+    return changed
 
 
 def _label_nav_links(soup) -> None:
@@ -143,7 +149,10 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true", help="Mostra o diff proposto, sem gravar.")
     args = parser.parse_args()
 
-    changed = improve_tree(args.target, dry_run=args.dry_run)
+    try:
+        changed = improve_tree(args.target, dry_run=args.dry_run, report_count=True)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     for path in changed:
         print(f"a11y {'proposto' if args.dry_run else 'atualizado'}: {path}")
     if args.dry_run:

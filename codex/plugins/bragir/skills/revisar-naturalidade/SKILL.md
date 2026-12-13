@@ -9,10 +9,26 @@ Na primeira utilização, leia `../../RUNTIME.md` e
 `../../shared/skills/revisar-naturalidade/CONTRATO.md`. O runtime governa paths e autorização;
 o contrato governa a revisão editorial.
 
+## Finalidade e leitura cega
+
+Na chamada de divulgação, confira se a abertura liga o motivo do autor ao convite e ao link.
+Remova a história recontada e perguntas equivalentes que repetem a provocação. No resumo,
+preserve o argumento e a síntese solicitada. Não imponha formato. Em revisão pontual, mantenha
+literalmente os trechos já aprovados. Sem teto de palavras no pedido, priorize fluidez e português
+correto, inclusive em registro informal.
+
+Se o usuário pedir leitura cega, use dois leitores independentes em contextos novos, quando
+disponíveis e autorizados. Compartilhe só o rascunho autorizado e peça que cada um devolva a tese
+entendida e o trecho que a sustenta. Oculte briefing, tese aprovada e resposta do outro leitor.
+Compare as duas leituras com a tese aprovada só depois de recebê-las. Se faltarem leitores,
+explique a limitação e entregue a pergunta para leitura externa. Não simule independência.
+
+Se concorrerem perfis locais preenchidos, pergunte qual perfil usar antes de continuar.
+
 ## Fluxo nativo
 
 1. Receba rascunho, objetivo, canal e público. Pedido de diagnóstico entrega só diagnóstico.
-2. Resolva `local_voz` pela cadeia de `escrever-como-autor`, sem executar o escritor: o perfil
+2. Resolva `local_voz` pela cadeia de [escrever-como-autor](../escrever-como-autor/SKILL.md), sem executar o escritor: o perfil
    pessoal `<CODEX_HOME>/hefesto/bragir/perfil-de-voz.md` (com `CODEX_HOME` definido e não vazio; senão `~/.codex/hefesto/bragir/perfil-de-voz.md`) é o último nível.
    Leia um único perfil preenchido. Sem perfil do autor, informe que a revisão não está
    calibrada à sua voz; ofereça `analisar-voz` para obter um perfil preenchido.

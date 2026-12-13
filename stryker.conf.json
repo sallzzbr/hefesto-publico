@@ -1,11 +1,11 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
-  "_comment": "Mutation testing do validar.mjs — o unico modulo do repo com suite comportamental (44 testes desde 2026-09-02). Coverage diz que o codigo rodou; mutation score diz se os testes perceberiam o codigo mudando. Alvo deliberadamente estreito: e o gate que sustenta os outros, nao um numero de vitrine. NOTA DE CONVENCAO: o Stryker so aceita chave de comentario terminada em `_comment` (options-validator.js filtra por endsWith) — qualquer outro nome vira `WARN Unknown stryker config option` a cada run. Por isso os comentarios abaixo sao `<chave>_comment`, e nao `_<nome>`.",
+  "_comment": "Validador do marketplace. A régua de decisão usa um relatório e um piso próprios em stryker.regua.conf.json.",
   "packageManager": "npm",
   "testRunner": "command",
-  "commandRunner_comment": "Paths LITERAIS, nao glob, de proposito: `node --test` com glob que nao casa nada sai 0 (verificado) e todo mutante 'sobreviveria' por nao ter sido testado; com path literal ausente o Node sai 1 e o dry-run do Stryker aborta. Falha fechado. Custo aceito: teste novo do hefesto precisa ser somado aqui para entrar no score. DOUTRINA OPOSTA A DO package.json DE PROPOSITO, e nao contradicao: la o `node --test` usa glob (`plugins/*/tests/*.test.mjs`) porque o risco e OMISSAO — suite que nao entra e cobertura perdida em silencio; aqui usa literal porque o risco e NUMERO MENTIROSO — alvo que some vira score falso em vez de erro. Aberto onde omitir e o perigo, fechado onde inventar e o perigo. Ao mudar um dos dois, releia o outro.",
+  "commandRunner_comment": "Os testes do validador usam caminhos literais para que arquivo ausente interrompa a execução. O runner geral scripts/testes-node.mjs descobre suítes recursivamente para incluir arquivos novos.",
   "commandRunner": {
-    "command": "node --test plugins/hefesto/tests/validar-plugin-dominio.test.mjs plugins/hefesto/tests/validar-plugin-paths.test.mjs plugins/hefesto/tests/validar-plugin-manifestos.test.mjs"
+    "command": "node --import ./scripts/cli-mutacao.mjs --test plugins/hefesto/tests/validar-plugin-dominio.test.mjs plugins/hefesto/tests/validar-plugin-paths.test.mjs plugins/hefesto/tests/validar-plugin-manifestos.test.mjs"
   },
   "mutate_comment": "Path LITERAL, e mesmo assim nao basta: se o arquivo for movido/renomeado o Stryker AVISA, instrumenta 0 mutantes, calcula score NaN, e `NaN < break` e false — sai 0 sem ter mutilado nada (mutation-test-report-helper.js:118). O `break` protege contra score baixo, nunca contra score AUSENTE. Por isso o guard `premutation` do package.json checa a existencia do alvo antes. Achado da lente R2.",
   "mutate": [
@@ -15,7 +15,10 @@
   "ignorePatterns": [
     "node_modules",
     ".git",
-    "reports"
+    "reports",
+    ".stryker-tmp*",
+    ".venv",
+    ".worktrees"
   ],
   "reporters": [
     "clear-text",
@@ -28,10 +31,10 @@
   "timeoutMS": 60000,
   "concurrency": 4,
   "coverageAnalysis": "off",
-  "thresholds_comment": "Baseline local 2026-11-03: 1617 mutantes contabilizáveis, 841 Killed, 5 Timeout, 771 Survived, 0 erros; score 52.32%. Piso elevado de 43 para 50 após aumento medido, preservando margem de 2.32 pontos. A execução completa foi feita com o piso anterior; o piso novo foi conferido contra o mesmo relatório e o mesmo fonte SHA-256, sem repetir os mutantes. high/low são cores; break reprova score baixo. O postmutation exige volume e score finito independentemente deste piso.",
+  "thresholds_comment": "Medição local de 2026-12-12 com 1634 mutantes contabilizáveis, 1068 Killed, 5 Timeout, 561 Survived e nenhum ignorado. O score de 65,67% permitiu subir o piso de 50 para 63 com 2,67 pontos de margem. O novo piso foi conferido sobre o mesmo relatório, com o fonte do relatório idêntico ao arquivo local. high e low definem as cores. break reprova score baixo. O postmutation exige volume e score finito.",
   "thresholds": {
     "high": 80,
     "low": 60,
-    "break": 50
+    "break": 63
   }
 }

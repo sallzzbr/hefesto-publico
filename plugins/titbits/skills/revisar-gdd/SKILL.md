@@ -12,7 +12,7 @@ Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 GDD vigente e incremento pretendido, brief, decisões anteriores e artefatos disponíveis. A revisão é leitura do GDD; grava apenas o relatório e o estado de revisão, nunca corrige o design por conta própria.
 
 ## Output
-Criar producao/revisao-gdd-v<versao>.md com versão e escopo, veredito pronto/bloqueado/pronto_com_hipoteses_autorizadas e tabela: achado, arquivo/seção e IDs, cenário concreto, evidência, impacto, responsável decisor e critério de liberação. Preservar revisão anterior com sufixo de rodada quando já existir.
+Criar a pasta revisoes/ na base documental resolvida, fora do inventário de produção. Gravar revisoes/revisao-gdd-v<versao>.md com versão e escopo, veredito pronto/bloqueado/pronto_com_hipoteses_autorizadas e tabela: achado, arquivo/seção e IDs, cenário concreto, evidência, impacto, responsável decisor e critério de liberação. Preservar revisão anterior com sufixo de rodada quando já existir.
 
 Checar coerência de loop, controles, estados, vitória/derrota/reinício, recursos, fases solucionáveis, progressão, câmera, arte/áudio, UX/acessibilidade, restrições técnicas e critérios. Identificar referência quebrada, números conflitantes, hipótese apresentada como decisão, conteúdo antigo vigente e DEC preparando. Separar bloqueio causal do incremento de lacuna futura que não o impede. Placeholder explicitamente aprovado pode ser suficiente; não exigir arte final para protótipo.
 

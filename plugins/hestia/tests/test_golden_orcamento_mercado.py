@@ -405,3 +405,61 @@ def test_cli_alerta_sem_alterar_csv(tmp_path, distribuicao):
     assert json.loads(r.stdout)['conferencia']['estado'] == 'classificacao_pendente'
     assert livro.read_text(encoding='utf-8') == conteudo
     assert list(tmp_path.iterdir()) == [livro]
+
+
+def test_livro_inconsistente_recusado_antes_da_soma(tmp_path):
+    livro = tmp_path / "livro"
+    for linha in [";Salario;Salario;5000;pix", "despesa;A;Pizza;2;89,90;credito",
+                  "despesa;A;Aluguel;28", "despesa;A;Item;-10;pix", "despesa;A;Item;187,455;pix"]:
+        livro.write_text("data;tipo;categoria;descricao;valor;metodo\n2026-06-03;" + linha + "\n")
+        for cmd, flag in [("resumo_mes.py", "--livro"), ("gastos.py", "--livros")]:
+            assert "linha 2" in falhar(cmd, flag, str(livro))
+    livro.write_text("data;categoria;valor\n2026-01-01;A;2\n2026-02-01;B;3\n")
+    assert "mes" in falhar("resumo_mes.py", "--livro", str(livro))
+
+
+def test_recorrencias_tipo_nome_inteiro_e_consumo_unico(tmp_path):
+    livro, rec = tmp_path / "l", tmp_path / "r"
+    livro.write_text("data;tipo;categoria;descricao;valor\n2026-06-01;despesa;A;Netflix;50\n"
+                     "2026-06-01;receita;A;Aluguel;100\n2026-06-02;despesa;A;Mesada;200\n")
+    cab = "nome;tipo;valor\n"
+    rec.write_text(cab)
+    args = ("--recorrencias", str(rec))
+    assert rodar("recorrencias.py", *args)["recorrencias"] == 0
+    assert rodar("resumo_mes.py", "--livro", str(livro), *args)["comprometido_restante"]["faltando"] == []
+    rec.write_text(cab + "Net;despesa;50\nNetflix;despesa;50\nAluguel;despesa;100\nMesada;despesa;200\nMesada;despesa;200\n")
+    c = rodar("resumo_mes.py", "--livro", str(livro), *args)["comprometido_restante"]
+    assert c["total_faltando"] == "350.00"
+    g = rodar("gastos.py", "--livros", str(livro), *args)["recorrencias_x_realidade"]
+    assert [r["nome"] for r in g["nao_apareceram"]] == ["Net", "Aluguel", "Mesada"]
+    assert not g["divergencias"]
+
+
+@pytest.mark.parametrize("script,flag", [("resumo_mes.py", "--livro"), ("gastos.py", "--livros")])
+def test_cabecalho_tipo_nao_pode_inverter_receita(tmp_path, script, flag):
+    livro = tmp_path / "livro"
+    def escrever(campo):
+        livro.write_text(f"data;{campo};categoria;descricao;valor;metodo\n"
+                         "2026-06-01;receita;Salario;Salario;5000,00;pix\n")
+    escrever("tipo")
+    referencia = rodar(script, flag, str(livro))
+    for campo in ("Tipo", " TIPO "):
+        escrever(campo)
+        assert rodar(script, flag, str(livro)) == referencia
+    escrever("tpo")
+    assert "tipo" in falhar(script, flag, str(livro))
+    livro.write_text("data;tipo;Tipo;categoria;valor\n2026-06-01;receita;despesa;A;5000\n")
+    assert "duplicada" in falhar(script, flag, str(livro))
+
+
+def test_linhas_identicas_sao_sinalizadas_sem_deduplicar_o_livro(tmp_path):
+    livro = tmp_path / "livro.csv"
+    linha = "2026-03-01;despesa;Alimentação;Lanche;12;Pix\n"
+    livro.write_text("data;tipo;categoria;descricao;valor;metodo\n" + linha * 2 +
+                     "2026-03-01;despesa;alimentacao;Lanche;12;Cartão\n", encoding="utf-8")
+    antes = livro.read_bytes()
+    r = rodar("resumo_mes.py", "--livro", str(livro))
+    assert r["despesas"] == "36.00"
+    assert [c["categoria"] for c in r["despesas_por_categoria"]] == ["Alimentação"]
+    assert r["linhas_identicas"] == [{"indices_na_entrada": [1, 2], "ocorrencias": 2}]
+    assert livro.read_bytes() == antes

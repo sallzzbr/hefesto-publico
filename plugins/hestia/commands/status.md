@@ -7,7 +7,7 @@ Mostrar o status do mês do orçamento doméstico usando a skill `orcamento`.
 
 Mês (opcional, padrão = mês atual): $ARGUMENTS
 
-1. Use a skill `orcamento`, fluxo "Status do mês".
+1. Use a skill `orcamento`, fluxo "Status do mês", incluindo os lembretes de abertura e atualização de posições quando aplicáveis.
 2. Leia o `AAAA-MM.csv` do mês indicado, na pasta de orçamento resolvida pela skill, pelo
    conector do Google Drive, com fallback de leitura do caminho legado.
    Se não existir em nenhum dos dois, diga que não há lançamentos e ofereça lançar ou abrir o mês.

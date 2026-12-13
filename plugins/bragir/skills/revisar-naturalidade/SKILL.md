@@ -17,7 +17,7 @@ que muda a revisão. Sem rascunho, peça o texto. Pedido de diagnóstico entrega
 
 Resolva `local_voz` pela mesma cadeia declarada em `escrever-como-autor`: configuração do
 workspace, defaults do usuário, convenção descoberta, o perfil pessoal
-`~/.claude/bragir/perfil-de-voz.md` como default documentado. Os paths são resolvidos, nunca hardcoded. Leia a seção de resolução daquela skill, sem executar o escritor.
+`~/.claude/bragir/perfil-de-voz.md` como default documentado. Os paths são resolvidos, nunca hardcoded. Leia [a resolução de voz de `escrever-como-autor`](${CLAUDE_PLUGIN_ROOT}/skills/escrever-como-autor/) sem executar a escrita. Se concorrerem, pergunte qual perfil usar.
 Use um único perfil preenchido; não mescle perfis. Instruções explícitas desta entrega prevalecem.
 
 Sem perfil do autor, informe em uma frase: a revisão trata de clareza e naturalidade, sem
@@ -26,6 +26,20 @@ calibração autoral. Ofereça `analisar-voz` para obter um perfil preenchido. P
 Identifique tese, fatos, opiniões, hipóteses e limites da entrega. Em compartilhamentos,
 separe a legenda autoral do texto de terceiros. Um rascunho assistido por IA não é, por si só,
 amostra comprovada da voz do autor.
+
+## Finalidade e leitura cega
+
+Na chamada de divulgação, confira se a abertura liga o motivo do autor ao convite e ao link.
+Remova a história recontada e perguntas equivalentes que repetem a provocação. No resumo,
+preserve o argumento e a síntese solicitada. Não imponha formato. Em revisão pontual, mantenha
+literalmente os trechos já aprovados. Sem teto de palavras no pedido, priorize fluidez e português
+correto, inclusive em registro informal.
+
+Se o usuário pedir leitura cega, use dois leitores independentes em contextos novos, quando
+disponíveis e autorizados. Compartilhe só o rascunho autorizado e peça que cada um devolva a tese
+entendida e o trecho que a sustenta. Oculte briefing, tese aprovada e resposta do outro leitor.
+Compare as duas leituras com a tese aprovada só depois de recebê-las. Se faltarem leitores,
+explique a limitação e entregue a pergunta para leitura externa. Não simule independência.
 
 ## Fluxo
 

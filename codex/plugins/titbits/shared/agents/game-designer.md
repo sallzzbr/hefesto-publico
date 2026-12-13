@@ -1,6 +1,6 @@
 ---
 name: game-designer
-description: "Papel TitBits: game-designer; aplicar somente com escopo, entradas e ferramentas disponíveis."
+description: "Definir mecânicas, progressão, balanceamento e GDD."
 ---
 
 # game-designer

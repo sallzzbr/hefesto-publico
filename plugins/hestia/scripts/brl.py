@@ -70,6 +70,14 @@ def brl(texto: str | Decimal | int, campo: str = "valor") -> Decimal:
     return Decimal(limpo)
 
 
+def quantidade(texto: str, campo: str = "quantidade") -> Decimal:
+    """Um único separador decimal. Quantidades não usam separadores de milhar."""
+    valor = str(texto).strip()
+    if not re.fullmatch(r"[+-]?[0-9]+(?:[.,][0-9]+)?", valor):
+        raise ErroDeEntrada(f"{campo}: quantidade decimal inválida")
+    return Decimal(valor.replace(",", "."))
+
+
 def taxa(texto: str | Decimal, campo: str = "taxa") -> Decimal:
     """Percentual ao ano para fracao decimal. `8,5` ou `8.5` -> Decimal('0.085')."""
     v = brl(texto, campo)

@@ -1,5 +1,11 @@
 # Changelog — hefesto
 
+## 4.2.6 (2026-12-12)
+
+Detecta nomes duplicados no catálogo e corrige os inventários e metadados dos scaffolds.
+
+Exige a criação do changelog nos dois pacotes e compara as versões com o ancestral comum.
+
 ## 4.2.5 (2026-12-01)
 
 Cobre changelogs, paridade Codex e passos entre o merge e a sessão do consumidor na skill de versionamento.

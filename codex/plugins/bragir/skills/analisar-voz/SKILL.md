@@ -9,6 +9,9 @@ Na primeira utilização, leia `../../RUNTIME.md` e
 `../../shared/skills/analisar-voz/CONTRATO.md`. O contrato preserva dimensões de análise e formato;
 este entrypoint e o runtime prevalecem para paths, ferramentas e autorização.
 
+Ao extrair a voz, separe marcas recorrentes de oralidade de erros ocasionais. Falhas de transcrição
+e lapsos de português não viram regra do perfil. Preserve o registro informal deliberado.
+
 ## Fluxo nativo
 
 1. Leia integralmente as 3 a 5 amostras, inclusive publicações acessíveis. Para `.docx`, use a skill de documentos do Codex se

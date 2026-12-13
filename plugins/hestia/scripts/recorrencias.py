@@ -2,8 +2,7 @@
 """Totais do cadastro de recorrencias: fixas x parceladas, comprometido e receita recorrente.
 
 Cobre o Fluxo 3 da skill `orcamento` ("apresente em BRL, agrupando fixas e parceladas, com o
-total mensal comprometido (despesas) e o total recorrente de receitas"), que era a ultima soma
-em prosa do plugin depois que o `nota.py` fechou a do mercado.
+total mensal comprometido (despesas) e o total recorrente de receitas").
 
 E script separado do `resumo_mes.py` de proposito, ainda que os dois leiam `recorrencias.csv`:
 o `resumo_mes` responde "o que do cadastro AINDA NAO caiu neste mes?" e para isso precisa do
@@ -53,7 +52,7 @@ def classificar(linha: dict) -> tuple[str, int | None]:
     bruto = (linha.get("parcelas_restantes") or "").strip()
     if not bruto:
         return tipo, None
-    if not bruto.isdigit():
+    if not (bruto.isascii() and bruto.isdigit() and len(bruto) <= 640):
         raise ErroDeEntrada(
             f"recorrencia '{nome}': parcelas_restantes {bruto!r} nao e numero nem vazio. E ele "
             f"que separa conta fixa de parcelamento, entao chutar troca a linha de subtotal."
@@ -89,6 +88,11 @@ def resumir(linhas: list[dict]) -> dict:
                           f"casamento por nome de outras skills nao distingue as duas",
             })
 
+    for nome in vistos:
+        if nome and any(nome != outro and nome.casefold() in outro.casefold() for outro in vistos):
+            avisos.append({"nome": nome, "campo": "nome", "valor": nome,
+                           "motivo": "nome contido em outro cadastro, confira a descricao integral"})
+
     for linha in linhas:
         tipo, parcelas = classificar(linha)
         nome = (linha.get("nome") or "").strip() or "(sem nome)"
@@ -96,7 +100,7 @@ def resumir(linhas: list[dict]) -> dict:
         grupo = "fixas" if parcelas is None else "parceladas"
 
         dia = (linha.get("dia") or "").strip()
-        if not (dia.isdigit() and 1 <= int(dia) <= 31):
+        if not (dia.isascii() and dia.isdigit() and len(dia) <= 2 and 1 <= int(dia) <= 31):
             avisos.append({
                 "nome": nome,
                 "campo": "dia",
@@ -165,8 +169,7 @@ def main(argv=None) -> int:
 
     try:
         linhas = ler_csv(
-            args.recorrencias, ["nome", "tipo", "valor"], "recorrencias.csv"
-        )
+            args.recorrencias, ["nome", "tipo", "valor"], "recorrencias.csv", permitir_vazio=True, lancamentos=True)
         resultado = resumir(linhas)
     except ErroDeEntrada as e:
         print(f"ERRO: {e}", file=sys.stderr)

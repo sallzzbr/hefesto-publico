@@ -10,7 +10,7 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Leia saídas do mesmo período de saude-do-funil, fadiga-criativa e otimizar-verba. Fonte ausente deve ser declarada, com perda de cobertura; não invente números para completar estrutura.
-2. Produza exatamente três ações: #1 maior impacto, #2 médio, #3 quick win <30 min. Cada bloco contém Ação, Por quê com número/fonte, Como em 3–5 passos e próximo passo concreto.
+2. Produza exatamente três ações: #1 maior impacto, #2 médio, #3 quick win no prazo do contrato. Cada bloco contém Ação, Por quê com número/fonte, Como em 3–5 passos e próximo passo concreto.
 3. KILL, escala e reversão só com o veredito da regua-decisao (fonte única da árvore), citado com motivo e o lucro do período (de plataforma, absoluto e por real investido). Tudo é recomendação.
 4. Com o humano, proponha atualização de resultado/classificação/Histórico no registry local; vencedor confirmado alimenta narrativa, teste alimenta backlog. Antes de promover regra, documente número de casos/variância, variantes cobertas e contraexemplo checado; sem isso registre OBSERVAÇÃO.
 5. Grave briefing em inteligencia/briefings-semanais/<data>.md com fases, síntese e apêndices de lookup/updates reais. Plataforma permanece somente leitura.
@@ -18,3 +18,7 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Dependências e saída
 
 Resolva inputs e destinos pelo RUNTIME: pedido explícito, AGENTS.md do workspace, defaults Codex do plugin, descoberta inequívoca, default do domínio. Artefatos pertencem ao workspace, nunca ao cache do pacote. Reutilize autorizações da sessão; dúvida necessária é uma pergunta curta após consultar as fontes existentes. Sem ferramenta/conector/dependência real, informe o passo bloqueado e a evidência faltante, sem inventar resultados ou instalar silenciosamente. O relatório distingue executado, proposto, bloqueado e não verificado, com paths e fontes reais.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

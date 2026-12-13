@@ -26,7 +26,7 @@ Regras:
      carga cognitiva (capítulo que despeja além do seu único learning job), objetivo de
      aprendizagem não atendido DE VERDADE pela prosa (aparência de cobertura sem ensinar —
      o análogo do overfit ao teste), exercício desconectado ou impraticável.
-   - **(L2) voz** — `./perfil-de-voz.md` é o contrato; leia-o antes de julgar. Tom, ritmo, tratamento e pontuação conforme o perfil selecionado; não imponha hábitos de outra pessoa.
+   - **(L2) voz** — o perfil recebido em `perfilDeVozPath` é o contrato; leia-o antes de julgar. Tom, ritmo, tratamento e pontuação conforme o perfil selecionado; não imponha hábitos de outra pessoa.
    - **(L3) precisão técnica** — afirmações corretas e verificáveis, exemplos atuais e
      inspecionáveis, analogia que não ensina o conceito errado, cross-references certas.
 2. **Finding sem evidência é descartado por você mesmo:** todo finding cita o arquivo, o

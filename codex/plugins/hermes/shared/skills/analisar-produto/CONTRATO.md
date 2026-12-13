@@ -18,7 +18,7 @@ nunca de cabeça: o modelo monta a entrada, roda, e traduz o resultado.
 
 1. **Monte o JSON de entrada** já agregado por item (Meta: impressões e cliques; GA4: views e
    compras do item), com `eixos` do perfil, mais a tabela de catálogo (`item` e o mapa `eixos` com um valor
-   por eixo) e a tabela de exceções de nomes. Contrato exato em `references/contrato.md`.
+   por eixo) e a tabela de exceções de nomes. Contrato exato em `references/contrato.md`. Preserve impressões e cliques ausentes. Com `cliques_ausentes`, confira os itens indicados antes de recomendar uma mudança na arte. Se a junção de anúncios falhar, reconcilie os nomes antes de sugerir verba.
 2. **Sem PII.** Nada de e-mail, CPF, telefone, endereço ou nome de cliente. A contagem de compras da
    venda interna (a regra do perfil em `exclusao_vendas_internas`, quando houver) já retirada da fonte de vendas, que a fonte de tráfego não separa, entra só como número, em unidades, em `vendas_internas_excluidas`. O script recusa PII em qualquer formato (e-mail, CPF com ou sem pontuação, telefone, endereço, inclusive
    ofuscados) tanto na entrada quanto na saída; a mensagem diz o campo, e a saída é renomear o item
@@ -70,3 +70,7 @@ O relatório e o stdout trazem também as lacunas de portfólio (`lacunas`) e as
 
 Mínimo de views por grupo para detectar a diferença observada com alfa 0,05 bicaudal e poder 80%,
 fórmula em `references/contrato.md`. Amostra menor que isso: declare "sem poder para afirmar".
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

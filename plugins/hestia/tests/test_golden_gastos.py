@@ -335,17 +335,17 @@ def test_recorrencia_que_subiu_de_preco_e_divergencia_e_nao_ausencia():
 
 def test_recorrencia_prevista_que_nao_apareceu():
     rec = analise("--recorrencias", RECORRENCIAS)["recorrencias_x_realidade"]
-    assert [n["nome"] for n in rec["nao_apareceram"]] == ["Academia"]
-    assert {c["nome"] for c in rec["conferem"]} == {
-        "Aluguel", "Netflix", "Internet", "Sofá 6x", "Salário",
-    }
+    ausentes = {n["nome"]: n.get("possiveis", []) for n in rec["nao_apareceram"]}
+    assert ausentes == {"Academia": [], "Aluguel": ["Aluguel do apê"], "Internet": ["Internet fibra 500MB"],
+                        "Sofá 6x": ["Sofá 6x — parcela 4/6"], "Salário": ["Salário do mês"]}
+    assert [c["nome"] for c in rec["conferem"]] == ["Netflix"]
 
 
 def test_recorrencia_de_receita_tambem_e_conferida():
     """Diferente do "comprometido restante" do `resumo_mes.py`, que e so despesa: aqui a
     pergunta e "o previsto aconteceu?", e salario que nao caiu e noticia."""
     rec = analise("--recorrencias", RECORRENCIAS)["recorrencias_x_realidade"]
-    salario = next(c for c in rec["conferem"] if c["nome"] == "Salário")
+    salario = next(c for c in rec["nao_apareceram"] if c["nome"] == "Salário")
     assert salario["tipo"] == "receita"
 
 
@@ -601,3 +601,31 @@ def test_recorrencia_sem_nome_recusa(tmp_path):
     erro = falhar("gastos.py", "--livros", str(GOLDEN / "gastos-2026-06.csv"),
                   "--recorrencias", str(rec))
     assert "linha sem `nome`" in erro
+
+
+def test_grafias_da_categoria_nao_inventam_uma_queda(tmp_path):
+    livro = tmp_path / "livro.csv"
+    livro.write_text("data;tipo;categoria;valor\n"
+                     "2026-01-01;despesa;Alimentação;100\n"
+                     "2026-02-01;despesa;Alimentação;100\n"
+                     "2026-03-01;despesa;alimentacao;100\n"
+                     "2026-03-01;receita;ALIMENTACAO;500\n"
+                     "2026-04-01;despesa;ALIMENTACAO;1\n", encoding="utf-8")
+    r = rodar("gastos.py", "--livros", str(livro), "--mes", "2026-03")
+    assert r["variacoes_fora_do_padrao"] == r["categorias_novas_no_mes"] == []
+    assert [(c["categoria"], c["total_na_janela"]) for c in r["evolucao_por_categoria"]] == [
+        ("Alimentação", "300.00")]
+    assert r["avisos"] == [{"categoria": "Alimentação", "grafias_fundidas": ["Alimentação", "alimentacao"]}]
+
+
+def test_orcamento_sugerido_quatro_meses_sem_incluir_o_atual(tmp_path):
+    paths = []
+    for i, valor in enumerate(["10", "20", "21,01", "1000", "9999"], 1):
+        p = tmp_path / f"{i}.csv"
+        p.write_text("data;categoria;valor;tipo\n" + f"2026-0{i}-01;Comida;{valor};despesa\n"
+                     + f"2026-0{i}-02;Investimentos;90;despesa\n", encoding="utf8")
+        paths.append(str(p))
+    def sugestao(livros):
+        return rodar("gastos.py", "--livros", *livros, "--sugerir-orcamento")["orcamento_sugerido"]
+    assert sugestao(paths[:-1]) == []
+    assert sugestao(paths) == [{"categoria":"Comida", "meses":4, "mediana":"20.51"}]

@@ -187,3 +187,7 @@ mesmo argumento canibalizam o leilão e tornam o resultado inatribuível. Difere
   que usa painel opaco grande é **reescrita antes do rough** — não vá pra produção "pra ver
   como fica"; conceito errado sai caro na 6ª iteração.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

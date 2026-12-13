@@ -85,6 +85,12 @@ Ele mede a largura real com as métricas das fontes do curso (`./courses/<curso>
 README do plugin). Dois erros de projeto já conhecidos: largura codificando significado
 (barras que estreitam brigam com o texto) e linhas empilhadas com espaçamento < `font-size`.
 
+O script considera transformações SVG, estilos inline e texto misto em `tspan`. Forneça
+`viewBox` com largura e altura positivas. Se algum diagrama ficar sem medida, confira
+a indicação por arquivo e corrija a causa antes de concluir. Confira também a página no
+navegador. A altura e os limites de textos rotacionados são aproximações. Folhas de estilo
+externas e o posicionamento de caracteres por listas exigem inspeção visual.
+
 ## Voice and persona rules
 
 - Write in the author’s voice through `bragir:escrever-como-autor`.

@@ -31,3 +31,9 @@ Cada item de `findings` aceita somente `criterio`, `resumo`, `evidencia`, `cenar
 ## Resposta inválida no confirmador de promessa
 
 `promessaFalsa: false` com justificativa inválida encerra como `erro`, natureza `resposta_invalida`, identificando a solicitação `promessa:i<N>`. Não reclassifique o achado como verdade comercial, não gere correção ou pacote e não libere a entrega. Corrija a justificativa antes de retomar. O mínimo continua sendo 20 caracteres sem espaços/invisíveis e pelo menos uma letra ou número, com explicação da evidência. Uma promessa falsa confirmada continua bloqueando.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.
+
+Para um projeto novo, consulte [Comece aqui](../../shared/README.md) e confirme a criação do workspace. Sem motor de imagem, proponha `arquetipo: texto`, `semGeracao: true` e apenas `compor_texto` com `textos.titulo` e `validar`. Use o título em `textoEsperado` e o caminho do PNG seguido de `.json` em `logRender`. Preserve o portão de ideia e a aprovação da rota. Se foto for essencial, registre o bloqueio. Sem Pillow, indique o preparo manual do venv no guia de início e entregue o brief, sem simular render.

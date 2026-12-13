@@ -444,7 +444,13 @@ const mpCaminho = join(raiz, '.claude-plugin', 'marketplace.json');
 const mp = lerJson(mpCaminho);
 if (!mp) { imprimir(); process.exit(1); }
 
-const nomesPlugins = (mp.plugins ?? []).map((p) => p.name).filter(Boolean);
+const plugins = Array.isArray(mp.plugins) ? mp.plugins.map(p => p ?? {}) : [];
+const nomesPlugins = plugins.map(p => p.name).filter(Boolean);
+const listados = new Set();
+for (const nome of nomesPlugins) {
+  if (listados.has(nome)) erro(rel(mpCaminho), `nome de plugin duplicado: "${nome}"`);
+  listados.add(nome);
+}
 // Plugin que o inventário de publicação (scripts/espelho-publico.json) marca como exclusivo do
 // repositório de desenvolvimento não aparece nos docs: fica fora da conferência do inventário dos docs.
 let internosDoEspelho = [];
@@ -463,9 +469,9 @@ for (const [arquivo, regex, rotulo] of [
 if (!mp.name) erro(rel(mpCaminho), 'marketplace sem name');
 if (!mp.metadata?.version) erro(rel(mpCaminho), 'sem metadata.version');
 else if (!SEMVER.test(mp.metadata.version)) erro(rel(mpCaminho), `metadata.version "${mp.metadata.version}" não é semver X.Y.Z`);
-if (!Array.isArray(mp.plugins) || mp.plugins.length === 0) erro(rel(mpCaminho), 'lista plugins[] vazia ou ausente');
+if (plugins.length === 0) erro(rel(mpCaminho), 'lista plugins[] vazia ou ausente');
 
-const entradas = (mp.plugins ?? []).filter((p) => !soPlugin || p.name === soPlugin);
+const entradas = plugins.filter((p) => !soPlugin || p.name === soPlugin);
 if (soPlugin && entradas.length === 0) erro(rel(mpCaminho), `plugin "${soPlugin}" não está no marketplace.json`);
 
 // `dependencies` do plugin.json, no formato da doc do Claude Code: "nome", "nome@marketplace"
@@ -538,7 +544,7 @@ function validarDependencias(arquivo, deps) {
     if (alvo === mp.name) {
       if (!nomesPlugins.includes(nome)) erro(rel(arquivo), `dependência "${nome}" não existe no marketplace "${mp.name}"`);
       else if (faixa) {
-        const versao = mp.plugins.find(p => p.name === nome).version;
+        const versao = plugins.find(p => p.name === nome).version;
         if (!faixa(versao)) erro(rel(arquivo), `dependência "${nome}" versão ${versao} não satisfaz faixa ${dep.version}`);
       }
     } else if (!permitidos.includes(alvo)) {
@@ -693,7 +699,6 @@ for (const entrada of entradas) {
 if (!soPlugin) {
   const dirPlugins = join(raiz, 'plugins');
   if (existsSync(dirPlugins)) {
-    const listados = new Set((mp.plugins ?? []).map((p) => p.name));
     for (const nome of readdirSync(dirPlugins)) {
       if (statSync(join(dirPlugins, nome)).isDirectory() && !listados.has(nome)) {
         aviso(`plugins/${nome}`, 'existe em disco mas não está no marketplace.json');

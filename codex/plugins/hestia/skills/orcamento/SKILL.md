@@ -30,6 +30,17 @@ prevalecem para paths, ferramentas e autorização.
    aporte como poupança e deixa o resgate fora das receitas) como o JSON devolve.
 5. Status e fechamento são leitura. Fechar nunca apaga, move ou sobrescreve o livro.
 
+## Escrita segura no Drive
+
+Para cada arquivo, releia imediatamente antes de gravar e compare com a versão usada na proposta.
+Se mudou, interrompa e mostre o novo lote para confirmação. Use a revisão esperada se o conector permitir.
+Releia depois de gravar e confira conteúdo, identificadores e número de ocorrências.
+Em timeout ou resultado incerto, nunca repita a escrita automaticamente. Releia cada destino e
+separe o que foi confirmado do que continua pendente. Se a leitura falhar ou houver ambiguidade,
+pare e peça conferência. Só proponha repetir a parte comprovadamente ausente, com nova confirmação.
+
+Na abertura do mês também siga o journal específico. Mostre os avisos de grafias fundidas e os índices de `linhas_identicas` do resumo. Os totais incluem todas as ocorrências. Não exclua linhas sem confirmação.
+
 ## Confirmação antes de gravar
 
 O pedido de lançar, registrar ou atualizar não autoriza a escrita. Antes de cada gravação no
@@ -46,3 +57,5 @@ conselho de investimento e nunca grave dados no cache.
 Receitas antigas em `Investimentos` cuja descrição mencione dividendos, proventos, JCP, juros sobre capital, cupom ou rendimento exigem conferir a classificação com o dono. A descrição é indício, não prova: não converter automaticamente nem inferir classificação pela ausência de palavras. Os scripts de resumo e análise histórica retornam `conferencia.estado: classificacao_pendente`, lançamentos identificados e `totais_provisorios: true` nesses casos. Os cálculos preservam as categorias originais; não apresentar totais, taxa de poupança ou comparação entre meses como conferidos enquanto houver pendência, inclusive no mês anterior.
 
 Mostrar o lançamento e perguntar uma classificação por vez, encerrando o turno: resgate do patrimônio ou provento recebido? Reaproveitar resposta já dada para o mesmo lançamento. Resgate permanece transferência; provento recebido entra como receita em outra categoria escolhida pelo dono. Apresentar a correção exata e obter autorização antes de escrever, preservando histórico e evitando duplicação; não alterar planilha nem CSV automaticamente. Recalcular após correção autorizada. Se o dono confirmar resgate, registrar essa decisão na conversa/relatório sem falsificar o dado de origem; o detector pode continuar emitindo o indício, que deve ser confrontado com a confirmação registrada. Ausência de alerta não comprova revisão de todo o histórico.
+
+No status do mês atual, se faltar o livro, ofereça abrir o mês com confirmação. Se o acompanhamento de investimentos estiver ativo, confira a data das últimas posições disponíveis e lembre de atualizá-las quando faltarem ou forem de mês anterior. Falha de leitura exige informar a incerteza. Não crie agendamento nem grave dados nesse fluxo. Mostre `comprometido_restante.parcelas_zeradas` como alerta. As parcelas vencidas com saldo zero ainda entram na projeção enquanto cadastradas. Peça confirmação para corrigir o cadastro e recalcule.

@@ -9,12 +9,34 @@ criativos (multi-agente, com aprovação visual humana e crítica adversarial) +
 metodologias analíticas (unit economics, fadiga
 criativa, verba, auditoria de conta e de site).
 
-Nasceu na Fase 7 do megaplano do ecossistema
-(`docs/superpowers/specs/2026-07-25-hermes-fase7-diagnostico-e-design.md`): o diagnóstico da
+O diagnóstico da
 geração criativa (validador que nunca reprovava, geração de amostra única, invariantes de
 prosa furados) virou um harness no padrão odin/mimyr, e os 23 commands do workspace foram
 classificados — a metodologia generalizável mora aqui; a operação acoplada a dados fica no
 workspace.
+
+## Comece aqui
+
+Na raiz de um **novo** projeto, substitua `<pacote>` pelo diretório do Hermes (no Codex, a pasta `shared` do pacote). Use Python 3.10 ou superior. Execute apenas os passos que deseja autorizar.
+
+```sh
+python3 "<pacote>/scripts/iniciar_workspace.py" --dry-run
+python3 "<pacote>/scripts/iniciar_workspace.py"
+python3 -m venv .venv
+.venv/bin/python -m pip install -r "<pacote>/scripts/requirements.txt"
+```
+
+No Windows use o Python de `.venv/Scripts/`. O início preserva arquivos existentes e cria o layout convencional. Para um projeto com caminhos personalizados, use os templates apenas como referência e passe os diretórios resolvidos ao verificador. Preencha o perfil, revise `defaults.md` e transfira somente regras aprovadas para a configuração do workspace. Forneça princípios criativos, tom de voz e identidade visual conforme o [workspace mínimo](skills/criativo-fluxo/references/workspace-minimo.md).
+
+```sh
+.venv/bin/python "<pacote>/scripts/verificar_workspace.py" --capability texto
+.venv/bin/python scripts/compor_texto.py exemplo.png --titulo "Uma ideia"
+.venv/bin/python scripts/validar_criativo.py exemplo.png --texto-esperado "Uma ideia" --log-render exemplo.png.json
+```
+
+O pré-voo só inspeciona arquivos e sinais locais. Informe `--catalogo` com o catálogo resolvido, `--conector-disponivel` após verificar o conector na sessão e `--variavel-imagem` com o **nome** da variável do provedor. Os avisos não comprovam autorização. Sem conector use CSV ou colagem com fonte e período. Dados ausentes ficam `unknown`.
+
+O exemplo mede dimensões, área central segura, contraste em fundo uniforme e fidelidade por log e recomposição do título. Confira glifos e legibilidade visualmente. Para foto ou comparação com baseline exige revisão por outra via. Saídas 0, 1 e 2 indicam sucesso técnico, reprovação e erro de operação. Nenhuma etapa compra mídia ou instala automaticamente.
 
 ## Configuração do workspace
 
@@ -90,7 +112,7 @@ a convenção de referência), relativo ao cwd: `branding/` (princípios, arqué
 `marketing/producao/pacotes-aprovacao/`, `scripts/` (Pillow: `gerar_imagem.py`,
 `compor_*.py`, `validar_criativo.py`) com `.venv`.
 
-**O plugin não carrega dados, credenciais, IDs de conta nem scripts** — chaves de API de
+**O plugin inclui scripts de referência sem dados de negócio, credenciais ou IDs de conta** — chaves de API de
 imagem, MCP de ads, registry e `.venv` são do workspace. Commands operacionais acoplados
 (subida de campanha, importação financeira, registro de anúncio, rituais diários) ficam no
 workspace.
@@ -109,3 +131,7 @@ workspace.
 `plugins/hermes/tests/` — contratos do harness (whitelist de steps, invariantes em código,
 pisos de modelo/effort, critérios do validador) e das skills (frontmatter, portabilidade,
 réguas por lookup, versões sincronizadas). Rodar: `python3 -m pytest plugins/hermes/tests/`.
+
+## Custo por pedido e avaliação de verba
+
+[Unit economics](skills/unit-economics/SKILL.md) inclui a conferência local da conta com Python 3.10 ou superior, sem dependências externas. A [análise diária](skills/analise-diaria/SKILL.md) separa pedidos pagos externos de compras atribuídas. A [régua](skills/regua-decisao/SKILL.md) recebe o prazo adicional e o piso de reversão sem venda de cada projeto. Nenhum desses cálculos executa mudanças de verba.

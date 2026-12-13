@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
+const executarCli = globalThis.executarCliMutacao ?? spawnSync;
+
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const VALIDATOR = resolve(TEST_DIR, '..', 'skills', 'validar-plugin', 'scripts', 'validar.mjs');
 
@@ -65,7 +67,7 @@ test('validar-plugin flags absolute OS paths in non-markdown text files', () => 
       'plugins/demo/scripts/run.mjs': 'export const path = "C:' + '\\\\demo\\\\file.txt";\n',
     });
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], {
+    const result = executarCli('node', [VALIDATOR, rootDir], {
       encoding: 'utf8',
     });
 
@@ -136,7 +138,7 @@ test('validar-plugin flags drift between root docs inventory and marketplace.jso
       ].join('\n'),
     });
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], {
+    const result = executarCli('node', [VALIDATOR, rootDir], {
       encoding: 'utf8',
     });
 
@@ -206,7 +208,7 @@ test('validar-plugin flags drift between plugin README inventory and on-disk plu
       ].join('\n'),
     });
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], {
+    const result = executarCli('node', [VALIDATOR, rootDir], {
       encoding: 'utf8',
     });
 
@@ -287,7 +289,7 @@ test('validar-plugin flags drift between plugin README structure and on-disk plu
       ].join('\n'),
     });
 
-    const result = spawnSync('node', [VALIDATOR, rootDir], {
+    const result = executarCli('node', [VALIDATOR, rootDir], {
       encoding: 'utf8',
     });
 
@@ -313,7 +315,7 @@ function marketplaceComPluginInterno(rootDir, { internos }) {
     'README.md': '# Demo\n\nO repo é um marketplace que publica um plugin: **demo** (plugin de teste).\n',
     'AGENTS.md': '# AGENTS.md\n\n`demo-marketplace` publica um **plugins**: `demo` (plugin de teste).\n',
   });
-  return spawnSync('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+  return executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
 }
 
 test('validar-plugin deixa o plugin excluído da distribuição fora do inventário dos docs', () => {

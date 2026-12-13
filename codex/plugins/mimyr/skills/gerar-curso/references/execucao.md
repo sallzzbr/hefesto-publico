@@ -57,6 +57,7 @@ A geração usa os contratos das skills nativas escrever-capitulo e revisar-capi
   "cursoDir": "<diretório real do curso no workspace>",
   "estruturaPath": "<cursoDir>/estrutura.md",
   "perfil": "balanceado",
+  "perfilDeVozPath": "<perfil-de-voz-resolvido-pelo-Bragir>",
   "templatesDir": "<diretorio-de-templates-resolvido>",
   "scriptsDir": "<PLUGIN_ROOT>/shared/scripts",
   "python": "<Python absoluto do venv do workspace>",
@@ -66,15 +67,21 @@ A geração usa os contratos das skills nativas escrever-capitulo e revisar-capi
 
 Expanda todos os marcadores e use cwd do workspace. cursoDir/estruturaPath podem ser relativos ao cwd real, mas prefira absolutos para não perder contexto entre subagentes. Confirme templates de curso/módulo/subpágina, voz local, manifesto e perfis de personas, Bragir e Python/dependências antes de invocar; bootstrap é decisão do workspace e não efeito implícito da skill. Transcrição é dependência distinta com Whisper/ffmpeg.
 
-Aprovação da estrutura é humana e precede prosa. `Status: aprovada` é marca literal obrigatória; cada capítulo tem arquivo único, objetivo, critérios verificáveis, fontes, tom/personas, pré-requisitos e non-goals. Arquivo existente sem `reescrever: true` autorizado bloqueia. O controlador recusa IDs vazios/repetidos, objetivo vazio, critérios vazios e destinos coincidentes antes dos escritores. Shells compartilhados são criados uma vez fora do harness.
+Aprovação da estrutura é humana e precede prosa. `Status: aprovada` é marca literal obrigatória; cada capítulo tem arquivo único, objetivo, critérios verificáveis, fontes, tom/personas, pré-requisitos e non-goals. Arquivo existente exige retomada conferida ou autorização explícita de `reescrever: true`. O controlador recusa IDs vazios/repetidos, objetivo vazio, critérios vazios e destinos coincidentes antes dos escritores. Shells compartilhados são criados uma vez fora do harness.
 
 `arquivo` é relativo ao curso. Cada escritor relata paths absolutos ou relativos ao workspace; se relatar paths relativos ao curso, deve declarar `baseArquivosTocados: "curso"` na resposta. O padrão é `"workspace"`; não se tenta outra base para fazer o relato coincidir. `workspaceRoot` permite comparar paths relativos com absolutos; sem a base necessária, a validação bloqueia. A comparação exige identidade lexical completa, sem traversal. Antes de despachar, a sessão inspeciona os paths físicos e symlinks. O controlador não tem filesystem: não detecta aliases físicos, corridas ou arquivos omitidos no relato e não constitui sandbox de escrita.
 
-Econômico: capítulos sequenciais e lente didática; balanceado: até 4 simultâneos, didática+voz; máximo acrescenta precisão técnica. Piso de chamadas `1 + iterações × (capítulos + lentes + 1)`, confirmações extras. Máximo 3 iterações; nenhum perfil dispensa portão, checks ou independência. Check/lente/confirmador que não retorna aborta; escrita fora do próprio capítulo é bloqueante automático.
+Econômico: capítulos sequenciais e lente didática; balanceado: até 4 simultâneos, didática+voz; máximo acrescenta precisão técnica. Para fechar na primeira iteração, o piso de chamadas é `1 + capítulos a escrever + 1 + lentes`. Cada rodada extra soma os escritores efetivamente despachados, os checks e as lentes. Confirmações são extras. Máximo 3 iterações; nenhum perfil dispensa portão, checks ou independência. Check/lente/confirmador que não retorna aborta; escrita fora do próprio capítulo é bloqueante automático.
+
+## Retomada e checks
+
+Após `escalado` ou `requerRunNovo: true`, resolva a causa, obtenha a decisão humana e confira o relato e o disco contra a estrutura aprovada. Para reaproveitar os capítulos conferidos, inicie outro diretório de execução e acrescente aos args, por exemplo, `"retomarCapitulos": [{"id": "c1", "arquivo": "modulo-1/a.html"}]`. O agente de estrutura informa em `capitulosComArquivoExistente` todos os ids encontrados no curso. Id e arquivo relativo ao curso precisam coincidir. Os retomados entram nos checks e na revisão sem nova escrita. Uma correção neles exige `reescrever: true` autorizado. Respeite a mesma restrição em Solo.
+
+Exija de cada escritor o destino gravado em `arquivosTocados`. Com `corrigir_acentos.py --dry-run --check` e um `--arquivo` por capítulo, leia o JSON no código 0 (sem achados) e 1 (achados). Código 2 ou saída ausente exige conferir o ambiente. Em `arquivosAnalisados`, conte os capítulos distintos examinados por todos os checks aplicáveis, inclusive retomados. Contagem divergente do lote ou resultado negativo sem falhas detalhadas interrompe a execução. Preserve os avisos externos. O relatório informa `retomado` e `vezesEscrito` no run atual.
 
 ## Desfecho, pós-verde e Solo
 
-- `verde`: execute sidebar, índice e SEO em shared/scripts, uma vez sobre o curso; correções mecânicas autorizadas, checks de links e SVG com métricas reais das fontes. Atualize seo.json/meta e og:image próprios. GA4 usa scripts do workspace, prefixo /<curso>/; não invente tools/injetar_ga4.py quando ausente. Preserve analytics.js/cookie-consent.js próprios quando a configuração exige.
+- `verde`: execute sidebar, índice e SEO em shared/scripts, uma vez sobre o curso. Em execução parcial, use `corrigir_acentos.py` somente com `--dry-run` e `--arquivo` relativo ao curso por capítulo. Preserve as páginas externas e registre seus avisos. Execute correções mecânicas autorizadas, checks de links e SVG com métricas reais das fontes. Atualize seo.json/meta e og:image próprios. GA4 usa scripts do workspace, prefixo /<curso>/; não invente tools/injetar_ga4.py quando ausente. Preserve analytics.js/cookie-consent.js próprios quando a configuração exige.
 - `bloqueado`: estrutura sem aprovação/critérios ou arquivo existente sem autorização; corrija com o dono antes de reiniciar.
 - `escalado`: teto, fonte ausente, falha fora de capítulo ou finding sem capítulo mapeável; shells não viram escopo de escritor por conveniência.
 - `erro`: registre a causa. Com `requerRunNovo: true`, os checks já responderam. Confira os caminhos e o venv e repita a validação dos capítulos existentes. `proximo` lê o resultado salvo. Para repetir o workflow, confira o escopo de reescrita e use um novo diretório de execução.

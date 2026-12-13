@@ -1,9 +1,7 @@
 # Workspace mínimo sintético do criativo-fluxo
 
 Este exemplo descreve o contrato de arquivos que um workspace consumidor precisa fornecer.
-Ele serve para montar um fixture descartável e para adaptar scripts reais do projeto. O Hermes
-não inclui `gerar_imagem.py`, compositores, validador, Pillow, credenciais ou uma implementação
-falsa desses componentes.
+Ele serve para montar um fixture descartável e para adaptar scripts reais do projeto. O Hermes fornece compositor e validador mínimos para texto em `scripts/referencia/`. O gerador de imagem, as credenciais e o ambiente Python são do projeto.
 
 ```text
 workspace/

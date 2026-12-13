@@ -201,7 +201,7 @@ function juntar(e, parametros) {
     }
     return max >= parametros.jaccardMinimo && melhor.length === 1 ? { alvo: melhor[0], aprox: true, jaccard: max } : null;
   };
-  const soma = new Map(e.catalogo.map((c) => [c.item, { impressoes: 0, cliques: 0, views: 0, compras: 0 }]));
+  const soma = new Map(e.catalogo.map((c) => [c.item, { impressoes: null, cliques: 0, views: 0, compras: 0 }]));
   const naoCasou = [];
   const aprox = new Map(); // `${norm}|${alvo}` -> { de, para, jaccard }
   const nomesPorAlvo = new Map(); // `${fonte}|${alvo}` -> Map(norm -> nome cru)
@@ -212,7 +212,12 @@ function juntar(e, parametros) {
     if (!m) { for (const fonte of fontes) naoCasou.push({ item: l.item, fonte }); continue; }
     const { alvo } = m, n = norm(l.item);
     const s = soma.get(alvo.item);
-    s.impressoes += l.meta_impressoes ?? 0; s.cliques += l.meta_cliques ?? 0;
+    if (l.meta_impressoes != null) {
+      s.impressoes = (s.impressoes ?? 0) + l.meta_impressoes;
+      // Um subtotal sem cliques medidos invalida o agregado em qualquer ordem.
+      if (l.meta_impressoes > 0 && l.meta_cliques == null) s.cliques = null;
+      else if (s.cliques !== null) s.cliques += l.meta_cliques ?? 0;
+    }
     s.views += l.ga4_views ?? 0; s.compras += l.ga4_compras ?? 0;
     if (m.aprox) aprox.set(`${n}|${alvo.item}`, { de: l.item, para: alvo.item, jaccard: m.jaccard });
     if (!grafiasPorAlvo.has(alvo.item)) grafiasPorAlvo.set(alvo.item, new Map());
@@ -291,17 +296,19 @@ function analisar(e, parametros) {
     });
   });
 
-  const totImp = linhas.reduce((t, l) => t + l.impressoes, 0);
-  const totCli = linhas.reduce((t, l) => t + l.cliques, 0);
+  const anunciosIncompletos = juncao.naoCasou.some(n => n.fonte === 'meta');
+  const totImp = linhas.reduce((t, l) => t + (l.impressoes ?? 0), 0);
+  const cliquesAusentes = linhas.filter(l => l.cliques === null).map(l => l.item);
+  const totCli = cliquesAusentes.length ? null : linhas.reduce((t, l) => t + l.cliques, 0);
   const tot = somar(linhas);
   const media = tot.views > 0 ? tot.compras / tot.views : 0;
-  const ctrMedio = totImp > 0 ? totCli / totImp : 0;
+  const ctrMedio = totImp > 0 && totCli !== null ? totCli / totImp : null;
   const vitrine = linhas.map((l) => {
-    const fatia = totImp > 0 ? l.impressoes / totImp : 0;
+    const fatia = !anunciosIncompletos && l.impressoes !== null && totImp > 0 ? l.impressoes / totImp : null;
     const taxaCompra = l.views > 0 ? l.compras / l.views : null;
     const razao = taxaCompra !== null && taxaCompra <= 1 && media > 0 ? taxaCompra / media : null;
     let sinal = '';
-    if (razao !== null && l.views >= parametros.minViewsSinal) {
+    if (fatia !== null && razao !== null && l.views >= parametros.minViewsSinal) {
       if (fatia >= parametros.fatiaAlta && razao <= parametros.razaoConversaoBaixa) sinal = 'fatia-alta-conversao-baixa';
       else if (fatia <= parametros.fatiaBaixa && razao >= parametros.razaoConversaoAlta) sinal = 'fatia-baixa-conversao-alta';
     }
@@ -315,17 +322,17 @@ function analisar(e, parametros) {
     // re-estética (bom clique, compra fraca): CTR >= razaoCliqueAlta x o médio e compra <= razaoCompraBaixa x a média,
     // com minViewsSinal views. comprovada só com clique MAIOR e compra MENOR que o resto, cada um com p < 0,05 e poder
     // (o mesmo teste de duas proporções; no clique, impressões fazem o papel de views e cliques o de compras).
-    const ctr = l.impressoes > 0 ? l.cliques / l.impressoes : null;
+    const ctr = l.impressoes > 0 && l.cliques !== null ? l.cliques / l.impressoes : null;
     const razaoClique = ctr !== null && ctrMedio > 0 ? ctr / ctrMedio : null;
     let reestetica = null;
-    if (razaoClique !== null && razao !== null && l.views >= parametros.minViewsSinal
+    if (!anunciosIncompletos && razaoClique !== null && razao !== null && l.views >= parametros.minViewsSinal
       && razaoClique >= parametros.razaoCliqueAlta && razao <= parametros.razaoCompraBaixa) {
       const clique = comparar('clique', l.item, 'resto', { views: l.impressoes, compras: l.cliques }, { views: totImp - l.impressoes, compras: totCli - l.cliques });
       const comprovada = clique?.rotulo === 'comprovado' && clique.taxaA > clique.taxaB && evidencia === 'comprovado' && teste.taxaA < teste.taxaB;
       reestetica = { item: l.item, eixos: l.eixos, ctr, razaoClique, taxaCompra, razaoCompra: razao,
         evidenciaClique: clique ? clique.rotulo : null, pClique: clique ? clique.p : null, evidenciaCompra: evidencia, pCompra: teste ? teste.p : null, comprovada };
     }
-    return { item: l.item, eixos: l.eixos, impressoes: l.impressoes, cliques: l.cliques, views: l.views, compras: l.compras, fatia, taxaCompra, sinal, bloco, candidato, evidencia, pEvidencia: teste ? teste.p : null, reestetica };
+    return { item: l.item, eixos: l.eixos, impressoes: l.impressoes, cliques: l.impressoes === null ? null : l.cliques, views: l.views, compras: l.compras, fatia, taxaCompra, sinal, bloco, candidato, evidencia, pEvidencia: teste ? teste.p : null, reestetica };
   });
   // lacunas de portfólio: célula do CATÁLOGO (contagem de itens, não de venda) com até lacunaMaxItens.
   // Com 1 ou 2 eixos a célula tem um valor por eixo. Com 3 ou mais, o produto cartesiano explodia (4 eixos de
@@ -341,7 +348,7 @@ function analisar(e, parametros) {
   }).sort((x, y) => x.itens - y.itens);
   const lacunas = todasLacunas.slice(0, MAX_LACUNAS_EMITIDAS);
   const lacunasOmitidas = todasLacunas.length - lacunas.length;
-  return { comparacoes, juncao, vitrine, media, ctrMedio, lacunas, lacunasOmitidas, gruposDeEixos, reestetica: vitrine.map((v) => v.reestetica).filter(Boolean) };
+  return { comparacoes, juncao, vitrine, media, ctrMedio, cliquesAusentes, lacunas, lacunasOmitidas, gruposDeEixos, reestetica: vitrine.map((v) => v.reestetica).filter(Boolean) };
 }
 
 // Sugestão de conjunto (Fase 1: SÓ sugestão; nada é criado). Casa o nome do conjunto com o catálogo pela
@@ -398,7 +405,7 @@ const csvCel = (v) => { // células = + - @ viram texto (apóstrofo); CR/LF/aspa
 
 function linhaComparacao(c) {
   const rot = c.escopo === 'total' ? `Total (${linha1(c.eixo)})` : `Dentro de ${linha1(c.escopo)}`;
-  const n = c.nMinimo === null ? '' : `, n mínimo ${Math.ceil(c.nMinimo)} por grupo (menor grupo: ${Math.min(c.viewsA, c.viewsB)})`;
+  const n = c.nMinimo === null ? '' : `, n mínimo ${Math.ceil(c.nMinimo).toLocaleString('pt-BR')} por grupo (menor grupo: ${Math.min(c.viewsA, c.viewsB)})`;
   return `- ${rot}: ${linha1(c.a)} ${pct(c.taxaA)} (${c.comprasA}/${c.viewsA}) vs ${linha1(c.b)} ${pct(c.taxaB)} (${c.comprasB}/${c.viewsB}); z=${fx(c.z)}, p=${fp(c.p)}${n}`;
 }
 
@@ -415,7 +422,7 @@ function relatorio(e, r, parametros) {
   const nao = r.comparacoes.filter((c) => c.rotulo !== 'comprovado' || ressalva(c));
   const bloco = (nome, criterio) => {
     const itens = r.vitrine.filter((v) => v.bloco === nome);
-    return [criterio, '', ...(itens.length ? itens.map((v) => `- ${linha1(v.item)} (${valores(v)}): conversão ${pct(v.taxaCompra)} (média ${pct(r.media)}), fatia de impressões ${pct(v.fatia)}`) : ['- Nenhum item com evidência.']), ''];
+    return [criterio, '', ...(itens.length ? itens.map((v) => `- ${linha1(v.item)} (${valores(v)}): conversão ${pct(v.taxaCompra)} (média ${pct(r.media)}), fatia de impressões ${v.fatia === null ? 'indisponível' : pct(v.fatia)}`) : ['- Nenhum item com evidência.']), ''];
   };
   const obs = r.vitrine.filter((v) => v.candidato && !v.bloco);
   // re-estética: só a comprovada recomenda; a sem evidência entra em Observações, sem recomendação
@@ -423,7 +430,7 @@ function relatorio(e, r, parametros) {
   const evid = (rotulo, p) => `${rotulo ?? 'sem teste'}${p === null ? '' : `, p=${fp(p)}`}`;
   const reComprovadas = r.reestetica.filter((x) => x.comprovada);
   const linhasObs = [
-    ...obs.map((v) => `- ${linha1(v.item)} (${valores(v)}): conversão ${pct(v.taxaCompra)} (média ${pct(r.media)}), fatia de impressões ${pct(v.fatia)}; evidência: ${evid(v.evidencia, v.pEvidencia)}`),
+    ...obs.map((v) => `- ${linha1(v.item)} (${valores(v)}): conversão ${pct(v.taxaCompra)} (média ${pct(r.media)}), fatia de impressões ${v.fatia === null ? 'indisponível' : pct(v.fatia)}; evidência: ${evid(v.evidencia, v.pEvidencia)}`),
     ...r.reestetica.filter((x) => !x.comprovada).map((x) => `- ${leituraRe(x)}; evidência de re-estética: clique ${evid(x.evidenciaClique, x.pClique)}; compra ${evid(x.evidenciaCompra, x.pCompra)}`),
   ];
   const out = [
@@ -435,10 +442,13 @@ function relatorio(e, r, parametros) {
     '## Leitura estatística: não comprovado', '',
     ...(nao.length ? nao.map((c) => linhaComparacao(c) + ` => ${ressalva(c) ? motivoConfusao(c) : c.rotulo}`) : ['- Nada nesta categoria.']), '',
     '## Produzir', ...bloco('produzir', `Só entra com p < 0,05 e poder (item contra o resto); conversão >= ${parametros.razaoConversaoAlta}x a média com pelo menos ${parametros.minViewsSinal} views, sem sinal de vitrine.`),
+    ...(r.juncao.naoCasou.some(n => n.fonte === 'meta')
+      ? ['**Sinais de vitrine não confiáveis.** Há anúncios sem correspondência no catálogo. Confira a junção antes de decidir sobre verba.', ''] : []),
     '## Investir', ...bloco('investir', `Só entra com p < 0,05 e poder; fatia de impressões <= ${pct(parametros.fatiaBaixa)} e conversão >= ${parametros.razaoConversaoAlta}x a média: converte e quase não aparece.`),
     '## Rever', ...bloco('rever', `Só entra com p < 0,05 e poder; fatia de impressões >= ${pct(parametros.fatiaAlta)} e conversão <= ${parametros.razaoConversaoBaixa}x a média: ocupa a vitrine e converte pouco.`),
     '## Candidatas a re-estética', `Só entra com clique maior e compra menor que o resto, os dois com p < 0,05 e poder; CTR >= ${parametros.razaoCliqueAlta}x o CTR médio e compra <= ${parametros.razaoCompraBaixa}x a média, com pelo menos ${parametros.minViewsSinal} views.`, '',
-    ...(reComprovadas.length ? reComprovadas.map((x) => `- ${leituraRe(x)}; p clique ${fp(x.pClique)}, p compra ${fp(x.pCompra)}: mesma ideia, nova cor, fonte ou estrutura.`) : ['- Nenhum item com evidência.']), '',
+    ...(r.cliquesAusentes.length ? [`- Cliques ausentes em ${r.cliquesAusentes.map(linha1).join(', ')}. A comparação de CTR e a recomendação de re-estética ficam suspensas.`]
+      : reComprovadas.length ? reComprovadas.map((x) => `- ${leituraRe(x)}; p clique ${fp(x.pClique)}, p compra ${fp(x.pCompra)}: mesma ideia, nova cor, fonte ou estrutura.`) : ['- Nenhum item com evidência.']), '',
     '## Observações (não comprovado)', '',
     'Passaram o corte de conversão, vitrine ou re-estética, mas sem p < 0,05 com poder contra o resto. Leitura apenas, sem recomendação.', '',
     ...(linhasObs.length ? linhasObs : ['- Nenhuma observação.']), '',
@@ -480,6 +490,7 @@ function principal() {
     lacunas: r.lacunas,
     lacunas_omitidas: r.lacunasOmitidas,
     reestetica: r.reestetica,
+    ...(r.cliquesAusentes.length ? { cliques_ausentes: r.cliquesAusentes } : {}),
     sugestao_conjunto: (({ temEvidencia, ...resto }) => resto)(r.sugestao),
   };
   // nada com PII (nem eco de nome de item, valor de eixo ou período) chega ao disco ou ao stdout

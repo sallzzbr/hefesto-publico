@@ -50,7 +50,7 @@ python3 ${CLAUDE_PLUGIN_ROOT}/scripts/mercado.py \
 Ele converte para a `unidade_base` do catálogo (`g→kg`, `ml→l`), calcula evolução por produto e
 marca a quantidade acima de **média + 1 desvio amostral**. Três recusas que você deve narrar em
 vez de contornar: item **fora do catálogo** não é comparado (sem `unidade_base` não há preço
-comparável), item com **menos de 3 compras** não ganha desvio, e **unidade sem conversão
+comparável), item com **menos de 3 semanas com compras** não ganha desvio, e **unidade sem conversão
 conhecida** para o script com erro.
 
 ## Análise (`/hestia:mercado`)
@@ -59,15 +59,20 @@ Monte nesta ordem (pule seção sem base, dizendo o porquê):
 
 1. **Preço: evolução por produto** — preço unitário ao longo das compras:
    "Leite Itambé: R$ 4,89/l nesta compra, R$ 4,49/l há 3 semanas (+8,9%)".
-   Dentro de um mesmo `tipo`, compare marcas pelo histórico:
-   "café: Pilão R$ 43,60/kg vs Melitta R$ 39,80/kg no que você pagou".
+   Use `comparacao_marcas`, preço médio ponderado pela quantidade comprada, só dentro do mesmo
+   tipo e unidade base. Confira se a embalagem é comparável em `un`. Para o café, por exemplo,
+   "você pagou R$ 43,60/kg no Pilão e R$ 39,80/kg no Melitta".
    Destaque as maiores altas e quedas da janela.
-2. **Quantidade: desvio do padrão** — por semana (ISO) ou por compra, item/tipo com quantidade
-   acima da média + 1 desvio do histórico: "essa semana foram 6 un de cerveja; tua média é
-   3,2 ± 1,1 por semana". Aponte também ausências notáveis (item recorrente que não veio no
-   período) — pode ser estoque em casa, não economia; diga isso.
-3. **Visão do mês** — gasto de mercado por categoria e por `tipo`, os 5 itens que mais pesaram,
-   itens novos no catálogo, comparação com o mês anterior.
+2. **Quantidade semanal** — o script soma as compras de cada produto por semana ISO, na unidade
+   base, e compara a última soma com média e desvio amostral das semanas com compra mensurável,
+   incluindo a última. Três idas na mesma semana contam como uma observação. Em
+   `ausencias_notaveis`, o item ocorreu nas três semanas anteriores e ainda não apareceu na
+   semana de `--fim` ou do último registro. Pode haver estoque em casa. Avise sobre semanas parciais.
+3. **Visão do mês** — use `visao_mensal` para gastos por categoria e tipo e a variação em reais
+   contra o mês calendário anterior. Identifique períodos parciais. Com `itens_sem_total`, os grupos
+   são parciais. O campo `variacao` com `null` indica falta de base. Com `"0.00"`, os valores
+   dos dois meses coincidem na precisão apresentada. Para os cinco maiores
+   gastos do mês, rode outra vez só com as datas desse mês. O catálogo não informa data de entrada.
 4. **Fecho** — 2–3 frases do que mais merece atenção, em tom de observação ("o café responde por
    quase metade da alta do mês"), nunca de ordem.
 
@@ -87,7 +92,6 @@ Monte nesta ordem (pule seção sem base, dizendo o porquê):
    - nunca afirme "está mais barato em X" sem os números lado a lado;
    - resultado inexistente ou não confiável → diga que não achou; **não estime**.
 
-## Evolução futura (registrada, fora do escopo atual)
+## Sugestões opcionais
 
-Lista de compras sugerida a partir do padrão (itens recorrentes + preços de referência) — quando
-houver meses de histórico acumulados; sempre sugestão, nunca automação de compra.
+Com `--sugerir-lista`, `mercado.py` retorna `lista_sugerida` para produtos com compras comparáveis em pelo menos três das quatro semanas ISO até o fim informado ou a última compra. Mostre a mediana dos preços positivos por unidade base, confirme estoque e necessidade com o usuário. A lista é uma sugestão e não autoriza compras.

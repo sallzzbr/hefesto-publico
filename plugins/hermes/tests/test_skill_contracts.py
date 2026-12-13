@@ -61,26 +61,29 @@ def test_no_absolute_os_paths_in_plugin_files() -> None:
 def test_no_workspace_credentials_or_account_ids_in_plugin() -> None:
     # a regra da fase: o plugin não carrega dados/credenciais/IDs de um workspace real —
     # nem nomes do negócio, do nicho ou de pessoa: metodologia que cita o caso concreto não é
-    # metodologia, é operação vazada. Escopo: todo .md e .mjs do plugin (README, skills,
+    # metodologia, é operação vazada. Escopo: todo .md, .mjs, .py e .json do plugin (README, skills,
     # agents, references e harness), EXCETO CHANGELOG.md — histórico publicado não se
-    # reescreve. plugin.json (author) fica fora por não ser .md/.mjs: autoria é legítima.
+    # reescreve. O manifesto também entra na varredura.
     # Os valores abaixo são sintéticos de propósito: este arquivo é público e não pode carregar o
-    # literal real. A defesa contra o vazamento real é o guard do espelho (scripts/espelho.mjs,
-    # regras em scripts/espelho-publico.json); esta lista só ilustra e guarda o formato.
+    # literal real. A defesa contra o vazamento real é o guard do espelho,
+    # com política privada de publicação, e esta lista só ilustra e guarda o formato.
     forbidden = [
-        "000000000000000", "CA_ExemploLoja", "META_ACCESS_TOKEN", "111111111", "exemplo.loja",
-        "ExemploLoja", "NichoExemplo", "Fulana",
+        "000" "000000000000", "CA_" "Exe" "mploLoja", "MET" "A_ACCESS_TOKEN", "111" "111111", "exe" "mplo.loja",
+        "Exe" "mploLoja", "Nic" "hoExemplo", "Ful" "ana",
     ]
     scanned = 0
+    extensoes = set()
     for path in PLUGIN_DIR.rglob("*"):
-        if path.is_dir() or path.suffix not in {".md", ".mjs"} or "__pycache__" in path.parts:
+        if path.is_dir() or path.suffix not in {".md", ".mjs", ".py", ".json"} or "__pycache__" in path.parts:
             continue
         if path.name == "CHANGELOG.md":
             continue
         scanned += 1
+        extensoes.add(path.suffix)
         text = path.read_text(encoding="utf-8")
         for token in forbidden:
             assert token not in text, f"{path.relative_to(PLUGIN_DIR)} leaks workspace-coupled token {token}"
+    assert extensoes == {".md", ".mjs", ".py", ".json"}
     assert scanned > 20, f"varredura anti-vazamento viu só {scanned} arquivos — escopo quebrou"
 
 
@@ -157,7 +160,6 @@ REPO_ROOT = PLUGIN_DIR.parent.parent
 
 def test_analisar_produto_is_listed_and_has_valid_frontmatter() -> None:
     assert "analisar-produto" in EXPECTED_SKILLS
-    assert len(EXPECTED_SKILLS) == 18
     skill = ANALISAR_PRODUTO / "SKILL.md"
     assert skill.is_file(), "skills/analisar-produto/SKILL.md missing"
     text = skill.read_text(encoding="utf-8")
@@ -182,11 +184,7 @@ def test_analisar_produto_is_in_both_readmes() -> None:
     plugin_readme = (PLUGIN_DIR / "README.md").read_text(encoding="utf-8")
     assert re.search(r"^\| `analisar-produto` \|", plugin_readme, re.MULTILINE), "plugin README needs a table row"
     root = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    count = len(list((REPO_ROOT / "plugins").glob("*/skills/*/SKILL.md")))
-    assert f"{count} skills" in root, "root README must match the current skill inventory"
-    assert "61 skills" not in root, "stale 61-skills count left in root README"
-    assert "48 skills" not in root, "stale 48-skills count left in root README"
-    assert re.search(r"hermes/.*\(18 skills", root), "root README tree must list hermes with 18 skills"
+    assert re.search(r"^\| `analisar-produto` \|", root, re.MULTILINE), "root README needs a table row"
 
 
 # --- hermes 1.4.1: custo fixo, reconciliação plataforma x ledger, regra de rampa ---
@@ -270,6 +268,7 @@ def test_c3_nenhuma_skill_nem_referencia_fora_de_adaptadores_nomeia_tool_de_forn
         alvos.append((relativo, texto))
     assert len(alvos) > 25, f"varredura viu só {len(alvos)} arquivos — escopo quebrou"
     for relativo, texto in alvos:
+        assert not re.search(r"\bads_(get|create|update|activate|delete|list)_", texto), relativo
         assert "mcp__" not in texto, f"{relativo} nomeia tool de fornecedor (mcp__); isso vive em references/adaptadores/"
 
 
@@ -302,3 +301,19 @@ def test_c4_regras_origem_lista_cada_regra_com_origem_e_a_oficial_com_fonte() ->
         elif oficial and not re.search(r"https?://", linha):
             problemas.append(f"{regra}: regra oficial sem fonte (URL)")
     assert problemas == []
+
+
+def test_moeda_reguas_e_manifesto_resolvidos():
+    for nome in ["unit-economics","pnl-mensal","otimizar-verba"]:
+        assert "valores em BRL" not in _skill(nome)
+    for campo in ["cac_breakeven","cac_alvo","roas_breakeven","roas_alvo"]:
+        assert campo in _skill("unit-economics")
+    for exemplo in re.findall(r"dirs:\s*\{([^}]+)", _skill("criativo-fluxo")):
+        assert "manifesto:" in exemplo
+
+def test_onboarding_e_alternativa_sem_conector():
+    assert '## Comece aqui' in (PLUGIN_DIR / 'README.md').read_text(encoding='utf-8')
+    for nome in EXPECTED_SKILLS:
+        texto = (PLUGIN_DIR / 'skills' / nome / 'SKILL.md').read_text(encoding='utf-8')
+        assert not re.search(r"(?:parâmetros?|`piso_\w+`) do perfil", texto), nome
+        assert all(t in texto for t in ('Declare fonte', 'CSV ou colagem', 'unknown')), nome

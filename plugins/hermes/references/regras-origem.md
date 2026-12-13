@@ -6,8 +6,7 @@ categorias, sem quarta:
 - **oficial**: documentada pela plataforma ou fonte primária; a linha traz a URL.
 - **metodologia**: decisão fixa do plugin, com valor e piso no script (hoje, a janela mínima de
   veredito e o que depende dela). Não é heurística de mercado: o `config` só a ajusta para cima.
-- **heurística**: convenção de mercado; vira parâmetro do perfil do
-  negócio (`config` da `regua-decisao`); os limiares do `analisar-produto` têm valor de referência
+- **heurística**: convenção de mercado; vira parâmetro das réguas do workspace ou dos defaults (`config` da `regua-decisao`); os limiares do `analisar-produto` têm valor de referência
   declarado em `contrato.md` e podem ser sobrescritos em `parametros`. A coluna Parâmetro diz qual chave a governa.
 
 A saída da `regua-decisao.mjs` traz `regras_aplicadas` com `{ regra, origem, fonte | parametro }`

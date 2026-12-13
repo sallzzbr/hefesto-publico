@@ -211,3 +211,12 @@ def test_abertura_descricao_usa_nome_para_relatorios_sem_substituir_journal():
     texto = (Path(__file__).parent.parent / 'skills/orcamento/references/abertura-mes-segura.md').read_text()
     assert 'descrição da linha no livro é o `nome` da recorrência' in texto
     assert 'não substitui a comparação do efeito completo e o journal' in texto
+
+
+@pytest.mark.parametrize("nome", sorted(ESCREVEM))
+def test_reconciliar_escrita_parcial_ou_incerta_antes_de_repetir(nome):
+    for texto in (skill(nome), skill_codex(nome)):
+        regra = " ".join(texto.lower().split())
+        assert "releia imediatamente antes" in regra and "releia depois" in regra
+        assert "resultado incerto" in regra and "nunca repita" in regra and "arquivo" in regra
+        assert "pendente" in regra and "interrompa" in regra

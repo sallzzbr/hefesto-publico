@@ -32,7 +32,7 @@ Se a fonte ainda estiver em vídeo ou docx bruto, os scripts do plugin preparam 
 
 - `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/extract_docx.py" "<arquivo.docx>"` — extrai o texto do docx (sem deps);
 - `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/extrair_audio.py" "<video>"` — extrai áudio 16kHz mono WAV;
-- `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/transcrever.py" "<audio>"` — transcreve com Whisper local, gerando `.md` com timestamps.
+- `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/transcrever.py" "<audio>" "<arquivo-md-na-pasta-de-transcrições-resolvida>"` — transcreve com Whisper local, gerando `.md` com timestamps.
 
 ## Before analysis
 

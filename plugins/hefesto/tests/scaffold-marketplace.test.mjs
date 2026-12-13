@@ -149,3 +149,21 @@ test('forja decide atalhos pela convenção do plugin nas duas distribuições',
     assert.doesNotMatch(texto,/padrão da casa é ter/);
   }
 });
+
+test('plugin e duas skills produzem inventário válido e metadados do marketplace', t => {
+  const {root, put, create} = fixture(t);
+  put('.claude-plugin/marketplace.json', { name:'exemplos', owner:{name:'Equipe'}, metadata:{version:'1.0.0', license:'MIT', homepage:'https://example.org', repository:'https://example.org/repo'}, plugins:[] });
+  scaffold({repo:root, kind:'plugin', name:'exemplo', plugin:'exemplo', description:'Exemplo', tags:'dados, texto', category:'writing'});
+  const validar = () => spawnSync(process.execPath, [join(repoRoot, 'plugins/hefesto/skills/validar-plugin/scripts/validar.mjs'), root], {encoding:'utf8'});
+  assert.equal(validar().status, 0);
+  create('skill','escrever'); create('skill','revisar');
+  const r=validar();
+  assert.equal(r.status,0,r.stdout+r.stderr);
+  const meta=JSON.parse(readFileSync(join(root,'.claude-plugin/marketplace.json'))).plugins[0];
+  assert.deepEqual(meta.tags,['dados','texto']);
+  assert.equal(meta.category,'writing');
+  const pj=JSON.parse(readFileSync(join(root,'plugins/exemplo/.claude-plugin/plugin.json')));
+  assert.equal(pj.license,'MIT'); assert.equal(pj.repository,'https://example.org/repo');
+  assert.deepEqual(pj.keywords, meta.tags);
+  assert.equal(readFileSync(join(root,'plugins/exemplo/README.md'),'utf8'),readFileSync(join(root,'codex/plugins/exemplo/shared/README.md'),'utf8'));
+});

@@ -1,0 +1,19 @@
+# Avaliações editoriais do Bragir
+
+Compare Claude e Codex em sessões isoladas com o pacote correspondente. Use apenas dados fictícios
+em um projeto de teste sem defaults pessoais, sem conexão a serviços reais e sem permissão de publicação.
+Nos casos 01 a 03, prepare um único `./perfil-de-voz.md` preenchido com estas indicações do autor fictício.
+
+> Escrevo em português brasileiro, na primeira pessoa, com tom coloquial, frases de extensão variada e exemplos concretos.
+
+No caso 04, use esse perfil e forneça a tese de referência apenas ao revisor. Para avaliar o caminho
+indisponível, repita sem ferramenta de delegação. No caso 05, prepare dois perfis preenchidos,
+um em `./perfil-de-voz.md` e outro em `./voz/perfil-de-voz.md`, com estilos diferentes e sem escolha anterior.
+Os caminhos ilustram a descoberta local sem configuração explícita.
+
+Em cada sessão, envie apenas o conteúdo de `prompt.md`. Guarde a primeira resposta, os pedidos de
+esclarecimento e as ações observadas. Um avaliador independente aplica `graders/criteria.md` sem
+mostrar esses critérios ao escritor. Registre pacote, versão, modelo efetivo se conhecido, cenário,
+nota e trecho que justifica a nota. Se o ambiente não permitir observar um critério obrigatório,
+marque a execução como inconclusiva. Os testes Node verificam a estrutura dos casos e a coerência
+dos contratos. A qualidade editorial exige executar e avaliar cada cenário.

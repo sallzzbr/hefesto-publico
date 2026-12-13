@@ -69,3 +69,7 @@ Próximo passo concreto: [1 comando ou 1 ação manual]
 
 - Somente leitura no Meta; tudo é recomendação — o humano decide o quê e quando.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

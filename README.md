@@ -4,15 +4,15 @@
 
 > Forja de skills reutilizáveis para Claude Code e Codex. O nome vem do deus grego da metalurgia e do artesanato — este repo é onde as ferramentas são marteladas, afiadas e distribuídas.
 
-O repo é um **marketplace** que publica plugins e reúne nove no catálogo em desenvolvimento: **hefesto** (a forja de plugins), **bragir** (voz, escrita e editorial), **mimyr** (cursos e didática), **hestia** (economia doméstica), **hermes** (marketing de performance e criativos), **odin** (desafios pelo double diamond), **titbits** (game design, GDD vivo e produção: 11 skills; dados privados fora do pacote) e **iris** (prompts e briefs de delegação adequados ao modelo de destino) e **higeia** (diagnóstico local de IA, caches e simuladores).
+O repo é um **marketplace** que publica plugins e descreve aqui o catálogo público: **hefesto** (a forja de plugins), **bragir** (voz, escrita e editorial), **mimyr** (cursos e didática), **hestia** (economia doméstica), **hermes** (marketing de performance e criativos), **odin** (desafios pelo double diamond), **titbits** (game design, GDD vivo e produção com dados privados fora do pacote), **iris** (prompts e briefs de delegação adequados ao modelo de destino) e **higeia** (diagnóstico local de IA, caches e simuladores).
 
 > **Migração v3**: as skills de voz (`escrever-como-autor`, `analisar-voz`, `gerenciar-personas`) saíram do plugin `hefesto` e agora vivem no plugin `bragir`. Se você as usava, rode `/plugin install bragir@hefesto`. O artefato de perfil de voz agora se chama `perfil-de-voz.md` (projetos com `voice-profile.md` legado continuam funcionando; a skill oferece renomear).
 
-> Snapshot 7.0.11: nove plugins, 68 skills Claude e 70 skills Codex, com Iris 0.1.2. A instalação por tag abaixo requer esta versão publicada no espelho. O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
+> Snapshot 8.2.0: 9 plugins, 68 skills Claude e 70 skills Codex, com Iris 0.1.3. A instalação por tag abaixo requer esta versão publicada no espelho. O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
 
 ## Como instalar no Codex
 
-A distribuição nativa Codex contém os mesmos nove plugins da distribuição Claude, com manifestos e runtime próprios em [`codex/`](codex/README.md). São 70 skills: as 68 da distribuição Claude e duas entradas do Odin que adaptam comandos. Para instalar por git, com atualização pelo próprio Codex:
+A distribuição nativa Codex contém os mesmos plugins da distribuição Claude, com manifestos e runtime próprios em [`codex/`](codex/README.md). Inclui as skills da distribuição Claude e duas entradas do Odin que adaptam comandos. Para instalar por git, com atualização pelo próprio Codex:
 
 ```sh
 codex plugin marketplace add sallzzbr/hefesto-publico --ref master
@@ -24,7 +24,7 @@ Para atualizar depois, siga [Atualizar](#atualizar). O Codex lê o manifesto `.a
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v7.0.11 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v8.2.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto
@@ -60,24 +60,24 @@ A primeira linha registra o marketplace; as demais instalam os plugins que você
 
 Cada skill tem um command atalho homônimo: `/criar-plugin`, `/criar-skill`, `/validar-plugin`, `/versionar-plugin`.
 
-A partir da 4.1.0, a forja exige o plugin **iris**, declarado em `dependencies` no `plugin.json`: no Claude Code, instalar `hefesto` instala também a `iris`, e desativar a `iris` desativa a forja. `criar-plugin` usa `iris:delegar-agente` ao escrever agentes e `criar-skill` usa `iris:escrever-prompt` para calibrar corpo e `description`. A distribuição Codex ainda não declara essa dependência.
+A partir da 4.1.0, a forja exige o plugin **iris**, declarado em `dependencies` no `plugin.json`: no Claude Code, instalar `hefesto` instala também a `iris`, e desativar a `iris` desativa a forja. `criar-plugin` usa `iris:delegar-agente` ao escrever agentes e `criar-skill` usa `iris:escrever-prompt` para calibrar corpo e `description`. No Codex, [a forja verifica a skill Iris na sessão](codex/plugins/hefesto/DEPENDENCIAS.md) antes de cada etapa dependente. A ausência bloqueia a etapa e não há instalação automática.
 
 ## Plugin bragir — voz, escrita e editorial
 
 | Skill | O que faz |
 |---|---|
-| `escrever-como-autor` | Escreve na voz do autor. Resolve o perfil na ordem `local_voz` (CLAUDE.md do workspace) → `local_voz` (`~/.claude/bragir/defaults.md`, se configurado) → `./perfil-de-voz.md` (projeto) → `./voz/perfil-de-voz.md` (workspace de conteúdo) → `./voice-profile.md` (legado, só leitura) → `~/.claude/bragir/perfil-de-voz.md` (perfil pessoal). Perfil só-scaffold conta como ausente. Descobre personas em `./personas/`. |
+| `escrever-como-autor` | Resolve `local_voz` no workspace e nos defaults. Depois procure `./perfil-de-voz.md`, `./voz/perfil-de-voz.md` e `./voice-profile.md` em conjunto. Se houver mais de um perfil preenchido, pergunte qual usar. Sem candidato, use o perfil pessoal `~/.claude/bragir/perfil-de-voz.md`. Descobre personas em `./personas/`. |
 | `analisar-voz` | Analisa documentos de um autor e grava o perfil no `local_voz` resolvido pela mesma cadeia, até o perfil pessoal `~/.claude/bragir/perfil-de-voz.md`, nunca no plugin. Antes de sobrescrever, anuncia destino e nível e pede ok. |
 | `revisar-naturalidade` | Revisa ritmo, clareza e fidelidade à voz em rascunhos, preservando fatos e incertezas. Integra a escrita de artigos e posts e pode ser chamada isoladamente. |
 | `gerenciar-personas` | Cria, lista e edita personas de audiência em `./personas/` do projeto atual. |
 | `planejar-agenda` | Planeja o ciclo do calendário editorial (12 slots, 3 posts/semana) a partir de ideias e rascunhos do workspace. Sem a estrutura no cwd, PARA. |
 | `analisar-metricas` | Analisa o CSV de métricas do workspace, ranqueia posts e gera relatório datado; propõe aprendizados para o perfil de voz. Só leitura no CSV. |
-| `mapear-perfil-profissional` | Mapear Perfil Profissional. |
-| `avaliar-vagas` | Avaliar Vagas. |
-| `revisar-linkedin` | Revisar LinkedIn. |
-| `curar-portfolio` | Curar Portfólio. |
-| `preparar-candidatura` | Preparar Candidatura. |
-| `direcionar-comunicacao-visual` | Direcionar Comunicação Visual. |
+| `mapear-perfil-profissional` | Organiza experiências, realizações e evidências em um perfil profissional reutilizável. |
+| `avaliar-vagas` | Compara requisitos das vagas com o perfil, identifica lacunas e recomenda quais candidaturas priorizar. |
+| `revisar-linkedin` | Revisa título, resumo e experiências do LinkedIn de acordo com o posicionamento profissional desejado. |
+| `curar-portfolio` | Avalia cases e portfólio por URL pela ótica de contratação e prioriza melhorias com evidências. |
+| `preparar-candidatura` | Adapta currículo e mensagens à vaga com base em experiências comprovadas. |
+| `direcionar-comunicacao-visual` | Traduz o posicionamento do autor em escolhas visuais para peças e materiais de comunicação. |
 
 ### Como usar
 
@@ -102,14 +102,12 @@ Mesma filosofia das personas. `escrever-como-autor` resolve o perfil nesta ordem
 
 1. Campo `local_voz` na seção `## Paths do workspace` do `CLAUDE.md` do projeto, se declarado.
 2. Campo `local_voz` nos defaults do usuário (`~/.claude/bragir/defaults.md`), se você o configurou.
-3. `./perfil-de-voz.md` no cwd: perfil específico do projeto. Permite tunar a voz por contexto.
-4. `./voz/perfil-de-voz.md` no cwd: convenção de workspaces de conteúdo que organizam a voz em `voz/` (ex.: o repo bragir).
-5. `./voice-profile.md` no cwd: nome legado, só leitura; a skill oferece renomear.
-6. `~/.claude/bragir/perfil-de-voz.md`: perfil pessoal, default documentado, fora do plugin. Sobrevive à atualização e vale sem registro nos defaults.
+3. Procure em conjunto `./perfil-de-voz.md`, `./voz/perfil-de-voz.md` e `./voice-profile.md` (legado, só leitura). Se houver um perfil preenchido, use-o. Se houver mais de um, pergunte qual usar.
+4. `~/.claude/bragir/perfil-de-voz.md`: perfil pessoal, default documentado, fora do plugin. Sobrevive à atualização e vale sem registro nos defaults.
 
 Perfil que seja só scaffold (placeholders `<!-- -->`) conta como **ausente** e a cadeia segue para o próximo nível: um workspace recém-scaffoldado nunca escreve com perfil vazio.
 
-`analisar-voz` grava no `local_voz` que a mesma cadeia resolve, até o nível 6: sem `local_voz` configurado nem perfil no projeto, o destino é o perfil pessoal. Antes de sobrescrever um perfil existente, a skill anuncia o destino e de qual nível ele veio e pede ok. Para criar o perfil de um projeto que ainda não tem nenhum, peça explicitamente: a skill grava em `./perfil-de-voz.md`. Ela não registra `local_voz` nos defaults, porque esse registro prevaleceria sobre o perfil de todo projeto sem `local_voz` no `CLAUDE.md`. O pacote não contém perfil de voz. Sem perfil preenchido, a escrita para e oferece `analisar-voz`. Em sessão de nuvem, `~/.claude` não persiste entre sessões; lá só o perfil no projeto sobrevive.
+`analisar-voz` grava no `local_voz` que a mesma cadeia resolve, até o nível 4: sem `local_voz` configurado nem perfil no projeto, o destino é o perfil pessoal. Antes de sobrescrever um perfil existente, a skill anuncia o destino e de qual nível ele veio e pede ok. Para criar o perfil de um projeto que ainda não tem nenhum, peça explicitamente: a skill grava em `./perfil-de-voz.md`. Ela não registra `local_voz` nos defaults, porque esse registro prevaleceria sobre o perfil de todo projeto sem `local_voz` no `CLAUDE.md`. O pacote não contém perfil de voz. Sem perfil preenchido, a escrita para e oferece `analisar-voz`. Em sessão de nuvem, `~/.claude` não persiste entre sessões; lá só o perfil no projeto sobrevive.
 
 ## Plugin mimyr — cursos e didática
 
@@ -206,11 +204,13 @@ em run novo.
 
 Documentação completa em [plugins/odin/README.md](plugins/odin/README.md).
 
-A partir da 2.6.0, o odin exige o plugin **iris**, declarado em `dependencies` no `plugin.json`: no Claude Code, instalar `odin` instala também a `iris`, e desativar a `iris` desativa o odin. O planner da SPEC monta o brief do arquiteto com `iris:delegar-agente`. No Codex, a etapa de autoria verifica a disponibilidade real da skill Iris na sessão e bloqueia se ela estiver ausente, sem instalação automática. A distribuição Codex tem ainda as entradas nativas `desafio` e `defaults` (70 skills no total na distribuição pública em desenvolvimento); veja [o contrato de dependência](codex/plugins/odin/DEPENDENCIAS.md).
+A partir da 2.6.0, o odin exige o plugin **iris**, declarado em `dependencies` no `plugin.json`: no Claude Code, instalar `odin` instala também a `iris`, e desativar a `iris` desativa o odin. O planner da SPEC monta o brief do arquiteto com `iris:delegar-agente`. No Codex, a etapa de autoria verifica a disponibilidade real da skill Iris na sessão e bloqueia se ela estiver ausente, sem instalação automática. A distribuição Codex tem ainda as entradas nativas `desafio` e `defaults`; veja [o contrato de dependência](codex/plugins/odin/DEPENDENCIAS.md).
 
 ## Plugin titbits — game design e produção
 
-Veja [TitBits](plugins/titbits/README.md): onze skills, seis papéis, GDD vivo e histórico privado. Cada jogo é autossuficiente; acervo e Munin são opcionais.
+TitBits inclui `planejar-prototipo` para experimentos de design e `preparar-lancamento` para prontidão/distribuição/recuperação. Hooks consultivos exigem ativação explícita por jogo; métodos públicos e dados privados permanecem separados.
+
+O [TitBits](plugins/titbits/README.md) reúne GDD vivo, papéis de produção e histórico privado. Cada jogo é autossuficiente; acervo e integração de memória são opcionais.
 
 ## Plugin higeia — diagnóstico local
 
@@ -249,54 +249,32 @@ Orientações datadas, com fontes e procedimento de atualização: [plugins/iris
     npm run validar            # validador de marketplace/plugins
     npm test                   # as suítes node (todo plugin com tests/) + as pytest
     npm run cobertura:hestia   # piso de cobertura dos scripts que mexem com dinheiro
-    npm run mutation           # mutation testing do validar.mjs
+    npm --prefix codex test    # distribuição, sincronização e contratos nativos
+    npm run mutation           # validador e régua de decisão do Hermes
 
-O CI roda esses quatro em todo PR (`.github/workflows/ci.yml`) **mais dois greps de repo** que
-só existem como steps do workflow — então local verde não equivale a CI verde. Pré-requisitos
-(inclusive Python ≥ 3.10 para o mimyr), armadilhas e o que cada gate significa estão em
-[AGENTS.md](AGENTS.md), seção "Verificação antes de commitar" — fonte única, para não divergir
-daqui.
+O CI também executa duas buscas de termos proibidos. O fluxo pode aproveitar testes já aprovados
+para a mesma árvore e base ou dispensar etapas caras em mudanças de documentação interna.
+A publicação continua exigindo CI verde na master. Consulte [AGENTS.md](AGENTS.md) para
+pré-requisitos, critérios de dispensa e detalhes das verificações.
 
 ## Estrutura
 
     hefesto/                               # raiz = marketplace
+    ├── .agents/                           # catálogo de entrada do Codex
+    ├── scripts/                           # manutenção e testes
     ├── .claude-plugin/
     │   └── marketplace.json               # manifesto do marketplace
     ├── plugins/
-    │   ├── hefesto/                       # forja de plugins (4 skills + 4 commands)
-    │   │   ├── .claude-plugin/plugin.json
-    │   │   ├── commands/                  # /criar-plugin, /criar-skill, /validar-plugin, /versionar-plugin
-    │   │   └── skills/
-    │   │       ├── criar-plugin/          # + references/layout-canonico.md
-    │   │       ├── criar-skill/           # + references/convencoes-skill.md
-    │   │       ├── validar-plugin/        # + scripts/validar.mjs
-    │   │       └── versionar-plugin/
-    │   ├── bragir/                        # voz, escrita, editorial e carreira (12 skills)
-    │   │   ├── .claude-plugin/plugin.json
-    │   │   └── skills/                    # escrever-como-autor, analisar-voz, gerenciar-personas,
-    │   │                                  #   planejar-agenda, analisar-metricas
-    │   ├── mimyr/                         # cursos e didática (5 skills + 3 agents + harness curso.mjs)
-    │   │   ├── .claude-plugin/plugin.json
-    │   │   ├── agents/                    # escritor-de-capitulo, revisor-de-curso, mecanico-de-curso
-    │   │   ├── skills/                    # gerar-curso (+harness), gerar-modulo, escrever-capitulo,
-    │   │   │                              #   revisar-capitulo, analise-de-aula
-    │   │   ├── scripts/                   # transcrição, extração, checagens (+ requirements.txt)
-    │   │   └── tests/                     # contratos das skills + testes dos scripts (pytest)
-    │   ├── hestia/                        # economia doméstica (6 skills, 14 commands, scripts Python)
-    │   │   ├── .claude-plugin/plugin.json
-    │   │   ├── commands/                  # /lancar, /abrir-mes, /recorrencias, /status, /analisar,
-    │   │   │                              #   /fechar-mes, /nota, /catalogo, /mercado, /preco,
-    │   │   │                              #   /carteira, /meta, /investimentos, /simular
-    │   │   ├── skills/                    # orcamento, analisar-gastos, mercado, analisar-mercado,
-    │   │   │                              #   investimentos, analisar-investimentos
-    │   │   ├── scripts/                   # as contas de dinheiro (Decimal, sob golden test)
-    │   │   └── tests/                     # golden tests (pytest, piso de cobertura no CI)
-    │   ├── hermes/                        # marketing e criativos (18 skills, 4 agents, harness criativo.mjs)
-    │   │   ├── .claude-plugin/plugin.json
-    │   │   ├── agents/                    # diretor-de-arte, produtor, validador, mecanico
-    │   │   ├── skills/                    # criativo-fluxo (+harness), direcao-de-arte, ... (18)
-    │   │   └── tests/                     # contratos do harness e das skills (pytest)
-    │   └── odin/                          # double diamond de desafios (6 skills, 9 comandos, 4 agents, harness loop.mjs)
+    │   ├── hefesto/                       # criação, validação e versionamento
+    │   ├── bragir/                        # voz, escrita, editorial e carreira
+    │   ├── mimyr/                         # cursos e didática
+    │   ├── hestia/                        # economia doméstica
+    │   ├── hermes/                        # marketing e criativos
+    │   ├── higeia/                        # diagnóstico local
+    │   ├── iris/                          # prompts e delegação
+    │   ├── titbits/                       # game design e produção
+    │   └── odin/                          # double diamond de desafios
+    ├── codex/                             # distribuição nativa e recursos sincronizados
     ├── AGENTS.md                          # contrato de manutenção do repo (IAs e humanos)
     ├── CLAUDE.md                          # importa o AGENTS.md para o Claude Code
     └── README.md
@@ -327,8 +305,9 @@ em `dev-loop` antes de iniciar uma execução.
 
 ## Desenvolvimento e espelho
 
-O desenvolvimento acontece num repositório privado (histórico completo, specs e
-planos internos em `docs/superpowers/`). O repositório público
+Para os testes locais do Hermes e do Mimyr use Python 3.10 ou superior e as dependências de cada pacote.
+
+O desenvolvimento acontece num repositório privado (histórico completo e documentação interna em `docs/`, com especificações em `superpowers/` e planos também em `plans/`). O repositório público
 [`sallzzbr/hefesto-publico`](https://github.com/sallzzbr/hefesto-publico) é o
 **espelho publicado** do marketplace — gerado a cada release por snapshot sanitizado
 do commit taggeado, via script de publicação do repo privado. Cada versão tem uma
@@ -341,5 +320,3 @@ no espelho; PRs diretos não são aceitos lá (o espelho é regenerado a cada ve
 editar SKILL.md, bump de versão, refatoração), leia AGENTS.md. Ele contém as
 regras de layout, convenções de nomenclatura, como evitar paths hard-coded e
 o contrato entre skills. -->
-
-TitBits inclui `planejar-prototipo` para experimentos de design e `preparar-lancamento` para prontidão/distribuição/recuperação. Hooks consultivos exigem ativação explícita por jogo; métodos públicos e dados privados permanecem separados.

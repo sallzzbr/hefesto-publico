@@ -1,5 +1,11 @@
 # Changelog — bragir
 
+## 2.0.1 (2026-12-12)
+
+Unifica a escolha de perfis locais concorrentes e explica os resultados das skills de carreira.
+
+Confere a tese antes do artigo, distingue chamada de resumo e preserva trechos aprovados. Inclui leitura cega opcional e confirmação do ajuste visual. Métricas e revisão seguem a mesma escolha de voz do escritor.
+
 ## 2.0.0
 
 Perfil de voz pertence ao usuário. A skill de escrita passa a `escrever-como-autor`, sem perfil pessoal empacotado nem fallback de outra pessoa. Sem perfil preenchido, ofereça `analisar-voz` antes de escrever.

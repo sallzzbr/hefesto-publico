@@ -13,6 +13,7 @@ e autorização.
 
 1. Resolva `mercado/`, leia o catálogo e extraia da nota apenas campos observáveis. Mostre itens
    incertos, divergências e produtos sem casamento; nunca adivinhe silenciosamente.
+   Resolva pelo nome canônico, depois por apelido exato sem distinguir caixa. Preserve nomes anteriores em apelidos e pare diante de ambiguidade.
 2. Gere o preview completo de itens e mudanças no catálogo, com o identificador da nota na
    coluna `nota` (`AAAA-MM-DD-N`, regra do contrato). Arquivo do mês sem a coluna segue a
    compatibilidade do contrato: migrar só com confirmação, sem inventar identificador para linha
@@ -27,6 +28,17 @@ e autorização.
 4. Grave itens e catálogo depois do ok sobre a tabela final, e o livro depois do ok sobre o lote
    agrupado por categoria, conferindo duplicidade pela descrição (seção abaixo). Releia os
    arquivos após escrever e reconcilie resultado incerto.
+
+## Escrita segura no Drive
+
+Para cada arquivo, releia imediatamente antes de gravar e compare com a versão usada na proposta.
+Se mudou, interrompa e mostre o novo lote para confirmação. Use a revisão esperada se o conector permitir.
+Releia depois de gravar e confira conteúdo, identificadores e número de ocorrências.
+Em timeout ou resultado incerto, nunca repita a escrita automaticamente. Releia cada destino e
+separe o que foi confirmado do que continua pendente. Se a leitura falhar ou houver ambiguidade,
+pare e peça conferência. Só proponha repetir a parte comprovadamente ausente, com nova confirmação.
+
+Confira itens, catálogo e livro separadamente, inclusive quando uma confirmação cobre dois arquivos.
 
 ## Confirmação antes de gravar
 

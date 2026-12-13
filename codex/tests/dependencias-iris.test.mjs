@@ -27,7 +27,10 @@ test('Iris exigida pela autoria integra o inventário de recursos, com seus cont
   }
   for (const skill of ['escrever-prompt', 'delegar-agente']) {
     assert.match(read(`plugins/iris/skills/${skill}/SKILL.md`), /RUNTIME\.md/);
-    assert.ok(read(`plugins/iris/shared/skills/${skill}/CONTRATO.md`).length > 100);
+    const contrato = read(`plugins/iris/shared/skills/${skill}/CONTRATO.md`);
+    assert.match(contrato, new RegExp('^name: '+skill+'$', 'm'));
+    assert.match(contrato, /^description: .+/m);
+    assert.equal(contrato, read(`../plugins/iris/skills/${skill}/SKILL.md`));
   }
 });
 

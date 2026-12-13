@@ -1,5 +1,19 @@
 # Changelog — hermes
 
+## 2.2.0 (2026-12-12)
+
+A régua aceita prazo adicional e piso de reversão sem venda por projeto, preservando os padrões de 14 dias e um CAC de equilíbrio. A análise diária compara o custo atribuído e o confirmado com a mesma base de gasto, sinaliza perda acumulada e suspende pareceres sem ficha ou edição comprovada. Não altera verba.
+
+## 2.1.0 (2026-12-12)
+
+Adiciona início de workspace sem sobrescrita, compositor de texto e pré-voo por pixels e log. Documenta a alternativa sem conector e alinha os nomes da régua e do manifesto.
+
+Rejeita opções de saída duplicadas no manifesto, valida as rotas antes dos roughs, confere os candidatos gerados e interrompe o fluxo se a headline divergir da arte ou o pré-voo contradisser os checks. Calcula a margem da oferta vigente para a auditoria CRO.
+
+## 2.0.2 (2026-12-12)
+
+Distingue impressões ausentes de zero medido, suspende sinais com anúncios sem correspondência e agrupa dígitos da amostra calculada. Preserva a validação aprovada durante correções. Suspende a comparação de CTR quando faltam cliques e registra os itens afetados.
+
 ## 2.0.1 — 2026-11-25
 
 - Quando o pré-voo responde com erro operacional ou examina zero artefatos, o relatório orienta repetir a validação no render existente após corrigir o ambiente. A resposta já gravada permanece disponível.
@@ -457,8 +471,7 @@ commands removidos (READMEs de pasta, meta-ads, estratégia, brief ativo).
 
 ## 1.0.0 — 2026-07-25 (Fase 7 do megaplano)
 
-Plugin novo, com a metodologia generalizável do diagnóstico da geração criativa
-(`docs/superpowers/specs/2026-07-25-hermes-fase7-diagnostico-e-design.md`).
+Plugin novo, com a metodologia generalizável do diagnóstico da geração criativa.
 
 - **Harness `criativo.mjs`** (skill `criativo-fluxo`), padrão odin 2.3.x / mimyr 1.1.0, em
   2 estágios com aprovação visual humana no meio:

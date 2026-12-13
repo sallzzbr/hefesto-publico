@@ -27,7 +27,7 @@ Regras que vem da skill e que ficam travadas por golden test:
 - **Cabecalho antigo sem `tipo`** (ate a 0.2.0) e lido como tudo despesa, exatamente como a
   secao de compatibilidade da skill manda — e o resultado diz que aplicou isso.
 - **Comprometido restante**: recorrencia de despesa conta como ja lancada quando existe linha
-  com o mesmo nome NA DESCRICAO e o mesmo valor (estimativa do relatorio, nao a reconciliacao do journal). O que sobrar sai do
+  com o mesmo nome COMO DESCRICAO e o mesmo valor (estimativa do relatorio, nao a reconciliacao do journal). O que sobrar sai do
   saldo em caixa no saldo projetado.
 
 100% leitura. Nao grava nada, nao acessa o Drive: o CSV chega por caminho ou stdin.
@@ -42,7 +42,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from brl import ErroDeEntrada, brl, dinheiro, pct
-from dados import conferencia_proventos, CATEGORIA_APORTE, eh_aporte, eh_resgate, ler_csv
+from dados import grafias_de_despesa, casar_recorrencias, conferencia_proventos, CATEGORIA_APORTE, eh_aporte, eh_resgate, ler_csv
 
 CABECALHO_ATUAL = ["data", "tipo", "categoria", "descricao", "valor", "metodo"]
 
@@ -57,9 +57,12 @@ def resumir(linhas: list[dict], legado: bool) -> dict:
     por_categoria: dict[str, Decimal] = defaultdict(Decimal)
     despesas_individuais, aportes, resgates = [], [], []
 
-    for l in linhas:
+    grafias, avisos = grafias_de_despesa(linhas)
+    indices = defaultdict(list)
+    for posicao, l in enumerate(linhas, 1):
+        indices[tuple(sorted(l.items()))].append(posicao)
         v = brl(l["valor"], f"valor (linha {l.get('data', '?')})")
-        tipo = (l.get("tipo") or "despesa").strip().lower()
+        tipo = l.get("tipo", "despesa").strip().lower()
         if eh_resgate(tipo, l.get("categoria")):
             resgatado += v
             resgates.append({
@@ -82,7 +85,7 @@ def resumir(linhas: list[dict], legado: bool) -> dict:
             })
             continue
         despesas += v
-        por_categoria[l.get("categoria") or "(sem categoria)"] += v
+        por_categoria[grafias.get(l.get("categoria"), "(sem categoria)")] += v
         despesas_individuais.append((v, l))
 
     # Acumulados de forma independente, e nao `poupanca - investido + resgatado`: assim o
@@ -143,6 +146,13 @@ def resumir(linhas: list[dict], legado: bool) -> dict:
             ),
         },
     }
+    if avisos:
+        resultado["avisos"] = avisos
+    repetidas = [{"indices_na_entrada": grupo, "ocorrencias": len(grupo)}
+                 for grupo in indices.values() if len(grupo) > 1]
+    if repetidas:
+        resultado["linhas_identicas"] = repetidas
+        resultado["aviso_duplicidade"] = "Totais incluem todas as ocorrencias. Confira antes de alterar o livro."
     if receitas <= 0:
         resultado["taxa_de_poupanca_motivo"] = MOTIVO_SEM_RECEITA
     if legado:
@@ -156,29 +166,24 @@ def resumir(linhas: list[dict], legado: bool) -> dict:
 
 
 def comprometido_restante(linhas: list[dict], recorrencias: list[dict]) -> dict:
-    """Recorrencias de despesa ainda nao lancadas, pela estimativa nome contido na descricao + valor; nao reconcilia o journal."""
+    """Recorrencias de despesa ainda nao lancadas, pela estimativa nome igual a descricao + valor; nao reconcilia o journal."""
     lancadas, faltando = [], []
-    for r in recorrencias:
-        if (r.get("tipo") or "").strip().lower() != "despesa":
-            continue
-        nome = (r.get("nome") or "").strip()
-        valor = brl(r["valor"], f"recorrencias.valor ({nome})")
-        achou = any(
-            nome and nome.lower() in (l.get("descricao") or "").lower()
-            and brl(l["valor"], "valor") == valor
-            for l in linhas
-        )
-        (lancadas if achou else faltando).append({
-            "nome": nome, "valor": dinheiro(valor),
+    despesas = [r for r in recorrencias if r["tipo"].lower() == "despesa"]
+    for r, par, possiveis in casar_recorrencias(linhas, despesas):
+        (lancadas if par else faltando).append({
+            "nome": r["nome"], "valor": dinheiro(brl(r["valor"])),
+            **({"possiveis": possiveis} if possiveis else {}),
             "categoria": r.get("categoria"), "dia": r.get("dia"),
             "parcelas_restantes": r.get("parcelas_restantes") or None,
         })
+    zeradas = [r["nome"] for r in despesas if (r.get("parcelas_restantes") or "").strip() and not r["parcelas_restantes"].strip().strip("0")]
     total = sum((brl(f["valor"]) for f in faltando), Decimal(0))
     return {
+        **({"parcelas_zeradas": zeradas} if zeradas else {}),
         "ja_lancadas": lancadas,
         "faltando": faltando,
         "total_faltando": dinheiro(total),
-        "criterio": "mesmo nome na descricao E mesmo valor (estimativa; abertura usa efeito completo e journal)",
+        "criterio": "descricao igual ao nome, mesmo tipo e valor, sem reutilizar lancamento (estimativa; abertura usa efeito completo e journal)",
     }
 
 
@@ -191,12 +196,14 @@ def main(argv=None) -> int:
     try:
         # Cabecalho antigo (sem `tipo`) e contrato valido ate a 0.2.0 — cobrar `tipo` aqui
         # quebraria livro legitimo. Cobramos o que existe nos dois, e detectamos o legado.
-        linhas = ler_csv(args.livro, ["data", "categoria", "valor"], "livro do mes")
+        linhas = ler_csv(args.livro, ["data", "categoria", "valor"], "livro do mes", lancamentos=True)
+        if len({l["data"][:7] for l in linhas}) != 1:
+            raise ErroDeEntrada("livro do mes: mais de um mes no resumo")
         legado = "tipo" not in linhas[0]
         resultado = resumir(linhas, legado)
 
         if args.recorrencias:
-            rec = ler_csv(args.recorrencias, ["nome", "tipo", "valor"], "recorrencias.csv")
+            rec = ler_csv(args.recorrencias, ["nome", "tipo", "valor"], "recorrencias.csv", permitir_vazio=True, lancamentos=True)
             comprometido = comprometido_restante(linhas, rec)
             resultado["comprometido_restante"] = comprometido
             resultado["saldo_projetado"] = dinheiro(

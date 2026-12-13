@@ -132,7 +132,7 @@ def test_a2_regua_decisao_define_os_tres_pisos_com_papel_default_e_override() ->
     faltas: list[str] = []
     _exige(_skill("regua-decisao"), (
         "piso_diagnostico", "piso_opiniao_fadiga", "piso_veredito_pausa",
-        "parâmetro do perfil", "moeda do perfil", "piso de veredito de pausa",
+        "parâmetro das réguas do workspace", "moeda do perfil", "piso de veredito de pausa",
     ), faltas)
     _sem_faltas(faltas)
 
@@ -415,3 +415,115 @@ def test_codex_analysis_keeps_financial_qualifiers():
         assert 'CPA de plataforma' in read(name)
         assert 'fator ledger ÷ plataforma' in read(name)
         assert 'não o apresente como lucro' in read(name)
+
+
+def test_oferta_vigente_calcula_margem_apos_descontos_e_cac_e_sinaliza_empilhamento() -> None:
+    import subprocess
+    import sys
+
+    script = PLUGIN_DIR / "skills" / "unit-economics" / "scripts" / "oferta.py"
+    assert script.is_file()
+    base = {"subtotal": 10000, "fornecedor": 4000, "taxas": 250, "frete_absorvido": 500, "cac": 1800,
+            "descontos": {"progressivo": 1000, "pix": 0, "cupom": 0}}
+
+    def calcular(dados):
+        return subprocess.run([sys.executable, "-B", str(script)], input=json.dumps(dados),
+                              capture_output=True, text=True, timeout=10)
+
+    r = calcular(base)
+    assert r.returncode == 0, r.stderr
+    valor = json.loads(r.stdout)
+    assert valor["ticket"] == 9000 and valor["contribuicao"] == 4250
+    assert valor["apos_cac"] == 2450 and valor["margem_liquida_pct"] == "27.22"
+    assert not valor["empilhamento"]
+    empilhado = {**base, "descontos": {"progressivo": 1000, "pix": 500, "cupom": 2500}}
+    resultado = json.loads(calcular(empilhado).stdout)
+    assert resultado["empilhamento"] and resultado["apos_cac"] == -550
+    assert resultado["margem_liquida_pct"] == "-9.17"
+    for defeito in [{"cac": None}, {"cac": True}, {"cac": 1.5}, {"cac": -1}, {"descontos": {}},
+                    {"descontos": {**base["descontos"], "cupom": 9000}}, {"outro": 100}]:
+        invalido = calcular({**base, **defeito})
+        assert invalido.returncode == 2 and not invalido.stdout and "Traceback" not in invalido.stderr
+    contrato = (script.parent.parent / "SKILL.md").read_text(encoding="utf-8")
+    assert all(termo in contrato for termo in ["oferta vigente", "progressivo", "cupom", "oferta.py", "margem_liquida_pct"])
+
+def _conta_exemplo():
+    recorte = dict(conta="A", inicio="2026-05-01", fim="2026-05-10", moeda="BRL", fuso="UTC")
+    anuncio = dict(id="a", gasto_centavos=1000, ficha=True, objetivo_venda=True,
+                   ultima_edicao="2026-05-03", fonte_edicao="historico")
+    return dict(
+        plataforma=dict(**recorte, fonte="extrato", atribuicao="clique em sete dias",
+                        compras=3, gasto_centavos=2001),
+        ledger=dict(**recorte, fonte="fechamento", pagos_externos=2, contribuicao_centavos=1501),
+        anuncios=[anuncio, {**anuncio, "id":"b", "ficha":False, "gasto_centavos":501},
+                  {**anuncio, "id":"c", "fonte_edicao":"", "gasto_centavos":300},
+                  {**anuncio, "id":"d", "objetivo_venda":False, "gasto_centavos":200}],
+        limite=dict(centavos=500, fonte="decisao", **recorte))
+
+
+def _conferir_conta(entrada, erro=False):
+    import json
+    import subprocess
+    import sys
+    script = Path(__file__).parents[1] / "skills/unit-economics/scripts/conferir_conta.py"
+    r = subprocess.run([sys.executable, "-B", str(script)], input=json.dumps(entrada),
+                       capture_output=True, text=True)
+    if erro:
+        assert r.returncode == 2 and not r.stdout and r.stderr.startswith("conta: "), r.stderr
+        return
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_conta_separa_pedidos_do_gasto_total_e_bloqueia_apenas_o_parecer_individual():
+    r = _conferir_conta(_conta_exemplo())
+    assert r["gasto_centavos"] == 2001
+    assert r["gasto_venda_centavos"] == 1300
+    assert r["cpa_atribuido_centavos"] == 667
+    assert r["custo_pago_centavos"] == 1001
+    assert r["compras_por_pago"] == 1.5
+    assert r["alerta_perda"] is True and r["resultado_centavos"] == -500
+    assert r["elegiveis"] == {"a": 7}
+    assert r["suspensos"] == {"b": "sem-ficha", "c": "edicao-incerta", "d": "fora-de-venda"}
+    assert "decisao" not in r and "verba" not in r
+
+
+def test_conta_sem_fonte_ou_sem_pedidos_nao_inventa_custo_nem_normalidade():
+    dados = _conta_exemplo()
+    dados["plataforma"]["compras"] = dados["ledger"]["pagos_externos"] = 0
+    dados["ledger"]["contribuicao_centavos"] = 0
+    r = _conferir_conta(dados)
+    assert r["cpa_atribuido_centavos"] is r["custo_pago_centavos"] is r["compras_por_pago"] is None
+    assert r["alerta_perda"] is True
+    del dados["ledger"]
+    r = _conferir_conta(dados)
+    assert r["alerta_perda"] is r["resultado_centavos"] is r["custo_pago_centavos"] is None
+    assert r["gasto_centavos"] == 2001
+
+
+def test_conta_rejeita_recortes_divergentes_limite_sem_fonte_e_gasto_duplicado():
+    for chave, valor in [("conta","B"), ("moeda","USD"), ("fuso","outro"), ("fim","2026-05-09"),
+                         ("inicio","2026-04-30"), ("fonte"," "), ("pagos_externos",True)]:
+        dados = _conta_exemplo()
+        dados["ledger"][chave] = valor
+        _conferir_conta(dados, erro=True)
+    for chave, valor in [("fonte",""), ("centavos",0), ("moeda","USD"), ("inicio","2025-01-01")]:
+        dados = _conta_exemplo()
+        dados["limite"][chave] = valor
+        _conferir_conta(dados, erro=True)
+    for chave, valor in [("id","b"), ("gasto_centavos",999), ("gasto_centavos",True), ("ficha","sim")]:
+        dados = _conta_exemplo()
+        dados["anuncios"][0][chave] = valor
+        _conferir_conta(dados, erro=True)
+
+
+def test_conta_limite_explicito_e_data_de_edicao_com_fonte():
+    dados = _conta_exemplo()
+    dados["limite"]["centavos"] += 1
+    assert _conferir_conta(dados)["alerta_perda"] is False
+    del dados["limite"]
+    for data in [None, "2026-02-30", "2026-05-11"]:
+        dados["anuncios"][0]["ultima_edicao"] = data
+        r = _conferir_conta(dados)
+        assert r["alerta_perda"] is None and r["elegiveis"] == {}
+        assert r["suspensos"]["a"] == "edicao-incerta"

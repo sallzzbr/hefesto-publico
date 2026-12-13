@@ -1,5 +1,18 @@
 # Changelog — mimyr
 
+## 1.2.0 (2026-12-12)
+
+Usa o perfil resolvido na escrita e revisão, corrige pontuação e torna falhas de extração e acessibilidade mais claras.
+
+- Permite retomar capítulos conferidos para repetir checks e revisão sem sobrescrever prosa. Divergências entre id e arquivo na revisão suspendem a reescrita. O relatório conserva as declarações de cada escritor ao longo das iterações.
+- Interrompe a geração quando o escritor devolve status inválido ou omite o destino, a cobertura dos checks diverge do lote ou um resultado negativo omite falhas. Os scripts contam os arquivos examinados. A checagem de acentos localiza linhas e oferece código de saída específico para achados.
+- O índice reconhece horas, inclusive decimais, links de diretório e módulos sem duração. O SEO prepara e codifica o lote em UTF-8 antes de gravar e preserva exemplos de HTML no JSON-LD.
+- A medição de texto em SVG compõe transformações, interpreta estilos inline e distingue trechos deslocados na mesma linha. Informa diagramas sem viewBox ou com medidas não interpretáveis.
+
+## 1.1.16 (2026-12-12)
+
+O dry-run de acentos identifica os arquivos, separa avisos externos aos capítulos selecionados e preserva formas verbais ambíguas. Usa a raiz do curso ao localizar o capítulo com falha de acentuação e mantém avisos externos em leitura.
+
 ## 1.1.15 — 2026-11-25
 
 - Checks que examinam zero arquivos após a escrita orientam preservar os capítulos, conferir o ambiente e repetir a validação. O relatório distingue esse caso de uma chamada que falhou antes de responder.

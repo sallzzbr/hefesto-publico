@@ -21,11 +21,16 @@ export const ACOES_V2_TEXTO = [{ ...COMPOR_TEXTO, opcoes: { fonte: 'v2' } }];
 export const ROTA = { n: 1, nome: 'cena', arquetipo: 'foto', slug: 'slug1', segmento: 'segmento', formato: 'feed', promptIa: 'foto realista', acoes: [COMPOR], textoEsperado: 'Oferta', copy: 'headline', baselinePath: null, mockupPath: null, briefPath: 'brief.md', briefResumo: 'resumo' };
 export const ROTA_TEXTO = { ...ROTA, arquetipo: 'texto', promptIa: null, acoes: [COMPOR_TEXTO] };
 export const DEFAULTS = {
-  'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [GERAR, COMPOR] }, { n: 2, nome: 'b', arquetipo: 'texto', segmento: 'segmento', acoes: [{ ...GERAR, saida: 'marketing/criativos/base/slug1__rota2_rough.png' }, COMPOR_TEXTO] }] }),
-  'rough:': (opts) => ({ ok: true, artefatos: [`${opts.label}.png`], falhas: [] }),
+  'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [GERAR, COMPOR] }, { n: 2, nome: 'b', arquetipo: 'foto', segmento: 'segmento', acoes: [{ ...GERAR, saida: 'marketing/criativos/base/slug1__rota2_rough.png' }, COMPOR] }] }),
+  'rough:': (opts, _, prompt = opts.prompt) => ({
+    ok: true, artefatos: JSON.parse(prompt.match(/Nesse caso, artefatos = (.+)\./)[1]), falhas: [],
+  }),
   'portao:validar': () => ({ ok: true, aprovada: true, renderJaExiste: false, reproduzir: false, roughExiste: true, manifesto: MANIFESTO, rota: ROTA }),
-  'producao:': () => ({ ok: true, candidatos: ['cand1.png', 'cand2.png'], falhas: [] }),
-  'selecao:': () => ({ escolhido: 'cand2.png', ranking: [] }),
+  'producao:': (opts, _, prompt = opts.prompt) => {
+    const [, padrao, n] = prompt.match(/Saídas: (.+__cand<k>_iter\d+\.png) \(k = 1\.\.(\d+)\)/);
+    return { ok: true, candidatos: Array.from({ length: Number(n) }, (_, i) => padrao.replace('<k>', i + 1)), falhas: [] };
+  },
+  'selecao:': (opts, _, prompt = opts.prompt) => ({ escolhido: prompt.match(/PNGs\): (.+)/)[1].split(', ')[1], ranking: [] }),
   'composicao:': () => ({ ok: true, artefatos: [SAIDA], falhas: [] }),
   'preflight:': () => ({ ok: true, artefatos: [SAIDA], falhas: [], checks: [{ nome: 'texto_fiel', status: 'pass' }] }),
   'crit:': () => ({ findings: [] }),

@@ -575,6 +575,7 @@ def test_dia_invalido_avisa_sem_travar_a_listagem():
     campo decorativo seria desproporcional — some o que da para somar e mostre o campo errado."""
     r = rodar("recorrencias.py", "--recorrencias", REC_BORDAS)
     assert [(a["nome"], a["campo"], a["valor"]) for a in r["avisos"]] == [
+        ("Aluguel", "nome", "Aluguel"),
         ("Consórcio", "dia", "45"),
     ]
     assert r["total_comprometido_despesas"] == "3580.00"

@@ -2,8 +2,7 @@
 """Atualizacao de posicoes: antes/depois por ativo, contra o print da corretora.
 
 Cobre o Fluxo 2 da skill `investimentos` ("mostre antes/depois — saldo antigo -> novo, com a
-variacao em BRL e %"). Era a ultima conta em prosa do plugin, e escapou das varreduras
-anteriores porque nao parece uma conta: e uma subtracao e uma divisao por posicao, no momento
+variacao em BRL e %"). Faz uma subtracao e uma divisao por posicao, no momento
 em que o usuario confirma uma ESCRITA em `carteira.csv` e `snapshots.csv`. Um `%` errado ali e
 um update ruim aprovado com numero bonito.
 
@@ -43,7 +42,7 @@ import sys
 from decimal import Decimal
 
 from brl import ErroDeEntrada, brl, centavos_exatos, dinheiro, pct
-from dados import ler_csv
+from dados import iso, ler_csv
 
 MOTIVO_SEM_BASE = (
     "saldo anterior era R$ 0,00 — nao ha base para variacao percentual, e 0% afirmaria "
@@ -190,12 +189,7 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
 
     try:
-        if len(args.data) != 10 or args.data[4] != "-" or args.data[7] != "-":
-            raise ErroDeEntrada(
-                f"--data {args.data!r} nao esta em AAAA-MM-DD. Ela vira `atualizado_em` na "
-                f"carteira e a data do snapshot: errada, desalinha a serie historica que o "
-                f"rendimento.py le."
-            )
+        iso(args.data, "--data")
         carteira = indexar(
             ler_csv(args.carteira, ["ativo", "saldo"], "carteira.csv"), "ativo", "carteira.csv"
         )

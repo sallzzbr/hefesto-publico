@@ -37,16 +37,16 @@ function repo(t, pacotes = [CODEX], changelog = '1.0.0') {
   git('init', '-q');
   commit();
   const base = git('rev-parse', 'HEAD');
-  const executar = () => {
+  const executar = (ref = base) => {
     commit();
-    const r = spawnSync(process.execPath, ['scripts/verificar-bump.mjs', base], {
+    const r = spawnSync(process.execPath, ['scripts/verificar-bump.mjs', ref], {
       cwd: raiz, encoding: 'utf8', env,
     });
     assert.ifError(r.error);
     return { status: r.status, out: r.stdout + r.stderr };
   };
   const remover = caminho => rmSync(join(raiz, caminho), { recursive: true, force: true });
-  return { escrever, pacote, executar, remover };
+  return { escrever, pacote, executar, remover, git, commit, base };
 }
 
 test('Codex: alteração publicada sem bump reprova', t => {
@@ -129,13 +129,43 @@ test('plugin novo não exige versão anterior mesmo com homônimo na outra distr
   }
 });
 
-test('CHANGELOG continua opt-in para plugins existentes nas duas distribuições', t => {
-  for (const layout of [CLAUDE, CODEX]) {
-    const r = repo(t, [layout], null);
-    r.pacote(layout, '1.0.1', null);
+for (const layout of [CLAUDE, CODEX]) {
+  test(layout.raiz + ' exige changelog mesmo quando apagado no bump', t => {
+    const r = repo(t, [layout]);
+    r.pacote(layout, '1.0.1');
+    r.remover(layout.raiz + '/CHANGELOG.md');
     const resultado = r.executar();
-    assert.equal(resultado.status, 0, resultado.out);
-    assert.match(resultado.out, /todos com bump/);
+    assert.equal(resultado.status, 1, resultado.out);
+    assert.match(resultado.out, /CHANGELOG/);
+  });
+  test(layout.raiz + ' não confunde manifesto apagado com remoção de pacote', t => {
+    const r = repo(t, [layout]);
+    r.remover(layout.raiz + '/' + layout.manifesto);
+    assert.equal(r.executar().status, 1);
+  });
+}
+test('pacote novo exige changelog com versão inicial', t => {
+  const r = repo(t, []);
+  r.pacote(CLAUDE, '1.0.0', null);
+  assert.equal(r.executar().status, 1);
+});
+test('bump exige progressão semântica em vez de comparação textual', t => {
+  for (const [versao, status] of [['0.99.99',1], ['1.0.x',1], ['1.0.00',1], ['1.10.0',0]]) {
+    const r = repo(t);
+    r.pacote(CODEX, versao, versao);
+    assert.equal(r.executar().status, status, versao);
+  }
+});
+test('base que avançou não esconde falta de bump nem invalida bump do ramo', t => {
+  for (const bump of [true, false]) {
+    const r = repo(t);
+    r.pacote(CODEX, '1.0.1', '1.0.1');
+    r.commit();
+    const avancou = r.git('rev-parse', 'HEAD');
+    r.git('checkout', '-q', '-b', 'ramo', r.base);
+    if (bump) r.pacote(CODEX, '1.0.1', '1.0.1');
+    r.escrever(CODEX.raiz + '/skills/exemplo/SKILL.md', 'Mudança no ramo.');
+    assert.equal(r.executar(avancou).status, bump ? 0 : 1);
   }
 });
 
@@ -147,4 +177,12 @@ test('pacote removido nas duas distribuições é relatado como remoção, sem s
   assert.equal(resultado.status, 0, resultado.out);
   assert.match(resultado.out, /pacotes removidos.*codex\/plugins\/exemplo.*plugins\/exemplo/);
   assert.doesNotMatch(resultado.out, /ENOENT|at file:/);
+});
+
+test('arquivo de nome acentuado não escapa da cobrança de versão', t => {
+  const r = repo(t);
+  r.escrever(CODEX.raiz + '/skills/exemplo/referência.md', 'Exemplo.');
+  const resultado = r.executar();
+  assert.equal(resultado.status, 1, resultado.out);
+  assert.match(resultado.out, /sem bump/);
 });

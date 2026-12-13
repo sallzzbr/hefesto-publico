@@ -9,7 +9,7 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
-1. Resolva paths e valide templates, perfil-de-voz.md local, manifesto/personas, Bragir disponível e venv do workspace. Sem voz não gere prosa; fonte em vídeo exige ffmpeg e ambiente de transcrição separado. Não instale dependências por conta própria.
+1. Resolva paths e valide templates, `perfilDeVozPath` pela cadeia do Bragir para escrita e revisão, manifesto/personas, Bragir disponível e venv do workspace. Sem voz não gere prosa; fonte em vídeo exige ffmpeg e ambiente de transcrição separado. Não instale dependências por conta própria.
 2. Inventarie docx/vídeo/transcrições e reutilize diagnósticos válidos; analise-de-aula cobre lacunas. Confirme título/slug, público, jornada e restrições. Estrutura é trabalho de arquitetura pedagógica com ferramentas Codex reais.
 3. Antes da prosa, autore estrutura.md com id/título/arquivo disjunto, um objetivo, critérios verificáveis, pré-requisitos, não cobre, tom, personas e fontes por capítulo. Arquivo existente exige reescrever: true autorizado. Status: aprovada só após OK humano.
 4. Crie uma vez shells compartilhados (índice do curso/módulos, personas, seo.json, styles.css) fora dos escritores. Não copie currículo de outro curso. Recomende perfil Econômico/Balanceado/Máximo com 1/2/3 lentes e máximo 4 escritores simultâneos; piso = 1 + iterações × (capítulos + lentes + 1), confirmações à parte. Reaproveite opt-in já dado.

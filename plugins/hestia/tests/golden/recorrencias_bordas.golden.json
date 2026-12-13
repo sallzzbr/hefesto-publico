@@ -1,6 +1,12 @@
 {
   "avisos": [
     {
+      "campo": "nome",
+      "motivo": "nome contido em outro cadastro, confira a descricao integral",
+      "nome": "Aluguel",
+      "valor": "Aluguel"
+    },
+    {
       "campo": "dia",
       "motivo": "o contrato pede o dia do mes (1-31); nao entra em soma nenhuma aqui, por isso vira aviso e nao recusa",
       "nome": "Consórcio",

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, existsSync } from 'node:fs';
 import { cp, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, win32, posix } from 'node:path';
@@ -8,13 +8,32 @@ import test from 'node:test';
 
 import { caminhoInventario } from '../scripts/sync-resources.mjs';
 
-import { checkDistribution } from '../scripts/check.mjs';
+import { checkDistribution, catalogoPublico } from '../scripts/check.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
-// Mesma contagem de check.mjs: o publicador reescreve estas duas linhas no stage.
-const PLUGINS_ESPERADOS = 9;
-const SKILLS_ESPERADAS = 70;
+const pacotes = readdirSync(join(REPO, 'plugins')).filter(p =>
+  existsSync(join(REPO, 'plugins', p, '.claude-plugin/plugin.json')));
+const totalNativo = pacotes.reduce((total, p) => {
+  const pasta = join(REPO, 'codex/plugins', p, 'skills');
+  return total + readdirSync(pasta).filter(s => existsSync(join(pasta, s, 'SKILL.md'))).length;
+}, 0);
+
+test('os dois READMEs anunciam as contagens públicas derivadas das fontes', async () => {
+  const catalogo = catalogoPublico(REPO);
+  const n = Object.keys(catalogo).length;
+  const total = host => Object.values(catalogo).reduce((t, c) => t+c[host], 0);
+  const raiz = await readFile(join(REPO, 'README.md'), 'utf8');
+  const nativo = await readFile(join(REPO, 'codex/README.md'), 'utf8');
+  assert.ok(raiz.includes(`: ${n} plugins, ${total('claude')} skills Claude e ${total('codex')} skills Codex`));
+  assert.ok(nativo.includes(`: ${n} plugins, ${total('codex')} skills`));
+  const estrutura = raiz.split('## Estrutura\n')[1].split('\n## ')[0];
+  const listados = [...estrutura.matchAll(/^    │   [├└]── ([\w-]+)\//gm)].map(([, nome]) => nome);
+  assert.deepEqual(listados.sort(), Object.keys(catalogo).sort());
+  const tabela = [...nativo.matchAll(/^\| (\S+) \| (\d+) \|/gm)].map(([, nome, valor]) => [nome.toLowerCase(), Number(valor)]);
+  assert.equal(tabela.length, n);
+  assert.deepEqual(Object.fromEntries(tabela), Object.fromEntries(Object.entries(catalogo).map(([p,c]) => [p,c.codex])));
+});
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'hefesto-codex-distribution-'));
@@ -54,8 +73,8 @@ test('accepts the complete isolated distribution', async () => {
       codexRoot: fx.codexRoot,
       synchronize: fx.synchronize,
     });
-    assert.equal(result.plugins, PLUGINS_ESPERADOS);
-    assert.equal(result.skills, SKILLS_ESPERADAS);
+    assert.equal(result.plugins, pacotes.length);
+    assert.equal(result.skills, totalNativo);
   } finally {
     await rm(fx.root, { recursive: true, force: true });
   }
@@ -182,7 +201,7 @@ test('accepts nested string metadata through both native validators', async () =
     const skill = join(fx.codexRoot, 'plugins/bragir/skills/analisar-voz/SKILL.md');
     await writeFile(skill, (await readFile(skill, 'utf8')).replace('\n---\n', '\nmetadata:\n  short-description: "Voz: estilo pessoal"\n  author: \'D\'\'Ávila\'\n  version: "1.0"\n---\n'));
     const result = await checkDistribution({ repoRoot: fx.root, codexRoot: fx.codexRoot, synchronize: fx.synchronize });
-    assert.equal(result.skills, SKILLS_ESPERADAS);
+    assert.equal(result.skills, totalNativo);
   } finally { await rm(fx.root, { recursive: true, force: true }); }
 });
 
@@ -214,14 +233,55 @@ test('rejects malformed nested metadata without ignoring unknown lines', async (
 
 // ── E3 (hermes 2.0.0) ───────────────────────────────────────────────────────
 // Vale na árvore de desenvolvimento e no stage: mede o conjunto de skills do hermes, nunca a existência de outro pacote.
-const HERMES_PUBLICO = [
-  'analisar-criativos', 'analisar-produto', 'analise-diaria', 'auditoria-cro', 'auditoria-de-estrutura', 'criativo-fluxo',
-  'diagnostico-site-funil', 'direcao-de-arte', 'evoluir-vencedor', 'fadiga-criativa', 'otimizar-verba', 'pnl-mensal',
-  'regua-decisao', 'saude-do-funil', 'sintese-semanal', 'sugerir-criativos', 'unit-economics', 'validar-criativo',
-];
-
-test('C6: o pacote Codex público do hermes carrega exatamente as 18 skills públicas, nativas e de contrato', () => {
+test('C6: Hermes mantém as mesmas skills na fonte, nas entradas e nos contratos', () => {
+  const pasta = join(REPO, 'plugins/hermes/skills');
+  const esperadas = readdirSync(pasta).filter(n => existsSync(join(pasta, n, 'SKILL.md'))).sort();
   const hermes = join(REPO, 'codex/plugins/hermes');
-  assert.deepEqual(readdirSync(join(hermes, 'skills')).sort(), [...HERMES_PUBLICO].sort(), 'skills nativas');
-  assert.deepEqual(readdirSync(join(hermes, 'shared/skills')).sort(), [...HERMES_PUBLICO].sort(), 'contratos em shared');
+  assert.deepEqual(readdirSync(join(hermes, 'skills')).sort(), esperadas, 'skills nativas');
+  assert.deepEqual(readdirSync(join(hermes, 'shared/skills')).sort(), esperadas, 'contratos em shared');
+});
+
+test('runner Codex preserva diagnóstico de falha além de 64 KiB no pipe', async t => {
+  const { mkdir } = await import('node:fs/promises');
+  const { spawnSync } = await import('node:child_process');
+  const root = await mkdtemp(join(tmpdir(), 'codex-pipe-'));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  for (const dir of ['tests','plugins','scripts']) await mkdir(join(root, dir));
+  const script = join(root, 'scripts/testes.mjs');
+  await cp(join(REPO, 'codex/scripts/testes.mjs'), script);
+  for (let n=0;n<16;n++) await writeFile(join(root, 'tests', n+'.test.mjs'), n ? '' :
+    "import test from 'node:test'; for(let i=0;i<200;i++) test(i+'x'.repeat(1100),()=>{}); test('fim',()=>{throw new Error('DIAGNOSTICO_FINAL_731')});");
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const r = spawnSync(process.execPath, [script], {encoding:'utf8', env});
+  assert.equal(r.status, 1);
+  assert.ok(r.stdout.length > 150000, JSON.stringify([r.stderr.slice(-210),r.stdout.length,r.stdout.slice(-320)]));
+  assert.match(r.stdout.slice(150000), /DIAGNOSTICO_FINAL_731/);
+  assert.match(r.stdout, /^# fail 1$/m);
+});
+
+test('recursos de domínio novos e ausentes do inventário impedem validar e sincronizar', async t => {
+  const fx = await fixture();
+  t.after(() => rm(fx.root, { recursive: true, force: true }));
+  const source = 'plugins/hermes/skills/analisar-produto/references/nova.md';
+  await writeFile(join(fx.root, source), '# Novo contrato');
+  const { sincronizar } = await import(pathToFileURL(join(fx.codexRoot, 'scripts/sync-resources.mjs')).href);
+  for (const escrever of [false, true]) {
+    assert.throws(() => sincronizar({escrever}), /fonte sem inventário.*nova\.md/);
+  }
+  await unlink(join(fx.root, source));
+  for (const residuo of ['.env', 'Thumbs.db', 'local.pyc', 'rascunho.md~', 'erro.log']) {
+    await writeFile(join(fx.root, 'plugins/hermes', residuo), '');
+  }
+  assert.doesNotThrow(() => sincronizar());
+  const path = join(fx.codexRoot, 'resources.json');
+  const inventario = JSON.parse(await readFile(path, 'utf8'));
+  const copia = inventario.arquivos.find(e => e.target === 'plugins/bragir/LICENSE');
+  copia.source = 'plugins/iris/skills/escrever-prompt/SKILL.md';
+  for (const arquivos of [inventario.arquivos, [...inventario.arquivos].reverse()]) {
+    await writeFile(path, JSON.stringify({ ...inventario, arquivos }));
+    for (const escrever of [false, true]) {
+      assert.throws(() => sincronizar({escrever}), /fonte duplicada/);
+    }
+  }
+  assert.equal(await readFile(join(fx.codexRoot, copia.target), 'utf8'), await readFile(join(fx.root, 'LICENSE'), 'utf8'));
 });

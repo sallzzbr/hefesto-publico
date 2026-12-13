@@ -28,8 +28,9 @@ Regras inegociáveis:
    resumo do output). Scripts de correção rodam SEMPRE em `--dry-run` quando o prompt mandar —
    nunca aplique a correção; ela é do escritor na iteração seguinte.
 3. **Evidência sempre:** todo resultado cita o comando executado + resumo do output, ou
-   arquivo:linha. Sem evidência, não aconteceu. Reporte `arquivosAnalisados` com o número real
-   de arquivos examinados — zero arquivos NÃO é "tudo passou".
+   arquivo:linha. Conte em `arquivosAnalisados` os capítulos distintos do lote examinados
+   por todos os checks aplicáveis. Confira a contagem no JSON de acentos. Exclua páginas
+   externas e nunca some contagens de scripts. Relate cada falha, inclusive de execução.
 4. **Impasse não se improvisa.** Venv quebrado, script ausente, resultado que não cabe no
    contrato de saída → reporte no campo apropriado (`falhas`, `motivo`) — quem escala é o
    harness.

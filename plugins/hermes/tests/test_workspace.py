@@ -42,7 +42,7 @@ def create_complete_workspace(root: Path, *, generator: bool = True, perfil: boo
         path.write_text("raise RuntimeError('must not execute')\n", encoding="utf-8")
     if manifesto:
         (root / "scripts" / "manifesto-scripts.json").write_text(
-            json.dumps({"scripts": [{"nome": "compor_texto", "executavel": "scripts/compor_texto.py", "campos": {"saida": {"posicao": 0}}}]}), encoding="utf-8"
+            json.dumps({"scripts": [{"nome": "compor_texto", "executavel": "compor_texto.py", "campos": {"saida": {"posicao": 0}}}]}), encoding="utf-8"
         )
     if generator:
         (root / "scripts" / "gerar_imagem.py").write_text(
@@ -336,7 +336,7 @@ def test_manifesto_invalido_ou_sem_lista_de_scripts_e_nomeado(tmp_path: Path) ->
 def test_manifesto_com_entrada_fora_da_forma_do_harness_e_nomeado(tmp_path: Path) -> None:
     create_complete_workspace(tmp_path)
     alvo = tmp_path / "scripts" / "manifesto-scripts.json"
-    base = {"nome": "c", "executavel": "scripts/c.py", "campos": {"saida": {"posicao": 0}}}
+    base = {"nome": "c", "executavel": "compor_texto.py", "campos": {"saida": {"posicao": 0}}}
     invalidos = (
         [1],
         ["texto"],
@@ -346,7 +346,7 @@ def test_manifesto_com_entrada_fora_da_forma_do_harness_e_nomeado(tmp_path: Path
         [{**base, "executavel": None}],
         [{**base, "executavel": ["a"]}],
         [{**base, "campos": []}],
-        [{"nome": "c", "executavel": "scripts/c.py"}],
+        [{"nome": "c", "executavel": "compor_texto.py"}],
         [base, {**base, "campos": "x"}],
     )
     for scripts in invalidos:
@@ -362,7 +362,7 @@ def test_manifesto_em_outro_path_resolvido_pela_skill(tmp_path: Path) -> None:
     create_complete_workspace(tmp_path, manifesto=False)
     outro = tmp_path / "config" / "manifesto.json"
     outro.parent.mkdir()
-    outro.write_text('{"scripts": [{"nome": "compor_texto", "executavel": "scripts/compor_texto.py", "campos": {}}]}', encoding="utf-8")
+    outro.write_text('{"scripts": [{"nome": "compor_texto", "executavel": "compor_texto.py", "campos": {"saida": {"flag": "--saida"}}}]}', encoding="utf-8")
 
     relativo = run_preflight(tmp_path, "--manifesto", "config/manifesto.json")
     absoluto = run_preflight(tmp_path, "--manifesto", str(outro))
@@ -431,3 +431,103 @@ def test_c1_modelo_e_pais_ausentes_viram_aviso_e_presentes_invalidos_continuam_b
     result = run_preflight(tmp_path, "--perfil", str(ruim))
     assert result.returncode == 1
     assert {"perfil.pais", "perfil.modelo"} <= codigos_ausentes(result)
+
+
+def test_bases_externas_e_caminhos_ambiguos_impedem_roughs(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    create_complete_workspace(root)
+    (root / "link").symlink_to(tmp_path, target_is_directory=True)
+    for nome in ("marketing", "branding", "scripts", "contexto"):
+        for base in ("../workspace/" + nome, str(root / nome), "link/" + nome):
+            result = run_preflight(root, "--" + nome, base)
+            assert result.returncode == 1, base
+            assert "dirs." + nome in codigos(result)
+
+
+def test_scripts_e_python_vazios_impedem_prontidao(tmp_path: Path) -> None:
+    create_complete_workspace(tmp_path)
+    for relative, codigo in [
+        ("scripts/compor_texto.py", "scripts.manifesto"),
+        ("scripts/validar_criativo.py", "scripts.validador"),
+        ("scripts/gerar_imagem.py", "scripts.gerador"),
+        (".venv/bin/python", "python.executavel"),
+    ]:
+        path = tmp_path / relative
+        original = path.read_bytes()
+        path.write_bytes(b"")
+        result = run_preflight(tmp_path)
+        assert result.returncode == 1 and codigo in codigos(result), relative
+        path.write_bytes(original)
+
+
+def test_manifesto_verifica_saida_e_executavel_relativo_a_scripts(tmp_path: Path) -> None:
+    create_complete_workspace(tmp_path)
+    path = tmp_path / "scripts" / "manifesto-scripts.json"
+    base = {"nome": "compor_texto", "executavel": "compor_texto.py", "campos": {"saida": {"flag": "--out"}}}
+    for defeito in ({"executavel": "ausente.py"}, {"executavel": "../scripts/compor_texto.py"},
+                    {"executavel": "scripts/compor_texto.py"}, {"campos": {}},
+                    {"campos": {"saida": {"flag": "errada"}}}, {"campos": {"saida": {"posicao": -1}}}):
+        path.write_text(json.dumps({"scripts": [{**base, **defeito}]}))
+        assert "scripts.manifesto" in codigos(run_preflight(tmp_path)), defeito
+    path.write_text(json.dumps({"scripts": [base]}))
+    assert run_preflight(tmp_path).returncode == 0
+
+
+def iniciar(root, *flags):
+    return subprocess.run([sys.executable, str(SCRIPT.with_name("iniciar_workspace.py")), *flags],
+                          cwd=root, capture_output=True, text=True)
+
+
+def test_inicio_preserva_dados_e_integracao_texto(tmp_path):
+    assert iniciar(tmp_path, "--dry-run").returncode == 0
+    assert not list(tmp_path.iterdir())
+    assert iniciar(tmp_path).returncode == 0
+    perfil = tmp_path / "perfil-do-negocio.md"
+    assert "perfil.moeda" in codigos_ausentes(run_preflight(tmp_path, "--capability", "texto"))
+    escrever_perfil(perfil)
+    dados = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert iniciar(tmp_path).returncode == 0
+    assert all(p.read_bytes() == b for p, b in dados.items())
+    for nome in ("branding/principios-criativos.md", "branding/tom-de-voz-aplicado.md",
+                 "contexto/identidade-visual.md", ".venv/bin/python", ".venv/lib/site-packages/PIL/__init__.py"):
+        arquivo = tmp_path / nome
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        arquivo.write_text("fixture")
+    r = run_preflight(tmp_path, "--capability", "texto")
+    assert r.returncode == 0, r.stdout
+    assert not json.loads(r.stdout)["capabilities"]["imagem-ia"]
+
+
+def test_inicio_bloqueia_link_sem_gravar_fora(tmp_path):
+    raiz = tmp_path / "projeto"
+    raiz.mkdir()
+    (raiz / "scripts").symlink_to(tmp_path, target_is_directory=True)
+    assert iniciar(raiz).returncode == 2
+    assert not (tmp_path / "compor_texto.py").exists()
+    assert not (raiz / "defaults.md").exists()
+
+
+def test_conector_chave_e_catalogo_sem_revelar_valores(tmp_path, monkeypatch):
+    create_complete_workspace(tmp_path)
+    monkeypatch.delenv("IMAGEM_API_KEY", raising=False)
+    esperados = {"dados.conector", "imagem.chave", "marketing.catalogo"}
+    assert esperados <= {a["code"] for a in json.loads(run_preflight(tmp_path).stdout)["warnings"]}
+    monkeypatch.setenv("IMAGEM_API_KEY", "marcador-nao-imprimir")
+    (tmp_path / "catalogo.csv").write_text("produto\nitem")
+    r = run_preflight(tmp_path, "--conector-disponivel")
+    assert "marcador-nao-imprimir" not in r.stdout + r.stderr
+    assert not esperados.intersection(a["code"] for a in json.loads(r.stdout)["warnings"])
+
+
+def test_manifesto_ambiguo_interrompe_antes_da_producao(tmp_path):
+    create_complete_workspace(tmp_path)
+    destino = tmp_path / "scripts/manifesto-scripts.json"
+    manifesto = json.loads(destino.read_text())
+    script = manifesto["scripts"][0]
+    script["sobrescrever"] = "--sobrescrever"
+    for campo in ({"flag": "--saida"}, {"flag": "--sobrescrever"}, {"posicao": 1},
+                  {"posicao": 0, "flag": "--titulo"}):
+        script["campos"] = {"saida": {"flag": "--saida"}, "textos": {"titulo": campo}}
+        destino.write_text(json.dumps(manifesto))
+        r = run_preflight(tmp_path)
+        assert r.returncode == 1 and "scripts.manifesto" in codigos(r), campo

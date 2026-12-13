@@ -27,7 +27,7 @@ Pergunte ao usuário (o que ainda não tiver sido dito):
 Em um repo-marketplace canônico (com `.claude-plugin/marketplace.json` e plugins locais), antes de escrever qualquer arquivo, execute o helper desta cópia a partir do workspace:
 
 ```sh
-node "${CLAUDE_PLUGIN_ROOT}/skills/criar-plugin/scripts/scaffold-marketplace.mjs" --repo "<raiz-do-marketplace>" --kind plugin --plugin "<plugin>" --name "<plugin>" --description "<descricao>"
+node "${CLAUDE_PLUGIN_ROOT}/skills/criar-plugin/scripts/scaffold-marketplace.mjs" --repo "<raiz-do-marketplace>" --kind plugin --plugin "<plugin>" --name "<plugin>" --description "<descricao>" --category "<categoria>" --tags "<tag1>,<tag2>"
 ```
 
 Fora desse layout, preserve o fluxo manual desta skill para o plugin de destino; não exija nem crie um marketplace adicional.
@@ -39,7 +39,7 @@ Antes de concluir no repositório dual:
 1. Complete a skill nativa para a capacidade; declare referências e scripts adicionais em `codex/resources.json`. Não edite cópias de `shared/`.
 2. Execute `npm --prefix codex run sync` após finalizar as fontes.
 3. Atualize README/inventários Claude e Codex; skill nova exige minor nos dois pacotes existentes e CHANGELOG, além do marketplace Claude. Plugin novo começa em `0.1.0` em ambas as distribuições. Use `versionar-plugin` e confira ambos os manifestos.
-4. Atualize contagens exatas de plugins/skills/recursos em `codex/scripts/check.mjs`, `codex/scripts/smoke-install.mjs` e `codex/tests/distribution.test.mjs` conforme existirem no alvo; se acrescentar testes, ajuste o piso de testes executados, sem reduzir cobertura.
+4. Atualize as contagens públicas nos READMEs. Confira o catálogo derivado pelo check, pelo smoke e pelos testes. Ajuste os pisos ao acrescentar testes.
 5. Revise cada arquivo novo e classifique-o em `scripts/espelho-publico.json` quando o alvo usar esse inventário. Não aprove arquivos privados automaticamente.
 6. Rode o validador Claude abaixo e `npm --prefix codex test`. Scaffold técnico não comprova execução comportamental da skill. Não conclua enquanto faltar a integração.
 
@@ -60,7 +60,7 @@ Antes de concluir no repositório dual:
 }
 ```
 
-2. `plugins/<nome>/README.md` — stub com nome, propósito e tabela de skills (vazia ou com a primeira skill planejada).
+2. `plugins/<nome>/README.md` — stub com nome, propósito e tabela de skills criada com a primeira skill, nunca vazia.
 3. Entrada em `marketplace.json.plugins[]` com `source` **string relativa** `"./plugins/<nome>"`, `version` alinhada ao `plugin.json`, `description`, `category` e `tags`.
 4. Bump minor em `marketplace.json.metadata.version` (plugin novo = minor do marketplace).
 5. Se o plugin já nasce com agentes fixos ou harness multi-agente, scaffold junto `agents/`, `tests/` e `skills/<skill>/harness/` no primeiro pacote de arquivos. Não deixe o contrato do harness só em prosa. Se não houver harness, não crie diretórios vazios à toa. Para escrever a `description` e o corpo de cada agente para o modelo que vai executá-lo, use a skill `iris:delegar-agente`. A forja declara o plugin `iris` em `dependencies` no Claude Code: ele é instalado com a forja.

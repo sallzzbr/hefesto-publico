@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7 (2026-12-12)
+
+Detecta nomes duplicados no catálogo e corrige os inventários e metadados dos scaffolds.
+
+Exige a criação do changelog nos dois pacotes e compara as versões com o ancestral comum.
+
 ## 0.2.6 (2026-12-01)
 
 Aplica o contrato de versionamento às duas distribuições do Hefesto e documenta o checklist pós-merge.

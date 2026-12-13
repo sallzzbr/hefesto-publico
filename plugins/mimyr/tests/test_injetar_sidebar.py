@@ -161,3 +161,14 @@ def test_process_course_preflights_every_module_before_any_write(tmp_path: Path)
         process_course(str(tmp_path))
 
     assert (first / "a.html").read_text(encoding="utf-8") == before
+
+
+def test_ancora_titulo_e_um_link_por_item(tmp_path, capsys):
+    mod = _make_module(tmp_path)
+    s = MODULE_INDEX.replace('a.html','a.html#parte').replace('A</a>', 'A</a><a href="a.html">ler</a>')
+    (mod / "index.html").write_text('<p class="module-number">Módulo de Introdução</p>' + s, encoding='utf8')
+    (mod / 'b.html').write_text('<p>Sem main</p>', encoding='utf8')
+    assert process_course(str(tmp_path)) == [mod / "a.html"]
+    text = (mod / 'a.html').read_text(encoding='utf8')
+    assert 'Módulo de Introdução' in text and text.count('aria-current') == 1
+    assert "b.html" in capsys.readouterr().err

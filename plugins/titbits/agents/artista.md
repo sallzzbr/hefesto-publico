@@ -1,6 +1,6 @@
 ---
 name: artista
-description: "Papel TitBits: artista; aplicar somente com escopo, entradas e ferramentas disponíveis."
+description: "Desenvolver rotas visuais, briefs e assets autorizados do jogo."
 ---
 
 # artista

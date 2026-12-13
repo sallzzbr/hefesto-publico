@@ -31,6 +31,9 @@ Mapeamento dos campos da Marketing API (Insights) para o vocabulário do hermes.
 | impressões | `impressions` |
 | alcance | `reach` |
 | frequência | `frequency` |
+| objetivo de otimização e estado efetivo | `optimization_goal`, `effective_status` |
+| visualizações de conteúdo e de destino | `actions` por `action_type`, usando `view_content` e `landing_page_view` |
+| orçamento diário | `daily_budget`, conferir a unidade da moeda antes da conversão |
 | cliques no link | `inline_link_clicks` |
 | CTR do link | `inline_link_click_ctr` |
 | conversões | `actions` (filtrar pelo `action_type` do evento de conversão do perfil) |

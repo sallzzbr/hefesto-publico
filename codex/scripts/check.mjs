@@ -15,11 +15,6 @@ const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SEMVER = /^\d+\.\d+\.\d+$/;
 // Comandos Claude expostos como skills nativas, com contrato próprio sincronizado.
 const NATIVE_COMMANDS = { odin: ['defaults', 'desafio'] };
-// Contagem fixa do conjunto: plugins (fonte, pacote e marketplace) e skills nativas. O publicador reescreve
-// estas duas linhas no stage quando a árvore de desenvolvimento carrega plugins que o espelho não leva.
-const PLUGINS_ESPERADOS = 9;
-const SKILLS_ESPERADAS = 70;
-
 function json(path, errors) {
   try { return JSON.parse(readFileSync(path, 'utf8')); }
   catch (cause) { errors.push(`${path}: JSON inválido: ${cause.message}`); return null; }
@@ -31,6 +26,21 @@ function directories(path) {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
+}
+
+// No espelho a política privada não existe e todos os pacotes são públicos.
+export function catalogoPublico(repo = DEFAULT_REPO_ROOT) {
+  const politica = join(repo, 'scripts', 'espelho-publico.json');
+  const internos = existsSync(politica) ? JSON.parse(readFileSync(politica, 'utf8')).internos : [];
+  const raiz = join(repo, 'plugins');
+  const catalogo = {};
+  for (const nome of directories(raiz)) {
+    if (internos.includes(`plugins/${nome}/`)) continue;
+    const skills = join(raiz, nome, 'skills');
+    const claude = directories(skills).filter(s => existsSync(join(skills, s, 'SKILL.md'))).length;
+    catalogo[nome] = { claude, codex: claude + (NATIVE_COMMANDS[nome]?.length ?? 0) };
+  }
+  return catalogo;
 }
 
 function frontmatterName(path, errors) {
@@ -147,8 +157,13 @@ export async function checkDistribution({
   const sourceNames = directories(sourcePluginsRoot).filter((name) => existsSync(join(sourcePluginsRoot, name, '.claude-plugin', 'plugin.json')));
   const nativeNames = directories(nativePluginsRoot).filter((name) => existsSync(join(nativePluginsRoot, name, '.codex-plugin', 'plugin.json')));
 
-  if (sourceNames.length !== PLUGINS_ESPERADOS) errors.push(`plugins fonte: esperado ${PLUGINS_ESPERADOS}, encontrado ${sourceNames.length}`);
-  if (nativeNames.length !== PLUGINS_ESPERADOS) errors.push(`manifestos Codex: esperado ${PLUGINS_ESPERADOS}, encontrado ${nativeNames.length}`);
+  if (!sourceNames.length) errors.push('nenhum plugin fonte');
+  for (const name of directories(sourcePluginsRoot)) {
+    if (!sourceNames.includes(name)) errors.push(`manifesto Claude ausente: ${name}`);
+  }
+  for (const name of directories(nativePluginsRoot)) {
+    if (!nativeNames.includes(name)) errors.push(`manifesto Codex ausente: ${name}`);
+  }
   if (sourceNames.join('\n') !== nativeNames.join('\n')) errors.push('nomes dos plugins Codex diferem das fontes em plugins/');
 
   let skillCount = 0;
@@ -193,7 +208,6 @@ export async function checkDistribution({
       if (kind === 'file' && basename(path) === 'SKILL.md') errors.push(`${path}: shared não pode conter SKILL.md descobrível`);
     });
   }
-  if (skillCount !== SKILLS_ESPERADAS) errors.push(`skills Codex: esperado ${SKILLS_ESPERADAS}, encontrado ${skillCount}`);
 
   const marketplacePath = join(codexRoot, '.agents', 'plugins', 'marketplace.json');
   const marketplace = existsSync(marketplacePath) ? json(marketplacePath, errors) : null;
@@ -201,7 +215,7 @@ export async function checkDistribution({
   else {
     if (marketplace.name !== 'hefesto') errors.push(`${marketplacePath}: marketplace.name deve ser hefesto`);
     const entries = Array.isArray(marketplace.plugins) ? marketplace.plugins : [];
-    if (entries.length !== PLUGINS_ESPERADOS) errors.push(`${marketplacePath}: esperado ${PLUGINS_ESPERADOS} plugins`);
+    if (entries.length !== sourceNames.length) errors.push(`${marketplacePath}: esperado ${sourceNames.length} plugins`);
     const seen = new Set();
     for (const entry of entries) {
       if (!sourceNames.includes(entry.name) || seen.has(entry.name)) errors.push(`${marketplacePath}: plugin inválido ou duplicado: ${String(entry.name)}`);

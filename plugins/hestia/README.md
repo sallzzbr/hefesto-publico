@@ -100,19 +100,17 @@ Nas skills de investimento, a IA **educa, registra, calcula e simula** — e opi
 
 ### Compatibilidade e migração
 
+**A partir de 1.0.0** (Claude e Codex), substitua listas de taxas separadas por vírgula por `--taxas "8;10;12"`. Agora `--taxas "8,5"` significa uma taxa de 8,5%. Revise também chamadas antigas com dois valores. Para os mesmos dois cenários use `--taxas "8;5"`. As recorrências exigem descrição igual ao nome e tipo correspondente. Confira os nomes parciais em `possiveis` antes de ajustar o cadastro. Os scripts não alteram seus arquivos.
+
 - **Cabeçalho antigo (0.2.0, sem `tipo`)**: a skill lê como só-despesas e oferece atualizar o arquivo — com confirmação, nunca sozinha.
 - **Itens de mercado sem a coluna `nota` (antes da 0.13.0)**: continuam lidos pela identidade antiga (data, mercado), sem identificador inventado; o lançamento de uma seleção assim só sai depois de você confirmar que ela é uma nota só. Para gravar nota nova no arquivo, a skill oferece acrescentar a coluna, com confirmação.
 - **Caminho antigo (`economia-domestica`)**: quem tem dados no caminho legado (`local_dados_legado`, default `Financas/economia-domestica/budget/`) é lido por fallback, com oferta de migração por cópia confirmada (nunca apaga os originais). Escritas novas vão sempre para a pasta resolvida.
 
-## Backlog do produto
+## Sugestões e lembretes
 
-A Fase 2 do produto (orçamento ampliado → mercado & itens → investimentos) está concluída. Evoluções registradas:
-
-1. **Orçamento sugerido** — com 4+ meses de histórico, a `analisar-gastos` passa a oferecer sugestão de orçamento por categoria (sugestão, nunca limite).
-2. **Lista de compras sugerida** — itens recorrentes + preços de referência a partir do histórico de mercado.
-3. **Abertura automática do mês e lembrete de posições** — via schedules (Fase 9 do megaplano do ecossistema).
-
-Specs em `docs/superpowers/specs/` do repo (`2026-07-22-hestia-orcamento-ampliado-design.md`, `2026-07-23-hestia-mercado-itens-design.md` e `2026-07-23-hestia-investimentos-design.md`).
+- `analisar-gastos` oferece um orçamento por categoria com quatro ou mais meses anteriores.
+- `analisar-mercado` sugere compras recorrentes com preço de referência por unidade.
+- O status do mês lembra de abrir o livro e conferir posições desatualizadas. Nenhum agendamento é criado.
 
 ## Aviso
 

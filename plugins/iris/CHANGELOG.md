@@ -1,5 +1,9 @@
 # Changelog — iris
 
+## 0.1.3
+
+- Esclarece a dependência da Iris no Claude Code e a verificação por etapa no Codex.
+
 ## 0.1.2
 
 Referências operacionais pessoais abstraídas e consumidores atualizados para o contrato de perfil local do autor.

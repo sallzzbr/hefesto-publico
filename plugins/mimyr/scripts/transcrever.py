@@ -67,7 +67,15 @@ if __name__ == "__main__":
 
     output = args.output_path or str(Path(args.audio_path).with_suffix(".md"))
 
-    result = transcribe(args.audio_path, args.model)
-    transcript = format_transcript(result, model_name=args.model)
-    Path(output).write_text(transcript, encoding="utf-8")
+    if Path(output).exists():
+        sys.exit(f"Destino já existe: {output}. Escolha outro arquivo.")
+    try:
+        result = transcribe(args.audio_path, args.model)
+        transcript = format_transcript(result, model_name=args.model)
+        with Path(output).open("x", encoding="utf-8") as destino:
+            destino.write(transcript)
+    except ImportError:
+        sys.exit("Whisper indisponível. Confira o ambiente de requirements-transcricao.txt.")
+    except (OSError, RuntimeError, ValueError) as exc:
+        sys.exit(f"Falha na transcrição: {exc}")
     print(f"Transcript saved: {output}")

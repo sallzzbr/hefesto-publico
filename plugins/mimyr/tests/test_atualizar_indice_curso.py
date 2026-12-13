@@ -130,3 +130,52 @@ def test_hours_format(tmp_path: Path):
     update_course_index(str(tmp_path))
     soup = BeautifulSoup((tmp_path / "index.html").read_text(encoding="utf-8"), "html.parser")
     assert "~3h30 de leitura" in soup.select_one(".course-meta").get_text()
+
+
+@pytest.mark.parametrize("duracao", ["1h 20 min", "1h20", "1 h 20 minutos", "1 hora e 20 minutos", "1h e 20 min"])
+def test_horas_link_de_diretorio_e_card_sem_div(tmp_path, duracao):
+    _course(tmp_path)
+    indice = tmp_path / "index.html"
+    indice.write_text("<div>" + COURSE_INDEX.replace("<div>", "").replace("</div>", "")
+                      .replace("modulo-2/index.html", "modulo-2/") + "</div>")
+    p = tmp_path / "modulo-1/index.html"
+    p.write_text(p.read_text().replace("24 min", duracao))
+    assert update_course_index(str(tmp_path))
+    txt = indice.read_text()
+    soup = BeautifulSoup(txt, "html.parser")
+    assert "16 capítulos · ~1h50 de leitura" == soup.select_one(".course-meta").get_text()
+    assert len(soup.select(".module-item .module-meta")) == 2
+    assert not update_course_index(str(tmp_path))
+    assert indice.read_text() == txt
+
+
+@pytest.mark.parametrize(("duracao", "esperado"), [
+    ("1,5h", 90), ("1.25 h", 75), ("1 hora e meia", 90),
+    ("1h 4 capítulos", 60), ("1h 20", 80), ("1h75", None),
+])
+def test_indice_distingue_duracao_de_outros_numeros(tmp_path, duracao, esperado):
+    pagina = tmp_path / "index.html"
+    pagina.write_text(f'<p class="reading-time">Tempo total: ~{duracao}</p>', encoding="utf-8")
+    assert module_stats(pagina)[2] == esperado
+
+
+def test_tempo_ausente_preserva_contagem_e_remove_estimativa_sem_base(tmp_path):
+    _course(tmp_path)
+    update_course_index(str(tmp_path))
+    p = tmp_path / "modulo-1/index.html"
+    p.write_text(p.read_text().replace('class="reading-time"', ""))
+    assert update_course_index(str(tmp_path))
+    soup = BeautifulSoup((tmp_path / "index.html").read_text(), "html.parser")
+    assert not soup.select_one(".module-item").select_one(".module-meta")
+    assert soup.select_one(".course-meta").get_text() == "16 capítulos"
+    assert not update_course_index(str(tmp_path))
+
+
+def test_modulo_sem_arquivo_recusa_total_parcial(tmp_path):
+    _course(tmp_path)
+    indice = tmp_path / "index.html"
+    antes = indice.read_bytes()
+    (tmp_path / "modulo-2/index.html").unlink()
+    with pytest.raises(ValueError, match="modulo-2"):
+        update_course_index(str(tmp_path))
+    assert indice.read_bytes() == antes

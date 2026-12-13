@@ -57,3 +57,10 @@ def test_title_attribute_not_touched():
     out, _ = process_html(_body('<p><abbr title="a — b">x</abbr> — y</p>'))
     assert 'title="a — b"' in out
     assert "</abbr>, y" in out  # o travessão visível virou vírgula
+
+
+def test_inicio_intervalo_e_vizinhanca():
+    out, _ = process_html("<p>— Fala</p><li>— item</li><p>2020—2024  ( teste ) ,ok — fim</p><li><strong>GET</strong> — ler</li>")
+    assert "<p>Fala</p>" in out and "<li>item</li>" in out
+    assert "2020—2024  ( teste ) ,ok, fim" in out and "</strong>: ler" in out
+    assert "2020 — 2024" in process_html("<li>2020 — 2024</li>")[0]

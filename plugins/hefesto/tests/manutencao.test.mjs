@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { executarProcesso, planoPython, verificarAlvo } from '../../../scripts/manutencao.mjs';
+import { executarProcesso, planoPython, verificarAlvo, conferirPytest, prepararMutacao } from '../../../scripts/manutencao.mjs';
 
 test('manutenção preserva saída e código real de erro do subprocesso', () => {
   assert.equal(executarProcesso(process.execPath, ['-e', 'process.exit(7)']), 7);
@@ -40,5 +40,27 @@ test('premutation exige arquivo alvo, recusando ausência e diretório', () => {
     rmSync(target, { recursive: true });
     writeFileSync(target, 'conteúdo');
     assert.doesNotThrow(() => verificarAlvo(root));
+    assert.throws(() => prepararMutacao(root), /regua-decisao/);
+    mkdirSync(join(root, 'plugins/hermes/skills/regua-decisao/scripts'), { recursive: true });
+    writeFileSync(join(root, 'plugins/hermes/skills/regua-decisao/scripts/regua-decisao.mjs'), 'conteúdo');
+    assert.doesNotThrow(() => prepararMutacao(root));
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('piso de pytest mede a última execução e exige testes suficientes', () => {
+  assert.equal(conferirPytest('134 passed in 1.45s\n', 134), 134);
+  for (const saida of ['133 passed in 0.1s', '134 passed in 1s\n1 passed in 1s','134 passed in 1s\ninterrompido','', '134 skipped in 1s']) {
+    assert.throws(() => conferirPytest(saida, 134));
+  }
+});
+test('skip de plataforma fica limitado a um caso autorizado no macOS', () => {
+  const resultado = '128 passed, 1 skipped, 2 warnings in 2.31s';
+  assert.throws(() => conferirPytest(resultado, 129, 0, 'darwin'));
+  assert.throws(() => conferirPytest(resultado, 129, 1, 'linux'));
+  assert.throws(() => conferirPytest('128 passed, 2 skipped in 2.31s', 129, 1, 'darwin'));
+  assert.throws(() => conferirPytest('128 passed in 2.31s', 129, 1, 'darwin'));
+  const motivo = 'SKIPPED [1] tests/test_fixture.py:123: o macOS recusa nome de arquivo fora do UTF-8 (EILSEQ)';
+  assert.throws(() => conferirPytest(resultado, 129, 1, 'darwin'));
+  assert.throws(() => conferirPytest('SKIPPED [1] teste.py:1: outro caso\n'+resultado, 129, 1, 'darwin'));
+  assert.equal(conferirPytest(motivo+'\n'+resultado, 129, 1, 'darwin'), 128);
 });

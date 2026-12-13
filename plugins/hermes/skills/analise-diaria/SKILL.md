@@ -14,8 +14,7 @@ Encoda o ritual "análise de hoje" de uma conta Meta Ads: ler o portfólio ativo
 série dia-a-dia do vencedor e dos testes, conferir as réguas de decisão e levantar alertas.
 É o complemento diário do briefing semanal — mais raso, mais rápido, **sem mexer em nada**.
 
-**Somente leitura + sugestões.** Nunca altera entidade Meta — nenhum `ads_create_*`,
-`ads_update_*`, `ads_activate_entity`, nem "só dessa vez". Toda decisão (pausar, escalar,
+**Somente leitura + sugestões.** Nunca crie, atualize ou ative uma entidade da plataforma de anúncios. Toda decisão (pausar, escalar,
 manter) é do humano.
 
 ## Modos e argumentos
@@ -35,16 +34,15 @@ Do workspace vêm: o **id da conta** (CLAUDE.md/registry do workspace), as **ré
 arquivo usado; sem relatório, rodar `hermes:unit-economics` antes: régua decorada não entra
 no veredito), os **critérios por teste** (`marketing/estrategia/backlog-testes.md`), as
 **réguas de estrutura** (doutrina do workspace, ex.: `marketing/meta-ads/`), os **campos
-válidos do MCP** (tabela do workspace, se existir; na ausência: `amount_spent`,
-`purchase_roas`, `cost_per_result`, `actions:omni_purchase`, `ctr`, `frequency`,
-`impressions`, `daily_budget` em centavos) e as **análises anteriores**
+válidos do conector** (consulte o adaptador para gasto, ROAS, custo por resultado,
+compras, CTR, frequência, impressões e unidade da verba diária) e as **análises anteriores**
 (`marketing/inteligencia/analises-diarias/`). Sem workspace de marketing no cwd, **PARE**.
 
 ## Passos
 
 ### 1. Identificar o portfólio ativo (3 níveis)
 
-`ads_get_ad_entities` em **cascata: campanha → conjunto → ad**, com `effective_status`.
+Consulte o estado efetivo via adaptador de anúncios em **cascata: campanha → conjunto → ad**.
 **ACTIVE em campanha não garante entrega** — só conta como "rodando" o ad ACTIVE nos 3
 níveis. Saída: lista de ads entregando com ids, verba diária do conjunto e slug local
 (cruzar com os `_indice.csv` do registry do workspace).
@@ -56,9 +54,8 @@ humana. Cruze a lista com o registry e alerte o que não deveria estar rodando.
 
 ### 2. Puxar métricas de ONTEM e MTD por ad
 
-Para cada ad ativo, duas chamadas de insights (`level=ad`): ontem (`time_range` com
-`since` = `until` = ontem) e MTD (dia 1 do mês até ontem). **Funil completo só quando houver
-sinal estranho** (gasto alto sem compra, ATC alto sem fechar): puxar `actions` detalhado
+Para cada anúncio ativo, colete dois períodos, ontem e MTD (dia 1 do mês até ontem). **Funil completo só quando houver
+sinal estranho** (gasto alto sem compra, ATC alto sem fechar): puxar o detalhamento das ações
 etapa a etapa. Se o MCP não cobrir alguma etapa e o workspace tiver credencial de leitura
 própria documentada, use-a conforme as regras do workspace — nunca por fora delas.
 
@@ -70,8 +67,14 @@ denominador contamina a régua e derruba decisão boa.
 
 **CPA de plataforma ≠ CPA de ledger.** O CPA/ROAS lidos na plataforma de ads incluem pedidos
 internos e podem incluir evento duplicado; rotule sempre como "CPA de plataforma" e cite o
-fator ledger ÷ plataforma do `pnl-mensal` mais recente (não existe ledger diário: não exija
-reconciliação diária, só não apresente o número como lucro).
+fator ledger ÷ plataforma do `pnl-mensal` mais recente com seu período, se disponível.
+Com o mesmo gasto e denominadores positivos, CPA do ledger ÷ CPA da plataforma equivale a compras atribuídas ÷ pedidos pagos externos. Não multiplique o CPA por um fator histórico nem o apresente como lucro.
+
+**Conferência da conta.** Antes de julgar cada anúncio, use a seção `Conferência da conta` de `hermes:unit-economics` e execute `${CLAUDE_PLUGIN_ROOT}/skills/unit-economics/scripts/conferir_conta.py` com o JSON agregado via stdin. Inclua também anúncios que gastaram no período e já não estão ativos. Preserve o gasto total da conta. Separe venda de outros objetivos e de gasto sem ficha no registry, mesmo quando o objetivo declarado for venda. Só a parcela de venda com ficha entra no acompanhamento da meta de venda.
+
+Sem ficha, sem objetivo de venda confirmado ou sem data e fonte confiáveis da última edição significativa, liste o motivo em `suspensos` e **não emita veredito individual**. Não use a data de consulta como edição. Para os demais, confira os dias efetivos de veiculação antes de chamar a régua. Se o detalhamento não fechar com a conta, sinalize a divergência e suspenda a comparação. Sem ledger, mostre apenas o que a plataforma mede.
+
+Mostre o alerta de perda no topo. Quando o limite aprovado for atingido, interrompa propostas de aumento e peça revisão humana. Sem resultado ou limite disponível, marque a checagem como indisponível. Se a fonte financeira vigente divergir da análise anterior, destaque as versões e reconfira as réguas antes de recomendar. Não recalcule faixas aprovadas por conta própria.
 
 ### 3. Montar a série dia-a-dia
 
@@ -82,7 +85,7 @@ janela mínima e as demais travas do veredito vêm da `hermes:regua-decisao`.
 
 ### 4. Conferir réguas e dar veredito por ad
 
-Cruzar cada ad com os critérios do teste (backlog), as réguas gerais (doutrina) e a economia
+Cruzar cada ad elegível com os critérios do teste (backlog), as réguas gerais (doutrina) e a economia
 (CPA vs CAC máximo, ROAS vs breakeven, CPA vs alvo — os três do unit-economics citado).
 Sempre mostrar **a régua ao lado do número**. A decisão por ad sai da `hermes:regua-decisao`
 (script, com a janela de avaliação do ad): `manter` vira MANTER, ou OBSERVAR quando o gatilho é
@@ -128,8 +131,8 @@ o painel de operação.
 ## Modo snapshot
 
 1. Resolva o período pelos argumentos; sem período, use `last_7d`.
-2. Consulte insights em `level=account` com `amount_spent`, `purchase_roas`, `results`,
-   `actions:omni_purchase`, `ctr`, `cpc`, `cpm`, `impressions`, `reach`, `frequency` e
+2. Consulte insights em `level=account` com `spend`, `purchase_roas`, `results`,
+   `actions (compras)`, `ctr`, `cpc`, `cpm`, `impressions`, `reach`, `frequency` e
    `cost_per_result`.
 3. Consulte `level=campaign`, ordenado por gasto decrescente, com os mesmos campos mais
    `name`, `status`, `objective` e `daily_budget`.
@@ -157,3 +160,7 @@ outro período após consentimento explícito do usuário.
 - Veredito é dos 3 valores fechados — sem "talvez pausar".
 - Snapshot não atualiza registry nem transforma sugestão em ação.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

@@ -18,15 +18,18 @@ Até a v3.1 do marketplace, estas skills viviam como skills locais do repo `mimy
 | `revisar-capitulo` | Revisa um capítulo antes da publicação: voz, personas, estrutura, links, acessibilidade, SEO. |
 | `analise-de-aula` | Cruza docx + transcrição de uma unidade e produz diagnóstico pedagógico em `./diagnostics/`. |
 
-## Harness do gerar-curso (v1.1)
+## Harness do gerar-curso (v1.2)
 
 O miolo da geração roda num script de Workflow (`skills/gerar-curso/harness/curso.mjs`) no
 padrão do dev-loop do odin — invariantes em código, não em prosa:
 
 - **Portão de estrutura** (análogo do portão TDD): `./courses/<curso>/estrutura.md` aprovada
   pelo humano, com objetivo, critérios verificáveis e contrato de pré-requisitos POR CAPÍTULO
-  antes de qualquer prosa. Capítulo sem critério, ou com arquivo existente sem
-  `reescrever: true`, bloqueia o run.
+  antes de qualquer prosa. Capítulo sem critério bloqueia o run. Um arquivo existente
+  exige autorização explícita para reescrever ou retomada conferida pela sessão.
+- **Retomada** com `retomarCapitulos` após decisão humana. Confirme os pares de id e arquivo
+  do lote anterior. Os capítulos retomados entram direto nos checks e na revisão. Uma
+  correção neles exige `reescrever: true` autorizado na estrutura.
 - **Um escritor por capítulo, em paralelo** (arquivos disjuntos por construção); escritor que
   toca arquivo fora do seu capítulo é bloqueante automático.
 - **Checks mecânicos** por iteração (acentos, travessão, SVG, links — scripts do plugin em
@@ -84,13 +87,13 @@ Ferramentas determinísticas usadas pelas skills, referenciadas via `${CLAUDE_PL
 | `extrair_audio.py` | Extrai áudio de vídeo (ffmpeg, 16kHz mono WAV para Whisper). |
 | `transcrever.py` | Transcreve áudio com Whisper local (GPU) para Markdown com timestamps. |
 | `extract_docx.py` | Extrai texto de `.docx` (stdlib, sem deps). |
-| `corrigir_acentos.py` | Restaura acentos no texto visível usando o próprio corpus do curso como dicionário. |
+| `corrigir_acentos.py` | Restaura acentos no texto visível. Use `--dry-run --check` para localizar ocorrências sem gravar. Com `--arquivo` por capítulo, o JSON separa falhas do lote e avisos externos. |
 | `remover_travessao.py` | Remove travessões da prosa visível (contrato da voz do autor). |
 | `melhorar_a11y.py` | Melhorias a11y em batch: aria-labels de navegação, scopes de tabela, table-wrap. Com `--dry-run`, mostra o diff sem gravar; sem a flag, aplica a correção autorizada. |
-| `atualizar_seo.py` | Injeta meta tags/JSON-LD a partir do `seo.json` do curso. |
+| `atualizar_seo.py` | Valida o manifesto e prepara as páginas selecionadas antes de gravar metadados e JSON-LD. Cada página precisa de `<head>`. |
 | `checar_svg_overflow.py` | Detecta texto de SVG estourando o viewBox, medindo com as métricas reais das fontes do curso. |
 | `injetar_sidebar.py` | Regenera a sidebar (`nav.chapter-toc`) de todos os capítulos de um curso. |
-| `atualizar_indice_curso.py` | Sincroniza contagem de capítulos e tempo de leitura no índice do curso. |
+| `atualizar_indice_curso.py` | Aceita horas e minutos. Um módulo sem tempo mantém a contagem do curso e suspende a duração total. Link ausente ou sem destino interrompe a atualização. |
 
 ### Bootstrap do ambiente Python (primeiro uso)
 

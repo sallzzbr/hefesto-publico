@@ -2,6 +2,7 @@
 import json
 import tempfile
 from pathlib import Path
+import pytest
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
@@ -260,3 +261,56 @@ def test_update_from_manifest_list_can_update_course_directory(tmp_path: Path):
     assert updated == [tmp_path / "modulo-1.html", tmp_path / "modulo-2.html"]
     assert "<title>Modulo 1 — Mimyr</title>" in (tmp_path / "modulo-1.html").read_text(encoding="utf-8")
     assert "<title>Modulo 2 — Mimyr</title>" in (tmp_path / "modulo-2.html").read_text(encoding="utf-8")
+
+
+def test_jsonld_preserva_marcacao_literal_em_todos_os_blocos(tmp_path):
+    manifest_path = _write_course_tree(tmp_path)
+    manifest = json.loads(manifest_path.read_text())
+    texto = "Curso </ScRiPt> e <!-- comentário -->"
+    manifest[0]["title"] = texto
+    manifest[-1]["description"] = texto
+    manifest_path.write_text(json.dumps(manifest))
+    update_from_seo_file(str(tmp_path), str(manifest_path))
+    html = (tmp_path / "modulo-1/apis-conceito.html").read_text()
+    recurso, trilha = _extract_jsonld_blocks(html)
+    assert recurso["description"] == recurso["isPartOf"]["name"] == texto
+    assert trilha["itemListElement"][0]["name"] == texto
+    assert html.lower().count("</script>") == 2
+    assert "<!--" not in html
+
+
+def test_seo_individual_recusa_unicode_invalido_antes_de_abrir_para_escrita(tmp_path):
+    pagina = tmp_path / "index.html"
+    pagina.write_text(MINIMAL_HTML, encoding="utf-8")
+    antes = pagina.read_bytes()
+    with pytest.raises(ValueError):
+        update_seo(str(pagina), SEO_DATA | {"description": "cap\udc00"})
+    assert pagina.read_bytes() == antes
+
+
+def test_manifesto_invalido_nao_grava_a_primeira_pagina(tmp_path):
+    import subprocess
+    script = Path(__file__).parents[1] / "scripts" / "atualizar_seo.py"
+    for modo in ("ausente", "sem-head", "sem-descricao", "objeto-invalido", "duplicado", "unicode-invalido"):
+        curso = tmp_path / modo
+        curso.mkdir()
+        manifest = _write_course_tree(curso)
+        entradas = json.loads(manifest.read_text())
+        pagina = curso / "modulo-1/index.html"
+        if modo == "ausente":
+            pagina.unlink()
+        elif modo == "sem-head":
+            pagina.write_text("<p>Fragmento</p>")
+        elif modo == "sem-descricao":
+            del entradas[1]["description"]
+        elif modo == "objeto-invalido":
+            entradas[1] = None
+        elif modo == "unicode-invalido":
+            entradas[1]["description"] = "cap\udc00"
+        else:
+            entradas[1]["file"] = "./index.html"
+        manifest.write_text(json.dumps(entradas))
+        antes = {p: p.read_bytes() for p in curso.rglob("*.html")}
+        res = subprocess.run([sys.executable, script, curso, manifest], capture_output=True, text=True)
+        assert res.returncode != 0 and res.stderr and "Traceback" not in res.stderr, modo
+        assert all(p.read_bytes() == dados for p, dados in antes.items()), modo

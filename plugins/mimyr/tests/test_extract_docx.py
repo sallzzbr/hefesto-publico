@@ -45,3 +45,14 @@ def test_extract_docx_text_reads_paragraphs_from_temp_file(tmp_path: Path) -> No
         "Segundo paragrafo com API e UX.\n\n"
         "Fechamento do roteiro."
     )
+
+
+def test_quebras_e_tab_e_erro_cli(tmp_path):
+    import subprocess
+    p = tmp_path / 'demo.docx'
+    with zipfile.ZipFile(p, 'w') as z:
+        z.writestr("word/document.xml", '<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:t>A</w:t><w:br/><w:t>B</w:t><w:tab/><w:t>C</w:t></w:p>')
+    assert extract_docx_text(p) == "A\nB\tC"
+    p.write_bytes(b"erro")
+    r = subprocess.run([sys.executable, str(Path(__file__).parents[1]/"scripts/extract_docx.py"), str(p)],capture_output=True,text=True)
+    assert r.returncode and "Traceback" not in r.stderr and "docx" in r.stderr.lower()

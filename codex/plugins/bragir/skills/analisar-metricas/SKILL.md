@@ -10,11 +10,13 @@ Na primeira utilização, leia `../../RUNTIME.md` e
 fórmulas, desempates e formato do relatório. Este entrypoint e o runtime prevalecem para paths,
 ferramentas e autorizações.
 
+Se concorrerem perfis locais preenchidos, pergunte qual perfil usar antes de continuar.
+
 ## Fluxo nativo
 
-1. Resolva `local_metricas` e `local_voz`. O perfil segue a cadeia de `escrever-como-autor` até o
+1. Resolva `local_metricas` e `local_voz`. O perfil segue a cadeia de [escrever-como-autor](../escrever-como-autor/SKILL.md) até o
    perfil pessoal `<CODEX_HOME>/hefesto/bragir/perfil-de-voz.md` (com `CODEX_HOME` definido e não vazio; senão `~/.codex/hefesto/bragir/perfil-de-voz.md`). O pacote não contém perfil de voz.
-   é somente leitura e nunca recebe aprendizados. Se o CSV não existir, informe que o workspace
+   Se o CSV não existir, informe que o workspace
    editorial não está configurado e pare sem criar estrutura.
 2. Valide o cabeçalho. Liste colunas ausentes e pare antes de calcular; com apenas o cabeçalho,
    informe que ainda não há dados.

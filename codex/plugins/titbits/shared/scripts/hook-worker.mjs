@@ -20,12 +20,45 @@ function cacheFile(root,session) {
   return relative;
 }
 function cacheRead(root,file) {try{return JSON.parse(read(root,file));}catch{return {};}}
+// Só registros antigos no formato exato do hook. Limpeza oportunista e limitada.
+function pruneCache(current) {
+  const cutoff=Date.now()-30*86400000, until=Date.now()+20;
+  const dir=fs.opendirSync('.');
+  try {
+    while(Date.now()<until) {
+      const entry=dir.readSync();
+      if(!entry) break;
+      const name=entry.name;
+      if(name===current || !entry.isFile() || !/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      try {
+        const stat=fs.lstatSync(name);
+        if(!stat.isFile() || stat.mtimeMs>=cutoff || stat.size>128) continue;
+        const fd=fs.openSync(name,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+        try {
+          const opened=fs.fstatSync(fd);
+          if(opened.ino!==stat.ino || opened.dev!==stat.dev || opened.size>128 || !opened.isFile()) continue;
+          if(!/^\{"ultimo_alerta":"[a-f0-9]{64}"\}$/.test(fs.readFileSync(fd,'utf8'))) continue;
+        } finally {fs.closeSync(fd);}
+        const now=fs.lstatSync(name);
+        if(now.ino===stat.ino && now.dev===stat.dev && now.mtimeMs===stat.mtimeMs) fs.unlinkSync(name);
+      } catch { /* Outro processo pode ter renovado a sessão. */ }
+    }
+  } finally {dir.closeSync();}
+}
 function cacheWrite(root,file,value) {
   const parts=file.split('/'), name=parts.pop();
   inDirectory(root,parts.join('/'),()=>{
     const temp=name+'.'+process.pid+'.tmp';
-    try {fs.writeFileSync(temp,JSON.stringify(value),{flag:'wx',mode:0o600});fs.renameSync(temp,name);}
-    finally {try{fs.unlinkSync(temp);}catch{}}
+    const fd=fs.openSync(temp,'wx',0o600);
+    try {
+      try {fs.writeFileSync(fd,JSON.stringify(value));}
+      finally {fs.closeSync(fd);}
+      fs.renameSync(temp,name);
+    } catch (error) {
+      try {fs.unlinkSync(temp);} catch {}
+      throw error;
+    }
+    try {pruneCache(name);} catch { /* Retenção não impede o alerta. */ }
   });
 }
 try {

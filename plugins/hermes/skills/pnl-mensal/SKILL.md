@@ -64,4 +64,8 @@ que as skills diárias citam.
 - Mês incompleto → diga "parcial até dia D" em tudo.
 - Grave em `financeiro/relatorios/pnl-AAAA-MM.md`; série mensal permite tendência — cite o
   mês anterior quando existir.
-- Português BR; valores em BRL.
+- Português BR; valores na moeda do perfil.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

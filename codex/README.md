@@ -1,6 +1,6 @@
 # Hefesto para Codex
 
-O checkout em desenvolvimento reúne nove plugins e 70 skills nativas Codex destinados ao [marketplace público Hefesto](https://github.com/sallzzbr/hefesto-publico). Esta pasta é a raiz do marketplace Codex; a distribuição Claude Code fica em `../plugins/`.
+Esta página descreve os plugins e as skills nativas Codex destinados ao [marketplace público Hefesto](https://github.com/sallzzbr/hefesto-publico). Esta pasta é a raiz do marketplace Codex; a distribuição Claude Code fica em `../plugins/`.
 
 | Plugin | Skills | Função |
 |---|---:|---|
@@ -14,7 +14,7 @@ O checkout em desenvolvimento reúne nove plugins e 70 skills nativas Codex dest
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 7.0.11: nove plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
+> Snapshot 8.2.0: 9 plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
 
 ## Instalação
 
@@ -30,7 +30,7 @@ O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositór
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v7.0.11 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v8.2.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto
@@ -156,7 +156,7 @@ O replay preserva respostas salvas, mas não oferece transação sobre ferrament
 
 As 42 skills da distribuição inicial foram avaliadas na etapa de testes comportamentais, com sessões reais e dados sintéticos, incluindo integração de teste com Drive e produção de imagem sob orçamento autorizado. Casos de controlador também usam fixtures técnicas e injeção de falhas identificadas. Essas evidências são internas e não integram este espelho público.
 
-Os comandos abaixo verificam empacotamento, contratos e controles determinísticos. O smoke instala nove plugins, descobre as 70 skills e verifica o veto de argumentos do controlador Hermes em perfil temporário; não faz chamadas de modelo, não testa a qualidade de respostas nem comprova acesso aos seus conectores.
+Os comandos abaixo verificam empacotamento, contratos e controles determinísticos. O smoke instala os plugins públicos, confere as skills descobertas e verifica o veto de argumentos do controlador Hermes em perfil temporário; não faz chamadas de modelo, não testa a qualidade de respostas nem comprova acesso aos seus conectores.
 
 ```sh
 npm --prefix codex test

@@ -34,8 +34,31 @@ def update_seo(html_path: str, seo_data: dict, default_image: str | None = None)
         default_image: og:image fallback when the entry has no "image".
     """
     html_file = Path(html_path)
+    _validate_entry(seo_data)
+    html_file.write_bytes(_render(html_file, seo_data, default_image))
+
+
+def _validate_entry(entry: dict) -> None:
+    if not isinstance(entry, dict):
+        raise ValueError("Cada entrada de SEO deve ser um objeto.")
+    for key in ("title", "description"):
+        if not isinstance(entry.get(key), str) or not entry[key].strip():
+            raise ValueError(f"Campo {key} ausente ou inválido em {entry.get('file', 'SEO')}.")
+    for key in ("author", "url", "image", "type"):
+        if key in entry and not isinstance(entry[key], str):
+            raise ValueError(f"Campo {key} inválido em {entry.get('file', 'SEO')}.")
+    crumbs = entry.get("breadcrumb", [])
+    if not isinstance(crumbs, list) or any(
+        not isinstance(c, dict) or not isinstance(c.get("name"), str) for c in crumbs
+    ):
+        raise ValueError(f"Breadcrumb inválido em {entry.get('file', 'SEO')}.")
+
+
+def _render(html_file: Path, seo_data: dict, default_image: str | None) -> bytes:
     soup = BeautifulSoup(html_file.read_text(encoding="utf-8"), "html.parser")
     head = soup.find("head")
+    if head is None:
+        raise ValueError(f"Página sem <head> em {html_file}.")
 
     # Title
     title_tag = head.find("title")
@@ -104,7 +127,11 @@ def update_seo(html_path: str, seo_data: dict, default_image: str | None = None)
             },
         )
 
-    html_file.write_text(str(soup), encoding="utf-8")
+    # O JSON pode conter um surrogate isolado. Codifique antes de truncar qualquer página.
+    try:
+        return str(soup).encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"Texto SEO incompatível com UTF-8 em {html_file}.") from exc
 
 
 def update_from_seo_file(
@@ -124,12 +151,21 @@ def update_from_seo_file(
     if not isinstance(seo_data, list):
         raise ValueError("SEO JSON deve ser um objeto ou uma lista de objetos.")
 
+    seen = set()
+    for entry in seo_data:
+        _validate_entry(entry)
+        path = _manifest_entry_path(seo_path, entry).resolve()
+        if path in seen:
+            raise ValueError(f"Página repetida no manifesto de SEO: {entry['file']}")
+        seen.add(path)
     enriched = _enrich_manifest_entries(seo_data)
     entries = _select_manifest_entries(target, seo_path, enriched)
-    for html_path, entry in entries:
-        update_seo(str(html_path), entry, default_image=default_image)
+    # Leia e prepare o lote inteiro antes de modificar o primeiro arquivo.
+    pages = [(path, _render(path, entry, default_image)) for path, entry in entries]
+    for path, html in pages:
+        path.write_bytes(html)
 
-    return [html_path for html_path, _entry in entries]
+    return [path for path, _ in pages]
 
 
 def _enrich_manifest_entries(seo_data: list[dict]) -> list[dict]:
@@ -183,7 +219,8 @@ def _breadcrumb_name(title: str) -> str:
 
 def _append_jsonld(soup, head, data: dict) -> None:
     script_tag = soup.new_tag("script", type="application/ld+json")
-    script_tag.string = json.dumps(data, ensure_ascii=False, indent=2)
+    # Em script o parser HTML interpreta '<' mesmo dentro de uma string JSON.
+    script_tag.string = json.dumps(data, ensure_ascii=False, indent=2).replace("<", r"\u003c")
     head.append(script_tag)
 
 
@@ -212,8 +249,8 @@ def _select_manifest_entries(target: Path, seo_path: Path, seo_data: list[dict])
 
 
 def _manifest_entry_path(seo_path: Path, entry: dict) -> Path:
-    if "file" not in entry:
-        raise ValueError("Entradas em lista no SEO JSON precisam conter a chave 'file'.")
+    if not isinstance(entry.get("file"), str) or not entry["file"].strip() or Path(entry["file"]).is_absolute():
+        raise ValueError("Entradas em lista no SEO JSON precisam de 'file' relativo ao manifesto.")
     return seo_path.parent / entry["file"]
 
 
@@ -251,6 +288,9 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    updated_paths = update_from_seo_file(args.target, args.seo_json, default_image=args.default_image)
+    try:
+        updated_paths = update_from_seo_file(args.target, args.seo_json, default_image=args.default_image)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     for updated_path in updated_paths:
         print(f"SEO updated: {updated_path}")

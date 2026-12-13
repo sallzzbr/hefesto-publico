@@ -23,6 +23,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
+const executarCli = globalThis.executarCliMutacao ?? spawnSync;
+
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'regua-decisao');
 const SCRIPT = join(SKILL_DIR, 'scripts', 'regua-decisao.mjs');
 
@@ -60,7 +62,7 @@ function executar(ent, { bruto } = {}) {
   try {
     const arq = join(dir, 'entrada.json');
     writeFileSync(arq, bruto ?? JSON.stringify(ent));
-    const r = spawnSync(process.execPath, [SCRIPT, '--entrada', arq], { encoding: 'utf8' });
+    const r = executarCli(process.execPath, [SCRIPT, '--entrada', arq], { encoding: 'utf8' });
     return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -852,7 +854,7 @@ test('C4: moeda ausente ou fora do formato é recusada citando o campo (nunca R$
 
 
 // ── Revisão do PR 20, item 10: origem das regras coerente com o que o script faz ─────────────────────
-test('C4: a janela mínima tem valor no script e por isso a origem é metodologia, nas cinco regras que a usam', () => {
+test('C4: janela mínima e piso de reversão identificam o parâmetro efetivo da metodologia', () => {
   const casos = [
     ['janela-minima', { janela_dias: 3 }],
     ['janela-mista', { janela_dias: 10, dias_desde_ultima_edicao: 8 }],
@@ -866,7 +868,7 @@ test('C4: a janela mínima tem valor no script e por isso a origem é metodologi
     const r = j.regras_aplicadas.find((x) => x.regra === gatilho);
     if (!r) { erros.push(`${gatilho}: não apareceu (decidiu ${j.gatilho})`); continue; }
     if (r.origem !== 'metodologia') erros.push(`${gatilho}: origem ${r.origem}`);
-    if (r.parametro !== 'janela_minima_veredito_dias') erros.push(`${gatilho}: parametro ${r.parametro}`);
+    if (r.parametro !== (gatilho === 'piso-reversao' ? 'reguas.cac_breakeven' : 'janela_minima_veredito_dias')) erros.push(`${gatilho}: parametro ${r.parametro}`);
   }
   assert.deepEqual(erros, []);
 });
@@ -884,4 +886,40 @@ test('C4: a pausa cita o piso efetivo; quando o CAC breakeven passa o piso confi
   const normal = configuradoVence.regras_aplicadas.find((x) => x.regra === configuradoVence.gatilho);
   assert.equal(normal.parametro, 'piso_veredito_pausa');
   assert.equal(normal.piso_efetivo, reguaBreakeven + 100);
+});
+
+test('avaliação do degrau soma os dias adicionais à janela completa e consolida na fronteira', () => {
+  const caso = { janela_dias: 10, dias_desde_ultima_edicao: 25, gasto: 300, conversoes: 0,
+    config: { janela_minima_veredito_dias: 10, dias_adicionais_degrau: 3 } };
+  assert.equal(decidir({}).teto_avaliacao_degrau_dias, 14);
+  for (const [dias, gatilho] of [[9,'degrau-recente'], [10,'reverter-degrau'], [12,'reverter-degrau'], [13,'pausa']]) {
+    const j = decidir({ ...caso, dias_desde_ultimo_degrau: dias });
+    assert.equal(j.teto_avaliacao_degrau_dias, 13);
+    assert.equal(j.gatilho, gatilho);
+  }
+  assert.equal(decidir({ ...caso, dias_desde_ultimo_degrau: 15, config: { dias_adicionais_degrau: 10 } }).gatilho, 'reverter-degrau');
+});
+
+test('piso opcional de reversão só eleva o mínimo sem venda e informa o valor efetivo', () => {
+  const caso = { dias_desde_ultimo_degrau: 8, config: { piso_reversao_sem_venda: 185.21 } };
+  const cedo = decidir({ ...caso, gasto: 185.20 });
+  assert.equal(cedo.gatilho, 'piso-reversao');
+  assert.equal(cedo.piso_reversao_efetivo, 185.21);
+  assert.match(cedo.motivo, /185,21/);
+  assert.equal(cedo.regras_aplicadas[0].parametro, 'piso_reversao_sem_venda');
+  const limite = decidir({ ...caso, gasto: 185.21 });
+  assert.equal(limite.gatilho, 'reverter-degrau');
+  assert.match(limite.motivo, /185,21/);
+  assert.equal(decidir({ ...caso, gasto: 150, conversoes: 1 }).gatilho, 'reverter-degrau');
+  const baixo = decidir({ ...caso, gasto: 99.99, config: { piso_reversao_sem_venda: 20 } });
+  assert.equal(baixo.gatilho, 'piso-reversao');
+  assert.equal(baixo.piso_reversao_efetivo, 100);
+  assert.equal(baixo.regras_aplicadas[0].parametro, 'reguas.cac_breakeven');
+});
+
+test('rejeita janela de reversão vazia ou fracionada e piso inválido', () => {
+  for (const v of [0, -1, 1.5, null, '7', Number.MAX_SAFE_INTEGER])
+    recusada(entrada({ config: { dias_adicionais_degrau: v } }), 'dias_adicionais_degrau', String(v));
+  for (const v of [-1, null, '10', 1e100])
+    recusada(entrada({ config: { piso_reversao_sem_venda: v } }), 'piso_reversao_sem_venda', String(v));
 });

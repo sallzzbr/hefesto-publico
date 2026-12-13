@@ -178,3 +178,7 @@ item,familia,acabamento,impressoes,cliques,views,compras,taxa_compra,fatia_impre
 `produzir`, `investir`, `rever` ou vazio (vazio também quando falta evidência). Células de texto que
 começam com `=`, `+`, `-` ou `@` saem com apóstrofo na frente; células com `\r`, `\n`, vírgula ou aspas
 são aspeadas. No `.md`, quebras de linha em nomes viram espaço.
+
+Sem impressões medidas para o item ou sem denominador positivo, `fatia` é nula no JSON e vazia no CSV. Zero observado com total positivo é válido. Se algum anúncio ficar sem correspondência, suspenda os sinais de vitrine e re-estética até reconciliar os nomes. A conversão pode fundamentar Produzir, sem recomendação de verba.
+
+Se uma linha com impressões positivas omitir cliques, o total de cliques do item fica desconhecido mesmo que outra linha traga um subtotal. O CSV deixa a célula vazia, o JSON lista os itens afetados em `cliques_ausentes` e o relatório suspende a comparação de CTR e as recomendações de re-estética de todo o conjunto. A fatia de impressões segue disponível quando medida. Com zero cliques informado, o CTR é zero para impressões positivas.

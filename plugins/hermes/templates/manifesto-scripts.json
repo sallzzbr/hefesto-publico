@@ -1,0 +1,21 @@
+{
+  "scripts": [
+    {
+      "nome": "compor_texto",
+      "executavel": "compor_texto.py",
+      "campos": {
+        "saida": {
+          "posicao": 0
+        },
+        "formato": {
+          "flag": "--formato"
+        },
+        "textos": {
+          "titulo": {
+            "flag": "--titulo"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -13,18 +13,18 @@ Até a v2.x do marketplace, as skills de voz viviam no plugin `hefesto`. Migrara
 
 | Skill | O que faz |
 |---|---|
-| `escrever-como-autor` | Escreve na voz do autor. Resolve o perfil na ordem `local_voz` (CLAUDE.md do workspace) → `local_voz` (`~/.claude/bragir/defaults.md`, se configurado) → `./perfil-de-voz.md` (projeto) → `./voz/perfil-de-voz.md` (workspace de conteúdo) → `./voice-profile.md` (nome legado, só leitura) → `~/.claude/bragir/perfil-de-voz.md` (perfil pessoal, default documentado). Perfil só-scaffold (placeholders) conta como ausente. Descobre personas em `./personas/`. |
+| `escrever-como-autor` | Escreve na voz do autor. Resolva `local_voz` do workspace e depois dos defaults. Procure `./perfil-de-voz.md`, `./voz/perfil-de-voz.md` e `./voice-profile.md` em conjunto. Com mais de um preenchido, pergunte qual usar. Sem candidato, use `~/.claude/bragir/perfil-de-voz.md`. Confere a tese do autor e distingue chamada de resumo. Descobre personas em `./personas/`. |
 | `analisar-voz` | Analisa documentos e publicações acessíveis, registra procedência e diferenças entre canais e grava o perfil no `local_voz` resolvido pela mesma cadeia, até o perfil pessoal `~/.claude/bragir/perfil-de-voz.md`, nunca no plugin. Antes de sobrescrever um perfil existente, anuncia destino e nível e pede ok. Para DOCX, requer leitor compatível com o runtime. |
 | `revisar-naturalidade` | Revisa um rascunho quanto a ritmo, clareza e fidelidade à voz, preservando fatos e incertezas. Pode ser chamada isoladamente e integra a escrita de artigos e posts. Sem perfil do autor, anuncia o limite da calibração. |
 | `gerenciar-personas` | Cria, lista e edita personas de audiência em `./personas/` do projeto atual. |
 | `planejar-agenda` | Planeja o ciclo do calendário editorial (12 slots, 3 posts/semana, 4 semanas) a partir de ideias e rascunhos. Opera sobre `./agenda/calendario.md` do workspace; sem a estrutura, PARA. |
 | `analisar-metricas` | Analisa o CSV de métricas do workspace, ranqueia posts, aponta padrões e gera relatório datado; propõe aprendizados para o perfil de voz. Só leitura no CSV; sem a estrutura, PARA. |
-| `mapear-perfil-profissional` | Mapear Perfil Profissional. |
-| `avaliar-vagas` | Avaliar Vagas. |
-| `revisar-linkedin` | Revisar LinkedIn. |
-| `curar-portfolio` | Curadoria de cases e revisão por URL pela ótica de contratação, com evidências, rubrica e melhorias prioritárias. |
-| `preparar-candidatura` | Preparar Candidatura. |
-| `direcionar-comunicacao-visual` | Direcionar Comunicação Visual. |
+| `mapear-perfil-profissional` | Organiza experiências, realizações e evidências em um perfil profissional reutilizável. |
+| `avaliar-vagas` | Compara requisitos das vagas com o perfil, identifica lacunas e recomenda quais candidaturas priorizar. |
+| `revisar-linkedin` | Revisa título, resumo e experiências do LinkedIn de acordo com o posicionamento profissional desejado. |
+| `curar-portfolio` | Avalia cases e portfólio por URL pela ótica de contratação e prioriza melhorias com evidências. |
+| `preparar-candidatura` | Adapta currículo e mensagens à vaga com base em experiências comprovadas. |
+| `direcionar-comunicacao-visual` | Traduz o posicionamento do autor em escolhas visuais para peças e materiais de comunicação. |
 
 ## Instalação
 
@@ -34,7 +34,7 @@ Até a v2.x do marketplace, as skills de voz viviam no plugin `hefesto`. Migrara
 ## Contratos
 
 - **Personas são do projeto**, nunca do plugin: `./personas/<nome>.md` (preferido) ou `./personas.md` (fallback).
-- **Perfil de voz é do projeto** quando existe (`./perfil-de-voz.md`, ou `./voz/perfil-de-voz.md` em workspaces de conteúdo); sem ele, vale o perfil pessoal `~/.claude/bragir/perfil-de-voz.md`. Sem perfil preenchido, a escrita para e oferece `analisar-voz`.
+- **Configuração explícita de voz** tem prioridade sobre a descoberta local. Os nomes locais têm a mesma prioridade. Scaffold vazio não conta para leitura. Sem perfil preenchido, a escrita para e oferece `analisar-voz`.
 - **O pacote não contém perfil de voz.** A cópia instalada é substituída a cada atualização, então nenhuma skill grava nela. `analisar-voz` grava no `local_voz` resolvido e, sem nenhum nível anterior, no perfil pessoal `~/.claude/bragir/perfil-de-voz.md`, que as skills de escrita leem sem registro nos defaults; a skill não registra `local_voz` nos defaults, porque ele prevaleceria sobre o perfil de todo projeto. Em sessão de nuvem, `~/.claude` não persiste entre sessões: só o perfil gravado no projeto sobrevive.
 - Projetos com `./voice-profile.md` legado continuam funcionando; as skills oferecem renomear, nunca renomeiam sozinhas.
 

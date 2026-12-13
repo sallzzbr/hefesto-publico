@@ -1,7 +1,7 @@
 {
   "aportes": [],
   "comprometido_restante": {
-    "criterio": "mesmo nome na descricao E mesmo valor (estimativa; abertura usa efeito completo e journal)",
+    "criterio": "descricao igual ao nome, mesmo tipo e valor, sem reutilizar lancamento (estimativa; abertura usa efeito completo e journal)",
     "faltando": [
       {
         "categoria": "Moradia",

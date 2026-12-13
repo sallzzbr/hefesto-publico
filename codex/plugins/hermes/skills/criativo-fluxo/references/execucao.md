@@ -52,7 +52,7 @@ Leia também [portão de ideia](../../../shared/skills/criativo-fluxo/references
 
 ## Preflight e orçamento
 
-Passe ao preflight os caminhos absolutos resolvidos via `--workspace`, `--marketing`, `--branding`, `--contexto`, `--scripts`, `--venv`, `--python`. Venv e Python devem apontar para o mesmo ambiente. Antes das rotas, omita capability para exigir ambas; arquétipo conhecido permite `--capability texto` ou `--capability imagem-ia`. Exit não zero/JSON inválido bloqueia; missing deve ser relatado por inteiro. Exit zero prova presença/layout, não credencial ou funcionamento de produção. Banco visual vazio não bloqueia: baselinePath:null, D vira sinalização, ancoragem degradada explícita.
+Passe a raiz em `--workspace` e os diretórios resolvidos **relativos a ela** em `--marketing`, `--branding`, `--contexto` e `--scripts`. Informe também `--perfil`, `--manifesto`, `--venv` e `--python`. Venv e Python devem apontar para o mesmo ambiente. Sem gerador, escolha `--capability texto` antes das rotas. Para exigir ambas, omita capability. Um arquétipo conhecido permite `--capability texto` ou `--capability imagem-ia`. Exit não zero/JSON inválido bloqueia; missing deve ser relatado por inteiro. Exit zero prova presença/layout, não credencial ou funcionamento de produção. Banco visual vazio não bloqueia: baselinePath:null, D vira sinalização, ancoragem degradada explícita.
 
 Antes de iniciar rotas, exija ficha de ideia de oito campos aprovada e consolidada no brief. Sem aprovada_em não há rough, mockup ou geração. Perfil econômico/balanceado/máximo: 2/3/3 rotas e 2/3/4 candidatos. Roughs IA = 1 por rota; candidatos iniciais=N, regenerações=N−1 (mínimo 2), até 3 rodadas/iterações. Estime chamadas e orçamento, sem equivaler perfis a preços Codex. Estágio A usa 1 diretor+1 mecânico/rota; B usa portão, produtor/seleção quando gerar, composição/preflight/crítica por iteração, confirmações/correções necessárias e pacote final. Texto tem zero chamadas de imagem, sempre.
 
@@ -63,29 +63,34 @@ Rough e produção usam uma tentativa por comando de geração. Não repita por 
 ```json
 {
   "estagio": "rotas",
-  "briefPath": "<brief real com ideia aprovada>",
-  "python": "<Python absoluto do venv>",
-  "hoje": "<data ISO real>",
+  "briefPath": "brief.md",
+  "python": ".venv/bin/python",
+  "hoje": "2026-01-15",
   "perfil": "balanceado",
-  "segmento": "<segmento do perfil do negócio, vindo do relatório do preflight>",
+  "segmentos": ["principal", "alternativo"],
   "dirs": {
-    "marketing": "<base absoluta resolvida>",
-    "branding": "<base absoluta resolvida>",
-    "contexto": "<base absoluta resolvida>",
-    "scripts": "<scripts reais do workspace>"
+    "marketing": "marketing",
+    "branding": "branding",
+    "contexto": "contexto",
+    "scripts": "scripts",
+    "manifesto": "scripts/manifesto-scripts.json"
   }
 }
 ```
 
-`segmento` vem do campo `segmento` do perfil do negócio, devolvido em `perfil` pelo preflight (`verificar_workspace.py --perfil`); o render vai para `renders/<segmento>/` e o harness recusa rota de outro segmento. `dirs` completo (incluindo `manifesto` quando o workspace o declara) é obrigatório nesta skill mesmo nos defaults. Os prompts mecânicos usam estes diretórios: não troque scripts do workspace por paths do plugin. Use a mesma raiz de workspace em todos os executores.
+Exemplo ilustrativo. Substitua data, executável e caminhos pelos valores resolvidos no workspace. Use o array `segmentos` do perfil devolvido pelo preflight (`verificar_workspace.py --perfil`). Cada rota escolhe um `segmento` dessa lista. Passe o brief, as rotas e cada entrada de `dirs` relativos ao cwd, sem subir diretórios. Inclua o manifesto resolvido. Use a mesma raiz em todos os executores e os scripts do workspace.
 
 `resultado.status: aguardando-rota` é terminal do estágio A. Abra todos os roughs e apresente junto de nome/arquétipo/referência e hierarquia; rota que contradiz ideia volta ao diretor. Somente escolha explícita do humano vendo os roughs permite `rota_aprovada` e `aprovada_em` em __rotas.md. Esse é o Portão 2, distinto da ideia.
 
+Antes do primeiro rough, o diretor devolve o `manifesto` do workspace. Cada ação precisa passar pela validação completa, com destinos de rough distintos.
+
 ## Args do estágio B
 
-Crie novo args.json e novo RUN_DIR com os mesmos python/hoje/perfil/dirs reais, `estagio: "produzir"` e `rotasPath: "<artefato __rotas.md aprovado>"` no lugar de briefPath. Não altere args do run A. Rota deve ter rough no disco; render existente exige `reproduzir: true` autorizado.
+Crie novo args.json e novo RUN_DIR com os mesmos python/hoje/perfil/segmentos/dirs reais, `estagio: "produzir"` e `rotasPath: "<artefato __rotas.md aprovado>"` no lugar de briefPath. Não altere args do run A. Rota deve ter rough no disco; render existente exige `reproduzir: true` autorizado.
 
-Preserve `{{BASE}}` no comando de overlay IA: o controlador faz a substituição pelo candidato selecionado, o mecânico não reescreve comando. Validador independente escolhe candidato e julga preflight+acabamento A–J (sem E)+ideia K–Q, cada critério com o slug próprio do enum (16 slugs; o bridge recusa slug fora dele). Qualquer bloqueante confirmado é FAIL; falha operacional de preflight/revisor/seleção/confirmação/pacote é erro, nunca verde. Todo veredito de confirmação traz `porque` não vazio (o bridge recusa resposta sem ele); refutação sem `porque` (vazio, só espaços ou só caracteres invisíveis) não descarta o achado, que segue bloqueante com o motivo em `findingsJulgados`. Correção overlay/copy não regenera imagem; texto nunca aciona IA; correção sem mudança escala.
+Antes de usar `args.headline`, aprove a alteração no artefato de rotas e confira a igualdade com `compor.textos.titulo` ou `compor.textos.headline` e com `textoEsperado`. Cada candidato precisa corresponder a um comando distinto. Reconcilie qualquer divergência antes de nova geração. Quando `ok` contradiz uma reprovação em `checks`, preserve o render e confira o pré-voo.
+
+Preserve `{{BASE}}` no comando de overlay IA: o controlador faz a substituição pelo candidato selecionado, o mecânico não reescreve comando. Validador independente escolhe candidato e julga preflight+acabamento A–J (sem E)+ideia K–Q, cada critério com o slug próprio do enum (17 slugs, incluindo `fidelidade_mockup`; o bridge recusa slug fora dele). Qualquer bloqueante confirmado é FAIL; falha operacional de preflight/revisor/seleção/confirmação/pacote é erro, nunca verde. Todo veredito de confirmação traz `porque` não vazio (o bridge recusa resposta sem ele); refutação sem `porque` (vazio, só espaços ou só caracteres invisíveis) não descarta o achado, que segue bloqueante com o motivo em `findingsJulgados`. Correção overlay/copy não regenera imagem; texto nunca aciona IA; correção sem mudança escala.
 
 ## Desfecho, pacote e Solo
 

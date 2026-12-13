@@ -28,6 +28,17 @@ acompanhada do disclaimer: **não é assessoria; a decisão é sua**. É PROIBID
 3. **Exibir em BRL, gravar no formato cru** (`R$ 8.500,00` na tela; `8500,00` no CSV).
 4. **Extração de print nunca inventa.** Campo ilegível → pergunte.
 
+## Escrita segura no Drive
+
+Para cada arquivo, releia imediatamente antes de gravar e compare com a versão usada na proposta.
+Se mudou, interrompa e mostre o novo lote para confirmação. Use a revisão esperada se o conector permitir.
+Releia depois de gravar e confira conteúdo, identificadores e número de ocorrências.
+Em timeout ou resultado incerto, nunca repita a escrita automaticamente. Releia cada destino e
+separe o que foi confirmado do que continua pendente. Se a leitura falhar ou houver ambiguidade,
+pare e peça conferência. Só proponha repetir a parte comprovadamente ausente, com nova confirmação.
+
+Confira cada posição da carteira e cada linha de snapshots, movimentos e livro separadamente. Uma atualização confirmada da carteira pode ter o snapshot pendente.
+
 ## Onde ficam os dados
 
 Subpasta `investimentos/` da pasta-base do hestia, resolvida pela regra única de

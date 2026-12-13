@@ -201,3 +201,10 @@ def test_cli_invalid_dry_run_option_does_not_fall_back_to_writing(tmp_path):
 
     assert disk_state(chapter) == before
     assert result.returncode != 0
+
+
+def test_doctype_sem_alteracao(tmp_path):
+    from melhorar_a11y import improve_file
+    p = tmp_path / "ok.html"
+    p.write_text("<!DOCTYPE html><html><body>OK</body></html>",encoding='utf8')
+    assert not improve_file(p, dry_run=True)

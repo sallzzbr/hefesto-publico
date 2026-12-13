@@ -196,7 +196,7 @@ test('Hermes pelo bridge: replay mantém a falha de pré-voo e um run novo segue
   assert.equal(resultado.rodadasIa, 1);
   assert.equal(resultado.pacote, 'pacotes/slug1');
   const composicao = chamadas.find(c => c.label.startsWith('composicao:'));
-  assert.match(composicao.prompt, /--base cand2\.png --saida marketing\/criativos\/renders\/segmento\/slug1\.png/);
+  assert.match(composicao.prompt, /--base marketing\/criativos\/base\/slug1__cand2_iter1\.png --saida marketing\/criativos\/renders\/segmento\/slug1\.png/);
   assert.ok(!composicao.prompt.includes('{{BASE}}'));
   assert.equal(chamadas.find(c => c.label.startsWith('selecao:')).papel, 'hermes:validador-de-criativo');
 });

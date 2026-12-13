@@ -18,10 +18,10 @@ documentado: `./metricas/metricas.csv`, relatórios em `./metricas/analises/` e 
 candidato concorrente exige perguntar; nenhum candidato cai no default documentado. Os paths
 citados abaixo são ilustrativos do default, não hardcode.
 
-O perfil de voz segue a cadeia de `local_voz` de `escrever-como-autor`: (1) e (2) acima, depois
-perfil existente no cwd, na mesma ordem de lá (`./perfil-de-voz.md`, `./voz/perfil-de-voz.md`,
-`./voice-profile.md` legado) e, como default
-documentado, o perfil pessoal `~/.claude/bragir/perfil-de-voz.md`. Só atualize um perfil que já
+Para `local_voz`, consulte [a resolução de voz de `escrever-como-autor`](${CLAUDE_PLUGIN_ROOT}/skills/escrever-como-autor/)
+sem executar a escrita. Após workspace e defaults, descubra os candidatos locais em conjunto.
+Se concorrerem, pergunte qual perfil usar. Sem candidato local, o último nível é o perfil pessoal
+`~/.claude/bragir/perfil-de-voz.md`. Só atualize um perfil que já
 exista nessa cadeia; sem nenhum, entregue os aprendizados na conversa e sugira `analisar-voz`. O pacote não contém perfil de voz.
 
 **Se o CSV de métricas resolvido não existir no cwd, PARE** e informe que o diretório atual não

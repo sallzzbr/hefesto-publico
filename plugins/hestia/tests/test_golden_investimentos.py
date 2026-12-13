@@ -61,7 +61,7 @@ def conferir(nome: str, obtido: dict) -> None:
 def test_golden_projecao():
     conferir("projecao", rodar(
         "juros_compostos.py", "projecao",
-        "--inicial", "10000", "--aporte", "800", "--meses", "60", "--taxas", "8,10,12",
+        "--inicial", "10000", "--aporte", "800", "--meses", "60", "--taxas", "8;10;12",
     ))
 
 
@@ -131,7 +131,7 @@ def test_prazos_naturais_caem_na_faixa_CERTA(meses, dias, aliquota):
 def test_golden_objetivo():
     conferir("objetivo", rodar(
         "juros_compostos.py", "objetivo",
-        "--inicial", "10000", "--alvo", "30000", "--meses", "60", "--taxas", "8,10,12",
+        "--inicial", "10000", "--alvo", "30000", "--meses", "60", "--taxas", "8;10;12",
     ))
 
 
@@ -139,7 +139,7 @@ def test_golden_objetivo_ja_atingido():
     """Capital inicial que sozinho passa do alvo: aporte necessario e 0, com observacao."""
     conferir("objetivo_ja_atingido", rodar(
         "juros_compostos.py", "objetivo",
-        "--inicial", "50000", "--alvo", "30000", "--meses", "60", "--taxas", "8,10,12",
+        "--inicial", "50000", "--alvo", "30000", "--meses", "60", "--taxas", "8;10;12",
     ))
 
 
@@ -238,12 +238,13 @@ def test_acumulado_faltando_para_uma_meta_para_em_vez_de_reaproveitar():
 
 
 def test_ritmo_exige_tres_meses():
-    """Com 3 meses de movimento o ritmo sai; com menos, tem que sair null e dizer o porque."""
+    """Com historico antigo e janela vazia o ritmo e zero. Sem dados fica indisponivel."""
     com = rodar("meta.py", "--metas", str(GOLDEN / "metas.csv"), "--meta", "Reserva de emergência",
                 "--acumulado", "18400",
                 "--movimentos-da-meta", "Reserva de emergência",
                 "--movimentos", str(GOLDEN / "movimentos.csv"), "--hoje", "2026-07-28")
-    assert com["metas"][0]["ritmo_mensal"] is not None
+    assert com["metas"][0]["ritmo_mensal"] == "0.00"
+    assert com["metas"][0]["projecao_chegada"] is None
 
     sem = rodar("meta.py", "--metas", str(GOLDEN / "metas.csv"), "--meta", "Reserva de emergência",
                 "--acumulado", "18400", "--hoje", "2026-07-28")
@@ -360,7 +361,7 @@ def test_p1_meta_recorte_explicito_preserva_projecao_individual(tmp_path):
     metas, movs = arquivos_metas_p1(tmp_path)
     movs.write_text(movs.read_text().replace("1200,00", "300,00"))
     r = rodar("meta.py", "--metas", str(metas), "--meta", "A", "--movimentos", str(movs),
-              "--movimentos-da-meta", "A", "--acumulado", "0", "--hoje", "2026-09-09")
+              "--movimentos-da-meta", "A", "--acumulado", "0", "--hoje", "2026-03-31")
     assert r["metas"][0]["ritmo_mensal"] == "300.00"
     assert r["metas"][0]["meses_no_ritmo"] == 12
 
@@ -368,7 +369,7 @@ def test_p1_meta_recorte_explicito_preserva_projecao_individual(tmp_path):
 def test_p1_meta_unica_preserva_historico_existente(tmp_path):
     metas, movs = arquivos_metas_p1(tmp_path, varias=False)
     r = rodar("meta.py", "--metas", str(metas), "--movimentos", str(movs),
-              "--acumulado", "0", "--hoje", "2026-09-09")
+              "--acumulado", "0", "--hoje", "2026-03-31")
     assert r["metas"][0]["ritmo_mensal"] == "1200.00"
     assert r["metas"][0]["meses_no_ritmo"] == 3
 
@@ -381,3 +382,161 @@ def test_p1_meta_recorte_incompativel_e_recusado(tmp_path, extra):
     metas, movs = arquivos_metas_p1(tmp_path)
     assert "recorte" in falhar("meta.py", "--metas", str(metas), "--movimentos", str(movs),
                               "--hoje", "2026-09-09", *extra)
+
+
+@pytest.mark.parametrize("invalida", ["28/06/2026", "2026-9-30", "2026-02-30", "2026-13-45", "20260628"])
+def test_datas_reais_canonicas(tmp_path, invalida):
+    snaps = tmp_path / "snaps.csv"
+    snaps.write_text(f"data;ativo;saldo\n{invalida};A;100\n2026-07-05;A;105\n")
+    assert "AAAA-MM-DD" in falhar("rendimento.py", "--snapshots", str(snaps))
+    assert "AAAA-MM-DD" in falhar("posicoes.py", "--carteira", str(snaps), "--print", str(snaps), "--data", invalida)
+    metas, mov = arquivos_metas_p1(tmp_path, False)
+    mov.write_text(f"data;ativo;operacao;valor\n{invalida};A;aporte;1\n")
+    assert "linha 2" in falhar("meta.py", "--metas", str(metas), "--movimentos", str(mov), "--acumulado", "0")
+
+
+def test_rendimento_sem_movimentos(tmp_path):
+    snaps, mov = tmp_path / "s", tmp_path / "m"
+    snaps.write_text("data;ativo;saldo\n2026-06-28;A;100\n2026-07-05;A;105\n")
+    mov.write_text("data;ativo;operacao;valor\n")
+    for args in ([], ["--movimentos", str(mov)]):
+        r = rodar("rendimento.py", "--snapshots", str(snaps), *args)
+        assert r["total"]["rendimento"] == "5.00"
+    assert "--inicio" in falhar("rendimento.py", "--snapshots", str(snaps), "--inicio", "2026-02-29")
+    for invalid in ("", "data;ativo\n"):
+        mov.write_text(invalid)
+        assert falhar("rendimento.py", "--snapshots", str(snaps), "--movimentos", str(mov))
+
+
+@pytest.mark.parametrize("alvo", ["2026-02-28", "2026-02-01", "2026-01-31", "2026-01-30"])
+def test_parcela_final(tmp_path, alvo):
+    m = tmp_path / "m"
+    m.write_text(f"meta;valor_alvo;data_alvo\nA;100;{alvo}\n")
+    r = rodar("meta.py", "--metas", str(m), "--acumulado", "20", "--hoje", "2026-01-31")["metas"][0]
+    if alvo < "2026-01-31":
+        assert r["situacao"] == "prazo vencido"
+    else:
+        assert r["meses_ate_alvo"] == 1 and r["aporte_para_o_prazo_sem_juros"] == "80.00"
+
+
+def test_janela_calendario_inclui_zeros_e_ignora_futuro(tmp_path):
+    metas, mov = arquivos_metas_p1(tmp_path, False)
+    def resultado():
+        return rodar("meta.py", "--metas", str(metas), "--movimentos", str(mov),
+                     "--acumulado", "0", "--hoje", "2026-09-09")["metas"][0]
+    assert resultado()["projecao_chegada"] is None
+    mov.write_text(mov.read_text() + "2026-07-03;A;aporte;900\n2026-09-09;A;resgate;30\n2026-09-10;A;aporte;500\n")
+    assert resultado()["ritmo_mensal"] == "290.00"
+    assert "2026-07" in resultado()["ritmo_motivo"]
+
+
+@pytest.mark.parametrize("modo,flag", [("projecao", "--aporte"), ("objetivo", "--alvo")])
+def test_taxas_decimais(modo, flag):
+    args = ("juros_compostos.py", modo, flag, "1000", "--meses", "12", "--taxas")
+    for taxas, esperado in [("8,5", ["8.50"]), ("8,5;10", ["8.50", "10.00"]), ("13,65", ["13.65"])]:
+        assert [c["taxa_anual_pct"] for c in rodar(*args, taxas)["cenarios"]] == esperado
+    assert ";" in falhar(*args, "8,5,10")
+
+
+@pytest.mark.parametrize("alvo,meses,dias", [
+    ("2026-08-15", 1, 13), ("2026-08-28", 0, 0), ("2026-08-29", -1, -1),
+    ("2026-07-28", 1, 31), ("2026-02-01", 7, 208),
+])
+def test_atraso_compara_chegada_com_data_real(tmp_path, alvo, meses, dias):
+    metas, mov = tmp_path / "metas", tmp_path / "movimentos"
+    metas.write_text(f"meta;valor_alvo;data_alvo\nA;1000;{alvo}\n")
+    mov.write_text("data;ativo;operacao;valor\n2026-05-05;X;aporte;300\n")
+    r = rodar("meta.py", "--metas", str(metas), "--movimentos", str(mov),
+              "--acumulado", "900", "--hoje", "2026-07-28")["metas"][0]
+    assert r["projecao_chegada"] == "2026-08-28"
+    assert r["atraso_meses"] == meses
+    assert r["atraso_dias"] == dias
+
+
+@pytest.mark.parametrize("valor,meses,chegada", [
+    ("100", 6, "2027-01-28"), ("99,99", 7, "2027-02-28"), ("100,01", 6, "2027-01-28"),
+])
+def test_projecao_sem_arredondar_media_periodica(tmp_path, valor, meses, chegada):
+    metas, mov = tmp_path / "metas", tmp_path / "movimentos"
+    metas.write_text("meta;valor_alvo;data_alvo\nA;300;2027-01-28\n")
+    mov.write_text(f"data;ativo;operacao;valor\n2026-05-05;X;aporte;{valor}\n")
+    r = rodar("meta.py", "--metas", str(metas), "--movimentos", str(mov),
+              "--acumulado", "100", "--hoje", "2026-07-28")["metas"][0]
+    assert r["meses_no_ritmo"] == meses
+    assert r["projecao_chegada"] == chegada
+
+
+def test_alocacao_e_volumes_por_classe_separam_instantaneos_parciais(tmp_path):
+    carteira, snaps, mov = (tmp_path / nome for nome in ("carteira", "snaps", "mov"))
+    carteira.write_text("ativo;classe;instituicao;saldo\nA;fundo;X;20\nB;bolsa;X;60\nC;fundo;Y;20\n")
+    snaps.write_text("data;ativo;saldo\n2026-01-01;A;10\n2026-01-01;B;40\n"
+                     "2026-01-01;C;15\n2026-02-01;A;20\n2026-02-01;C;20\n")
+    mov.write_text("data;ativo;operacao;valor\n2026-01-20;A;aporte;5\n"
+                   "2026-01-15;B;provento;1\n2026-01-16;A;provento;2\n2026-02-15;A;provento;3\n")
+    args = "--carteira", str(carteira), "--snapshots", str(snaps), "--movimentos", str(mov)
+    r = rodar("rendimento.py", *args)
+    assert r["carteira_atual"]["total"] == "100.00"
+    assert r["carteira_atual"]["por_classe"]["fundo"] == {"saldo": "40.00", "pct": "40.00"}
+    assert r["carteira_atual"]["por_instituicao"]["X"]["saldo"] == "80.00"
+    cheia, parcial = r["evolucao_por_classe"]
+    assert cheia["total"] == "65.00" and cheia["por_classe"]["fundo"] == "25.00"
+    assert parcial["total"] is None and parcial["sem_snapshot"] == ["B"]
+    assert parcial["por_classe"] == {"fundo": "40.00"}
+    assert r["proventos_do_periodo"]["por_mes"] == {"2026-01": "3.00", "2026-02": "3.00"}
+    assert r["proventos_do_periodo"]["por_ativo"] == {"A": "5.00", "B": "1.00"}
+    assert r["total"]["proventos"] == "2.00"
+    recorte = rodar("rendimento.py", *args, "--ativo", "A", "--fim", "2026-01-31")
+    assert recorte["proventos_do_periodo"]["total"] == "2.00"
+    assert recorte["carteira_atual"]["total"] == "20.00"
+
+
+def test_proventos_avisam_operacoes_ignoradas_no_recorte_com_ou_sem_snapshots(tmp_path):
+    mov, snaps = tmp_path / "mov", tmp_path / "snaps"
+    mov.write_text("data;ativo;operacao;valor\n2026-01-02;A;Proventos;123,45\n"
+                   "2026-01-03;A;;1\n2026-01-04;A;proventos;2\n2026-01-05;A;PROVENTO;7\n"
+                   "2026-01-06;B;outra;3\n2026-02-01;A;futura;4\n")
+    snaps.write_text("data;ativo;saldo\n2026-01-01;A;10\n2026-01-31;A;20\n")
+    args = "--movimentos", str(mov), "--ativo", "A", "--fim", "2026-01-31"
+    for extra in ((), ("--snapshots", str(snaps))):
+        resultado = rodar("rendimento.py", *args, *extra)
+        assert resultado["avisos"] == [
+            "operacao nao reconhecida ignorada: (vazia)",
+            "operacao nao reconhecida ignorada: proventos",
+        ]
+        assert resultado["proventos_do_periodo"]["total"] == "7.00"
+    assert "avisos" not in rodar("rendimento.py", *args, "--inicio", "2026-01-05")
+
+
+def test_carteira_sem_historico_com_total_zero(tmp_path):
+    carteira = tmp_path / "carteira"
+    carteira.write_text("ativo;classe;saldo\nA;bolsa;0\n")
+    r = rodar("rendimento.py", "--carteira", str(carteira))
+    assert r["carteira_atual"]["por_classe"]["bolsa"]["pct"] is None
+    assert "total" not in r and "evolucao_por_classe" not in r
+    carteira.write_text("ativo;classe;saldo\nA;bolsa;1\nA;bolsa;2\n")
+    assert "duas vezes" in falhar("rendimento.py", "--carteira", str(carteira))
+
+
+def test_evolucao_sem_classe_atual_e_sem_ordem_intradiaria(tmp_path):
+    carteira, snaps = tmp_path / "carteira", tmp_path / "snaps"
+    carteira.write_text("ativo;classe;saldo\nA;fundo;20\n")
+    snaps.write_text("data;ativo;saldo\n2026-01-01;A;10\n2026-01-01;A;12\n"
+                     "2026-01-01;B;5\n2026-02-01;A;20\n")
+    r = rodar("rendimento.py", "--carteira", str(carteira), "--snapshots", str(snaps))
+    inicial, final = r["evolucao_por_classe"]
+    assert inicial["total"] is None and inicial["repetidos"] == ["A"]
+    assert inicial["por_classe"] == {"(sem classe)": "5.00"}
+    assert final["sem_snapshot"] == ["B"]
+    assert {a["ativo"] for a in r["sem_base_de_calculo"]} == {"A", "B"}
+
+
+def test_carteira_prazos_em_ano_bissexto_e_saldo_sem_data(tmp_path):
+    carteira = tmp_path / "carteira"
+    carteira.write_text("ativo;classe;saldo;vencimento;atualizado_em\n"
+                        "A;renda-fixa;20;2025-02-28;2023-12-31\n"
+                        "B;renda-fixa;10;2025-03-01;2024-01-01\n"
+                        "C;bolsa;30;;\n")
+    r = rodar("rendimento.py", "--carteira", str(carteira), "--hoje", "2024-02-29")["carteira_atual"]
+    assert r["vencimentos_em_12_meses"] == {"A": "2025-02-28"}
+    assert r["desatualizados"] == ["A"] and r["sem_atualizacao"] == ["C"]
+    assert "AAAA-MM-DD" in falhar("rendimento.py", "--carteira", str(carteira), "--hoje", "2025-02-29")

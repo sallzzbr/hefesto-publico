@@ -1,7 +1,7 @@
 // hermes pós-Q4 na distribuição Codex (SPEC hermes-pos-q4, critérios B1, A1, A4 e A8): skills
 // nativas novas com RUNTIME, contrato em shared e links reais para os scripts sincronizados;
 // inventário dos recursos novos; a cópia empacotada da regua-decisao roda fora do repositório;
-// resumos nativos das skills alteradas; hermes Codex 0.3.0 e README com 70 skills.
+// resumos nativos das skills alteradas; hermes Codex 0.3.0 e README do catálogo.
 // Arquivo ausente vira asserção (existsSync antes de ler): antes da implementação o vermelho é por
 // comportamento ausente, nunca por ENOENT. Termo presente não prova que a skill aplica a regra: a
 // árvore de decisão tem teste comportamental próprio na suíte Claude (regua-decisao.test.mjs).
@@ -35,16 +35,7 @@ const contem = (texto, termo) => {
   return t.includes(termo) || t.includes(termo[0].toUpperCase() + termo.slice(1));
 };
 
-function frontmatter(texto) {
-  const bloco = texto.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  const campos = {};
-  if (!bloco) return campos;
-  for (const linha of bloco[1].split(/\r?\n/)) {
-    const m = linha.match(/^([a-z][a-z0-9-]*):\s*(.*)$/i);
-    if (m) campos[m[1]] = m[2].trim().replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, '$1$2');
-  }
-  return campos;
-}
+import { parseFrontmatter } from '../plugins/hefesto/skills/validar-plugin/scripts/frontmatter.mjs';
 
 function lerJson(path) {
   assert.ok(existsSync(path), `${rel(path)} ausente`);
@@ -64,7 +55,8 @@ test('skills nativas novas têm frontmatter, RUNTIME e contrato em shared', () =
   for (const nome of SKILLS_NOVAS) {
     const skill = nativa(nome, faltas);
     if (!skill) continue;
-    const fm = frontmatter(skill.texto);
+    const { values: fm, problem } = parseFrontmatter(skill.texto);
+    assert.ok(fm, rel(skill.path) + ': ' + problem);
     if (fm.name !== nome) faltas.push(`${rel(skill.path)}: frontmatter name "${fm.name}" difere do diretório`);
     if (!fm.description?.trim()) faltas.push(`${rel(skill.path)}: frontmatter description vazia`);
     for (const link of ['../../RUNTIME.md', `../../shared/skills/${nome}/CONTRATO.md`]) {
@@ -189,13 +181,11 @@ test('hermes Codex 0.3.x ou maior, com CHANGELOG da versão empacotada', () => {
   assert.match(readFileSync(changelog, 'utf8'), entrada, `CHANGELOG sem ## ${versao}`);
 });
 
-test('README Codex anuncia 70 skills com Hermes em 18', () => {
-  const path = join(CODEX, 'README.md');
-  assert.ok(existsSync(path), `${rel(path)} ausente`);
-  const readme = readFileSync(path, 'utf8');
-  assert.ok(contem(readme, '70 skills'), 'README Codex sem "70 skills"');
-  assert.match(readme, /^\|\s*Hermes\s*\|\s*18\s*\|/m, 'linha do Hermes na tabela do README Codex sem 18 skills');
-  assert.ok(!contem(readme, '61 skills'), 'README Codex ainda cita "61 skills"');
+test('README Codex anuncia todas as skills nativas do Hermes', () => {
+  const pasta = join(CODEX, 'plugins/hermes/skills');
+  const n = readdirSync(pasta).filter(s => existsSync(join(pasta, s, 'SKILL.md'))).length;
+  const readme = readFileSync(join(CODEX, 'README.md'), 'utf8');
+  assert.equal(Number(readme.match(/^\|\s*Hermes\s*\|\s*(\d+)\s*\|/m)?.[1]), n);
 });
 
 // ── Iteração 2 (revisão adversarial de 2026-11-01) ───────────────────────────
@@ -391,7 +381,30 @@ test('a régua nativa exige moeda e config completos, sem default, e cita as set
   assert.doesNotMatch(texto, /fica no default do contrato/i);
 });
 
-test('o criativo-fluxo nativo passa o segmento do perfil nos args', () => {
+test('o exemplo nativo do criativo-fluxo chega ao primeiro agente do controlador', async () => {
   const execucao = readFileSync(join(PACOTE, 'skills', 'criativo-fluxo', 'references', 'execucao.md'), 'utf8');
-  assert.match(execucao, /"segmento":/);
+  const exemplo = JSON.parse(execucao.split('## Args do estágio A')[1].split('```json')[1].split('```')[0]);
+  assert.ok(Array.isArray(exemplo.segmentos) && exemplo.segmentos.length && exemplo.dirs.manifesto);
+  const fonte = readFileSync(join(PACOTE, 'shared/skills/criativo-fluxo/harness/criativo.mjs'), 'utf8');
+  const AsyncFunction = (async () => {}).constructor;
+  const executar = new AsyncFunction('args', 'agent', 'phase', 'log', 'parallel', fonte.slice(fonte.indexOf('\n}\n') + 3));
+  let chamados = 0;
+  const resultado = await executar(exemplo, async () => { chamados++; return null; }, () => {}, () => {}, tarefas => Promise.all(tarefas.map(t => t())));
+  assert.ok(chamados > 0 && resultado.fase !== 'Args', JSON.stringify(resultado));
+});
+
+test('resumos nativos remetem os limiares de decisão aos contratos sincronizados', () => {
+  const faltas = [];
+  const dir = join(PACOTE, 'skills');
+  const numero = /(?:[<>≥≤]\s*\d|\d\s*(?:%|dias?\b|eventos?\b|conversões\b|anúncios?\b)|\d+(?:[,.]\d+)?\s*[–-]\s*\d+\s*(?:%|dias?\b|eventos?\b|ads\b))/i;
+  for (const nome of readdirSync(dir)) {
+    const path = join(dir, nome, 'SKILL.md');
+    if (!existsSync(path)) continue;
+    const texto = readFileSync(path, 'utf8');
+    assert.ok(texto.includes(`../../shared/skills/${nome}/CONTRATO.md`), nome);
+    texto.split('\n').forEach((linha, i) => {
+      if (numero.test(linha)) faltas.push(`${nome}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(faltas, []);
 });

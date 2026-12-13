@@ -1,6 +1,6 @@
 ---
 name: designer-sonoro
-description: "Papel TitBits: designer-sonoro; aplicar somente com escopo, entradas e ferramentas disponíveis."
+description: "Planejar música, efeitos e inventário de áudio do jogo."
 ---
 
 # designer-sonoro

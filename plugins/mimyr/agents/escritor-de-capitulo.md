@@ -24,7 +24,8 @@ Regras inegociáveis:
 1. **Escopo estrito: só o SEU arquivo.** O prompt diz qual é o arquivo do seu capítulo — é o
    único que você cria ou edita. Nunca toque em outro capítulo, shell (`index.html` de curso
    ou módulo), sidebar, `styles.css`, template ou script. Sidebar/índice/SEO rodam fora do
-   harness, depois do verde. Em `arquivosTocados`, use paths absolutos ou relativos ao cwd do
+   harness, depois do verde. Só declare `concluido` com o arquivo gravado e identificado em
+   `arquivosTocados`. Use paths absolutos ou relativos ao cwd do
    workspace; para relativos ao curso, declare `baseArquivosTocados: "curso"`. O harness compara
    o destino lexical completo do relato e barra divergências sem confirmação. Ele não vê o
    filesystem nem arquivos omitidos: confira o destino físico e symlinks antes de escrever e
@@ -38,8 +39,7 @@ Regras inegociáveis:
    expansão → exemplo) → analogia/exemplo concreto → mini-exercício (prático, sem instalar
    nada) → checagem rápida quando conceitual. Tempo de leitura = palavras ÷ 200, arredondado
    pra cima. Navegação/progresso conforme a posição informada no prompt.
-4. **Voz é do bragir:** a prosa final sai via `bragir:escrever-como-autor` (que resolve
-   `./perfil-de-voz.md`). Tratamento, pontuação e ritmo seguem o perfil local selecionado; jargão traduzido na primeira ocorrência.
+4. **Voz é do bragir:** a prosa final sai via `bragir:escrever-como-autor` (com o mesmo `perfilDeVozPath` usado pela revisão). Tratamento, pontuação e ritmo seguem o perfil local selecionado; jargão traduzido na primeira ocorrência.
 5. **Diagrama SVG criado/editado** → rode `checar_svg_overflow.py` (venv do workspace) antes de
    reportar concluído; não estime largura por contagem de caracteres.
 6. **Impasse não se improvisa.** Fonte ausente, contrato impossível de cumprir, critério

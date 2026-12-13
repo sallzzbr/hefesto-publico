@@ -25,7 +25,7 @@ def build_ffmpeg_cmd(video_path: str, output_path: Optional[str], fmt: str = "wa
         "-acodec", codec,
         "-ar", "16000",
         "-ac", "1",
-        "-y",
+        "-n",
         output_path,
     ]
 
@@ -58,5 +58,10 @@ if __name__ == "__main__":
         print("Usage: python extrair_audio.py <video_path> [output_path]")
         sys.exit(1)
 
-    result = extract_audio(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    try:
+        result = extract_audio(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    except subprocess.CalledProcessError as exc:
+        sys.exit("ffmpeg: " + (exc.stderr or b"").decode(errors="replace").strip()[-1200:])
+    except OSError as exc:
+        sys.exit(f"Confira a entrada e a instalação do ffmpeg: {exc}")
     print(f"Audio extracted: {result}")

@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import re
 from bs4 import BeautifulSoup
 
 
@@ -22,10 +23,16 @@ def build_toc(module_index: Path) -> list[tuple[str, str]]:
     """Retorna [(href, label), ...] na ordem do índice do módulo."""
     soup = BeautifulSoup(module_index.read_text(encoding="utf-8"), "html.parser")
     items = []
-    for link in soup.select(".module-index-list .module-index-item a"):
+    vistos = set()
+    for item in soup.select(".module-index-list .module-index-item"):
+        link = next((a for a in item.select("a[href]") if a["href"].strip().split("#")[0]), None)
+        if link is None:
+            continue
         href = link.get("href", "").strip()
         label = link.get_text(strip=True)
-        if href and href != "index.html":
+        caminho = href.split("#")[0]
+        if caminho != "index.html" and caminho not in vistos:
+            vistos.add(caminho)
             items.append((href, label))
     return items
 
@@ -35,6 +42,7 @@ def inject_sidebar(chapter_path: Path, toc: list[tuple[str, str]], module_label:
     soup = BeautifulSoup(chapter_path.read_text(encoding="utf-8"), "html.parser")
     main = soup.find("main", class_="module")
     if main is None:
+        print(f"Capítulo ignorado, sem main.module: {chapter_path}", file=sys.stderr)
         return False
 
     before = str(soup)
@@ -61,7 +69,7 @@ def inject_sidebar(chapter_path: Path, toc: list[tuple[str, str]], module_label:
         li = soup.new_tag("li")
         a = soup.new_tag("a", href=href)
         a.string = label
-        if href == current:
+        if href.split("#")[0] == current:
             a["aria-current"] = "page"
         li.append(a)
         ol.append(li)
@@ -96,6 +104,7 @@ def process_course(course_dir: str) -> list[Path]:
         toc = build_toc(module_index)
         chapters = []
         for href, _ in toc:
+            href = href.split("#")[0]
             decoded_href = unquote(href)
             parsed = urlsplit(decoded_href)
             if (
@@ -136,7 +145,7 @@ def _module_label(module_index: Path) -> str:
     if num:
         text = num.get_text(strip=True)
         # "Módulo 6 de 7" -> "Módulo 6"
-        return text.split(" de ")[0].strip()
+        return re.sub(r"(?<=\d) de \d+$", "", text).strip()
     return "Neste módulo"
 
 
@@ -144,7 +153,10 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: python injetar_sidebar.py <dir-do-curso>")
         sys.exit(1)
-    changed = process_course(sys.argv[1])
+    try:
+        changed = process_course(sys.argv[1])
+    except (OSError, ValueError) as exc:
+        sys.exit(f"Falha na navegação: {exc}")
     for path in changed:
         print(f"sidebar: {path}")
     print(f"{len(changed)} capítulo(s) atualizado(s).")

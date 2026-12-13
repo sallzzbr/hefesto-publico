@@ -9,13 +9,13 @@ Convencoes fixadas aqui, porque simulacao sem premissa explicita e chute com car
 - **Aporte POSTECIPADO** (fim de cada mes). E o caso real de quem investe o que sobra do mes.
   Antecipado renderia um mes a mais de juros em cada aporte e inflaria o resultado.
 - **Taxa mensal EQUIVALENTE**, nao proporcional (ver `brl.mensal_equivalente`).
-- **Tres cenarios sempre**, porque a skill exige — e as taxas vem de FORA, do usuario. Este
+- A skill pede tres cenarios. A CLI aceita uma ou mais taxas declaradas pelo usuario. Este
   script nao tem taxa default de proposito: premissa e decisao humana, e embutir um numero
   aqui seria a IA prevendo mercado, que o guardrail do hestia proibe.
 
 Uso:
-    juros_compostos.py projecao --inicial 10000 --aporte 800 --meses 60 --taxas 8,10,12
-    juros_compostos.py objetivo --inicial 10000 --alvo 30000 --meses 60 --taxas 8,10,12
+    juros_compostos.py projecao --inicial 10000 --aporte 800 --meses 60 --taxas "8;10;12"
+    juros_compostos.py objetivo --inicial 10000 --alvo 30000 --meses 60 --taxas "8;10;12"
 
 Saida: JSON em stdout. Erro: mensagem em stderr e exit 1 — nunca numero inventado.
 """
@@ -23,9 +23,10 @@ Saida: JSON em stdout. Erro: mensagem em stderr e exit 1 — nunca numero invent
 from __future__ import annotations
 
 import argparse
+import re
 import json
 import sys
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 
 from brl import ErroDeEntrada, brl, dinheiro, mensal_equivalente, pct, taxa
 
@@ -54,6 +55,13 @@ def aporte_necessario(inicial: Decimal, alvo: Decimal, i: Decimal, n: int) -> De
     if falta <= 0:
         return Decimal(0)
     return falta * i / (fator - Decimal(1))
+
+
+def ler_taxas(texto: str) -> list[Decimal]:
+    partes = [t.strip() for t in texto.split(";")]
+    if not all(re.fullmatch(r"-?[0-9]+(?:[.,][0-9]+)?", t) for t in partes):
+        raise ErroDeEntrada("taxas: use ; entre cenarios e virgula ou ponto decimal, exemplo: 8,5;10;12")
+    return [taxa(Decimal(t.replace(",", ".")), "taxa") for t in partes]
 
 
 def cenarios(taxas: list[Decimal]) -> list[tuple[str, Decimal]]:
@@ -127,7 +135,7 @@ def projetar(args) -> dict:
     inicial, aporte = brl(args.inicial, "inicial"), brl(args.aporte, "aporte")
     n = args.meses
     saida = []
-    for nome, a in cenarios([taxa(t, "taxa") for t in args.taxas.split(",")]):
+    for nome, a in cenarios(ler_taxas(args.taxas)):
         i = mensal_equivalente(a)
         fv = montante(inicial, aporte, i, n)
         aportado = inicial + aporte * n
@@ -196,7 +204,7 @@ def objetivar(args) -> dict:
     inicial, alvo = brl(args.inicial, "inicial"), brl(args.alvo, "alvo")
     n = args.meses
     saida = []
-    for nome, a in cenarios([taxa(t, "taxa") for t in args.taxas.split(",")]):
+    for nome, a in cenarios(ler_taxas(args.taxas)):
         i = mensal_equivalente(a)
         pmt = aporte_necessario(inicial, alvo, i, n)
         item = {
@@ -235,7 +243,7 @@ def montar_parser() -> argparse.ArgumentParser:
     def comuns(sp):
         sp.add_argument("--inicial", default="0", help="capital inicial (default 0)")
         sp.add_argument("--meses", type=int, required=True)
-        sp.add_argument("--taxas", required=True, help="taxas a.a. separadas por virgula: 8,10,12")
+        sp.add_argument("--taxas", required=True, help="taxas a.a. separadas por ponto e virgula: 8,5;10;12")
         # Sem default: nao aplicar imposto e uma ESCOLHA que precisa ser visivel, e o resultado
         # sem `--tributacao` vem rotulado como bruto com aviso. Um default silencioso (nem
         # "isento" nem "renda-fixa") faria o script decidir tributacao no lugar do usuario.
@@ -257,10 +265,12 @@ def main(argv=None) -> int:
     try:
         if args.meses <= 0:
             raise ErroDeEntrada("meses: precisa ser positivo")
+        if args.meses > 1200:
+            raise ErroDeEntrada("meses: máximo de 1200 para a simulação")
         if not args.taxas.strip():
             raise ErroDeEntrada("taxas: precisa de ao menos uma taxa a.a.")
         resultado = projetar(args) if args.modo == "projecao" else objetivar(args)
-    except ErroDeEntrada as e:
+    except (ErroDeEntrada, DecimalException) as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 1
     json.dump(resultado, sys.stdout, ensure_ascii=False, indent=2)

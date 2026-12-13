@@ -33,7 +33,7 @@ teste**. É o alimento do ângulo exploratório de `hermes:sugerir-criativos`.
 
 1. **Período**: default últimos 30 dias; aceite janelas/escopo (campanha/conjunto).
 2. **Coleta** (2 chamadas, join por `ad_id`): estrutura+copy (`creative` subfield) e
-   insights de performance. **Filtro de inclusão**: gasto mínimo no período = piso de diagnóstico (`piso_diagnostico` da `hermes:regua-decisao`, parâmetro do perfil, na moeda do perfil) —
+   insights de performance. **Filtro de inclusão**: gasto mínimo no período = piso de diagnóstico (`piso_diagnostico` da `hermes:regua-decisao`, parâmetro das réguas do workspace ou dos defaults, na moeda do perfil) —
    abaixo vai pro apêndice "dados insuficientes". Copy vazia via API → "copy não disponível",
    siga com formato+performance. **Boost fora da régua:** anúncio que NÃO otimiza por
    conversão (boost/impulsionamento e afins) fica FORA dos tiers e das médias de CPA/ROAS/CTR
@@ -61,3 +61,7 @@ teste**. É o alimento do ângulo exploratório de `hermes:sugerir-criativos`.
 - Nunca fabricar descrição visual nem número — célula sem dado diz isso.
 - Erro de permissão no subfield `creative` → degradar pra nome+insights e sinalizar no topo.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

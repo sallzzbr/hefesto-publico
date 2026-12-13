@@ -45,3 +45,19 @@ def test_format_transcript_strips_whitespace():
     output = format_transcript(result)
     assert "texto com espacos" in output
     assert "  texto" not in output
+
+
+def test_cli_ausencia_de_dependencias_e_colisao(tmp_path):
+    import subprocess, os
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"teste")
+    output = tmp_path / "destino.md"
+    def cli(nome):
+        return subprocess.run([sys.executable, "-I", "-S", str(Path(__file__).parents[1]/"scripts"/nome),
+                               str(audio),str(output)],env={**os.environ,"PATH":str(tmp_path)},capture_output=True,text=True)
+    for nome,dep in [("transcrever.py","whisper"),("extrair_audio.py","ffmpeg")]:
+        r=cli(nome)
+        assert r.returncode and dep in r.stderr.lower() and "Traceback" not in r.stderr
+    output.write_bytes(b"existente")
+    r = cli("transcrever.py")
+    assert r.returncode and "existe" in r.stderr and output.read_bytes() == b"existente"

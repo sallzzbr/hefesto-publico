@@ -39,7 +39,7 @@ Antes de concluir no repositório dual:
 1. Complete a skill nativa para a capacidade; declare referências e scripts adicionais em `codex/resources.json`. Não edite cópias de `shared/`.
 2. Execute `npm --prefix codex run sync` após finalizar as fontes.
 3. Atualize README/inventários Claude e Codex; skill nova exige minor nos dois pacotes existentes e CHANGELOG, além do marketplace Claude. Plugin novo começa em `0.1.0` em ambas as distribuições. Use `versionar-plugin` e confira ambos os manifestos.
-4. Atualize contagens exatas de plugins/skills/recursos em `codex/scripts/check.mjs`, `codex/scripts/smoke-install.mjs` e `codex/tests/distribution.test.mjs` conforme existirem no alvo; se acrescentar testes, ajuste o piso de testes executados, sem reduzir cobertura.
+4. Atualize as contagens públicas nos READMEs. Confira o catálogo derivado pelo check, pelo smoke e pelos testes. Ajuste os pisos ao acrescentar testes.
 5. Revise cada arquivo novo e classifique-o em `scripts/espelho-publico.json` quando o alvo usar esse inventário. Não aprove arquivos privados automaticamente.
 6. Rode o validador Claude abaixo e `npm --prefix codex test`. Scaffold técnico não comprova execução comportamental da skill. Não conclua enquanto faltar a integração.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Analise do historico de gastos: evolucao por categoria, medias, variacoes e recorrencias.
 
-Cobre a skill `analisar-gastos`, a ultima do hestia que ainda fazia conta em prosa. As contas
+Cobre a skill `analisar-gastos`. As contas
 dela sao as mais faceis de errar sem ninguem notar, porque o erro sai com cara de numero certo:
 uma media sobre a base errada muda o "32% acima" para "18% acima" e a frase continua plausivel.
 
@@ -66,9 +66,10 @@ import json
 import sys
 from collections import defaultdict
 from decimal import Decimal
+from statistics import median
 
 from brl import ErroDeEntrada, brl, dinheiro, pct
-from dados import conferencia_proventos, CATEGORIA_APORTE, eh_aporte, eh_resgate, ler_csv
+from dados import grafias_de_despesa, casar_recorrencias, conferencia_proventos, CATEGORIA_APORTE, eh_aporte, eh_resgate, ler_csv
 from estatistica import desvio_amostral, media
 
 # Meses de BASE (meses anteriores ao analisado). 2 de base = 3 de dados, que e onde a skill
@@ -90,25 +91,14 @@ def mes_de(linha: dict) -> str:
     """`data` (AAAA-MM-DD) -> `AAAA-MM`. O mes vem do DADO, nao do nome do arquivo.
 
     Nome de arquivo e renomeavel e o conteudo nao: derivar o mes do `data` faz um livro salvo
-    como `copia de 2026-06.csv` continuar valendo, e impede que um arquivo mal nomeado joque o
+    como `copia de 2026-06.csv` continuar valendo, e impede que um arquivo mal nomeado jogue o
     mes inteiro na coluna errada da serie.
     """
-    d = (linha.get("data") or "").strip()
-    if len(d) < 7 or d[4] != "-" or not d[:4].isdigit() or not d[5:7].isdigit():
-        raise ErroDeEntrada(
-            f"data {d!r} nao esta em AAAA-MM-DD — sem o mes nao da para montar a serie, e "
-            f"chutar o mes de uma linha desloca a media de uma categoria inteira"
-        )
-    # Mes fora de 01-12 nao e detalhe de validacao: `2026-13-05` passaria nos testes acima e
-    # abriria uma COLUNA a mais na janela, empurrando a base em um mes e somando uma categoria
-    # inteira num balde que nao existe — errado, e sem nenhum sintoma.
-    if not 1 <= int(d[5:7]) <= 12:
-        raise ErroDeEntrada(f"data {d!r} tem mes {d[5:7]}, fora de 01-12")
-    return d[:7]
+    return linha["data"][:7]  # ISO validada na leitura.
 
 
 def classificar(linha: dict) -> str:
-    tipo = (linha.get("tipo") or "despesa").strip().lower()
+    tipo = linha.get("tipo", "despesa").strip().lower()
     if tipo not in ("despesa", "receita"):
         raise ErroDeEntrada(
             f"tipo '{tipo}' desconhecido em {linha.get('data', '?')} — o contrato admite "
@@ -134,7 +124,7 @@ def carregar(caminhos: list[str]) -> tuple[list[dict], list[str]]:
     # DENTRO de um arquivo (livro concatenado), nunca entre duas entradas da lista.
     dono: dict[str, tuple[int, str]] = {}
     for posicao, caminho in enumerate(caminhos):
-        do_arquivo = ler_csv(caminho, ["data", "categoria", "valor"], f"livro {caminho}")
+        do_arquivo = ler_csv(caminho, ["data", "categoria", "valor"], f"livro {caminho}", lancamentos=True)
         legado = "tipo" not in do_arquivo[0]
         if legado:
             legados.append(caminho)
@@ -154,7 +144,7 @@ def carregar(caminhos: list[str]) -> tuple[list[dict], list[str]]:
     return linhas, legados
 
 
-def agregar(linhas: list[dict]) -> tuple[dict, dict, dict, dict, dict, set]:
+def agregar(linhas: list[dict], grafias: dict) -> tuple[dict, dict, dict, dict, dict, set]:
     """Soma por mes e por (mes, categoria). Categoria so de DESPESA: receita nao tem quebra, e
     aporte e resgate (as duas pontas da transferencia com o proprio patrimonio) tem as series
     proprias em `aportes` e `resgates`."""
@@ -179,7 +169,7 @@ def agregar(linhas: list[dict]) -> tuple[dict, dict, dict, dict, dict, set]:
         if eh_aporte(tipo, linha.get("categoria")):
             aportes[mes] += valor
             continue
-        categoria = linha.get("categoria") or "(sem categoria)"
+        categoria = grafias.get(linha.get("categoria"), "(sem categoria)")
         despesas[mes] += valor
         por_categoria[(mes, categoria)] += valor
         categorias.add(categoria)
@@ -362,70 +352,44 @@ def maiores_mudancas(mes: str, anterior: str, categorias: set, por_categoria: di
 
 
 def recorrencias_x_realidade(linhas_do_mes: list[dict], recorrencias: list[dict]) -> dict:
-    """Cadastro contra o que foi lancado no mes.
-
-    O casamento e por NOME na descricao, e o valor NAO entra nele — de proposito, e e o que
-    separa esta funcao da checagem do `resumo_mes.py`. La, "ja lancada" pede nome E valor,
-    porque a pergunta e "posso deixar de lancar isto?". Aqui a pergunta e o contrario: "o que
-    foi lancado bate com o cadastro?". Com o valor no casamento, a assinatura que subiu de preco
-    — o exemplo que a propria skill da — cairia em "nao apareceu", escondendo justamente o caso
-    que esta secao existe para achar.
-    """
+    """Mesmo tipo e descricao integral. Compara precos depois de reservar os pares exatos."""
     conferem, divergencias, nao_apareceram = [], [], []
-    for r in recorrencias:
-        nome = (r.get("nome") or "").strip()
-        if not nome:
-            raise ErroDeEntrada(
-                "recorrencias.csv: linha sem `nome` — o casamento com o lancamento e pelo nome, "
-                "e casar por vazio bateria com toda descricao do mes"
-            )
+    for r, par, possiveis in casar_recorrencias(linhas_do_mes, recorrencias, aceitar_divergencia=True):
+        nome = r["nome"]
         cadastrado = brl(r["valor"], f"recorrencias.valor ({nome})")
         ficha = {
             "nome": nome,
-            "tipo": (r.get("tipo") or "despesa").strip().lower(),
+            "tipo": r["tipo"].strip().lower(),
             "categoria": r.get("categoria"),
             "valor_cadastrado": dinheiro(cadastrado),
         }
-        casadas = [
-            (l, brl(l["valor"], f"valor (linha {l.get('data', '?')})"))
-            for l in linhas_do_mes
-            if nome.lower() in (l.get("descricao") or "").lower()
-        ]
-        if not casadas:
+        if not par:
             nao_apareceram.append({
-                **ficha,
-                "motivo": "nenhum lancamento do mes tem esse nome na descricao",
+                **ficha, "motivo": "sem lancamento disponivel do mesmo tipo e descricao igual ao nome",
+                **({"possiveis": possiveis} if possiveis else {}),
             })
-        elif any(v == cadastrado for _, v in casadas):
-            conferem.append({**ficha, "lancamentos": len(casadas)})
+            continue
+        v = brl(par["valor"])
+        if v == cadastrado:
+            conferem.append({**ficha, "lancamentos": 1})
         else:
             divergencias.append({
-                **ficha,
-                "lancado": [
-                    {
-                        "data": l.get("data"),
-                        "descricao": l.get("descricao"),
-                        "valor": dinheiro(v),
-                        "diferenca": dinheiro(v - cadastrado),
-                    }
-                    for l, v in casadas
-                ],
+                **ficha, "lancado": [{
+                    "data": par["data"], "descricao": par["descricao"],
+                    "valor": dinheiro(v), "diferenca": dinheiro(v - cadastrado),
+                }],
             })
     return {
         "conferem": conferem,
         "divergencias": divergencias,
         "nao_apareceram": nao_apareceram,
-        "criterio": (
-            "casamento pelo nome CONTIDO na descricao (substring, case-insensitive, sem "
-            "acento-fold); o valor fica "
-            "FORA do casamento para que a recorrencia que mudou de preco caia em 'divergencias' "
-            "e nao em 'nao_apareceram'"
-        ),
+        "criterio": "mesmo tipo e descricao igual ao nome, sem reutilizar lancamento. Prioriza valor exato e compara os demais.",
     }
 
 
-def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list[dict] | None) -> dict:
-    receitas, despesas, aportes, resgates, por_categoria, categorias = agregar(linhas)
+def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list[dict] | None, sugerir=False) -> dict:
+    grafias, avisos = grafias_de_despesa(linhas)
+    receitas, despesas, aportes, resgates, por_categoria, categorias = agregar(linhas, grafias)
     base = janela[:-1]
     anterior = base[-1] if base else None
     puladas: dict[str, str] = {}
@@ -439,6 +403,18 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
         "aportes_por_mes": [{"mes": m, "valor": dinheiro(aportes[m])} for m in janela],
         "resgates_por_mes": [{"mes": m, "valor": dinheiro(resgates[m])} for m in janela],
     }
+    if sugerir:
+        resultado["orcamento_sugerido"] = []
+        if len(base) >= 4:
+            for categoria in sorted(categorias):
+                serie = [por_categoria[m, categoria] for m in base]
+                valor = median(serie)
+                if valor > 0:
+                    resultado["orcamento_sugerido"].append({
+                        "categoria": categoria, "meses": len(base), "mediana": dinheiro(valor)
+                    })
+    if avisos:
+        resultado["avisos"] = avisos
     if anterior is None:
         puladas["visao_do_mes.comparacao_com_mes_anterior"] = (
             "so 1 mes na janela — comparacao mes a mes exige pelo menos 2"
@@ -544,6 +520,7 @@ def main(argv=None) -> int:
                    help="um ou mais AAAA-MM.csv (ou - para stdin)")
     p.add_argument("--mes", help="AAAA-MM a analisar (default: o mais recente nos livros)")
     p.add_argument("--recorrencias", help="recorrencias.csv, para a secao recorrencias x realidade")
+    p.add_argument("--sugerir-orcamento", action="store_true")
     args = p.parse_args(argv)
 
     try:
@@ -559,11 +536,11 @@ def main(argv=None) -> int:
         janela = [m for m in presentes if m <= mes]
         fora = [m for m in presentes if m > mes]
         recorrencias = (
-            ler_csv(args.recorrencias, ["nome", "tipo", "valor"], "recorrencias.csv")
+            ler_csv(args.recorrencias, ["nome", "tipo", "valor"], "recorrencias.csv", permitir_vazio=True, lancamentos=True)
             if args.recorrencias else None
         )
         resultado = analisar(
-            [l for l in linhas if l["_mes"] in set(janela)], mes, janela, recorrencias
+            [l for l in linhas if l["_mes"] in set(janela)], mes, janela, recorrencias, args.sugerir_orcamento
         )
     except ErroDeEntrada as e:
         print(f"ERRO: {e}", file=sys.stderr)

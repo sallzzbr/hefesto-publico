@@ -1,6 +1,6 @@
 # TitBits
 
-Plugin de game design e produção documental. Versão 0.2.1. Independente de engine e de repositório de estúdio. Hooks consultivos opcionais recuperam contexto e alertam inconsistências. As skills são procedimentos executados pelo agente; não há serviço nem loop autônomo.
+Plugin de game design e produção documental. Independente de engine e de repositório de estúdio. Hooks consultivos opcionais recuperam contexto e alertam inconsistências. As skills são procedimentos executados pelo agente; não há serviço nem loop autônomo.
 
 ## Skills
 
@@ -50,3 +50,5 @@ Pedido explícito > local_jogo no CLAUDE.md do workspace > defaults pessoais loc
 
 ## Continuidade opcional
 Mapa de relações, baseline persistente e hooks em [continuidade](references/continuidade.md). Node.js 22+ para automação; sem Node, documentação continua utilizável. Hooks exigem opt-in por projeto e nunca bloqueiam ações. Projetos 0.1 continuam funcionando; migração explícita preserva histórico. Testes de script não substituem aceite dos eventos reais em Claude e Codex.
+
+A integração de memória externa é opcional e não é distribuída pelo marketplace. Sem ela, use os registros locais do projeto.

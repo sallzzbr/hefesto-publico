@@ -28,6 +28,25 @@ Escreva com o perfil preenchido do autor, calibrado para a audiência do projeto
    - Senão, aplique a convenção descoberta no cwd: `./personas/` (diretório) e depois `./personas.md` (arquivo único).
    - Senão, nenhuma persona está configurada neste projeto.
 
+## Antes do rascunho
+
+Para artigo ou texto de opinião, identifique o argumento do autor nas notas, na transcrição,
+no compilado ou no próprio pedido. Separe a tese dos exemplos, das ressalvas e das dúvidas.
+Se faltar a fonte, peça o material uma vez. Se não houver material, proponha a tese em 3 a 5 linhas
+e um esqueleto com a função de cada parte. Aguarde o ok antes de redigir. Se a tese já estiver
+clara e aprovada, use-a diretamente. Não transforme uma pauta de temas em opiniões atribuídas ao autor.
+Depois de redigir, confira cada parte contra a tese e as fontes.
+
+Em adaptações de uma publicação pronta, identifique a finalidade. Para uma chamada, use o motivo
+que o autor deu para ler a peça e ligue a abertura ao convite e ao link fornecido. Se o motivo
+faltar e mudar o enfoque, pergunte. Evite recontar o episódio do artigo ou repetir uma provocação
+com outras palavras. Não exija saudação, pergunta nem número de parágrafos. Para um resumo explícito,
+sintetize a tese e os argumentos sem impor convite. Em ajustes pontuais, conserve literalmente os
+trechos já aprovados, inclusive ao encurtar o restante.
+
+Sem teto de palavras imposto pelo pedido, priorize a fluidez. Registro informal exige português
+correto. Preserve escolhas expressivas deliberadas e corrija lapsos de transcrição fora de citações.
+
 ## Regra de composição
 
 O perfil resolvido no passo 1 é a única fonte de regras de voz. Leia-o por inteiro antes de
@@ -43,12 +62,13 @@ perfil e diga em uma linha qual ajuste foi pedido.
 
 ## Adapting for audience
 
-Se o usuário especificou uma audiência:
+Se o usuário especificou uma audiência externa:
 
 1. Procure a persona correspondente nos arquivos descobertos acima (match por nome ou pelo descritor — ex.: "pesquisadora com medo de tecnologia" casa com `persona-pesquisa.md`).
 2. Se encontrou: leia o `.md` da persona e calibre tom, gatilhos e o que evitar conforme os marcadores listados.
 3. Se NÃO encontrou nenhuma persona adequada:
-   - Avise o usuário: "Não achei uma persona pra essa audiência neste projeto."
+   - Se a audiência já estiver clara e o usuário quiser só o texto, use o público descrito.
+   - Se a falta da persona afetar a entrega, avise que não encontrou uma persona para essa audiência.
    - Ofereça criar agora — ao aceitar, invoque a skill `gerenciar-personas` passando o
      descritor desejado; ela resolverá o destino e cuidará do scaffolding.
    - Se o usuário recusar, use o fallback genérico abaixo.
@@ -73,7 +93,9 @@ o perfil e a audiência resolvidos. Quando algum desses elementos não vier no p
 o que estiver definido no perfil selecionado. Se ainda faltar algo necessário, faça a menor
 suposição compatível com o tipo de entrega e deixe-a explícita antes do texto.
 
-Always ask if the user wants ajustes antes de considerar finalizado.
+Em resumos para arquivo pessoal e pedidos de texto pronto sem comentários, entregue apenas
+o texto. Não acrescente avisos sobre persona, convites para ajustes ou notas do processo.
+Se faltar uma decisão indispensável, pergunte antes de escrever.
 
 ## Escolha entre perfis locais
 

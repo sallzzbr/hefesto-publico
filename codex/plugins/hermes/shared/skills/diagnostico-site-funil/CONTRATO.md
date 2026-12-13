@@ -16,7 +16,7 @@ em **criativo/segmentação** (anúncio) ou em **página/oferta** (site). Cruza 
 | Fonte | O que entrega | De onde vem |
 |---|---|---|
 | Analytics (GA4) | Comportamento no site (sessões, views, ATC, checkouts, compras) | coletor do WORKSPACE (ex.: `scripts/ga4_pull.py` + property no `.env`/CLAUDE.md local) |
-| Meta MCP | Custo e cliques por ad ativo | `ads_get_ad_entities` + insights |
+| Meta MCP | Custo e cliques por ad ativo | consulta de entidades pelo adaptador de anúncios + insights |
 | Registry | Para onde cada ad aponta (`tipo_destino`: `produto`\|`colecao`\|`home`) | `marketing/registry/anuncios/*.md` |
 | Ledger | Receita real e itens/pedido | `financeiro/` do workspace + unit-economics mais recente |
 
@@ -34,8 +34,8 @@ compare "compras GA4" com "compras Meta" como se fossem o mesmo número.
 1. **Puxar o comportamento** com o coletor do workspace (canais, landing pages, funil,
    produtos) no período pedido (default 28 dias — janelas GA4 e Meta iguais).
 2. **Mapear ads ativos → destino:** cascata campanha → conjunto → ad com `effective_status`
-   (ACTIVE em campanha não garante entrega); insights por ad (`amount_spent`, `ctr`,
-   `impressions`, `actions:omni_purchase`); cruzar `ad_id` com o registry e ler
+   (ACTIVE em campanha não garante entrega); insights por ad (`spend`, `ctr`,
+   `impressions`, `actions (compras)`); cruzar `ad_id` com o registry e ler
    `tipo_destino` + URL. Ad ativo sem `tipo_destino` → "pendência de backfill", seguir sem
    chutar.
 3. **Cruzar funil × custo por destino:** tabela central por landing —
@@ -47,7 +47,7 @@ compare "compras GA4" com "compras Meta" como se fossem o mesmo número.
    frete grátis visíveis no caminho do tráfego pago? Impacto calculado com os números do
    unit-economics **citado** — nunca decorados.
 5. **Veredito por destino** (gasto no piso de diagnóstico ou acima: `piso_diagnostico` da
-   `hermes:regua-decisao`, parâmetro do perfil, na moeda do perfil):
+   `hermes:regua-decisao`, parâmetro das réguas do workspace ou dos defaults, na moeda do perfil):
    - **SITE** — anúncio entrega (CTR/sessões/ATC ok) mas compra fraca → página/checkout/oferta.
    - **ANÚNCIO** — sessão baixa pro gasto e/ou CTR fraco → antes do site
      (`hermes:evoluir-vencedor`, `hermes:sugerir-criativos`, público).
@@ -67,3 +67,7 @@ compare "compras GA4" com "compras Meta" como se fossem o mesmo número.
 - Sempre conferir os 3 níveis Meta antes de marcar um ad como entregando.
 - Seção de AOV é obrigatória em toda execução, mesmo que a resposta seja "nada a fazer".
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

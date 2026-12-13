@@ -41,7 +41,9 @@ concurrency:
 
 jobs:
   codex:
-    name: Distribuição Codex
+    name: Distribuição Codex${{ needs.validar.outputs.prova }}
+    needs: validar
+    if: ${{ !cancelled() && needs.validar.outputs.suites != 'true' }}
     # A distribuição Codex é verificada no desenvolvimento e no espelho público.
     # Ausência da pasta falha no comando, não desliga o check.
     runs-on: ubuntu-latest
@@ -50,11 +52,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm --prefix codex test
+      - name: Executar Codex
+        run: npm --prefix codex test
 
   validar:
     name: Validador de marketplace e plugins
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      suites: ${{ steps.decisao.outputs.suites }}
+      mutation: ${{ steps.decisao.outputs.mutation }}
+      prova: ${{ steps.decisao.outputs.prova }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,7 +89,8 @@ jobs:
           fi
       # Sem `npm ci`: o validador é script standalone sem dependências (AGENTS.md — o plugin
       # nunca tem build step), e `npm run` não precisa de node_modules para invocá-lo.
-      - run: npm run validar
+      - name: Validar marketplace
+        run: npm run validar
       # As duas checagens de repo que o validador não cobre. Estavam só no AGENTS.md, que
       # afirmava "tudo abaixo roda sozinho no CI" enquanto elas não rodavam em lugar nenhum —
       # prosa afirmando enforcement inexistente, o defeito que esta esteira existe para matar.
@@ -102,11 +113,27 @@ jobs:
           c=0
           grep -rin "clickup\|sonar" plugins/odin/ codex/plugins/odin/ || c=$?
           [ "$c" -eq 1 ] || { echo "ERRO: grep saiu $c (0 = achou contexto de origem; 2+ = erro ao varrer, gate nao examinou nada)" >&2; exit 1; }
+      # A classificação do commit independe da execução da suíte privada de publicação.
+      - name: Conferir o inventário do espelho
+        if: github.event.repository.private
+        run: |
+          pasta="$(mktemp -d)"
+          trap 'rm -rf -- "$pasta"' EXIT
+          node scripts/espelho.mjs exportar . "$GITHUB_SHA" "$pasta/stage"
+      # O nome de cada job do PR leva a árvore lida do Git e a base verificada.
+      # Sem prova, inclusive quando faltar um output, os jobs seguem pelo caminho completo.
+      - name: Conferir cobertura do CI anterior
+        id: decisao
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+        run: node scripts/decidir-ci.mjs
 
   testes-node:
     # Sem enumerar plugins no `name:`: ele vira o rótulo do required status check, e lista de
     # plugins apodrece — o runner varre `plugins/*/tests/` e o nome mentiria no dia seguinte.
-    name: Suítes node
+    name: Suítes node${{ needs.validar.outputs.prova }}
+    needs: validar
+    if: ${{ !cancelled() && needs.validar.outputs.suites != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -123,10 +150,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install 'pytest==9.1.1' 'pytest-cov==7.1.0'
           for r in plugins/*/scripts/requirements.txt; do pip install -r "$r"; done
-      - run: npm run test:node
+      - name: Executar Node
+        run: npm run test:node
 
   testes-python:
-    name: Suítes pytest
+    name: Suítes pytest${{ needs.validar.outputs.prova }}
+    needs: validar
+    if: ${{ !cancelled() && needs.validar.outputs.suites != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -157,23 +187,27 @@ jobs:
           for r in plugins/*/scripts/requirements.txt; do pip install -r "$r"; done
       # `test:py` encadeia uma invocação de pytest por plugin: hermes e mimyr colidem numa invocação
       # única. O porquê está no AGENTS.md; os comandos, no package.json.
-      - run: npm run test:py
+      - name: Executar pytest
+        run: npm run test:py
       # Piso de cobertura do hestia: e o codigo que mexe com dinheiro. Sinal fraco
       # (linha rodou != teste perceberia a linha mudando), mas gate honesto — o forte
       # nao entrou porque nao ha ferramenta Python confiavel; ver o design doc.
-      - run: npm run cobertura:hestia
+      - name: Cobertura Hestia
+        run: npm run cobertura:hestia
 
   mutation:
-    name: Mutation testing (validar.mjs)
+    name: Mutation testing${{ needs.validar.outputs.prova }}
+    needs: validar
+    if: ${{ !cancelled() && needs.validar.outputs.mutation != 'true' }}
     runs-on: ubuntu-latest
     # Coverage diz que o código rodou; mutation score diz se os testes perceberiam o código
     # mudando. É o gate que impede a suíte de virar teatro — sem ele, "tenho testes" não
-    # sustenta nenhuma decisão de não ler o diff. O piso vive em `stryker.conf.json`
+    # sustenta nenhuma decisão de não ler o diff. Cada configuração Stryker declara seu piso
     # (`thresholds.break`), que é quem reprova: o job sai != 0 sozinho quando o score cai
     # abaixo dele. Não replique o número aqui.
     #
-    # Cota de CI: o job pesado (~25 min) só roda quando o diff toca o alvo mutilado ou a suíte que
-    # o mede (`validar.mjs`, `plugins/hefesto/tests/**`, `stryker.conf.json`). O job continua
+    # Cota de CI: o job pesado só roda quando o diff toca o alvo mutilado ou a suíte que
+    # o mede (validador ou régua de decisão). O job continua
     # existindo e termina em sucesso nos demais casos: o filtro é um passo inicial que calcula os
     # arquivos alterados (base do PR, ou o evento anterior em push), e os passos pesados têm `if`.
     # Não usa `paths:` de workflow (um check filtrado fora nunca reporta) nem action de terceiros.
@@ -200,7 +234,8 @@ jobs:
             diff_status=0
             git diff --quiet "$base"...HEAD -- \
               plugins/hefesto/skills/validar-plugin/scripts/validar.mjs plugins/hefesto/tests stryker.conf.json \
-              package.json package-lock.json scripts/verificar-mutantes.mjs scripts/manutencao.mjs || diff_status=$?
+              plugins/hermes/skills/regua-decisao/scripts/regua-decisao.mjs plugins/hermes/tests/regua-decisao.test.mjs stryker.regua.conf.json \
+              package.json package-lock.json scripts/verificar-mutantes.mjs scripts/manutencao.mjs scripts/cli-mutacao.mjs || diff_status=$?
             if [ "$diff_status" -gt 1 ]; then exit "$diff_status"; fi
             if [ "$diff_status" -eq 1 ]; then
               echo "alvo, testes ou infraestrutura da mutation alterados: roda a mutation"
@@ -217,7 +252,8 @@ jobs:
           cache: npm
       - if: steps.alvo.outputs.rodar == 'true'
         run: npm ci
-      - if: steps.alvo.outputs.rodar == 'true'
+      - name: Executar mutation
+        if: steps.alvo.outputs.rodar == 'true'
         run: npm run mutation
       - name: Relatório
         if: always() && steps.alvo.outputs.rodar == 'true'

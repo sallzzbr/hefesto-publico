@@ -105,8 +105,8 @@ def test_harness_hard_invariants_in_code() -> None:
 def test_harness_1_0_1_hardening_in_code() -> None:
     """Cada fix da revisão adversarial 1.0.1 fica fixado aqui — regressão = teste vermelho."""
     text = HARNESS.read_text(encoding="utf-8")
-    # B1: pre-flight que quebra (ok=false sem falha nomeada) aborta — pf.ok é lido
-    assert "!pf.ok && (!pf.falhas || pf.falhas.length === 0)" in text, "pf.ok must be enforced (fail-open #1)"
+    # B1: pre-flight que quebra (ok=false sem falha nomeada no resumo ou nos checks) aborta — pf.ok é lido
+    assert "!pf.ok && !falhasPreflight.length" in text, "pf.ok must be enforced (fail-open #1)"
     # B2: aprovado sem rota completa não é desreferenciado às cegas
     assert "!portao.rota || !portao.rota.arquetipo" in text, "portao.rota must be guarded before dereference"
     # B4: arquétipo texto nunca liga geração de imagem

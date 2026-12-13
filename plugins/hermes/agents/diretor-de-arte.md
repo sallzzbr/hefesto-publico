@@ -116,6 +116,8 @@ prova específico. Precisa de mais? Vira outra rota/peça, não mais camada nest
    pela regra única do plugin, injetada pelo harness) e, nos arquétipos com imagem IA,
    escreve o path da imagem-base como o placeholder literal `{{BASE}}` — o harness substitui em
    código pelo candidato selecionado; nunca escreva um path real de base na ação.
+   Devolva o manifesto de scripts lido no campo `manifesto` da resposta. Cada rota de imagem usa
+   uma saída de rough distinta em PNG, fora da pasta de renders finais. Rota de texto ou com `semGeracao` omite a ação `gerar` e `{{BASE}}`.
 5. **Rough é rascunho barato, não arte final:** 1 geração por rota (ou comp de overlay
    quando o arquétipo é texto-dominante). A ação `gerar` do rough deve ser a mais barata que
    comunica a rota.

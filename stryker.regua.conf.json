@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "npm",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --import ./scripts/cli-mutacao.mjs --test plugins/hermes/tests/regua-decisao.test.mjs"
+  },
+  "mutate": [
+    "plugins/hermes/skills/regua-decisao/scripts/regua-decisao.mjs"
+  ],
+  "ignorePatterns": [
+    "node_modules",
+    ".git",
+    "reports",
+    ".venv",
+    ".stryker-tmp*",
+    ".worktrees"
+  ],
+  "reporters": [
+    "clear-text",
+    "progress",
+    "json"
+  ],
+  "jsonReporter": {
+    "fileName": "reports/mutation/regua.json"
+  },
+  "timeoutMS": 60000,
+  "concurrency": 4,
+  "coverageAnalysis": "off",
+  "thresholds": {
+    "high": 90,
+    "low": 81,
+    "break": 81
+  },
+  "tempDirName": ".stryker-tmp-regua",
+  "thresholds_comment": "Primeira medição local em 2026-12-12 com 824 mutantes contabilizáveis, 690 Killed e 134 Survived. O piso de 81 foi conferido sobre o mesmo relatório, com o fonte idêntico ao arquivo local e margem de 2,74 pontos para o score de 83,74%."
+}

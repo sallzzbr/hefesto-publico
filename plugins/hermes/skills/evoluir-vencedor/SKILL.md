@@ -72,3 +72,7 @@ loja não oferece? (catálogo e claims do workspace **por lookup**, nunca de mem
 - Próximo passo: brief da variação escolhida → `hermes:criativo-fluxo` (a rota tende a ser
   "clone estrutural do pai", e a baseline do crit é o próprio pai).
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

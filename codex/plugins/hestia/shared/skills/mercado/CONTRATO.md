@@ -20,6 +20,17 @@ INSTRUÇÃO: quem acessa o Drive é o conector do Google Drive.
 4. **Extração nunca inventa.** Campo ilegível na foto/PDF → pergunte; não estime.
 5. Sem conselho financeiro; esta skill registra e organiza.
 
+## Escrita segura no Drive
+
+Para cada arquivo, releia imediatamente antes de gravar e compare com a versão usada na proposta.
+Se mudou, interrompa e mostre o novo lote para confirmação. Use a revisão esperada se o conector permitir.
+Releia depois de gravar e confira conteúdo, identificadores e número de ocorrências.
+Em timeout ou resultado incerto, nunca repita a escrita automaticamente. Releia cada destino e
+separe o que foi confirmado do que continua pendente. Se a leitura falhar ou houver ambiguidade,
+pare e peça conferência. Só proponha repetir a parte comprovadamente ausente, com nova confirmação.
+
+Confira itens, catálogo e livro separadamente, inclusive quando uma confirmação cobre dois arquivos.
+
 ## Onde ficam os dados
 
 Subpasta `mercado/` da pasta-base do hestia, resolvida pela regra única de
@@ -37,7 +48,7 @@ data;mercado;produto;quantidade;unidade;valor_unitario;valor_total;nota
 - `data`: AAAA-MM-DD (data da nota).
 - `mercado`: nome do estabelecimento como o usuário o chama ("Pão de Açúcar").
 - `produto`: **sempre o nome canônico do catálogo** — nunca o texto cru da nota.
-- `quantidade`: número com vírgula decimal (`2`, `0,650`).
+- `quantidade`: número decimal sem separador de milhar. Grave com vírgula (`2`, `0,650`). Ao ler uma quantidade, `1.250` e `1,250` representam o mesmo peso.
 - `unidade`: `kg` | `g` | `l` | `ml` | `un`.
 - `valor_unitario` e `valor_total`: formato cru. Guardar os dois valida a extração
   (quantidade × unitário ≈ total, tolerância de centavos).
@@ -114,7 +125,7 @@ Detergente Ypê 500ml;detergente;Ypê;Limpeza;un;DET YPE CLEAR 500ML
    - Item sem quantidade legível → registre com `quantidade` e `valor_unitario` vazios e só o
      `valor_total`; avise que ele fica fora das comparações de preço unitário.
 3. **Case cada item com o catálogo** (`produtos.csv`):
-   - primeiro por `apelidos` (comparação exata, ignorando maiúsculas);
+   - primeiro por produto canônico e depois por `apelidos` (nomes inteiros, ignorando maiúsculas). Se houver canônico duplicado ou apelido ambíguo, interrompa e proponha corrigir o catálogo;
    - depois por semelhança de nome/tipo/marca;
    - sem match → proponha entrada nova (produto canônico, tipo, marca, categoria, unidade_base
      sugeridos, todos editáveis pelo usuário).
@@ -199,6 +210,8 @@ O que você **narra em vez de contornar**:
    item antes de confirmar (ajuste vale para o catálogo também, com o antes/depois mostrado).
 
 ## Fluxo 3 — Gerenciar catálogo
+
+Ao renomear ou fundir, preserve o nome anterior em `apelidos` para manter o histórico em `mercado.py` e `nota.py`. Mantenha a unidade base compatível com as compras antigas.
 
 1. Listar (agrupado por categoria ou tipo), renomear o canônico, ajustar tipo/marca/categoria/
    unidade_base, acrescentar/limpar apelidos, remover entrada, ou **fundir duplicatas** (dois

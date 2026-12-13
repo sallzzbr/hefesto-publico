@@ -9,6 +9,8 @@ description: "Define visual communication direction. Use quando pedir linguagem 
 
 Leia `${CLAUDE_PLUGIN_ROOT}/skills/mapear-perfil-profissional/references/carreira.md`. Receba artefato, público, objetivo e materiais existentes. A direção pode ser pessoal ou específica de uma aplicação; pergunte só se essa distinção mudar a entrega.
 
+Ao receber feedback sobre uma peça, reformule em uma frase a mudança e o que preservar, identifique a versão de referência e confirme a interpretação antes de gerar outra versão. Uma confirmação já dada para o mesmo ajuste vale. Mantenha custos e publicação sob autorização própria.
+
 ## Fluxo
 
 1. Leia posicionamento, conteúdo, referências visuais acessíveis e regras do projeto. Se só houver descrição verbal, trate a proposta como hipótese visual; não alegue ter visto imagens inacessíveis.

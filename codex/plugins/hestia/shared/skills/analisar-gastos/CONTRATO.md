@@ -108,7 +108,7 @@ Monte a análise nesta ordem (pule seção sem base, avisando o porquê):
    valor absoluto vs mês anterior.
 5. **Recorrências × realidade** — com `recorrencias.csv` presente: recorrência cujo valor lançado
    divergiu do cadastro (assinatura que subiu de preço), e recorrência prevista que não apareceu
-   no mês. O casamento é **só pelo nome na descrição**, sem o valor — de propósito, e diferente
+   no mês. O casamento é **por tipo e descrição igual ao nome**, usando cada lançamento uma vez. Mostre coincidências parciais como possíveis, sem descontá-las. Compare também preços diferentes — de propósito, e diferente
    da checagem de "já lancei isso?" da skill `orcamento`: com o valor no casamento, a assinatura
    que subiu de preço cairia em "não apareceu" e o aumento ficaria invisível. Receita recorrente
    entra também: salário que não caiu é notícia. Sem cadastro, pule a seção avisando que não há
@@ -117,14 +117,14 @@ Monte a análise nesta ordem (pule seção sem base, avisando o porquê):
 Feche com um resumo de 2–3 frases do que mais merece atenção — em tom de observação, não de
 ordem.
 
-## Evolução futura (registrada, fora do escopo atual)
+## Sugestões opcionais
 
-Com meses suficientes acumulados (4+), esta skill poderá oferecer um **orçamento sugerido** por
-categoria, derivado do padrão real de gastos — sempre como sugestão que o usuário aceita, ajusta
-ou ignora; nunca como limite imposto ou controle automático.
+Com `--sugerir-orcamento`, `gastos.py` calcula `orcamento_sugerido` pela mediana dos totais mensais de despesa por categoria nos livros anteriores ao mês analisado. Exija ao menos quatro meses anteriores. Categoria ausente em livro informado conta zero. Meses sem livro, aportes e resgates ficam fora. Exiba as medianas positivas com o período e ofereça ajuste. É sugestão, nunca limite automático.
 
 ## Conferência de proventos históricos
 
 Receitas antigas em `Investimentos` cuja descrição mencione dividendos, proventos, JCP, juros sobre capital, cupom ou rendimento exigem conferir a classificação com o dono. A descrição é indício, não prova: não converter automaticamente nem inferir classificação pela ausência de palavras. Os scripts de resumo e análise histórica retornam `conferencia.estado: classificacao_pendente`, lançamentos identificados e `totais_provisorios: true` nesses casos. Os cálculos preservam as categorias originais; não apresentar totais, taxa de poupança ou comparação entre meses como conferidos enquanto houver pendência, inclusive no mês anterior.
 
 Mostrar o lançamento e perguntar uma classificação por vez, encerrando o turno: resgate do patrimônio ou provento recebido? Reaproveitar resposta já dada para o mesmo lançamento. Resgate permanece transferência; provento recebido entra como receita em outra categoria escolhida pelo dono. Apresentar a correção exata e obter autorização antes de escrever, preservando histórico e evitando duplicação; não alterar planilha nem CSV automaticamente. Recalcular após correção autorizada. Se o dono confirmar resgate, registrar essa decisão na conversa/relatório sem falsificar o dado de origem; o detector pode continuar emitindo o indício, que deve ser confrontado com a confirmação registrada. Ausência de alerta não comprova revisão de todo o histórico.
+
+Em `avisos`, mostre as grafias fundidas nas despesas. Caixa e acento não separam categorias. A grafia mais frequente representa o grupo e a primeira observada desempata.

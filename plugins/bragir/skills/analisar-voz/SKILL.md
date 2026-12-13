@@ -18,6 +18,9 @@ Registre título, canal, referência, data disponível e data da leitura. Em com
 analise a legenda do autor, separada do corpo de terceiros. Material editorial ou rascunho
 assistido por IA não comprova sozinho a voz autoral; identifique essa limitação.
 
+Ao extrair a voz, separe marcas recorrentes de oralidade de erros ocasionais. Falhas de transcrição
+e lapsos de português não viram regra do perfil. Preserve o registro informal deliberado.
+
 ## Analysis dimensions
 
 For each document, identify patterns in:

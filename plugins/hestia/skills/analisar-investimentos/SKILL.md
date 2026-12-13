@@ -38,9 +38,12 @@ feitas pelo modelo lendo esta prosa, e duas execuções da mesma pergunta podiam
 nada perceber. Agora existem scripts determinísticos, com `Decimal` e golden tests:
 
 ```bash
-# rendimento separado de aporte, proventos e yield
+# carteira atual, vencimentos e posições desatualizadas
+python3 ${CLAUDE_PLUGIN_ROOT}/scripts/rendimento.py --carteira <carteira.csv> --hoje AAAA-MM-DD
+
+# rendimento separado de aporte, proventos e evolução pela classe atual
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/rendimento.py \
-  --snapshots <snapshots.csv> --movimentos <movimentos.csv> [--inicio AAAA-MM-DD] [--fim AAAA-MM-DD]
+  --snapshots <snapshots.csv> [--carteira <carteira.csv>] [--movimentos <movimentos.csv>] [--inicio AAAA-MM-DD] [--fim AAAA-MM-DD]
 
 # acompanhamento de meta: progresso, ritmo, projeção de chegada, aporte que corrige
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/meta.py \
@@ -51,11 +54,13 @@ python3 ${CLAUDE_PLUGIN_ROOT}/scripts/meta.py \
   --metas <metas.csv> --meta "<nome>" --acumulado <valor> \
   --movimentos <movimentos-da-meta.csv> --movimentos-da-meta "<nome>"
 
+# Omitir movimentos só com ausência de fluxos confirmada. Falha de leitura exige parar.
+# Separe cenários por ponto e vírgula entre aspas. 8,5 é uma taxa, "8,5;10;12" são três.
 # simulação: projeção ou objetivo, sempre 3 cenários com as taxas que o usuário aceitou
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/juros_compostos.py projecao \
-  --inicial <v> --aporte <v> --meses <n> --taxas 8,10,12
+  --inicial <v> --aporte <v> --meses <n> --taxas "8;10;12"
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/juros_compostos.py objetivo \
-  --inicial <v> --alvo <v> --meses <n> --taxas 8,10,12
+  --inicial <v> --alvo <v> --meses <n> --taxas "8;10;12"
 ```
 
 Como usar: o conector do Drive busca os CSVs, você os materializa em arquivo temporário local,
@@ -101,7 +106,7 @@ o valor que a pessoa recebe é menor que o bruto, e omitir isso é o erro mais c
 Três coisas que eles fazem e que você não deve desfazer na narração:
 
 - **Recusam calcular sem base.** Ativo com menos de 2 snapshots vai para `sem_base_de_calculo`
-  e meta sem 3+ meses de movimento devolve `ritmo_mensal: null` com o motivo. Diga o motivo ao
+  e meta sem histórico desde a primeira das três competências devolve `ritmo_mensal: null` com o motivo. Diga o motivo ao
   usuário; não preencha o buraco com estimativa.
 - **`meta.py` exige `--acumulado` por meta.** Metas são potes distintos; reaproveitar o valor
   de uma na outra produziria progresso falso, e por isso o script para em vez de adivinhar.
@@ -122,7 +127,7 @@ Contratos definidos na skill `investimentos`: `carteira.csv` (estado atual), `mo
 
 Degradação com aviso (padrão da casa):
 - evolução/rendimento de um ativo pede **2+ snapshots** dele;
-- ritmo de meta pede **3+ meses** de movimentos — antes disso, mostre só o progresso simples e
+- ritmo de meta pede **3+ meses** de histórico (primeiro aporte ou resgate até o primeiro mês da janela) — antes disso, mostre só o progresso simples e
   diga que o ritmo ainda não é confiável;
 - carteira vazia → explique e aponte `/hestia:carteira` para começar.
 
@@ -136,7 +141,11 @@ para `fora_do_calculo`. Não presuma fechamento do dia nem recalcule por fora.
 
 ## Saídas
 
+Quando houver projeção, use `atraso_dias` para informar a diferença exata entre chegada e alvo. Valor positivo indica atraso, negativo indica antecipação e zero indica a data exata. Em `atraso_meses`, frações contam como um mês no sentido da diferença. Para intervalos curtos, prefira dias. Uma última parcela disponível em `meses_ate_alvo` pode vencer hoje.
+
 ### 1. Visão da carteira (`/hestia:investimentos`)
+
+Leia `carteira_atual` de `rendimento.py --carteira ... --hoje ...`. O recorte de datas vale apenas para movimentos e snapshots. Sem `--ativo`, use todos os ativos para a distribuição da carteira.
 
 Total atual, alocação por `classe` com % e valores, por instituição, vencimentos próximos da
 renda fixa (próximos 12 meses), proventos acumulados no ano e a data da última atualização de
@@ -145,19 +154,20 @@ cada posição (aponte posições desatualizadas há 60+ dias).
 ### 2. Proventos & rendimento (extrato dedicado)
 
 Acessível direto ("mostra só meus proventos do semestre"):
-- proventos por ativo e por mês, acumulado do período, yield sobre o valor investido;
+- Se houver `avisos` de operações vazias ou desconhecidas, informe que o subtotal cobre só os registros reconhecidos. Peça a conferência das linhas ignoradas antes de afirmar que o total está completo, mesmo quando der zero.
+- `proventos_do_periodo` de `rendimento.py --movimentos ...` traz proventos por ativo, mês e acumulado no recorte. Rode com início no primeiro dia do ano para o acumulado anual. Inclui ativos sem snapshots, portanto pode divergir do total coberto no cálculo de rendimento. Use o percentual de rendimento apenas sobre a base indicada pelo script.
 - rendimento separado de aporte, com a frase-modelo: "teu patrimônio subiu **R$ 12.400** no
   trimestre: **R$ 9.000** de aportes + **R$ 3.400** de rendimento (~3,1% no período)".
 
 ### 3. Evolução
 
-Patrimônio ao longo dos snapshots, total e por classe; marcos (maior aporte, melhor período).
+Use `evolucao_por_classe` de `rendimento.py` com `--snapshots` e `--carteira`. Cada data agrupa os saldos observados pela classe do cadastro atual. Um ativo encerrado pode ficar sem classe. Datas com ativos ausentes ou repetidos apresentam subtotais parciais e total indisponível. Só compare datas completas, sem transportar saldos entre datas.
 
 ### 4. Metas (acompanhamento)
 
 Para cada meta de `metas.csv`:
 - **progresso**: "R$ 18.400 de R$ 30.000 — 61%";
-- **ritmo real** (aportes + rendimento dos últimos 3 meses) vs `aporte_mensal_planejado`;
+- **ritmo real** (média de aportes menos resgates dos três meses calendário até hoje, incluindo o mês atual parcial e zeros nos meses sem movimento, sem rendimento) vs `aporte_mensal_planejado`;
 - **projeção honesta de chegada**: "no ritmo atual você chega em set/2027, 3 meses depois do
   alvo — para voltar ao prazo, o aporte precisa ir de R$ 800 para R$ 1.050".
 

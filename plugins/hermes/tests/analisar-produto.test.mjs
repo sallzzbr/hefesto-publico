@@ -913,11 +913,11 @@ test('A7 preservação: o CSV mantém o cabeçalho fixo de contrato.md e as mesm
   assert.ok(existsSync(contrato), `contrato ausente: ${contrato}`);
   const documentado = readFileSync(contrato, 'utf8').match(/^item,familia,[^\n]*$/m)?.[0];
   assert.equal(documentado, CSV_CABECALHO, 'o cabeçalho do CSV documentado em contrato.md mudou');
-  // valores à mão: taxa = compras/views e fatia = impressões/total casado, 6 casas; sinal e bloco vazios
+  // valores à mão: taxa = compras/views. Com anúncio sem correspondência a fatia fica vazia.
   const esperado = [
     [lacunasPortfolio(), [
-      'Lua Verde,FAM-A,X,1000,30,500,20,0.040000,0.333333,,', 'Mar Azul,FAM-A,X,1000,30,500,20,0.040000,0.333333,,',
-      'Noite Roxa,FAM-A,Y,0,0,0,0,,0.000000,,', 'Sol Vermelho,FAM-B,X,1000,30,500,20,0.040000,0.333333,,',
+      'Lua Verde,FAM-A,X,1000,30,500,20,0.040000,,,', 'Mar Azul,FAM-A,X,1000,30,500,20,0.040000,,,',
+      'Noite Roxa,FAM-A,Y,,,0,0,,,,', 'Sol Vermelho,FAM-B,X,1000,30,500,20,0.040000,,,',
     ]],
     [reestetica(REESTETICA_COMPROVADA), [
       'Lua Verde,FAM-A,Y,2000,300,1000,2,0.002000,0.090909,,', 'Mar Azul,FAM-A,X,10000,300,5000,200,0.040000,0.454545,,',
@@ -1111,10 +1111,10 @@ const GOLDEN_AP = {
       "X|Y|1000|1300|50|30|3.4933235|0.00047704826|761.20239|comprovado|false|false|false||0.006422575"
     ],
     "vitrine": [
-      "Lua Verde|produzir||comprovado|0.40909091|0.05",
-      "Mar Azul Profundo|||não comprovado|0.22727273|0.025",
-      "Sol Vermelho||||0.36363636|",
-      "Vento Prata|||sem poder para afirmar|0|0.02"
+      "Lua Verde|produzir||comprovado||0.05",
+      "Mar Azul Profundo|||não comprovado||0.025",
+      "Sol Vermelho|||||",
+      "Vento Prata|||sem poder para afirmar||0.02"
     ],
     "lacunas": [
       1,
@@ -1139,10 +1139,10 @@ const GOLDEN_AP = {
       ]
     },
     "csv": [
-      "Lua Verde|9000|90|1000|50|0.050000|0.409091||produzir",
-      "Mar Azul Profundo|5000|50|800|20|0.025000|0.227273||",
-      "Sol Vermelho|8000|80|0|0||0.363636||",
-      "Vento Prata|0|0|500|10|0.020000|0.000000||"
+      "Lua Verde|9000|90|1000|50|0.050000|||produzir",
+      "Mar Azul Profundo|5000|50|800|20|0.025000|||",
+      "Sol Vermelho|8000|80|0|0||||",
+      "Vento Prata|||500|10|0.020000|||"
     ],
     "blocos": {
       "Produzir": [
@@ -1198,10 +1198,10 @@ const GOLDEN_AP = {
       "FAM-A|FAM-B|1000|500|40|20|0|1||não comprovado|false|false|false||"
     ],
     "vitrine": [
-      "Lua Verde|||não comprovado|0.33333333|0.04",
-      "Mar Azul|||não comprovado|0.33333333|0.04",
-      "Noite Roxa||||0|",
-      "Sol Vermelho|||não comprovado|0.33333333|0.04"
+      "Lua Verde|||não comprovado||0.04",
+      "Mar Azul|||não comprovado||0.04",
+      "Noite Roxa|||||",
+      "Sol Vermelho|||não comprovado||0.04"
     ],
     "lacunas": [
       0,
@@ -1218,10 +1218,10 @@ const GOLDEN_AP = {
       "aproximados": []
     },
     "csv": [
-      "Lua Verde|1000|30|500|20|0.040000|0.333333||",
-      "Mar Azul|1000|30|500|20|0.040000|0.333333||",
-      "Noite Roxa|0|0|0|0||0.000000||",
-      "Sol Vermelho|1000|30|500|20|0.040000|0.333333||"
+      "Lua Verde|1000|30|500|20|0.040000|||",
+      "Mar Azul|1000|30|500|20|0.040000|||",
+      "Noite Roxa|||0|0||||",
+      "Sol Vermelho|1000|30|500|20|0.040000|||"
     ],
     "blocos": {
       "Produzir": [],
@@ -1426,4 +1426,55 @@ test('E2: chave de topo desconhecida não passa calada (um campo da versão ante
       assert.equal(r.md, null);
     });
   }
+});
+
+test('taxas quase iguais não transformam amostra calculada em telefone', () =>
+  com(entrada([L('Lua Verde', 0, 0, 3159, 56), L('Mar Azul', 0, 0, 3327, 59)],
+    [C('Lua Verde', 'fa', 'a'), C('Mar Azul', 'fb', 'a')]), r => {
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.md, /n mínimo 6\.342\.986\.490/);
+  }));
+
+test('vitrine distingue ausência, falha de junção e zero medido', async () => {
+  const cat = [C('Lua', 'fa', 'a'), C('Mar', 'fb', 'a')];
+  const ga = [{ item: 'Lua', ga4_views: 10000, ga4_compras: 600 }, { item: 'Mar', ga4_views: 30000, ga4_compras: 300 }];
+  const mar = { item: 'Mar', meta_impressoes: 15000 };
+  const lua = { item: 'Lua', meta_impressoes: 0 };
+  for (const meta of [[], [mar], [mar, lua, { item: 'Outro', meta_impressoes: 90000 }]]) {
+    await com(entrada([...ga, ...meta], cat), r => {
+      assert.equal(r.status, 0, r.stderr);
+      const v = r.json.vitrine.find(x => x.item === 'Lua');
+      assert.equal(v.fatia, null);
+      assert.equal(v.sinal, '');
+      assert.equal(v.bloco, 'produzir');
+      assert.match(r.md, /fatia de impressões indisponível/);
+      if (meta.length === 3) assert.match(r.md, /não confiáveis/);
+    });
+  }
+  await com(entrada([...ga, mar, lua], cat), r => {
+    const v = r.json.vitrine.find(x => x.item === 'Lua');
+    assert.equal(v.fatia, 0);
+    assert.equal(v.bloco, 'investir');
+  });
+});
+
+test('cliques ausentes suspendem re-estética inclusive em agregação parcial, zero observado continua válido', async () => {
+  const cat = [C('Lua', 'fa', 'x'), C('Mar', 'fb', 'x')];
+  const ga = [L('Lua', 10000, 300, 10000, 10), { item: 'Mar', ga4_views: 30000, ga4_compras: 1200 }];
+  const semCliques = { item: 'Mar', meta_impressoes: 20000 };
+  const zero = { item: 'Mar', meta_impressoes: 20000, meta_cliques: 0 };
+  for (const meta of [[semCliques], [zero, semCliques], [semCliques, zero]]) {
+    await com(entrada([...ga, ...meta], cat), r => {
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(r.json.reestetica, []);
+      assert.match(r.csv, /Mar,fb,x,(?:20000|40000),,30000,1200/);
+      assert.deepEqual(r.json.cliques_ausentes, ['Mar']);
+      assert.match(r.md, /cliques ausentes/i);
+      assert.ok(r.json.vitrine[0].fatia > 0);
+    });
+  }
+  await com(entrada([...ga, zero], cat), r => {
+    assert.equal(r.json.reestetica[0].comprovada, true);
+    assert.match(r.csv, /Mar,fb,x,20000,0,30000,1200/);
+  });
 });

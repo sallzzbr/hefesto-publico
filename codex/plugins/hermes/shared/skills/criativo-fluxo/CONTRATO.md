@@ -38,7 +38,7 @@ estrutura relativa a cada base é fixa:
 - `marketing/referencias/banco-visual/_indice.csv` — referências visuais (vencedoras primeiro)
 - `marketing/registry/criativos/` — artefatos e reports (`__ideia.md`, `__rotas.md`, `__validacao_iterN.md`, `_validacoes.csv`)
 - `marketing/producao/pacotes-aprovacao/` — pacotes de decisão humana
-- `scripts/` — `gerar_imagem.py`, `compor_*.py`, `validar_criativo.py` (Pillow), com `.venv`
+- `scripts/` — `gerar_imagem.py` (somente para imagem IA), `compor_*.py`, `validar_criativo.py` (Pillow), com `.venv`
 
 Se a base de branding ou o diretório de criativos **resolvidos** não existirem no cwd,
 **PARE** e informe que o cwd não é um workspace de criativos — não invente layout. Chaves de
@@ -48,7 +48,7 @@ credenciais.
 ## Pré-requisitos (validar ANTES de invocar o harness)
 
 Execute primeiro o preflight somente leitura do plugin, passando as mesmas bases já
-resolvidas pela regra acima. Antes das rotas, omita `--capability` para exigir as duas; quando
+resolvidas pela regra acima. Sem gerador, escolha `--capability texto` antes das rotas e confirme a rota de texto. Se precisar das duas capacidades, omita `--capability`. Quando
 o arquétipo já estiver definido, restrinja a checagem a `texto` ou `imagem-ia`:
 
 ```
@@ -191,7 +191,7 @@ somente nos steps mecânicos whitelisted em código**.
 
 Com brief + venv validados, **ficha da ideia aprovada** (Portão 1) e opt-in de custo, invoque
 a tool **Workflow**. Sem `aprovada_em` na ficha, não invoque. A skill **sempre injeta**
-em `dirs` as quatro bases resolvidas, inclusive quando coincidem com os defaults; só callers
+em `dirs` as cinco chaves resolvidas, inclusive quando coincidem com os defaults; só callers
 antigos podem omitir esse arg:
 
 ```
@@ -273,7 +273,11 @@ arquivo: o operário do portão lê e devolve o conteúdo em `manifesto`.
 } ] }
 ```
 
-Cada campo mapeia para `{flag}` ou `{posicao: n}` (posicionais vêm antes das flags). Compositor
+Antes dos roughs, o diretor devolve o manifesto completo em `manifesto`. O controlador valida todas as ações, o render canônico e a base de cada rota. Cada rough usa uma saída distinta em PNG, fora da pasta de renders finais. O mecânico confirma em `artefatos` apenas o arquivo solicitado para aquela rota. Se o caminho divergir, reconcilie o resultado antes de apresentar os roughs. O executável de cada compositor é relativo a `dirs.scripts`, sem repetir a pasta. O preflight confere caminhos de domínio dentro do workspace, scripts e Python não vazios e a declaração de `campos.saida`.
+
+Na produção, devolva exatamente um path por candidato comandado. Ausências, repetições, arquivos inesperados ou falhas exigem reconciliação antes de nova tentativa. O controlador exige que o pré-voo confirme em `artefatos` apenas o render composto e confere os `checks` mesmo com `falhas` vazio. Para aprovar, precisa haver pelo menos um check executado (`pass` ou `warn`), inclusive quando não há texto esperado. Um `fail` omitido entra na correção de overlay. Se o resumo indicar sucesso apesar da reprovação, ou se o status for desconhecido, o run termina em erro.
+
+Cada campo mapeia para `{flag}` ou `{posicao: n}` (posicionais vêm antes das flags). Flags devem ser únicas inclusive em relação à de sobrescrita. As posições começam em zero, sem lacunas ou repetições. Compositor
 fora do manifesto, opção/texto/campo não declarado, ou ação `compor` sem manifesto: o run
 retorna **`bloqueado`** nomeando o item, antes de gastar geração. A saída do render é o campo
 `saida` da ação, nunca "o último argumento que não seja flag".
@@ -314,11 +318,13 @@ Workflow({
     hoje: "<data ISO de hoje>",
     segmentos: <perfil.segmentos do preflight, o array>,
     perfil: "balanceado",             // ou o criativo_perfil dos defaults do usuário
+    tiering: { ... },            // só se os defaults divergirem, igual ao estágio A
     dirs: {                      // obrigatório na invocação da skill; bases já resolvidas
       marketing: "<local_marketing resolvido>",
       branding: "<local_branding resolvido>",
       contexto: "<local_contexto resolvido>",
-      scripts: "<local_scripts resolvido>"
+      scripts: "<local_scripts resolvido>",
+      manifesto: "<local_manifesto resolvido>"
     }
   }
 })
@@ -346,12 +352,14 @@ Reexecutar o estágio B sobre um slug que já tem render exige decisão humana, 
 - **Trocar de rota:** grave a nova `rota_aprovada: <n>` no frontmatter de `<slug>__rotas.md`
   (o humano escolhe vendo os roughs) e reinvoque o estágio B com `args.reproduzir: true`;
   sem ele o portão bloqueia o render existente.
-- **Headline nova:** reinvoque com `args.headline: "<texto>"`. Copy estruturada (rótulos
+- **Headline nova:** edite e aprove primeiro o artefato de rotas. A headline precisa coincidir com
+  `compor.textos.titulo` ou `compor.textos.headline` (apenas um deles) e com `textoEsperado`.
+  A divergência bloqueia antes de gerar. Só então reinvoque com `args.headline: "<texto>"`. Copy estruturada (rótulos
   `Headline`, `Subheadline`, `Body`/`Corpo`, `Descrição`, `CTA`): o harness troca SÓ o valor do rótulo
   `Headline` (ancorado no início ou após `|`, `/`, quebra de linha ou ". "; nunca dentro de
   `Subheadline`), até o próximo rótulo, `|` ou quebra de linha, e preserva o resto. Copy SEM nenhum
   rótulo reconhecido é só a headline e é trocada inteira. Copy com rótulos mas sem `Headline` ganha
-  `Headline: <texto> | ` na frente. Vale para todo o run (crit, correção, pacote e resultado).
+  `Headline: <texto> | ` na frente. Com mais de um rótulo `Headline`, a troca fica bloqueada até a aprovação de uma única headline. O controlador descarta correções com rótulo duplicado. Vale para todo o run (crit, correção, pacote e resultado).
   Combine com `args.reproduzir: true` se o render do slug já existe.
 - **Headline que não pode mudar:** `headlineTravada: true` na rota (ou em `args`). Finding do
   crit com `alvo: 'headline'` (sem diferença de caixa ou espaço) de REDAÇÃO (`custoCorrecao:
@@ -486,3 +494,11 @@ Cada item de `findings` aceita somente `criterio`, `resumo`, `evidencia`, `cenar
 ## Resposta inválida no confirmador de promessa
 
 `promessaFalsa: false` com justificativa inválida encerra como `erro`, natureza `resposta_invalida`, identificando a solicitação `promessa:i<N>`. Não reclassifique o achado como verdade comercial, não gere correção ou pacote e não libere a entrega. Corrija a justificativa antes de retomar. O mínimo continua sendo 20 caracteres sem espaços/invisíveis e pelo menos uma letra ou número, com explicação da evidência. Uma promessa falsa confirmada continua bloqueando.
+
+A ação `validar` fica congelada na aprovação da rota, inclusive o texto esperado, o formato, o arquétipo, a baseline e o log. Se uma correção alterar esses critérios, escale para revisão humana.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.
+
+Para um projeto novo, consulte [Comece aqui](${CLAUDE_PLUGIN_ROOT}/README.md) e confirme a criação do workspace. Sem motor de imagem, proponha `arquetipo: texto`, `semGeracao: true` e apenas `compor_texto` com `textos.titulo` e `validar`. Use o título em `textoEsperado` e o caminho do PNG seguido de `.json` em `logRender`. Preserve o portão de ideia e a aprovação da rota. Se foto for essencial, registre o bloqueio. Sem Pillow, indique o preparo manual do venv no guia de início e entregue o brief, sem simular render.

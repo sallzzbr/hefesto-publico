@@ -30,11 +30,10 @@ avulsa. **Somente leitura.**
 
 ## Passos
 
-1. **Coletar funil:** `ads_get_ad_entities` `level=account` com o período (campos:
-   `amount_spent, impressions, reach, frequency, ctr, cpc, cpm, results,
-   actions:omni_purchase, actions:add_to_cart, actions:initiate_checkout, purchase_roas,
-   cost_per_result, actions:view_content, actions:landing_page_view`), depois
-   `level=campaign` ordenado por gasto. **Boost fora da régua:**
+1. **Coletar funil:** consulte o adaptador de anúncios para o período, primeiro na conta
+   e depois nas campanhas por gasto. Colete gasto, impressões, alcance, frequência,
+   CTR, CPC, CPM, resultados, compras, carrinhos, checkouts, ROAS, custo por resultado
+   e as duas visualizações usadas em P/V. **Boost fora da régua:**
    tráfego que NÃO otimiza por conversão (boost/impulsionamento e afins) fica FORA de
    CPA/ROAS/CTR médios e de qualquer diagnóstico — identifique pelo `optimization_goal` (e
    pelo objetivo da campanha), NUNCA pelo nome; o gasto total real entra no relatório numa
@@ -61,11 +60,15 @@ tabela + cruzamento + gargalo. Quem grava o arquivo consolidado é o fluxo chama
 ## Regras
 **CPA de plataforma ≠ CPA de ledger.** O CPA/ROAS lidos na plataforma de ads incluem pedidos
 internos e podem incluir evento duplicado; rotule sempre como "CPA de plataforma" e cite o
-fator ledger ÷ plataforma do `pnl-mensal` mais recente (não existe ledger diário: não exija
-reconciliação diária, só não apresente o número como lucro).
+fator ledger ÷ plataforma do `pnl-mensal` mais recente com seu período, se disponível.
+Com o mesmo gasto e denominadores positivos, CPA do ledger ÷ CPA da plataforma equivale a compras atribuídas ÷ pedidos pagos externos. Não multiplique o CPA por um fator histórico nem o apresente como lucro.
 
 - Somente leitura no Meta. Entidade abaixo do piso de diagnóstico (`piso_diagnostico` da
-  `hermes:regua-decisao`; parâmetro do perfil, na moeda do perfil) sai como "dados
+  `hermes:regua-decisao`; parâmetro das réguas do workspace ou dos defaults, na moeda do perfil) sai como "dados
   insuficientes".
 - Benchmark sempre com fonte citada; número sem contexto é número solto.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

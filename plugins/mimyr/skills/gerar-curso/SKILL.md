@@ -26,7 +26,7 @@ templates.
 Confirme cada item e **PARE com mensagem clara** se faltar — isso evita falhas
 silenciosas vários passos adiante (capítulos sem voz, personas inexistentes):
 
-1. **Perfil de voz** — `./perfil-de-voz.md` existe no projeto. Se não, ofereça
+1. **Perfil de voz** — resolva `perfilDeVozPath` pela cadeia de `bragir:escrever-como-autor`. `./perfil-de-voz.md` é só uma convenção. Confirme a escolha quando houver concorrência. Use o mesmo arquivo preenchido para escrita e revisão. Se não, ofereça
    rodar `bragir:analisar-voz` (gera o arquivo a partir de 3-5 docx do autor).
    Sem perfil de voz, a prosa sai genérica; **não prossiga** gerando capítulos.
 2. **Personas** — existe `./courses/<curso>/personas.md` (manifesto do curso) e
@@ -54,7 +54,7 @@ e pare o passo que depende do script — nunca falhe silenciosamente.
 
 Esta skill consome o plugin bragir (mesmo marketplace):
 
-- **`bragir:analisar-voz`** — run only if the project lacks `./perfil-de-voz.md` or the user explicitly wants to refresh it.
+- **`bragir:analisar-voz`** — run only if the project lacks a resolved voice profile or the user explicitly wants to refresh it.
 - **`bragir:gerenciar-personas`** — create missing project-level persona files in `./personas/`.
 - **`bragir:escrever-como-autor`** — used by the `escritor-de-capitulo` agent (and by `mimyr:gerar-modulo`/`mimyr:escrever-capitulo`) for final prose.
 
@@ -90,7 +90,7 @@ de capítulo nunca os tocam (é a disjunção por capítulo que permite o parale
 
 Do not copy any existing course curriculum blindly. Reuse structure and templates, not topic content.
 
-## 🚪 Portão de ESTRUTURA (o análogo do portão TDD)
+## Portão de ESTRUTURA (o análogo do portão TDD)
 
 Curso não tem teste executável; o "vermelho" que trava a escrita é a **definição fechada antes
 da prosa**. Autore `./courses/<curso>/estrutura.md` com o humano e **aprove antes de invocar o
@@ -108,8 +108,8 @@ Por capítulo, registre ANTES de qualquer prosa:
   capítulos, análogo do contrato entre unidades do dev-loop);
 - **não cobre** (non-goals do capítulo), **tom**, **personas**, **fontes** (diagnóstico/
   transcrição/docx);
-- `reescrever: true` quando o arquivo já existe e o run deve sobrescrevê-lo — sem essa marca,
-  arquivo existente bloqueia o run (o análogo do teste que nasce verde).
+- `reescrever: true` quando o arquivo já existe e o humano autorizou sobrescrevê-lo.
+  Para reaproveitar capítulos de um run anterior, siga a retomada abaixo.
 
 Feche com a marca literal `Status: aprovada` só depois do OK do humano — o harness valida a
 marca e bloqueia sem ela.
@@ -118,7 +118,7 @@ marca e bloqueia sem ela.
 direto; sessão não-Fable despacha um agente promovido via `model: "fable"` pra decompor e
 consolida o retorno. Erro de estrutura multiplica em TODOS os capítulos.
 
-## 💸 Plano de custo/rigor (OBRIGATÓRIO antes de invocar)
+## Plano de custo/rigor (OBRIGATÓRIO antes de invocar)
 
 Leia os defaults do usuário (`~/.claude/mimyr/defaults.md`, campos `gerar_curso_*` — contrato
 em `references/defaults.md`) e monte o arg `tiering` a partir deles:
@@ -144,14 +144,15 @@ entra via `gerar_curso_escritor`/`tiering`, e a whitelist `MODELOS_STEP` recusa 
 em `modelos.recusados`) qualquer pedido fora do permitido do step. O effort tem piso `high`
 nos steps de julgamento (`lente`, `confirmacao`).
 
-**Piso de agentes** (nenhuma confirmação de finding): `1 + iterações × (capítulos + lentes + 1)`
-— o `+1` por iteração é o agente de checks. Ex.: 3 capítulos, Balanceado (2 lentes), até 3
-iterações → `1 + 3×(3+2+1)` = **19** (run que fecha na 1ª iteração: 7). Cada confirmação de
-finding plausível soma 1 por cima. Estime o piso, diga que é piso e faça a pergunta de
+**Piso de agentes** para fechar na primeira iteração sem confirmação de finding é
+`1 + capítulos a escrever + 1 + lentes`. Conte estrutura, escritores, checks e lentes.
+Um curso de três capítulos no Balanceado usa sete chamadas se todos precisarem de escrita
+e quatro se todos forem retomados. Cada rodada adicional soma só os escritores chamados,
+os checks e as lentes. Cada confirmação de finding plausível soma uma chamada. Estime o piso e faça a pergunta de
 **opt-in explícito**: *"posso orquestrar com multi-agentes? (~N agentes)"*. Sem opt-in →
 fallback sequencial (abaixo).
 
-## ▶️ Invocar o harness (caminho principal)
+## Invocar o harness (caminho principal)
 
 Com estrutura aprovada + venv validado + perfil + opt-in, invoque a tool **Workflow**:
 
@@ -163,6 +164,7 @@ Workflow({
     workspaceRoot: "<cwd absoluto da sessão>",          // necessário para misturar relativo/absoluto
     estruturaPath: "./courses/<curso>/estrutura.md",   // já APROVADA (Status: aprovada)
     perfil: "economico" | "balanceado" | "maximo",
+    perfilDeVozPath: "<perfil de voz resolvido pelo Bragir>",
     templatesDir: "<diretório de templates resolvido pela skill>",
     scriptsDir: "<${CLAUDE_PLUGIN_ROOT}/scripts JÁ EXPANDIDO>",  // o script não tem filesystem/env
     python: ".venv/bin/python",                        // venv validado ANTES de invocar
@@ -185,8 +187,8 @@ Sem base suficiente, o relato fica bloqueante em vez de ser aceito por sufixo.
 A guarda compara identidade **lexical declarada**. O Workflow não tem filesystem: não resolve
 symlinks, não verifica diferenças de capitalização do volume e não descobre arquivos omitidos
 pelo escritor. Antes de despachar, a sessão confere no disco se destinos e pais resolvem dentro
-do curso, se dois paths designam o mesmo arquivo físico e se um arquivo existente tem
-`reescrever: true` autorizado. Repita a inspeção se algum path mudar. Isso é inspeção do
+do curso, se dois paths designam o mesmo arquivo físico e se um arquivo existente é retomado
+ou tem `reescrever: true` autorizado. Repita a inspeção se algum path mudar. Isso é inspeção do
 executor, não confinamento preventivo do harness nem garantia contra corrida de filesystem.
 
 Steps: `estrutura`, `escrever`, `checks`, `lente`, `confirmacao`. Fallbacks são do script:
@@ -207,11 +209,30 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
   check em arquivo fora dos capítulos (shell/asset — correção é sua, não dos escritores), ou
   finding bloqueante sem capítulo mapeável (furo de ESTRUTURA). Apresente o diagnóstico ao
   humano e espere decisão — loop que não converge é sinal de estrutura ruim.
-- **`status: "erro"`** → se os checks retornaram zero arquivos após a escrita
+- **`status: "erro"`** → se os checks retornaram zero arquivos após a escrita, uma contagem
+  diferente do total de capítulos do lote ou resultado negativo sem detalhar falhas
   (`requerRunNovo: true`), preserve os capítulos, confira os caminhos e o venv e repita
   os checks nos arquivos existentes. Para refazer o workflow inteiro, confira o escopo
   de reescrita de um run novo. Se a chamada falhou ou ficou sem resposta, siga a ação
   do controlador e confira seus efeitos antes de usar `resumeFromRunId` na mesma sessão.
+
+### Retomar capítulos sem reescrever
+
+Depois de um `escalado` ou de `requerRunNovo: true`, resolva a causa e obtenha a decisão
+humana. Confira o relato anterior e cada arquivo no disco contra a estrutura aprovada.
+No novo run, passe por exemplo `retomarCapitulos: [{id: "c1", arquivo: "modulo-1/a.html"}]`
+nos args, apenas para os capítulos conferidos. O caminho é relativo ao curso. Id, destino
+e presença no disco precisam coincidir. Um capítulo retomado passa direto aos checks e à
+revisão. Só pode receber correção com `reescrever: true` aprovado. Se faltar a autorização
+e houver falha, o controlador escala. Em Solo, preserve a mesma restrição.
+
+Verifique se cada escritor relatou o destino em `arquivosTocados`. Exija
+`arquivosAnalisados` igual ao número de capítulos distintos do lote, inclusive os retomados.
+Use `corrigir_acentos.py --dry-run --check` com um `--arquivo` relativo por capítulo.
+Leia o JSON nos códigos 0 (sem falhas) e 1 (achados). Código 2 ou saída ausente exige
+conferir ambiente e entradas. Preserve os avisos sobre páginas externas sem reescrevê-las.
+O relatório registra `retomado` e `vezesEscrito` nesta execução. Sem escritor, mantenha
+tempo e critérios declarados anteriores no histórico, sem inventar declarações novas.
 
 ## Pós-verde (fora do harness — arquivos compartilhados, 1×)
 
@@ -219,8 +240,7 @@ O script roda em background e devolve um resultado estruturado. Trate os 4 desfe
    e `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/atualizar_indice_curso.py" "./courses/<curso>"`.
 2. **SEO** — update `./courses/<curso>/seo.json` and page meta descriptions
    (`${CLAUDE_PLUGIN_ROOT}/scripts/atualizar_seo.py`, com `--default-image` quando aplicável).
-3. Correções mecânicas apontadas como não-bloqueantes: os scripts de check podem rodar SEM
-   `--dry-run` agora (`corrigir_acentos.py`), mais `melhorar_a11y.py`. Use `remover_travessao.py` somente quando o perfil selecionado proibir travessões ou o usuário pedir explicitamente.
+3. Em curso parcial, mantenha `corrigir_acentos.py` em `--dry-run`. O modo de escrita percorre o curso inteiro. Registre os avisos de páginas externas no relatório e preserve essas páginas. Confira palavras ambíguas na frase antes de corrigir. Em curso completo, aplique apenas correções mecânicas autorizadas, incluindo `melhorar_a11y.py`. Use `remover_travessao.py` somente quando o perfil selecionado proibir travessões ou o usuário pedir explicitamente.
 4. Validation — run tests and local link checks; rode também
    `${CLAUDE_PLUGIN_ROOT}/scripts/checar_svg_overflow.py ./courses/<curso>` se houver diagramas SVG.
 5. **Persista o relatório** em `./courses/<curso>/relatorio-geracao.md`: por capítulo
@@ -245,7 +265,7 @@ novo, não assuma o caminho do curso piloto do workspace:
 
 ## Workflow (visão completa)
 
-1. **Voice** — confirm `./perfil-de-voz.md`; if absent, offer `bragir:analisar-voz`.
+1. **Voice** — confirm `perfilDeVozPath`; if absent, offer `bragir:analisar-voz`.
 2. **Personas** — create/confirm files in `./personas/`; then create `./courses/<curso>/personas.md`.
 3. **Source inventory** — map docx, transcripts, and diagnostics by unit. Para fontes ainda em vídeo/docx: `${CLAUDE_PLUGIN_ROOT}/scripts/extrair_audio.py`, `transcrever.py` e `extract_docx.py` (venv).
 4. **Diagnostics** — run `mimyr:analise-de-aula` for each source unit if diagnostics do not exist.
@@ -255,19 +275,19 @@ novo, não assuma o caminho do curso piloto do workspace:
 8. **Harness** — invocar `harness/curso.mjs` (escrever ∥ → checks → revisar, até verde).
 9. **Pós-verde** — sidebar/índice/SEO/relatório (acima).
 
-## 🔁 Fallback sem multi-agente (sem opt-in ou sem a tool Workflow)
+## Fallback sem multi-agente (sem opt-in ou sem a tool Workflow)
 
 O protocolo não muda; só o paralelismo. Execute você mesmo, sequencial:
 
-1. 🚪 Portão de estrutura: `estrutura.md` aprovada, critérios por capítulo fechados. Sem isso,
+1. Portão de estrutura: `estrutura.md` aprovada, critérios por capítulo fechados. Sem isso,
    nada de prosa.
 2. Por capítulo, na ordem: `mimyr:escrever-capitulo` com o contrato do capítulo (objetivo,
    critérios, tom, personas, pré-requisitos, não-cobre) — nunca tocar arquivo de outro capítulo.
-3. Checks mecânicos em dry-run: `corrigir_acentos.py --dry-run`, `checar_svg_overflow.py`,
+3. Checks mecânicos em dry-run: `corrigir_acentos.py --dry-run --check` com `--arquivo` por capítulo relativo ao curso (JSON com falhas por arquivo e avisos externos sem reescrita), `checar_svg_overflow.py`,
    links/placeholders (venv). Execute `remover_travessao.py --dry-run` somente quando o perfil
    selecionado proibir travessões ou o usuário pedir explicitamente.
 4. Revisão adversarial: as lentes do perfil, uma por vez, tentando refutar — didática sobre o
-   curso inteiro (progressão × contratos), voz contra `./perfil-de-voz.md`, técnica se Máximo
+   curso inteiro (progressão × contratos), voz contra `perfilDeVozPath`, técnica se Máximo
    (`mimyr:revisar-capitulo` como checklist-base); finding sem arquivo + cenário é descartado;
    plausível é confirmado antes de reescrever.
 5. Não fechou → próxima iteração só nos capítulos com falha (máx 3); estourou → escalar ao
@@ -275,13 +295,13 @@ O protocolo não muda; só o paralelismo. Execute você mesmo, sequencial:
 
 ## NUNCA fazer
 
-- ❌ Invocar o harness sem estrutura aprovada, sem venv validado, ou sem opt-in de custo
-- ❌ Escrever capítulo com o portão de estrutura aberto (capítulo sem critérios)
-- ❌ Re-implementar o loop em prosa quando a tool Workflow existe — o script É o protocolo
-- ❌ Tocar templates/build/deploy do workspace de dentro do fluxo de geração
-- ❌ Ignorar um `status: "escalado"` e reinvocar sem decisão humana
-- ❌ Commit/push por conta própria (o harness aplica prosa na working tree; commits são do humano)
-- ❌ Relatório sem casa: todo run persiste em `./courses/<curso>/relatorio-geracao.md`
+- Invocar o harness sem estrutura aprovada, sem venv validado, ou sem opt-in de custo
+- Escrever capítulo com o portão de estrutura aberto (capítulo sem critérios)
+- Re-implementar o loop em prosa quando a tool Workflow existe — o script É o protocolo
+- Tocar templates/build/deploy do workspace de dentro do fluxo de geração
+- Ignorar um `status: "escalado"` e reinvocar sem decisão humana
+- Commit/push por conta própria (o harness aplica prosa na working tree; commits são do humano)
+- Relatório sem casa: todo run persiste em `./courses/<curso>/relatorio-geracao.md`
 
 ## Output
 

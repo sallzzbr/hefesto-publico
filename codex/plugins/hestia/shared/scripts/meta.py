@@ -4,7 +4,7 @@
 Responde a saida 4 da skill `analisar-investimentos`, que hoje o modelo faz de cabeca:
 
     progresso   R$ 18.400 de R$ 30.000 — 61%
-    ritmo       aportes + rendimento dos ultimos N meses / N
+    ritmo       aporte liquido medio dos ultimos tres meses, incluindo o atual ate hoje
     projecao    no ritmo atual voce chega em set/2027, 3 meses depois do alvo
     correcao    para voltar ao prazo, o aporte precisa ir de R$ 800 para R$ 1.050
 
@@ -12,8 +12,7 @@ Duas honestidades que a skill exige e que o script encarna em vez de prometer:
 
 - **Ritmo pede 3+ meses de historico.** Com menos, devolve `ritmo: null` e diz o porque; o
   chamador mostra so o progresso simples. Media de dois meses e ruido com cara de tendencia.
-- **A projecao usa o ritmo OBSERVADO, sem taxa de juros embutida.** Se o ritmo veio de aportes
-  + rendimento passados, projetar com juros por cima contaria rendimento duas vezes. Para
+- **A projecao usa o ritmo OBSERVADO, sem taxa de juros embutida.** Para
   projecao com premissa de taxa existe o `juros_compostos.py`, onde a premissa e declarada.
 
 Uso:
@@ -31,27 +30,19 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
 from brl import ErroDeEntrada, brl, dinheiro, pct
-from dados import ler_csv
+from dados import iso, ler_csv
 
 MINIMO_MESES_RITMO = 3
 
 
-def iso(texto: str, campo: str) -> date:
-    try:
-        a, m, d = (int(x) for x in texto.split("-"))
-        return date(a, m, d)
-    except Exception:
-        raise ErroDeEntrada(f"{campo}: {texto!r} nao e uma data AAAA-MM-DD")
-
-
 def meses_entre(a: date, b: date) -> int:
-    """Meses cheios de `a` ate `b`. Negativo se b < a."""
-    return (b.year - a.year) * 12 + (b.month - a.month) - (1 if b.day < a.day else 0)
+    """Meses completos, com o mesmo ajuste de fim de mes da projecao."""
+    meses = (b.year - a.year) * 12 + b.month - a.month
+    return meses - int(somar_mes(a, meses) > b)
 
 
 def somar_mes(d: date, n: int) -> date:
@@ -66,32 +57,34 @@ def somar_mes(d: date, n: int) -> date:
     raise ErroDeEntrada("data invalida ao somar meses")
 
 
-def ritmo_observado(movimentos: list[dict], hoje: date) -> tuple[Decimal | None, str]:
-    """Media mensal de aporte liquido (aportes - resgates) nos meses com movimento."""
-    if not movimentos:
-        return None, "sem movimentos registrados"
-    por_mes: dict[str, Decimal] = defaultdict(Decimal)
+def total_da_janela(movimentos: list[dict], hoje: date) -> tuple[Decimal | None, str]:
+    """Preserva a soma exata. A media pode ser uma dizima periodica."""
+    inicio = somar_mes(hoje.replace(day=1), 1 - MINIMO_MESES_RITMO).isoformat()
+    fim = hoje.isoformat()
+    historico = False
+    total = Decimal(0)
     for m in movimentos:
-        op = (m.get("operacao") or "").lower()
-        if op not in ("aporte", "resgate"):
+        op = m["operacao"].lower()
+        if op not in ("aporte", "resgate") or m["data"] > fim:
             continue
-        competencia = m["data"][:7]
-        v = brl(m["valor"], "movimentos.valor")
-        por_mes[competencia] += v if op == "aporte" else -v
-    if len(por_mes) < MINIMO_MESES_RITMO:
-        return None, (
-            f"ritmo exige {MINIMO_MESES_RITMO}+ meses com movimento; achei {len(por_mes)}"
-        )
-    return sum(por_mes.values()) / Decimal(len(por_mes)), f"media de {len(por_mes)} meses"
+        if m["data"][:7] <= inicio[:7]:
+            historico = True
+        if m["data"] >= inicio:
+            valor = brl(m["valor"], "movimentos.valor")
+            total += valor if op == "aporte" else -valor
+    janela = f"{inicio} a {fim}"
+    if not historico:
+        return None, f"historico insuficiente para {janela}"
+    return total, f"media de aportes menos resgates em {janela}, meses sem movimento valem zero"
 
 
-def avaliar(linha: dict, acumulado: Decimal, ritmo: Decimal | None, motivo: str, hoje: date) -> dict:
+def avaliar(linha: dict, acumulado: Decimal, total: Decimal | None, motivo: str, hoje: date) -> dict:
     alvo = brl(linha["valor_alvo"], "metas.valor_alvo")
     if alvo <= 0:
         raise ErroDeEntrada(f"metas.valor_alvo: {linha['valor_alvo']!r} precisa ser positivo")
     data_alvo = iso(linha["data_alvo"], "metas.data_alvo")
     falta = alvo - acumulado
-    meses_ate_alvo = meses_entre(hoje, data_alvo)
+    meses_ate_alvo = max(1, meses_entre(hoje, data_alvo)) if data_alvo >= hoje else 0
 
     item = {
         "meta": linha["meta"],
@@ -113,26 +106,32 @@ def avaliar(linha: dict, acumulado: Decimal, ritmo: Decimal | None, motivo: str,
 
     # Aporte que fecha no prazo, SEM juros — e o piso honesto. Com premissa de taxa, use o
     # juros_compostos.py, onde a premissa aparece.
-    if meses_ate_alvo > 0:
+    if data_alvo >= hoje:
         item["aporte_para_o_prazo_sem_juros"] = dinheiro(falta / Decimal(meses_ate_alvo))
     else:
         item["situacao"] = "prazo vencido"
         item["aporte_para_o_prazo_sem_juros"] = None
 
-    if ritmo is None or ritmo <= 0:
-        item["ritmo_mensal"] = None
-        item["ritmo_motivo"] = motivo if ritmo is None else "ritmo nao positivo (resgates >= aportes)"
+    item["ritmo_mensal"] = None if total is None else dinheiro(total / MINIMO_MESES_RITMO)
+    item["ritmo_motivo"] = motivo
+    if total is None or total <= 0:
+        if total is not None:
+            item["ritmo_motivo"] += ", ritmo nao positivo"
         item["projecao_chegada"] = None
         return item
 
-    import math
-    meses_no_ritmo = math.ceil(falta / ritmo)
+    # Teto de falta / (total / 3) sem arredondar a media no meio da conta.
+    inteiros, resto = divmod(falta * MINIMO_MESES_RITMO, total)
+    meses_no_ritmo = int(inteiros) + int(resto > 0)
     chegada = somar_mes(hoje, meses_no_ritmo)
-    item["ritmo_mensal"] = dinheiro(ritmo)
-    item["ritmo_motivo"] = motivo
     item["projecao_chegada"] = chegada.isoformat()
     item["meses_no_ritmo"] = meses_no_ritmo
-    item["atraso_meses"] = meses_no_ritmo - meses_ate_alvo
+    # A parcela final pode vencer hoje. Compare datas, sem usar o numero de parcelas.
+    inicio, fim = sorted((data_alvo, chegada))
+    completos = meses_entre(inicio, fim)
+    distancia = completos + int(somar_mes(inicio, completos) < fim)
+    item["atraso_dias"] = (chegada - data_alvo).days
+    item["atraso_meses"] = distancia if chegada >= data_alvo else -distancia
     return item
 
 
@@ -203,9 +202,9 @@ def main(argv=None) -> int:
                 "recorte --movimentos-da-meta exige --movimentos e uma unica meta selecionada com o mesmo nome"
             )
 
-        ritmo, motivo = (None, "movimentos.csv nao informado")
+        total, motivo = (None, "movimentos.csv nao informado")
         if args.movimentos:
-            movs = ler_csv(args.movimentos, ["data", "ativo", "operacao", "valor"], "movimentos.csv")
+            movs = ler_csv(args.movimentos, ["data", "ativo", "operacao", "valor"], "movimentos.csv", permitir_vazio=True)
             if varias_metas and not args.movimentos_da_meta:
                 motivo = (
                     "cadastro com varias metas: historico sem recorte por meta; "
@@ -213,9 +212,9 @@ def main(argv=None) -> int:
                     "forneca movimentos recortados e declare --movimentos-da-meta <nome>"
                 )
             else:
-                ritmo, motivo = ritmo_observado(movs, hoje)
+                total, motivo = total_da_janela(movs, hoje)
 
-        avaliadas = [avaliar(l, acumulados[l["meta"]], ritmo, motivo, hoje) for l in metas]
+        avaliadas = [avaliar(l, acumulados[l["meta"]], total, motivo, hoje) for l in metas]
     except ErroDeEntrada as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 1

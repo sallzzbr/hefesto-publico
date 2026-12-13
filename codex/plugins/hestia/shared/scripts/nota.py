@@ -59,8 +59,8 @@ import sys
 from collections import defaultdict
 from decimal import Decimal
 
-from brl import ErroDeEntrada, arredondar, brl, centavos_exatos, dinheiro, pct
-from dados import ler_csv
+from brl import quantidade, ErroDeEntrada, arredondar, brl, centavos_exatos, dinheiro, pct
+from dados import indexar_produtos, ler_csv
 
 # 1 centavo: ver a justificativa no cabecalho. Constante para o golden nao congelar um numero
 # solto e para a mensagem de divergencia poder cita-la.
@@ -124,7 +124,7 @@ def conferir_extracao(item: dict) -> dict | None:
     """`quantidade` x `valor_unitario` vs `valor_total`. None quando fecha na tolerancia."""
     qtd, unitario = item["quantidade"], item["valor_unitario"]
     nome = item["produto"]
-    esperado = brl(qtd, f"quantidade ({nome})") * brl(unitario, f"valor_unitario ({nome})")
+    esperado = quantidade(qtd, f"quantidade ({nome})") * brl(unitario, f"valor_unitario ({nome})")
     total = brl(item["valor_total"], f"valor_total ({nome})")
     diferenca = total - esperado
     if abs(diferenca) <= TOLERANCIA_EXTRACAO:
@@ -175,7 +175,7 @@ def agrupar(itens: list[dict], catalogo: dict[str, dict]) -> dict:
             if divergencia:
                 divergencias.append(divergencia)
 
-        categoria = (catalogo.get(nome, {}).get("categoria") or "").strip()
+        categoria = (catalogo.get(nome.casefold(), {}).get("categoria") or "").strip()
         if not categoria:
             # `fora` e ACUMULADO aqui, e nao derivado de `total_geral - agrupado`. A subtracao
             # daria o mesmo numero e tornaria o invariante "agrupado + fora = total" verdadeiro
@@ -297,10 +297,7 @@ def main(argv=None) -> int:
     try:
         itens = ler_csv(args.itens, ["data", "mercado", "produto", "valor_total"], "itens")
         legado = "nota" not in itens[0]
-        catalogo = {
-            c["produto"]: c
-            for c in ler_csv(args.catalogo, ["produto", "categoria"], "produtos.csv")
-        }
+        catalogo = indexar_produtos(ler_csv(args.catalogo, ["produto", "categoria"], "produtos.csv"))
         if args.nota is not None and not args.nota.strip():
             # Descartar o vazio, como o `if args.nota` fazia, transformava a selecao no arquivo
             # inteiro em silencio.

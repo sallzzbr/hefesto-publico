@@ -88,9 +88,19 @@ def resolve_from(workspace: Path, configured: str) -> Path:
     return path.resolve() if path.is_absolute() else (workspace / path).resolve()
 
 
+def arquivo_util(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
+
+
+def relativo(valor: str) -> bool:
+    return bool(valor.strip() and valor == valor.strip() and
+                not re.search(r"^([/\\~-]|[a-zA-Z]:)|[\r\n\x00]", valor) and
+                ".." not in re.split(r"[/\\]", valor))
+
+
 def missing_file(items: list[dict[str, str]], code: str, path: Path) -> None:
-    if not path.is_file():
-        items.append({"code": code, "path": str(path), "expected": "file"})
+    if not arquivo_util(path):
+        items.append({"code": code, "path": str(path), "expected": "nonempty file"})
 
 
 def missing_dir(items: list[dict[str, str]], code: str, path: Path) -> None:
@@ -98,7 +108,7 @@ def missing_dir(items: list[dict[str, str]], code: str, path: Path) -> None:
         items.append({"code": code, "path": str(path), "expected": "directory"})
 
 
-def manifesto_pendencia(path: Path) -> dict[str, str] | None:
+def manifesto_pendencia(path: Path, pasta_scripts: Path) -> dict[str, str] | None:
     """O manifesto de scripts é obrigatório: sem ele o harness bloqueia no portão, depois dos roughs pagos."""
     if not path.is_file():
         return {"code": "scripts.manifesto", "path": str(path), "expected": "file"}
@@ -109,14 +119,19 @@ def manifesto_pendencia(path: Path) -> dict[str, str] | None:
     scripts = dados.get("scripts") if isinstance(dados, dict) else None
     if not isinstance(scripts, list) or not scripts:
         return {"code": "scripts.manifesto", "path": str(path), "expected": "objeto JSON com a lista não vazia `scripts`"}
+    nomes = set()
     for posicao, entrada in enumerate(scripts):
-        motivo = entrada_invalida(entrada)
+        motivo = entrada_invalida(entrada, pasta_scripts)
+        if not motivo:
+            if entrada["nome"] in nomes:
+                motivo = "nome de compositor repetido"
+            nomes.add(entrada["nome"])
         if motivo:
             return {"code": "scripts.manifesto", "path": str(path), "expected": f"entrada {posicao} de `scripts`: {motivo}"}
     return None
 
 
-def entrada_invalida(entrada: object) -> str | None:
+def entrada_invalida(entrada: object, pasta_scripts: Path) -> str | None:
     """Forma que o harness exige de cada compositor: nome e executavel em texto, campos em objeto."""
     if not isinstance(entrada, dict):
         return "objeto com `nome`, `executavel` e `campos`"
@@ -126,6 +141,38 @@ def entrada_invalida(entrada: object) -> str | None:
             return f"`{chave}` deve ser texto não vazio"
     if not isinstance(entrada.get("campos"), dict):
         return "`campos` deve ser um objeto"
+    campos = entrada["campos"]
+    if "saida" not in campos:
+        return "declarar campos.saida"
+    descritores = [campos[k] for k in ("saida", "base", "formato") if k in campos]
+    for grupo in ("textos", "opcoes"):
+        valores = campos.get(grupo, {})
+        if not isinstance(valores, dict):
+            return f"campos.{grupo} deve ser um objeto"
+        descritores.extend(valores.values())
+    if "sobrescrever" in entrada:
+        descritores.append({"flag": entrada["sobrescrever"]})
+    flags, posicoes = set(), []
+    for campo in descritores:
+        if not isinstance(campo, dict) or ("posicao" in campo) == ("flag" in campo):
+            return "declare uma posição ou uma flag por campo"
+        if "flag" in campo:
+            flag = campo["flag"]
+            if not isinstance(flag, str) or not re.fullmatch(r"--?[a-zA-Z0-9][a-zA-Z0-9_-]*", flag) or flag in flags:
+                return "flag inválida ou repetida no compositor"
+            flags.add(flag)
+        else:
+            if type(campo["posicao"]) is not int:
+                return "posição deve ser um inteiro"
+            posicoes.append(campo["posicao"])
+    if sorted(posicoes) != list(range(len(posicoes))):
+        return "posições devem ser únicas e consecutivas a partir de zero"
+    arquivo = entrada["executavel"]
+    if not relativo(arquivo):
+        return "executavel deve ser relativo à pasta de scripts"
+    destino = (pasta_scripts / arquivo).resolve()
+    if not destino.is_relative_to(pasta_scripts) or not arquivo_util(destino):
+        return "executavel ausente, vazio ou fora da pasta de scripts"
     return None
 
 
@@ -161,6 +208,19 @@ def inspect_workspace(args: argparse.Namespace) -> dict[str, object]:
         python = unix_python if unix_python.is_file() or not windows_python.is_file() else windows_python
 
     common: list[dict[str, str]] = []
+    for nome, base in dirs.items():
+        valor = getattr(args, nome)
+        if not relativo(valor) or "$" in valor or not base.is_relative_to(workspace):
+            common.append({"code": f"dirs.{nome}", "path": valor, "expected": "path relativo dentro do workspace"})
+    if not manifesto.resolve().is_relative_to(workspace):
+        common.append({"code": "dirs.manifesto", "path": str(manifesto), "expected": "manifesto no workspace"})
+    if not venv.is_relative_to(workspace):
+        common.append({"code": "dirs.venv", "path": str(venv), "expected": "venv no workspace"})
+    if common:
+        return {"ready": False, "workspace": str(workspace), "missing": common,
+                "dirs": {nome: str(path) for nome, path in dirs.items()}, "python": str(python),
+                "selected_capabilities": args.capability or list(CAPABILITIES),
+                "capabilities": dict.fromkeys(CAPABILITIES, False), "perfil": {}, "warnings": []}
     for code, path in (
         ("branding.principios", dirs["branding"] / "principios-criativos.md"),
         ("branding.arquetipos", dirs["branding"] / "arquetipos-criativos.md"),
@@ -183,7 +243,7 @@ def inspect_workspace(args: argparse.Namespace) -> dict[str, object]:
             "path": str(dirs["scripts"] / "compor_*.py"),
             "expected": "at least one matching file",
         })
-    pendencia_manifesto = manifesto_pendencia(manifesto)
+    pendencia_manifesto = manifesto_pendencia(manifesto, dirs["scripts"])
     if pendencia_manifesto:
         common.append(pendencia_manifesto)
     if python.parent.resolve() not in {(venv / "bin").resolve(), (venv / "Scripts").resolve()}:
@@ -206,14 +266,6 @@ def inspect_workspace(args: argparse.Namespace) -> dict[str, object]:
         dirs["scripts"] / "gerar_imagem.py",
     )
     selected = args.capability or list(CAPABILITIES)
-    missing = []
-    seen: set[str] = set()
-    for capability in selected:
-        for item in per_capability[capability]:
-            if item["code"] not in seen:
-                missing.append(item)
-                seen.add(item["code"])
-
     perfil, pendencias_do_perfil, avisos_do_perfil = ler_perfil(resolve_from(workspace, args.perfil))
     for capability in selected:
         per_capability[capability].extend(pendencias_do_perfil)
@@ -226,6 +278,14 @@ def inspect_workspace(args: argparse.Namespace) -> dict[str, object]:
                 seen.add(item["code"])
 
     warnings: list[dict[str, str]] = list(avisos_do_perfil)
+    # Integrações opcionais. Presença não comprova autenticação nem autoriza uso.
+    catalogo = resolve_from(workspace, args.catalogo)
+    if not catalogo.is_relative_to(workspace) or not arquivo_util(catalogo):
+        warnings.append({"code": "marketing.catalogo", "effect": "Informe --catalogo com a fonte local ou forneça CSV. Não invente produtos."})
+    if not args.conector_disponivel:
+        warnings.append({"code": "dados.conector", "effect": "Confirme o conector na sessão ou use CSV/colagem com período e origem."})
+    if "imagem-ia" in selected and not os.environ.get(args.variavel_imagem, "").strip():
+        warnings.append({"code": "imagem.chave", "effect": "Verifique a autenticação local do provedor ou escolha --capability texto."})
     visual_bank = dirs["marketing"] / "referencias" / "banco-visual"
     if not visual_bank.is_dir() or not any(path.is_file() for path in visual_bank.iterdir()):
         warnings.append({
@@ -261,6 +321,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--scripts", default="scripts", help="resolved local_scripts")
     parser.add_argument("--perfil", default="perfil-do-negocio.md", help="resolved local_perfil (business profile)")
     parser.add_argument("--manifesto", help="resolved local_manifesto (default: manifesto-scripts.json inside --scripts)")
+    parser.add_argument("--catalogo", default="catalogo.csv", help="Catálogo local resolvido")
+    parser.add_argument("--conector-disponivel", action="store_true", help="Disponibilidade já confirmada na sessão")
+    parser.add_argument("--variavel-imagem", default="IMAGEM_API_KEY", help="Nome da variável do provedor, nunca o valor")
     parser.add_argument("--venv", default=".venv", help="workspace virtual environment")
     parser.add_argument("--python", help="resolved Python executable (default: inside --venv)")
     parser.add_argument(

@@ -14,8 +14,12 @@ def extract_docx_text(path):
     paragraphs = []
     for para in root.iter(f"{ns_w}p"):
         texts = []
-        for t in para.iter(f"{ns_w}t"):
-            if t.text:
+        for t in para.iter():
+            if t.tag in (ns_w + "br", ns_w + "cr"):
+                texts.append("\n")
+            elif t.tag == ns_w + "tab":
+                texts.append("\t")
+            elif t.tag == ns_w + "t" and t.text:
                 texts.append(t.text)
         if texts:
             paragraphs.append("".join(texts))
@@ -26,5 +30,8 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: python extract_docx.py <path_to_docx>")
         sys.exit(1)
-    text = extract_docx_text(sys.argv[1])
+    try:
+        text = extract_docx_text(sys.argv[1])
+    except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError, LookupError) as exc:
+        sys.exit(f"Erro de leitura do DOCX: {exc}")
     print(text)

@@ -34,7 +34,7 @@ recomenda; pausar, escalar ou reverter é decisão humana, executada fora daqui.
 | `dias_desde_ultimo_degrau` | não | dias desde o último aumento de verba ainda não revertido; ausente = sem degrau |
 | `eventos_otimizacao` | não | eventos de otimização na janela |
 | `reguas` | sim | `fonte`, `cac_breakeven`, `cac_alvo`, `roas_breakeven` e, se houver, `roas_alvo` |
-| `config` | sim | os parâmetros de heurística da tabela abaixo, vindos do perfil do negócio; heurística ausente é recusada (exit 1, chave citada), o script não guarda valor |
+| `config` | sim | os parâmetros de heurística da tabela abaixo, vindos das réguas do workspace ou dos defaults; heurística ausente é recusada (exit 1, chave citada), o script não guarda valor |
 
 **De onde vêm os dias.** Edição significativa e aumento de verba saem do log de atividade da
 conta (ou do registry do workspace, quando ele registra as mudanças). Entidade nova: a criação
@@ -57,14 +57,14 @@ em centésimos: a régua decide com exatamente o número que o motivo mostra. CP
 breakeven não está acima dele, nem o ROAS igual ao breakeven abaixo, por mais que a divisão em
 ponto flutuante dê 30,490000000000002.
 
-## Campos de régua de decisão (parâmetros do perfil)
+## Campos de régua de decisão (parâmetros das réguas do workspace ou dos defaults)
 
-Heurística é parâmetro do perfil do negócio, não constante do script. A skill resolve cada campo
+Heurística é parâmetro do workspace, não constante do script. A skill resolve cada campo
 (seção `## Réguas de decisão` do CLAUDE.md do workspace; `~/.claude/hermes/defaults.md`; o arquivo de perfil validado pelo `verificar_workspace.py` guarda só a identidade do negócio, não as heurísticas),
 injeta em `config` e a saída devolve a config efetiva. Sem valor resolvido para uma heurística,
 a skill pergunta ao usuário: não há padrão silencioso. Os valores da coluna Referência
 reproduzem as constantes das versões anteriores e são só ponto de partida, na moeda do perfil.
-Janela mínima e aprendizado têm default no script (não são heurística de mercado).
+Janela mínima, avaliação de degrau e aprendizado têm default no script (não são heurística de mercado).
 
 | Campo | Referência | Papel | Origem da regra |
 |---|---|---|---|
@@ -72,12 +72,16 @@ Janela mínima e aprendizado têm default no script (não são heurística de me
 | `piso_opiniao_fadiga` | 100 | piso de opinião de fadiga: abaixo, a fadiga não opina | heurística |
 | `piso_veredito_pausa` | 200 (faixa 200 a 250) | piso de veredito de pausa: gasto mínimo para `pausar`; o efetivo nunca fica abaixo de um CAC breakeven | heurística |
 | `janela_minima_veredito_dias` | 7 (não aceita menos) | janela mínima de veredito | metodologia |
+| `dias_adicionais_degrau` | 7 | dias inteiros positivos após a janela mínima, até consolidar o aumento | metodologia |
+| `piso_reversao_sem_venda` | 0 | piso monetário na moeda do perfil, nunca negativo. Vale o maior entre esse valor e o CAC breakeven | metodologia |
 | `dias_minimos_desde_edicao` | 7 | edição significativa recente = em aprendizado | oficial (aprendizado) |
 | `eventos_minimos_aprendizado` | desligado | se configurado, eventos abaixo = em aprendizado | oficial (o uso como guarda é opcional) |
 | `conversoes_minimas_escala` | 10 | conversões mínimas para `escalar` | heurística |
 | `intervalo_minimo_degrau_dias` | 7 (aceita 3 a 7) | dias desde o último degrau para novo `escalar` | heurística |
 | `lucro_por_real_referencia_min` | 0,70 | início da faixa de referência de lucro operacional por real investido | heurística |
 | `lucro_por_real_referencia_max` | 1,50 | fim da mesma faixa (informa, não decide) | heurística |
+
+**Avaliação do aumento.** Os dois campos de degrau acima são opcionais. Na ausência deles, use `janela_minima_veredito_dias + 7` e um CAC breakeven. Cite `teto_avaliacao_degrau_dias` e `piso_reversao_efetivo` devolvidos pelo script. O piso só se aplica quando não houve venda. Um alerta agregado de perda na conta não substitui a avaliação de cada conjunto. Não altere verba automaticamente.
 
 **Aprendizado em conta pequena.** A plataforma de referência documenta cerca de 50 eventos de
 otimização em 7 dias, depois da última edição significativa, para um conjunto sair do
@@ -99,11 +103,11 @@ limitado da plataforma não impede veredito.
    janela mínima mais recente.
 5. Gasto abaixo do piso de diagnóstico → `manter` (`piso-diagnostico`): dados insuficientes.
 6. Desempenho ruim (0 conversões com gasto, ou CPA acima do CAC breakeven) com ROAS abaixo do breakeven ou desconhecido:
-   - degrau em avaliação (há menos de `janela_minima_veredito_dias + 7` dias; 14 no padrão):
+   - degrau em avaliação (há menos de `teto_avaliacao_degrau_dias` dias; 14 no padrão):
      - sem uma janela mínima inteira depois dele (7 dias no padrão) → `manter` (`degrau-recente`);
-     - 0 conversões com gasto abaixo de um CAC breakeven → `manter` (`piso-reversao`);
+     - 0 conversões com gasto abaixo do piso efetivo de reversão → `manter` (`piso-reversao`);
      - senão → `reverter-degrau`;
-   - sem degrau, ou degrau consolidado (`janela_minima_veredito_dias + 7` dias ou mais), e gasto no piso de veredito de pausa ou acima → `pausar` (`pausa`);
+   - sem degrau, ou degrau consolidado (`teto_avaliacao_degrau_dias` dias ou mais), e gasto no piso de veredito de pausa ou acima → `pausar` (`pausa`);
    - sem degrau, ou degrau consolidado, e gasto abaixo do piso → `manter` (`piso-pausa`).
 7. Sinais divergentes, nos dois sentidos → `manter` (`sinais-divergentes`): CPA acima do CAC
    breakeven com ROAS no breakeven ou acima, ou CPA no breakeven ou abaixo com ROAS abaixo do breakeven.
@@ -116,8 +120,8 @@ limitado da plataforma não impede veredito.
 
 **Reverter degrau** só com pelo menos 7 dias após o degrau (ou a janela mínima configurada, se
 maior), a janela inteira depois dele e CPA acima do breakeven; sem conversão, só com gasto de
-pelo menos um CAC breakeven (abaixo disso nem uma venda é esperada ainda). A reversão vale para o
-degrau em avaliação: com `janela_minima_veredito_dias + 7` dias ou mais (14 dias no padrão) o
+pelo menos um CAC breakeven e o piso configurado, se maior. A reversão vale para o
+degrau em avaliação: com `janela_minima_veredito_dias + dias_adicionais_degrau` dias ou mais (14 dias no padrão) o
 degrau está consolidado, e desempenho ruim segue a regra de pausa, com o piso. Sem esse teto,
 conjunto que já subiu de verba nunca recebia pausar, só reverter, de novo a cada rodada. O
 intervalo de escala configurado não antecipa a reversão; com degrau mais recente que a janela
@@ -137,7 +141,7 @@ recomendar, e o lucro não muda a árvore. Com números da plataforma de anúnci
 `numeros: plataforma`), o lucro sai como lucro de plataforma: não é lucro de ledger, e o
 relatório cita o fator ledger ÷ plataforma do `pnl-mensal`, como manda a regra de CPA de
 plataforma; com `numeros: ledger`, sai como lucro operacional. A faixa de referência de lucro
-operacional por real investido é heurística, parâmetro do perfil (referência 0,70 a 1,50)
+operacional por real investido é heurística, parâmetro das réguas do workspace ou dos defaults (referência 0,70 a 1,50)
 (`lucro_por_real_referencia_min` e `lucro_por_real_referencia_max`); `lucro.leitura` diz se o
 período ficou abaixo, dentro ou acima dela, e prejuízo sai com essa palavra.
 
@@ -167,3 +171,7 @@ efetivo nunca fica abaixo de um CAC breakeven, mesmo que o workspace configure v
 - Quase todo conselho de tráfego é heurística de mercado, não regra de plataforma: o rótulo de
   cada gatilho vem na saída e aparece no relatório.
 - Português BR; valores na moeda do perfil.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

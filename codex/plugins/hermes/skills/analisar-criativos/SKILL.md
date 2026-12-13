@@ -9,12 +9,16 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
-1. Período default 30 dias; obtenha copy/estrutura e insights em leitura, join por ad_id. Gasto abaixo do piso de diagnóstico da regua-decisao (`piso_diagnostico` do perfil, na moeda do perfil; sem valor resolvido, pergunte ao usuário, não há padrão) vai a dados insuficientes; boost por optimization_goal/objetivo sai dos tiers/médias e preserva gasto separado.
+1. Aplique o período padrão do contrato; obtenha copy/estrutura e insights em leitura, join por ad_id. Gasto abaixo do piso de diagnóstico da regua-decisao (`piso_diagnostico` das réguas do workspace ou dos defaults, na moeda do perfil; sem valor resolvido, pergunte ao usuário, não há padrão) vai a dados insuficientes; boost por optimization_goal/objetivo sai dos tiers/médias e preserva gasto separado.
 2. Aplique taxonomias fechadas do contrato: hook, AIDA/PAS/BAB/Direto/Desconhecido, formato e tom. Copy ausente fica indisponível; imagem não vista não recebe descrição inventada. Formato inferido por metadata/nome recebe Inferência limitada.
-3. Calcule CTR, CPA (s/compra quando zero), ROAS/frequência; tiers top 25% ROAS e perdedores por CPA conforme contrato, com fallback CTR declarado. Compare padrões dominantes e diferencie fraqueza desde dia 1 de exaustão com frequência alta.
+3. Calcule CTR, CPA (s/compra quando zero), ROAS/frequência; tiers de maiores ROAS e perdedores por CPA conforme contrato, com fallback CTR declarado. Compare padrões dominantes e diferencie fraqueza desde dia 1 de exaustão com frequência alta.
 4. Cruze hook×framework×arquétipo e liste combinações concretamente sem teste suficiente. Erro de creative degrada para nome+insights com aviso no topo.
 5. Grave inteligencia/analises-criativas/<data>.md e append narrativo de 2–4 linhas por segmento na narrativa de vencedoras com fonte/data. Não altere índices do registry nem entidades externas.
 
 ## Dependências e saída
 
 Resolva inputs e destinos pelo RUNTIME: pedido explícito, AGENTS.md do workspace, defaults Codex do plugin, descoberta inequívoca, default do domínio. Artefatos pertencem ao workspace, nunca ao cache do pacote. Reutilize autorizações da sessão; dúvida necessária é uma pergunta curta após consultar as fontes existentes. Sem ferramenta/conector/dependência real, informe o passo bloqueado e a evidência faltante, sem inventar resultados ou instalar silenciosamente. O relatório distingue executado, proposto, bloqueado e não verificado, com paths e fontes reais.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

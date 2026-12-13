@@ -36,9 +36,10 @@ perder o contexto necessário e sem carregar o que o modelo já faz sozinho.
 - **Forja (`hefesto`):** ao criar agente, `criar-plugin` usa `iris:delegar-agente`; ao calibrar
   o corpo de skill, `criar-skill` usa `iris:escrever-prompt`. No Claude Code, a forja declara a
   `iris` em `dependencies`: instalar a forja instala a `iris`, e desativar a `iris` desativa a
-  forja. A distribuição Codex da forja ainda não declara essa dependência.
-- **Odin:** `entregar` e `dev-loop` usam `iris:delegar-agente` ao despachar o arquiteto planner,
-  quando instalado. Passagem para outra sessão não está integrada: chame `/delegar`.
+  forja. No Codex, a forja verifica na sessão a skill Iris exigida pela etapa.
+- **Odin:** `entregar` e `dev-loop` usam `iris:delegar-agente` ao despachar o arquiteto planner.
+  No Claude Code, o Odin declara a Iris em `dependencies`. No Codex, a ausência da skill
+  na sessão bloqueia essa etapa. Não há instalação transitiva automática no Codex. Passagem para outra sessão não está integrada: chame `/delegar`.
 - Os harnesses (dev-loop, gerar-curso, criativo-fluxo) têm prompts em código e não consultam
   skill em execução; eles são revisados contra os cartões na manutenção.
 

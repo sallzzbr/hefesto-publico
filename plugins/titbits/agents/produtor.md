@@ -1,6 +1,6 @@
 ---
 name: produtor
-description: "Papel TitBits: produtor; aplicar somente com escopo, entradas e ferramentas disponíveis."
+description: "Organizar entregas, responsáveis, dependências e retomada da produção."
 ---
 
 # produtor

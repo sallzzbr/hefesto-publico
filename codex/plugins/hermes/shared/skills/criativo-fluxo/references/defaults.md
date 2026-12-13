@@ -3,7 +3,7 @@
 Arquivo: `~/.claude/hermes/defaults.md`. Lido pelas **skills** do hermes (o harness não tem
 filesystem — a skill traduz os campos nos args `tiering` e `dirs`). Campo ausente de modelo, perfil de
 custo ou tiering = default embutido do harness; campo ausente de path = regra única abaixo; o perfil do
-negócio e as heurísticas da régua **não têm default embutido** (ficam no perfil e no CLAUDE.md, ausência é
+negócio e as heurísticas da régua **não têm default embutido** (a identidade fica no perfil e as heurísticas em Réguas de decisão no CLAUDE.md ou nos defaults, ausência é
 pergunta ao usuário). Formato: um campo por linha, `campo: valor`.
 
 ## Resolução de paths do workspace (regra única)

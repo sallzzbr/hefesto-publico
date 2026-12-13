@@ -181,6 +181,14 @@
       "target": "plugins/hermes/shared/skills/sugerir-criativos/CONTRATO.md"
     },
     {
+      "source": "plugins/hermes/skills/unit-economics/scripts/conferir_conta.py",
+      "target": "plugins/hermes/shared/skills/unit-economics/scripts/conferir_conta.py"
+    },
+    {
+      "source": "plugins/hermes/skills/unit-economics/scripts/oferta.py",
+      "target": "plugins/hermes/shared/skills/unit-economics/scripts/oferta.py"
+    },
+    {
       "source": "plugins/hermes/skills/unit-economics/SKILL.md",
       "target": "plugins/hermes/shared/skills/unit-economics/CONTRATO.md"
     },
@@ -1123,6 +1131,46 @@
     {
       "source": "plugins/higeia/skills/limpar-computador/SKILL.md",
       "target": "plugins/higeia/shared/skills/limpar-computador/CONTRATO.md"
+    },
+    {
+      "source": "plugins/hermes/README.md",
+      "target": "plugins/hermes/shared/README.md"
+    },
+    {
+      "source": "plugins/hermes/scripts/iniciar_workspace.py",
+      "target": "plugins/hermes/shared/scripts/iniciar_workspace.py"
+    },
+    {
+      "source": "plugins/hermes/scripts/requirements.txt",
+      "target": "plugins/hermes/shared/scripts/requirements.txt"
+    },
+    {
+      "source": "plugins/hermes/scripts/referencia/compor_texto.py",
+      "target": "plugins/hermes/shared/scripts/referencia/compor_texto.py"
+    },
+    {
+      "source": "plugins/hermes/scripts/referencia/validar_criativo.py",
+      "target": "plugins/hermes/shared/scripts/referencia/validar_criativo.py"
+    },
+    {
+      "source": "plugins/hermes/templates/arquetipos-criativos.md",
+      "target": "plugins/hermes/shared/templates/arquetipos-criativos.md"
+    },
+    {
+      "source": "plugins/hermes/templates/defaults.md",
+      "target": "plugins/hermes/shared/templates/defaults.md"
+    },
+    {
+      "source": "plugins/hermes/templates/manifesto-scripts.json",
+      "target": "plugins/hermes/shared/templates/manifesto-scripts.json"
+    },
+    {
+      "source": "plugins/hermes/templates/perfil-do-negocio.md",
+      "target": "plugins/hermes/shared/templates/perfil-do-negocio.md"
+    },
+    {
+      "source": "plugins/hermes/templates/registry.md",
+      "target": "plugins/hermes/shared/templates/registry.md"
     }
   ]
 }

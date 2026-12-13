@@ -1,13 +1,8 @@
-// Perfil de voz no Codex, alinhado ao desenho do integrador (2026-11-02) dentro da decisão do dono:
-// o perfil pessoal fica fora do pacote e sobrevive à atualização. Regra única de local_voz:
-// (1) AGENTS.md do workspace; (2) defaults Codex, se o usuário já configurou; (3) perfil existente no
-// workspace; (4) default documentado ~/.codex/hefesto/bragir/perfil-de-voz.md (o RUNTIME.md mapeia
-// ~/.claude/<plugin>/ para ~/.codex/hefesto/<plugin>/). A cópia empacotada em shared/ é reserva
-// somente leitura depois do nível (4). analisar-voz não oferece mais registrar local_voz nos
-// defaults: o registro fazia o perfil pessoal prevalecer sobre o perfil de todo projeto.
+// O perfil pessoal é externo ao pacote. O workspace e os defaults explícitos
+// têm precedência sobre a descoberta local e o destino pessoal.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -25,7 +20,7 @@ const frases = (texto) => texto.replace(/^[ \t]*(?:\||[-*] |\d+\. )/gm, (inicio)
   .flatMap((p) => p.split(/(?<=[.!?])\s+/))
   .filter(Boolean);
 
-test('todo leitor nativo do perfil de voz lê o perfil pessoal Codex antes da reserva empacotada', () => {
+test('leitores nativos compartilham a cadeia de voz e o destino pessoal externo', () => {
   const leitores = SKILLS.filter((s) => s !== 'analisar-voz' && /local_voz|perfil-de-voz/.test(nativa(s)));
   for (const s of ['escrever-como-autor', 'revisar-naturalidade', 'analisar-metricas']) {
     assert.ok(leitores.includes(s), `${s} deixou de resolver o perfil de voz`);
@@ -34,8 +29,12 @@ test('todo leitor nativo do perfil de voz lê o perfil pessoal Codex antes da re
     const texto = nativa(s);
     const pessoal = texto.indexOf(PESSOAL);
     assert.ok(pessoal >= 0, `${s}: falta o nível (4) ${PESSOAL}`);
-    const reserva = texto.search(/shared\/perfil-de-voz\.md|\breserva\b|\bfallback\b/i);
-    if (reserva >= 0) assert.ok(pessoal < reserva, `${s}: a reserva empacotada aparece antes do perfil pessoal`);
+    assert.doesNotMatch(texto, /shared\/perfil-de-voz\.md/i);
+    if (s !== 'escrever-como-autor') {
+      const escritor = '../escrever-como-autor/SKILL.md';
+      assert.ok(texto.includes(escritor), `${s}: não consulta a resolução do escritor`);
+      assert.equal(readFileSync(resolve(PACOTE, 'skills', s, escritor), 'utf8'), nativa('escrever-como-autor'));
+    }
   }
   const escrever = nativa('escrever-como-autor');
   const ordem = ['AGENTS.md', 'defaults.md', './voz/perfil-de-voz.md', PESSOAL].map((m) => escrever.indexOf(m));
@@ -105,14 +104,10 @@ test('skills nativas não associam o pacote a gravar o perfil nem leem configura
   }
 });
 
-test('CHANGELOG 0.4.0 e README Codex descrevem o perfil pessoal e a cópia anterior à atualização', () => {
-  const changelog = readFileSync(join(PACOTE, 'CHANGELOG.md'), 'utf8');
-  const entrada = /^## 0\.4\.0\b[^\n]*\n([\s\S]*?)(?=^## )/m.exec(changelog)?.[1];
-  assert.ok(entrada, 'CHANGELOG sem a entrada 0.4.0');
-  assert.ok(entrada.includes(PESSOAL), 'a entrada 0.4.0 não diz onde fica o perfil pessoal');
-  const ditas = frases(entrada);
-  assert.ok(ditas.some((f) => /antes de atualizar/i.test(f) && /cop(?:ie|iar)/i.test(f)), 'falta a cópia anterior à atualização para quem editou a reserva empacotada');
-  assert.ok(ditas.some((f) => /registr/i.test(f) && /local_voz/.test(f) && /\b(?:n[ãa]o|nunca)\b/i.test(f)), 'falta dizer que analisar-voz não registra mais local_voz nos defaults');
+test('o pacote corresponde ao que o README anuncia sobre perfis externos', () => {
+  const perfis = readdirSync(PACOTE, { recursive: true })
+    .filter(p => ['perfil-de-voz.md', 'voice-profile.md'].includes(basename(p).toLowerCase()));
+  assert.deepEqual(perfis, [], 'perfil pessoal não pode ser distribuído');
   const readme = readFileSync(join(CODEX, 'README.md'), 'utf8');
   const item = readme.split(/\r?\n/).find((l) => /^- Bragir\b/.test(l) && /perfil de voz/i.test(l));
   assert.ok(item, 'README Codex sem o item sobre o perfil de voz do Bragir');

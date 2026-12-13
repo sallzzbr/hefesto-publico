@@ -24,6 +24,17 @@ quem acessa o Drive é o conector do Google Drive já configurado no Cowork/Clau
    Decisões financeiras são do usuário.
 5. **Fechar o mês é só leitura.** Nunca apague, mova ou sobrescreva dados ao fechar.
 
+## Escrita segura no Drive
+
+Para cada arquivo, releia imediatamente antes de gravar e compare com a versão usada na proposta.
+Se mudou, interrompa e mostre o novo lote para confirmação. Use a revisão esperada se o conector permitir.
+Releia depois de gravar e confira conteúdo, identificadores e número de ocorrências.
+Em timeout ou resultado incerto, nunca repita a escrita automaticamente. Releia cada destino e
+separe o que foi confirmado do que continua pendente. Se a leitura falhar ou houver ambiguidade,
+pare e peça conferência. Só proponha repetir a parte comprovadamente ausente, com nova confirmação.
+
+Na abertura do mês também siga o journal específico. Mostre os avisos de grafias fundidas e os índices de `linhas_identicas` do resumo. Os totais incluem todas as ocorrências. Não exclua linhas sem confirmação.
+
 ## Onde ficam os dados
 
 A pasta-base do hestia no Drive é resolvida pela **regra única** de
@@ -208,7 +219,7 @@ sozinha, nunca autoriza decrementar uma parcela.
      comprometido sem o usuário pedir. Ofereça remover a linha (é escrita, então confirme).
    - **`avisos`** traz violação de contrato que não muda número nenhum: `dia` fora de 1–31, nome
      vazio, nome repetido. Os dois últimos importam além da estética — o `resumo_mes.py` e o
-     `gastos.py` casam recorrência com lançamento **por nome**, e nome repetido ou vazio cega os
+     `gastos.py` casam recorrência com lançamento **por tipo e descrição igual ao nome**, uma vez por lançamento, e nome repetido ou vazio cega os
      dois. Aponte para o usuário corrigir.
    - **`diferenca_receitas_menos_despesas`** é o que o CADASTRO diz, não previsão do mês: o mês
      real tem gasto variável que não está ali. Para a foto do mês, é o Fluxo 4.
@@ -239,6 +250,8 @@ a aritmética sai em ponto flutuante, onde `0,1 + 0,2 ≠ 0,3` e a divergência 
 rastreável. O script usa o módulo `csv` e `Decimal` exatamente por causa desses dois.
 
 ## Fluxo 4 — Status do mês
+
+No status do mês atual, se faltar o livro, ofereça abrir o mês com confirmação. Se o acompanhamento de investimentos estiver ativo, confira a data das últimas posições disponíveis e lembre de atualizá-las quando faltarem ou forem de mês anterior. Falha de leitura exige informar a incerteza. Não crie agendamento nem grave dados nesse fluxo. Mostre `comprometido_restante.parcelas_zeradas` como alerta. As parcelas vencidas com saldo zero ainda entram na projeção enquanto cadastradas. Peça confirmação para corrigir o cadastro e recalcule.
 
 1. Leia o CSV do mês atual (ou o mês que o usuário indicar), aplicando o fallback do caminho
    antigo e a compatibilidade de cabeçalho se necessário. Se não existir em lugar nenhum, diga
@@ -304,3 +317,7 @@ Nunca grave `R$` nem separador de milhar; sempre grave com vírgula decimal.
 Receitas antigas em `Investimentos` cuja descrição mencione dividendos, proventos, JCP, juros sobre capital, cupom ou rendimento exigem conferir a classificação com o dono. A descrição é indício, não prova: não converter automaticamente nem inferir classificação pela ausência de palavras. Os scripts de resumo e análise histórica retornam `conferencia.estado: classificacao_pendente`, lançamentos identificados e `totais_provisorios: true` nesses casos. Os cálculos preservam as categorias originais; não apresentar totais, taxa de poupança ou comparação entre meses como conferidos enquanto houver pendência, inclusive no mês anterior.
 
 Mostrar o lançamento e perguntar uma classificação por vez, encerrando o turno: resgate do patrimônio ou provento recebido? Reaproveitar resposta já dada para o mesmo lançamento. Resgate permanece transferência; provento recebido entra como receita em outra categoria escolhida pelo dono. Apresentar a correção exata e obter autorização antes de escrever, preservando histórico e evitando duplicação; não alterar planilha nem CSV automaticamente. Recalcular após correção autorizada. Se o dono confirmar resgate, registrar essa decisão na conversa/relatório sem falsificar o dado de origem; o detector pode continuar emitindo o indício, que deve ser confrontado com a confirmação registrada. Ausência de alerta não comprova revisão de todo o histórico.
+
+## Conferência do livro mensal
+
+Use datas reais AAAA-MM-DD de um único mês por resumo, valores sem sinal negativo e com até duas casas decimais. Os cabeçalhos aceitam maiúsculas e minúsculas. Só o livro legado sem coluna tipo presume despesa. Se faltar tipo e houver colunas estranhas ao formato antigo, confira o cabeçalho antes de calcular. No status, desconte apenas pares de mesmo valor. Mostre as sugestões em `possiveis` para conferência, sem baixar a conta ou editar o livro. Um cadastro com cabeçalho válido e sem linhas representa zero recorrências.

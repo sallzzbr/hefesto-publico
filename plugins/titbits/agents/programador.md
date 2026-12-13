@@ -1,6 +1,6 @@
 ---
 name: programador
-description: "Papel TitBits: programador; aplicar somente com escopo, entradas e ferramentas disponíveis."
+description: "Implementar e testar incrementos do jogo e montar builds autorizadas."
 ---
 
 # programador

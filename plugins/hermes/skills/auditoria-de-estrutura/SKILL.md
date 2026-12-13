@@ -54,3 +54,7 @@ otimizar verba em cima de estrutura ruim é polir o pior lugar.
   entra o que o CAUSA por construção.
 - Cadência sugerida: mensal, ou após qualquer reestruturação relevante.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

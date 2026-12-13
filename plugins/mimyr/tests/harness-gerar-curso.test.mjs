@@ -93,7 +93,7 @@ test('checks que não retornam abortam; checks cegos (0 arquivos com trabalho) t
 });
 
 test('falha de check fora dos capítulos do run escala pro humano em vez de queimar o teto', async () => {
-  const { resultado } = await rodar({ args: ARGS, overrides: { 'checks:': () => ({ verde: false, arquivosAnalisados: 3, falhas: [{ comando: 'corrigir_acentos', arquivo: './courses/x/index.html', resumo: 'acento' }] }) } });
+  const { resultado } = await rodar({ args: ARGS, overrides: { 'checks:': () => ({ verde: false, arquivosAnalisados: 1, falhas: [{ comando: 'corrigir_acentos', arquivo: './courses/x/index.html', resumo: 'acento' }] }) } });
   assert.equal(resultado.status, 'escalado');
   assert.equal(resultado.fase, 'Checks');
 });
@@ -185,6 +185,7 @@ test('OM-03: dois capítulos disjuntos preservam seus destinos e critérios', as
   const caps = [CAP('c1', 'modulo-1/a.html'), CAP('c2', 'modulo-1/b.html')];
   const { resultado, chamadas } = await rodar({ args: { ...ARGS, perfil: 'balanceado' }, overrides: {
     'estrutura:validar': () => ESTRUTURA(caps),
+    'checks:': () => ({ verde: true, arquivosAnalisados: 2, falhas: [] }),
     'escrever:': (opts) => ({ status: 'concluido', resumo: 'ok', arquivosTocados: [`./courses/x/${caps.find(c => `escrever:${c.id}` === opts.label).arquivo}`] }),
   } });
   assert.equal(resultado.status, 'verde');
@@ -259,7 +260,7 @@ test('correções ficam no capítulo exato mesmo com nomes sobrepostos e linha/c
   let rodada = 0;
   const { resultado, chamadas } = await rodar({ args: { ...ARGS, perfil: 'balanceado', templatesDir: './site/templates' }, overrides: {
     'estrutura:validar': () => ({ ok: true, aprovada: true, capitulos: [CAP('c1', 'intro.html'), CAP('c2', 'pre-intro.html')], capitulosComArquivoExistente: [] }),
-    'escrever:': () => ({ status: 'concluido', resumo: 'ok', arquivosTocados: [] }),
+    'escrever:': ({ label }) => ({ status: 'concluido', resumo: 'ok', baseArquivosTocados: 'curso', arquivosTocados: [label === 'escrever:c1' ? 'intro.html' : 'pre-intro.html'] }),
     'checks:': () => ++rodada === 1 ? { verde: false, arquivosAnalisados: 2, falhas: [{ arquivo: './courses/x/pre-intro.html:12:3', comando: 'check', resumo: 'FALHA_EXCLUSIVA_C2' }] } : { verde: true, arquivosAnalisados: 2, falhas: [] },
   } });
   assert.equal(resultado.status, 'verde');
@@ -273,7 +274,7 @@ test('reescritores paralelos recebem somente suas falhas e verde declarado não 
   let rodada = 0;
   const { resultado, chamadas } = await rodar({ args: { ...ARGS, perfil: 'balanceado' }, overrides: {
     'estrutura:validar': () => ({ ok: true, aprovada: true, capitulos: [CAP('c1', 'a.html'), CAP('c2', 'b.html')], capitulosComArquivoExistente: [] }),
-    'escrever:': () => ({ status: 'concluido', resumo: 'ok', arquivosTocados: [] }),
+    'escrever:': ({ label }) => ({ status: 'concluido', resumo: 'ok', baseArquivosTocados: 'curso', arquivosTocados: [label === 'escrever:c1' ? 'a.html' : 'b.html'] }),
     'checks:': () => ({ verde: true, arquivosAnalisados: 2, falhas: ++rodada === 1 ? ['a', 'b'].map(x => ({ arquivo: `./courses/x/${x}.html`, comando: 'check', resumo: `EXCLUSIVA_${x}` })) : [] }),
   } });
   assert.equal(resultado.status, 'verde');
@@ -296,10 +297,10 @@ test('comando de checks preserva espaço, apóstrofo e expansão shell como argu
     writeFileSync(script, 'console.log(JSON.stringify(process.argv.slice(2)))');
     const cursoDir = join(dir, "curso com ' e $(false)");
     const { chamadas } = await rodar({ args: { ...ARGS, cursoDir, scriptsDir: scripts, python: process.execPath }, overrides: {
-      'escrever:': () => ({ status: 'concluido', resumo: 'ok', arquivosTocados: [] }),
+      'escrever:': () => ({ status: 'concluido', resumo: 'ok', baseArquivosTocados: 'curso', arquivosTocados: ['modulo-1/a.html'] }),
     } });
     const comando = chamadas.find(c => c.label === 'checks:i1').prompt.match(/1\. (.+)/)[1];
-    assert.deepEqual(JSON.parse(execFileSync('/bin/sh', ['-c', comando], { encoding: 'utf8' })), [cursoDir, '--dry-run']);
+    assert.deepEqual(JSON.parse(execFileSync('/bin/sh', ['-c', comando], { encoding: 'utf8' })), [cursoDir, '--dry-run', '--check', '--arquivo=modulo-1/a.html']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -307,10 +308,193 @@ test('campo capitulo extra em falha mecânica não roteia arquivo fora do curso'
   let rodada = 0;
   const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
     'checks:': () => ++rodada === 1
-      ? { verde: false, arquivosAnalisados: 2, falhas: [{ arquivo: './shell.html', capitulo: 'c1', comando: 'check', resumo: 'falha fora dos capítulos' }] }
-      : { verde: true, arquivosAnalisados: 2, falhas: [] },
+      ? { verde: false, arquivosAnalisados: 1, falhas: [{ arquivo: './shell.html', capitulo: 'c1', comando: 'check', resumo: 'falha fora dos capítulos' }] }
+      : { verde: true, arquivosAnalisados: 1, falhas: [] },
   } });
   assert.equal(resultado.status, 'escalado');
   assert.equal(resultado.fase, 'Checks');
   assert.equal(chamadas.filter(c => c.label.startsWith('checks:')).length, 1);
+});
+
+test('acentos usam capítulos do run e avisos externos não provocam reescrita', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+    'checks:': () => ({ verde: true, arquivosAnalisados: 1, falhas: [], avisos: ['indice.html'] }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.deepEqual(resultado.checks.avisos, ['indice.html']);
+  assert.match(chamadas.find(c => c.label === 'checks:i1').prompt, /--arquivo='modulo-1\/a.html'/);
+});
+
+test('caminho relativo do check de acentos não seleciona o capítulo homônimo do workspace', async () => {
+  const caps = [CAP('c1', 'a.html'), CAP('c2', 'curso/a.html')];
+  for (const comando of ['corrigir_acentos.py', "python 'scripts/corrigir_acentos.py' curso --dry-run"]) {
+    let vez = 0;
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, cursoDir: 'curso', workspaceRoot: '/work' }, overrides: {
+      'estrutura:validar': () => ({ ...DEFAULTS['estrutura:validar'](), capitulos: caps }),
+      'escrever:': ({ label }) => ({ status: 'concluido', resumo: 'ok', baseArquivosTocados: 'curso',
+        arquivosTocados: [caps.find(c => label === 'escrever:' + c.id).arquivo] }),
+      'checks:': () => vez++ ? { verde: true, arquivosAnalisados: 2, falhas: [] }
+        : { verde: false, arquivosAnalisados: 2, falhas: [{ comando, arquivo: 'curso/a.html', resumo: 'tecnico' }] },
+    } });
+    assert.equal(resultado.status, 'verde');
+    const escritas = chamadas.filter(c => c.label.startsWith('escrever:'));
+    assert.deepEqual(escritas.map(c => c.label), ['escrever:c1', 'escrever:c2', 'escrever:c2']);
+    assert.match(escritas.at(-1).prompt, /tecnico/);
+  }
+});
+
+test('check negativo sem falhas explicadas interrompe antes de consumir lentes', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, perfil: 'maximo' }, overrides: {
+    'checks:': () => ({ verde: false, arquivosAnalisados: 1, falhas: [] }),
+  } });
+  assert.equal(resultado.status, 'erro');
+  assert.equal(resultado.fase, 'Checks');
+  assert.equal(resultado.requerRunNovo, true);
+  assert.match(resultado.detalhe, /sem falhas/);
+  assert.deepEqual(chamadas.map(c => c.label), ['estrutura:validar', 'escrever:c1', 'checks:i1']);
+});
+
+test('relatório conserva a última declaração de cada escritor depois da correção seletiva', async () => {
+  let rodada = 0;
+  const { resultado } = await rodar({ args: ARGS, overrides: {
+    'estrutura:validar': () => ESTRUTURA(capitulos(3)),
+    'escrever:': ({ label }) => {
+      const id = label.split(':')[1];
+      return { status: 'concluido', resumo: 'ok', arquivosTocados: [`modulo-1/${id}.html`], baseArquivosTocados: 'curso',
+        tempoLeituraMin: rodada + 7, criteriosAtendidos: [id + '-' + rodada] };
+    },
+    'checks:': () => ++rodada === 1
+      ? { verde: false, arquivosAnalisados: 3, falhas: [{ arquivo: 'modulo-1/c2.html', comando: 'links', resumo: 'link' }] }
+      : { verde: true, arquivosAnalisados: 3, falhas: [] },
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.deepEqual(resultado.capitulos.map(c => [c.tempoLeituraMin, c.criteriosAtendidosDeclarados, c.vezesEscrito]),
+    [[7, ['c1-0'], 1], [8, ['c2-1'], 2], [7, ['c3-0'], 1]]);
+});
+
+test('escrita concluída sem destino relatado não avança aos checks', async () => {
+  const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+    'escrever:': () => ({ status: 'concluido', resumo: 'ok', arquivosTocados: [] }),
+  } });
+  assert.equal(resultado.status, 'escalado');
+  assert.equal(resultado.fase, 'Escrever');
+  assert.match(resultado.detalhe[0].motivo, /arquivosTocados/);
+  assert.equal(chamadas.length, 2);
+});
+
+test('uma medição parcial, fracionada ou inflada não comprova todos os capítulos', async () => {
+  for (const arquivosAnalisados of [1, 11.5, 13, undefined]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: {
+      'estrutura:validar': () => ESTRUTURA(capitulos(12)),
+      'escrever:': ({ label }) => ({ status: 'concluido', resumo: 'ok', baseArquivosTocados: 'curso',
+        arquivosTocados: ['modulo-1/' + label.split(':')[1] + '.html'] }),
+      'checks:': () => ({ verde: true, arquivosAnalisados, falhas: [] }),
+    } });
+    assert.equal(resultado.status, 'erro');
+    assert.equal(resultado.fase, 'Checks');
+    assert.match(resultado.detalhe, /12/);
+    assert.equal(chamadas.at(-1).label, 'checks:i1');
+  }
+});
+
+const existentes = (caps, ids) => ({ ...ESTRUTURA(caps), capitulosComArquivoExistente: ids });
+const RETOMAR = capitulos(2).map(({ id, arquivo }) => ({ id, arquivo }));
+
+test('retomada completa executa checks e revisão sem despachar escritores', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, retomarCapitulos: RETOMAR }, overrides: {
+    'estrutura:validar': () => existentes(capitulos(2), ['c1', 'c2']),
+    'checks:': () => ({ verde: true, arquivosAnalisados: 2, falhas: [] }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.deepEqual(chamadas.map(c => c.label), ['estrutura:validar', 'checks:i1', 'rev:didatica:i1']);
+  assert.ok(resultado.capitulos.every(c => c.retomado && c.vezesEscrito === 0));
+});
+
+test('retomada parcial escreve só o capítulo faltante e examina todos', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, retomarCapitulos: RETOMAR.slice(0, 1) }, overrides: {
+    'estrutura:validar': () => existentes(capitulos(2), ['c1']),
+    'escrever:': () => ({ status: 'concluido', resumo: 'ok', arquivosTocados: ['modulo-1/c2.html'], baseArquivosTocados: 'curso' }),
+    'checks:': () => ({ verde: true, arquivosAnalisados: 2, falhas: [] }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.deepEqual(chamadas.map(c => c.label), ['estrutura:validar', 'escrever:c2', 'checks:i1', 'rev:didatica:i1']);
+  assert.match(chamadas[2].prompt, /--arquivo='modulo-1\/c1.html'/);
+  assert.deepEqual(resultado.capitulos.map(c => c.vezesEscrito), [0, 1]);
+});
+
+test('retomada rejeita declaração inválida, destino trocado, ausente e arquivo existente não declarado', async () => {
+  for (const [retomarCapitulos, ids] of [
+    [true, []], [[null], []], [[RETOMAR[0], RETOMAR[0]], ['c1']],
+    [[{ ...RETOMAR[0], arquivo: 'outro.html' }], ['c1']],
+    [[{ ...RETOMAR[0], id: 'outro' }], ['c1']],
+    [RETOMAR, ['c1']], [[RETOMAR[0]], ['c1', 'c2']],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, retomarCapitulos }, overrides: {
+      'estrutura:validar': () => existentes(capitulos(2), ids),
+    } });
+    assert.ok(['erro', 'bloqueado'].includes(resultado.status), JSON.stringify(retomarCapitulos));
+    assert.ok(chamadas.every(c => c.label === 'estrutura:validar'));
+  }
+});
+
+test('retomar não autoriza sobrescrever capítulo com falha sem reescrever explícito', async () => {
+  for (const autorizado of [false, true]) {
+    let rodada = 0;
+    const caps = capitulos(2);
+    caps[1].reescrever = autorizado;
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, retomarCapitulos: RETOMAR }, overrides: {
+      'estrutura:validar': () => existentes(caps, ['c1', 'c2']),
+      'escrever:': () => ({ status: 'concluido', resumo: 'ok', arquivosTocados: ['modulo-1/c2.html'], baseArquivosTocados: 'curso' }),
+      'checks:': () => ++rodada === 1
+        ? { verde: false, arquivosAnalisados: 2, falhas: [{ arquivo: 'modulo-1/c2.html', comando: 'links', resumo: 'link' }] }
+        : { verde: true, arquivosAnalisados: 2, falhas: [] },
+    } });
+    assert.equal(resultado.status, autorizado ? 'verde' : 'escalado');
+    assert.deepEqual(chamadas.map(c => c.label).filter(l => l.startsWith('escrever:')), autorizado ? ['escrever:c2'] : []);
+    if (!autorizado) assert.match(resultado.acao, /reescrever/);
+  }
+});
+
+test('revisão na retomada exige concordância entre o id declarado e o arquivo a corrigir', async () => {
+  for (const arquivo of ['modulo-1/c1.html', 'modulo-1/c2.html:10']) {
+    let rodada = 0;
+    const caps = capitulos(2);
+    caps[1].reescrever = true;
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, retomarCapitulos: RETOMAR }, overrides: {
+      'estrutura:validar': () => existentes(caps, ['c1', 'c2']),
+      'checks:': () => ({ verde: true, arquivosAnalisados: 2, falhas: [] }),
+      'rev:': () => ({ findings: rodada++ ? [] : [{
+        arquivo, capitulo: 'c2', resumo: 'critério ausente', cenario: 'exercício sem instrução',
+        severidade: 'bloqueante', confianca: 'confirmado', origem: 'escopo-estrito',
+      }] }),
+      'escrever:': () => ({ status: 'concluido', resumo: 'ok', arquivosTocados: ['modulo-1/c2.html'], baseArquivosTocados: 'curso' }),
+    } });
+    const consistente = arquivo.startsWith('modulo-1/c2.html');
+    assert.equal(resultado.status, consistente ? 'verde' : 'escalado');
+    assert.deepEqual(chamadas.map(c => c.label).filter(l => l.startsWith('escrever:')), consistente ? ['escrever:c2'] : []);
+  }
+});
+
+test('escritores e revisão L2 usam o mesmo perfil resolvido pelo Bragir', async () => {
+  const perfilDeVozPath = './editorial/estilo aprovado.md';
+  const { chamadas, resultado } = await rodar({args:{...ARGS,perfil:'balanceado',perfilDeVozPath}});
+  assert.equal(resultado.status,'verde');
+  for (const prefixo of ['escrever:', 'rev:voz:']) {
+    const agentes = chamadas.filter(c=>c.label.startsWith(prefixo));
+    assert.ok(agentes.length);
+    for (const {prompt} of agentes) {
+      assert.ok(prompt.includes(perfilDeVozPath));
+      assert.doesNotMatch(prompt, /perfil-de-voz\.md/);
+    }
+  }
+});
+
+test('status do escritor ausente ou inválido interrompe o lote antes dos checks', async () => {
+  for (const resposta of [{}, { status: 'ok', arquivosTocados: [] }, { status: 'concluido', arquivosTocados: [null] }]) {
+    const { resultado, chamadas } = await rodar({ args: ARGS, overrides: { 'escrever:': () => resposta } });
+    assert.equal(resultado.status, 'escalado');
+    assert.equal(resultado.fase, 'Escrever');
+    assert.equal(resultado.detalhe[0].status, 'erro');
+    assert.equal(chamadas.length, 2);
+  }
 });

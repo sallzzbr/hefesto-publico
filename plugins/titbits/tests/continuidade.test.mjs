@@ -61,7 +61,7 @@ test('parser recusa blocos quebrados e IDs duplicados',t=>{const f=fixture(t);f.
 test('finalizar DEC e atualizar estado não invalidam a baseline recém reconciliada',t=>{const f=fixture(t);f.write('docs/jogo/historico/DEC-001.md','estado: preparando');f.baseline();f.write('docs/jogo/historico/DEC-001.md','estado: aplicado');f.write('docs/jogo/producao/estado.md','próximo passo: QA');assert.equal(f.run('verificar').status,0);});
 test('reconciliar recusa candidato maior que seu próprio limite de leitura',t=>{const f=fixture(t);const nodes=[];for(let i=1;i<1500;i++)nodes.push({id:'UX-'+String(i).padStart(3,'0'),relacoes:[]});f.write('docs/jogo/gdd/'+'a'.repeat(180)+'.md','```titbits-relacoes\n'+JSON.stringify(nodes)+'\n```');const r=f.run('reconciliar');assert.equal(r.status,2);assert.equal(JSON.parse(r.stdout).estado,'nao_avaliado');});
 test('troca de ancestral entre validação e open não lê conteúdo externo',async t=>{const f=fixture(t);const {read}=await import('../scripts/continuidade.mjs');const outside=fs.mkdtempSync(path.join(os.tmpdir(),'titbits-race-read-'));t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));fs.writeFileSync(path.join(outside,'mecanica.md'),'SENTINELA_EXTERNA');const original=fs.openSync;let swapped=false;fs.openSync=function(p,...args){if(!swapped&&String(p).endsWith('mecanica.md')){swapped=true;fs.renameSync(path.join(f.dir,'docs/jogo/gdd'),path.join(f.dir,'docs/jogo/gdd-old'));fs.symlinkSync(outside,path.join(f.dir,'docs/jogo/gdd'));}return original.call(this,p,...args);};let content;try{content=read(path.join(f.dir,'docs/jogo'),'gdd/mecanica.md');}catch{content='recusado';}finally{fs.openSync=original;}assert.ok(swapped);assert.notEqual(content,'SENTINELA_EXTERNA');});
-test('troca do cache durante gravação não cria arquivo externo',t=>{const f=fixture(t);f.baseline();fs.mkdirSync(path.join(f.dir,'.titbits/cache'),{recursive:true});const outside=fs.mkdtempSync(path.join(os.tmpdir(),'titbits-race-write-'));t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));f.write('preload.mjs',`import fs from 'node:fs';const original=fs.writeFileSync;let swapped=false;fs.writeFileSync=function(p,...args){if(!swapped&&String(p).endsWith('.tmp')){swapped=true;fs.renameSync(${JSON.stringify(path.join(f.dir,'.titbits/cache'))},${JSON.stringify(path.join(f.dir,'.titbits/cache-old'))});fs.symlinkSync(${JSON.stringify(outside)},${JSON.stringify(path.join(f.dir,'.titbits/cache'))});}return original.call(this,p,...args);};`);f.write('docs/jogo/gdd/mecanica.md',f.node('MEC-001')+'mudou');const r=spawnSync(process.execPath,[hook,'codex'],{input:JSON.stringify({cwd:f.dir,session_id:'s',hook_event_name:'UserPromptSubmit'}),encoding:'utf8',env:{...process.env,NODE_OPTIONS:'--import='+path.join(f.dir,'preload.mjs')}});assert.equal(r.status,0);assert.ok(fs.existsSync(path.join(f.dir,'.titbits/cache-old')));assert.deepEqual(fs.readdirSync(outside),[]);});
+test('troca do cache durante gravação não cria arquivo externo',t=>{const f=fixture(t);f.baseline();fs.mkdirSync(path.join(f.dir,'.titbits/cache'),{recursive:true});const outside=fs.mkdtempSync(path.join(os.tmpdir(),'titbits-race-write-'));t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));f.write('preload.mjs',`import fs from 'node:fs';const original=fs.openSync;let swapped=false;fs.openSync=function(p,...args){if(!swapped&&String(p).endsWith('.tmp')){swapped=true;fs.renameSync(${JSON.stringify(path.join(f.dir,'.titbits/cache'))},${JSON.stringify(path.join(f.dir,'.titbits/cache-old'))});fs.symlinkSync(${JSON.stringify(outside)},${JSON.stringify(path.join(f.dir,'.titbits/cache'))});}return original.call(this,p,...args);};`);f.write('docs/jogo/gdd/mecanica.md',f.node('MEC-001')+'mudou');const r=spawnSync(process.execPath,[hook,'codex'],{input:JSON.stringify({cwd:f.dir,session_id:'s',hook_event_name:'UserPromptSubmit'}),encoding:'utf8',env:{...process.env,NODE_OPTIONS:'--import='+path.join(f.dir,'preload.mjs')}});assert.equal(r.status,0);assert.ok(fs.existsSync(path.join(f.dir,'.titbits/cache-old')));assert.deepEqual(fs.readdirSync(outside),[]);});
 test('limite de repositório também funciona com arquivo .git de worktree',t=>{const f=fixture(t);f.write('nested/.git','gitdir: checkout-exemplo');const r=spawnSync(process.execPath,[hook,'codex'],{input:JSON.stringify({cwd:path.join(f.dir,'nested'),session_id:'s',hook_event_name:'SessionStart'}),encoding:'utf8'});assert.equal(r.status,0);assert.equal(r.stdout,'');});
 test('worker travado termina sem bloqueio, contexto ou escrita',t=>{const f=fixture(t);f.write('delay.mjs',`if(process.argv[1]?.endsWith('hook-worker.mjs')) {const end=Date.now()+10000;while(Date.now()<end){}}`);const r=spawnSync(process.execPath,[hook,'codex'],{input:JSON.stringify({cwd:f.dir,session_id:'s',hook_event_name:'SessionStart'}),encoding:'utf8',env:{...process.env,NODE_OPTIONS:'--import='+path.join(f.dir,'delay.mjs')},timeout:4000});assert.equal(r.status,0);assert.equal(r.stdout,'');assert.match(r.stderr,/indisponível/);assert.ok(!fs.existsSync(path.join(f.dir,'.titbits/cache')));});
 test('sessões concorrentes preservam documentos e caches independentes',async t=>{const f=fixture(t);f.baseline();const {spawn}=await import('node:child_process');const before=fs.readFileSync(path.join(f.dir,'docs/jogo/gdd/relacoes.json'),'utf8');const calls=['primeira','segunda'].map(session=>new Promise((resolve,reject)=>{const child=spawn(process.execPath,[hook,'codex'],{stdio:['pipe','pipe','pipe']});let out='';child.stdout.on('data',x=>out+=x);child.on('error',reject);child.on('close',code=>resolve({out,code}));child.stdin.end(JSON.stringify({cwd:f.dir,session_id:session,hook_event_name:'SessionStart'}));}));for(const r of await Promise.all(calls)){assert.equal(r.code,0);assert.match(r.out,/SessionStart/);}assert.equal(fs.readdirSync(path.join(f.dir,'.titbits/cache')).filter(x=>x.endsWith('.json')).length,2);assert.equal(fs.readFileSync(path.join(f.dir,'docs/jogo/gdd/relacoes.json'),'utf8'),before);});
@@ -381,4 +381,44 @@ test('inventário de propostas recusa symlink sem ler conteúdo externo',t=>{
     fs.symlinkSync(path.join(f.dir,'externo.md'),path.join(f.dir,'docs/jogo/propostas/alternativa.md'));
     const r=f.run('verificar');assert.equal(r.status,2);assert.match(r.stdout,/symlink/);assert.ok(!r.stdout.includes('sentinela-proposta-externa'));
   }
+});
+
+test('limpa somente caches antigos do hook e preserva outra sessão recente',t=>{
+  const f=fixture(t);f.baseline();f.event('SessionStart','antiga');
+  const dir=path.join(f.dir,'.titbits/cache'),old=path.join(dir,fs.readdirSync(dir)[0]);
+  const foreign=path.join(dir,'b'.repeat(64)+'.json'),link=path.join(dir,'c'.repeat(64)+'.json');
+  fs.writeFileSync(foreign,'{}');fs.symlinkSync(foreign,link);
+  for(const file of [old,foreign]) fs.utimesSync(file,1,1);
+  f.event('SessionStart','nova');f.event('SessionStart','outra');
+  assert.equal(fs.existsSync(old),false);assert.equal(fs.readdirSync(dir).length,4);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());assert.equal(fs.readFileSync(foreign,'utf8'),'{}');
+});
+
+test('relatório no destino de revisar-gdd não invalida a cobertura',t=>{
+  const f=fixture(t);f.baseline();
+  const skill=fs.readFileSync(path.join(root,'skills/revisar-gdd/SKILL.md'),'utf8');
+  const target=skill.match(/(\S+\/revisao-gdd-v<versao>\.md)/)[1].replace('<versao>','1');
+  f.write('docs/jogo/'+target,'# Parecer');
+  assert.equal(JSON.parse(f.run('verificar').stdout).estado,'sem_alteracoes');
+});
+
+test('qa tem apenas ferramentas de leitura',()=>{
+  const qa=fs.readFileSync(path.join(root,'agents/qa.md'),'utf8').split('---')[1];
+  assert.match(qa,/^tools: Read, Grep, Glob$/m);
+});
+
+test('colisão de cache preserva o temporário preexistente', async t => {
+  const f = fixture(t);
+  f.baseline();
+  const { hash } = await import('../scripts/continuidade.mjs');
+  const prefix = path.join(f.dir, '.titbits/cache', hash(fs.realpathSync(f.dir) + '\0s') + '.json.');
+  fs.mkdirSync(path.dirname(prefix), { recursive: true });
+  f.write('preload.mjs', `import fs from 'node:fs';
+    fs.writeFileSync(${JSON.stringify(prefix)} + process.pid + '.tmp', 'preservar');`);
+  const r = spawnSync(process.execPath, ['--import', path.join(f.dir, 'preload.mjs'), path.join(root, 'scripts/hook-worker.mjs')], {
+    input: JSON.stringify({cwd:f.dir, session_id:'s', hook_event_name:'SessionStart'}), encoding:'utf8',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(prefix + r.pid + '.tmp', 'utf8'), 'preservar');
 });

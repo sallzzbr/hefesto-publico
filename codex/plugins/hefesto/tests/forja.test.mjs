@@ -43,7 +43,7 @@ test('scaffolds a native Codex plugin and skill that pass validation', async () 
       developerName: 'Local developer',
       category: 'Productivity',
       capabilities: [],
-      defaultPrompt: 'Ajude-me a usar Meu Plugin.',
+      defaultPrompt: ['Ajude-me a usar Meu Plugin.'],
     },
   });
   const skillText = await readFile(join(pluginRoot, 'skills/minha-skill/SKILL.md'), 'utf8');
@@ -308,4 +308,12 @@ test('parseFrontmatter segue aceitando espaço, aspas e metadata indentado', () 
   assert.equal(r.values.description, 'Use when testing.');
   assert.equal(r.values.metadata['short-description'], 'Valor');
   assert.equal(r.values.metadata.outro, 'Dois');
+});
+
+test('scaffold standalone recusa flag e versão inválidas antes da escrita', async () => {
+  const root = await workspace();
+  for (const args of [['--version','banana'], ['--foo','bar'], ['--version','01.0.1']]) {
+    const r = run(PLUGIN_SCRIPT,['--path',root,'--name','demo','--description','Exemplo',...args]);
+    assert.equal(r.status,1); assert.deepEqual(await readdir(root),[]);
+  }
 });

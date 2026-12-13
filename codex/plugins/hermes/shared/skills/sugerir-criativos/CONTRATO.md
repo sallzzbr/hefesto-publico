@@ -150,3 +150,7 @@ status: a-produzir, baseado_em_analise) + `-backlog.md` (tabela-resumo com prior
   `hermes:criativo-fluxo` (fluxo completo com rotas) por brief aprovado — o portão de ideia de
   lá refaz os 4 testes antes de qualquer imagem; brief que já chega aprovado poupa uma volta.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

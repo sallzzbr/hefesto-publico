@@ -6,12 +6,14 @@
 // caso aqui é uma mutação que antes passava verde.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+
+const executarCli = globalThis.executarCliMutacao ?? spawnSync;
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const VALIDATOR = resolve(TEST_DIR, '..', 'skills', 'validar-plugin', 'scripts', 'validar.mjs');
@@ -35,7 +37,7 @@ function pluginJson(version = '0.1.0') {
   }, null, 2);
 }
 
-function fixture(files, args = []) {
+function fixture(files, args = [], preparar) {
   const rootDir = mkdtempSync(resolve(tmpdir(), 'hefesto-manifestos-'));
   try {
     for (const [rel, content] of Object.entries(files)) {
@@ -43,7 +45,8 @@ function fixture(files, args = []) {
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, content, 'utf8');
     }
-    const r = spawnSync(process.execPath, [VALIDATOR, rootDir, ...args], { encoding: 'utf8' });
+    preparar?.(rootDir);
+    const r = executarCli(process.execPath, [VALIDATOR, rootDir, ...args], { encoding: 'utf8' });
     return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
   } finally {
     rmSync(rootDir, { recursive: true, force: true });
@@ -375,5 +378,89 @@ test('dependências objeto exigem faixa válida e satisfeita pela versão local'
     const r=fixture(comDependencias([{name:'base',version}]));
     assert.equal(r.status,1,version+': '+r.out);
     assert.match(r.out,/faixa/);
+  }
+});
+
+const MP = '.claude-plugin/marketplace.json';
+const PJ = 'plugins/demo/.claude-plugin/plugin.json';
+const README = 'plugins/demo/README.md';
+const tabela = '## Skills\n\n| Skill | Uso |\n|---|---|\n| `observe` | exemplo |\n';
+const estrutura = corpo => tabela + '\n## Estrutura\n\n```\n' + corpo + '\n```\n';
+
+for (const [nome, alterar, diagnostico] of [
+  ['name do catálogo', m => delete m.name, 'marketplace sem name'],
+  ['metadata.version do catálogo', m => delete m.metadata, 'sem metadata.version'],
+  ['catálogo vazio', m => m.plugins = [], 'lista plugins[] vazia ou ausente'],
+  ['name da entrada', m => delete m.plugins[0].name, 'entrada sem name'],
+  ['version da entrada', m => m.plugins[0].version = '2.x', 'version "2.x" não é semver'],
+  ['source inexistente', m => m.plugins[0].source = './plugins/sumiu', 'source aponta para diretório inexistente'],
+  ['version do plugin', (_, p) => delete p.version, 'plugin.json: sem version'],
+  ['description do plugin', (_, p) => delete p.description, 'plugin.json: sem description'],
+]) {
+  test('contrato dos manifestos exige ' + nome, () => {
+    const m = JSON.parse(marketplace()), p = JSON.parse(pluginJson());
+    alterar(m, p);
+    const r = fixture({ ...BASE, [MP]: JSON.stringify(m), [PJ]: JSON.stringify(p) });
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.out.includes(diagnostico), r.out);
+  });
+}
+
+test('manifesto ausente mesmo com diretório do plugin existente', () => {
+  const files = { ...BASE };
+  delete files[PJ];
+  const r = fixture(files);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /plugin\.json.*arquivo não existe/);
+});
+test('diretório diferente do nome da entrada dá aviso', () => {
+  const r = fixture({ [MP]: marketplace({source:'./plugins/outro'}), 'plugins/outro/.claude-plugin/plugin.json': pluginJson() });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /nome da entrada "demo" difere do diretório "outro"/);
+});
+test('symlink no plugin é ignorado com aviso', () => {
+  const r = fixture(BASE, [], dir => symlinkSync(resolve(dir, 'plugins/demo'), resolve(dir, 'plugins/demo/atalho'), 'junction'));
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /atalho.*symlink ignorado/);
+});
+
+for (const [arquivo, conteudo, esperado] of [
+  ['README.md', '# Catálogo', 'sem linha de inventário'],
+  ['README.md', 'Publica plugins.', 'sem nomes reconhecíveis'],
+  ['README.md', 'Publica plugins **demo** (a) **demo** (b)', 'repete nomes'],
+  [README, '# Demo', 'sem seção de inventário de skills'],
+  [README, '## Skills\n\nVazio.', 'sem inventário reconhecível'],
+  [README, tabela + '| `observe` | duplicado |', 'repete nomes'],
+  [README, tabela + '\n## Estrutura\nProsa.', 'sem bloco de código'],
+  [README, estrutura(''), 'sem raiz de plugin reconhecível'],
+  [README, estrutura('├── skills/'), 'sem raiz de plugin reconhecível'],
+  [README, estrutura('plugins/outro/'), 'difere do diretório real'],
+  [README, estrutura('plugins/demo/\n???'), 'linha de estrutura não reconhecida'],
+  [README, estrutura('plugins/demo/\n└── /'), 'item vazio'],
+  [README, estrutura('plugins/demo/\n└── README.md/'), 'esperava diretório'],
+  [README, estrutura('plugins/demo/\n└── skills'), 'esperava arquivo'],
+]) {
+  test(arquivo + ' rejeita ' + JSON.stringify(conteudo.split('\n').filter(Boolean).filter(l => l !== '```').at(-1)) + ' (' + esperado + ')', () => {
+    const r = fixture({ ...BASE, [arquivo]: conteudo });
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.out.includes(esperado), r.out);
+  });
+}
+
+test('nomes de plugins devem ser únicos mesmo ao validar outra entrada', () => {
+  const mp = JSON.parse(marketplace());
+  const duplicado = { ...mp.plugins[0], name: 'repetido' };
+  mp.plugins.push(duplicado, duplicado);
+  const r = fixture({ ...BASE, '.claude-plugin/marketplace.json': JSON.stringify(mp) }, ['--plugin', 'demo']);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /nome de plugin duplicado.*repetido/);
+});
+
+test('marketplace malformado devolve diagnóstico em vez de exceção', () => {
+  for (const plugins of [{}, [null]]) {
+    const r = fixture({ ...BASE, '.claude-plugin/marketplace.json': JSON.stringify({ ...JSON.parse(marketplace()), plugins }) });
+    assert.equal(r.status, 1);
+    assert.match(r.out, /lista plugins|entrada sem name/);
+    assert.doesNotMatch(r.out, /TypeError/);
   }
 });

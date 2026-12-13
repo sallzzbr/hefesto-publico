@@ -38,6 +38,28 @@ function politica(texto, origem = null) {
   p.validadores ??= [];
   if (!Array.isArray(p.validadores) || p.validadores.some(n => !Object.hasOwn(DETECTORES, n))) throw new Error('validador desconhecido');
   for (const n of p.validadores) p.regras.push({ testar: DETECTORES[n], retencoes: p.excecoes[`@${n}`] ?? [] });
+  // Os caminhos publicados em versão filtrada continuam sendo referências públicas.
+  const internos = p.internos.filter(i => !p.gerados.includes(i));
+  if (internos.length) {
+    const padroes = internos.map(i => {
+      const nome = i.replace(/\/$/, '');
+      const caminho = nome.split('/').map(escaparRe).join('[/\\\\]+');
+      if (!i.endsWith('/')) return caminho;
+      // Diretórios de uma palavra também aparecem na prosa. Sem a barra final,
+      // reconheça-os como destino de link ou depois do prefixo de caminho relativo.
+      const prefixo = nome.includes('/') ? '' : '(?<=\\.[/\\\\]|\\]\\()';
+      return caminho + '[/\\\\]|' + prefixo + caminho + '(?![a-z0-9_.-])';
+    });
+    p.regras.push({ testar: regex('(?<![a-z0-9])(?:' + padroes.join('|') + ')'), retencoes: p.excecoes['@internos'] ?? [] });
+  }
+  if (p.projetosPrivados !== undefined || p.excecoes['@projetos']) {
+    if (!Array.isArray(p.projetosPrivados) || !p.projetosPrivados.length ||
+        p.projetosPrivados.some(n => typeof n !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(n))) {
+      throw new Error('lista de projetos privados inválida');
+    }
+    const nomes = p.projetosPrivados.map(escaparRe).join('|');
+    p.regras.push({ testar: regex('(?<![a-z0-9])(?:' + nomes + ')(?![a-z0-9])'), retencoes: p.excecoes['@projetos'] ?? [] });
+  }
   // Nomes de plugin excluído e das suas skills e scripts: derivados de `internos` (e da árvore do commit),
   // nunca de uma lista manual. Vêm por último para não deslocar o número das regras acima.
   for (const re of regexDosNomesInternos(nomesInternos(p, origem))) p.regras.push({ testar: regex(re), retencoes: [] });
@@ -45,20 +67,30 @@ function politica(texto, origem = null) {
 }
 const escaparRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Plugin excluído = diretório `plugins/<nome>/` (ou `codex/plugins/<nome>/`) listado em `internos`. O nome do
-// plugin entra sempre; nomes de skill e de script (do commit, quando a origem é informada) entram com duas
+// plugin entra sempre; nomes de skill e de script (do commit de origem) entram com duas
 // ou mais palavras, porque um nome de uma palavra só ("requirements") casaria com texto comum.
 function nomesInternos(p, origem) {
   const plugins = new Set();
   for (const i of p.internos) { const m = /^(?:codex\/)?plugins\/([^/]+)\/$/.exec(i); if (m) plugins.add(m[1]); }
   const nomes = new Set(plugins);
+  if (plugins.size && !origem) throw new Error('plugin interno exige repositório e SHA de origem');
   if (origem) {
     for (const nome of plugins) for (const base of [`plugins/${nome}`, `codex/plugins/${nome}`]) {
-      let lista = '';
-      try { lista = git(origem.repo, 'ls-tree', '-r', '--name-only', origem.ref, `${base}/`).toString('utf8'); } catch { /* base ausente neste commit */ }
-      for (const arq of lista.split('\n').filter(Boolean)) {
+      // Um diretório ausente já devolve lista vazia. Erro de leitura invalida o guard.
+      let lista;
+      try {
+        lista = git(origem.repo, 'ls-tree', '-r', '-z', '--name-only', origem.ref, `${base}/`).toString('utf8');
+      } catch {
+        throw new Error('falha ao ler a árvore de origem dos plugins internos');
+      }
+      for (const arq of lista.split('\0').filter(Boolean)) {
         const rel = arq.slice(base.length + 1).split('/');
-        const candidato = rel[0] === 'skills' && rel.length > 2 ? rel[1] : rel[0] === 'scripts' && rel.length === 2 ? rel[1].replace(/\.[^.]+$/, '') : null;
-        if (candidato && palavrasDoNome(candidato).length >= 2) nomes.add(candidato);
+        if (base.startsWith('codex/') && rel[0] === 'shared') rel.shift();
+        if (rel[0] === 'skills' && rel.length > 2 && palavrasDoNome(rel[1]).length >= 2) nomes.add(rel[1]);
+        if (rel.slice(0, -1).includes('scripts')) {
+          const script = rel.at(-1).replace(/\.[^.]+$/, '');
+          if (palavrasDoNome(script).length >= 2) nomes.add(script);
+        }
       }
     }
   }
@@ -74,7 +106,7 @@ function regexDosNomesInternos(nomes) {
   });
 }
 function git(repo, ...args) {
-  return execFileSync('git', ['-C', repo, ...args], { maxBuffer: 32 * 1024 * 1024 });
+  return execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe', maxBuffer: 32 * 1024 * 1024 });
 }
 function exportar(repo, ref, stage) {
   if (!/^[a-f0-9]{40}$/.test(ref)) throw new Error('snapshot exige SHA completo');
@@ -273,7 +305,8 @@ function localizar(texto, p, rel, regras) {
   const linhas = texto.split(/\r?\n/);
   for (const r of regras) {
     const regra = p.regras[r - 1];
-    const achou = linhas.map((l, i) => [i + 1, l]).filter(([, l]) => regra.soOriginal ? regra.testar(l) : formas(l).some(f => regra.testar(f)));
+    const achou = linhas.map((l, i) => [i + 1, l]).filter(([, l]) => !regra.retencoes.some(e => e.caminho === rel && e.linha === l) &&
+      (regra.soOriginal ? regra.testar(l) : formas(l).some(f => regra.testar(f))));
     for (const [n, l] of achou.slice(0, 5)) console.error(`LOCAL regra ${r}: ${rel}:${n}: ${l.trim().slice(0, 120)}`);
     if (!achou.length) console.error(`LOCAL regra ${r}: ${rel}: sem linha única (padrão atravessa linhas ou vem de forma decodificada)`);
   }
@@ -316,7 +349,7 @@ function verificar(stage, config, origem = null) {
   if (faltantes.length) throw new Error(`inventário incompleto: ${faltantes.length} arquivo(s) ausente(s)`);
   console.log(`Guard: ${encontrados.length} arquivos examinados, nenhum conteúdo proibido detectado.`);
 }
-// Origem opcional (repo e SHA completo): dela saem os nomes de skill e de script dos plugins excluídos.
+// Origem obrigatória com plugin interno (repo e SHA completo): dela saem os nomes de skill e de script dos plugins excluídos.
 function origemDe(args) {
   if (args.length !== 4) return null;
   if (!/^[a-f0-9]{40}$/.test(args[3])) throw new Error('origem exige SHA completo');

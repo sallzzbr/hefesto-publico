@@ -22,7 +22,7 @@ No plano e no journal, registre para cada item:
 - a decisão: `selecionado`, `pulado`, `ja_existia` ou `pendente_reconciliacao`, com motivo.
 
 A descrição da linha no livro é o `nome` da recorrência, não a coluna `descricao` do cadastro.
-Esse nome permite aos relatórios reconhecer a recorrência já lançada pelo nome contido na descrição
+Esse nome permite aos relatórios reconhecer a recorrência já lançada pelo mesmo tipo e pela descrição igual ao nome
 e pelo valor; essa estimativa não substitui a comparação do efeito completo e o journal abaixo.
 
 O dia do lançamento pertence ao mês aberto. Use o dia cadastrado ou o último dia daquele mês se

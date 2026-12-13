@@ -50,7 +50,7 @@ o relatório mostra os dois.
   intervalo entre degraus vivem lá).
 - **Incrementos** (heurística de mercado, não regra de plataforma): subir em passos pequenos ou
   10% (o que for maior; o passo mínimo absoluto, na moeda do perfil, é decisão do usuário: a skill pergunta e não assume valor), **limitados a ~20% por degrau**; o intervalo entre degraus é o
-  `intervalo_minimo_degrau_dias` da `regua-decisao` (3 a 7 dias, parâmetro do perfil), e o plano de rampa
+  `intervalo_minimo_degrau_dias` da `regua-decisao` (3 a 7 dias, parâmetro das réguas do workspace ou dos defaults), e o plano de rampa
   usa o mesmo valor para não propor degrau que a régua mandaria esperar; salto
   acima de 20% a 30% de uma vez reseta o aprendizado. Degrau que piora o CPA volta pela
   decisão `reverter-degrau` da `regua-decisao`. Conjunto novo também paga aprendizado (custo por lookup na doutrina de
@@ -89,4 +89,12 @@ separação (e nasce com ≥2 anúncios, nunca 1).
 
 - **Somente leitura na plataforma.** Recomendação ≠ execução; quem aplica é o humano.
 - Sempre mostrar a matemática (score e incrementos calculados na frente do leitor).
-- Português BR; valores em BRL.
+- Português BR; valores na moeda do perfil.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.
+
+## Antes de sugerir aumento
+
+Confira a análise diária do mesmo recorte e a fonte financeira vigente. Havendo `alerta_perda` verdadeiro, revisão de limite pendente, fonte divergente ou dados insuficientes para um limite obrigatório, suspenda a proposta de aumento e peça revisão. Não proponha mudança individual para anúncio sem ficha ou sem última edição comprovada. Um sinal agregado favorável não substitui o veredito da régua nem a autorização humana de cada mudança.

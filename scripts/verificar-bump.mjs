@@ -12,14 +12,8 @@
 // plugin não os executa —, e exigir bump por teste transformaria o gate em pedágio que se aprende a contornar. A
 // fronteira é uma decisão, e está escrita aqui para poder ser discutida em vez de adivinhada.
 //
-// Segunda cobrança (2026-07-31): bump sem entrada de CHANGELOG. O furo real que a motivou:
-// uma versão publicada só num squash de PR — o plugin saltou duas versões e o CHANGELOG parou
-// na anterior, com a explicação da intermediária vivendo apenas na mensagem de merge. Regra:
-// se o plugin bumpou E mantém um `CHANGELOG.md`, a nova versão precisa aparecer como entrada
-// `## <versão>`. Plugin sem CHANGELOG.md não é cobrado — changelog é opt-in por plugin, e
-// inventar a obrigação aqui transformaria o gate em pedágio; quem adota o arquivo assume o
-// contrato de mantê-lo.
-//
+// Pacotes novos e alterados exigem CHANGELOG com a versão publicada.
+// O ponto de comparação é o ancestral comum, o mesmo do diff de três pontos.
 // Uso: node scripts/verificar-bump.mjs <ref-base>
 // No CI: ref-base é a base do PR (`origin/master`) ou o commit anterior, em push.
 
@@ -38,9 +32,10 @@ if (!base) {
 
 const git = (...args) => execFileSync('git', args, { cwd: RAIZ, encoding: 'utf8' }).trim();
 
-let alterados;
+let alterados, origem;
 try {
-  alterados = git('diff', '--name-only', `${base}...HEAD`).split('\n').filter(Boolean);
+  origem = git('merge-base', base, 'HEAD');
+  alterados = git('diff', '--no-renames', '--name-only', '-z', origem, 'HEAD').split('\0').filter(Boolean);
 } catch (e) {
   console.error(`ERRO: não consegui diffar contra ${base}: ${e.message}`);
   process.exit(1);
@@ -50,7 +45,7 @@ try {
 // `tests/` só fica isento quando está logo abaixo dessa raiz.
 const tocados = new Map();
 for (const arquivo of alterados) {
-  const m = /^((?:codex\/)?plugins\/[^/]+)\/(.+)$/.exec(arquivo);
+  const m = /^((?:codex\/)?plugins\/[^/]+)\/(.+)$/s.exec(arquivo);
   if (!m) continue;
   if (m[2].startsWith('tests/')) continue;
   const manifesto = m[1].startsWith('codex/') ? '.codex-plugin' : '.claude-plugin';
@@ -62,13 +57,15 @@ if (tocados.size === 0) {
   process.exit(0);
 }
 
-function versaoEm(ref, manifesto) {
-  try {
-    const bruto = git('show', `${ref}:${manifesto}`);
-    return JSON.parse(bruto).version ?? null;
-  } catch {
-    return null; // plugin novo neste diff, ou removido
-  }
+// O contrato do marketplace usa três componentes numéricos, sem sufixos.
+function versaoValida(v) {
+  return typeof v === 'string' && /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(v);
+}
+function aumentou(antes, agora) {
+  if (!versaoValida(antes) || !versaoValida(agora)) return false;
+  const a = antes.split('.').map(BigInt), b = agora.split('.').map(BigInt);
+  const i = a.findIndex((v, n) => v !== b[n]);
+  return i !== -1 && b[i] > a[i];
 }
 
 const faltando = [];
@@ -76,22 +73,23 @@ const semChangelog = [];
 const removidos = [];
 for (const plugin of [...tocados.keys()].sort()) {
   const manifesto = tocados.get(plugin);
-  // Pacote removido neste diff: não há versão atual a comparar. Antes caía num readFileSync sem
-  // checagem e o gate morria com stack ENOENT, indistinguível de falha de bump.
-  if (!existsSync(resolve(RAIZ, manifesto))) { removidos.push(plugin); continue; }
-  const antes = versaoEm(base, manifesto);
-  if (antes === null) continue; // plugin novo: não há de onde bumpar
-  const agora = JSON.parse(
-    readFileSync(resolve(RAIZ, manifesto), 'utf8'),
-  ).version;
-  if (antes === agora) {
-    faltando.push({ plugin, versao: agora });
+  if (!existsSync(resolve(RAIZ, plugin))) { removidos.push(plugin); continue; }
+  if (!existsSync(resolve(RAIZ, manifesto))) {
+    console.error(`ERRO: pacote existente sem manifesto ${manifesto}`);
+    process.exit(1);
+  }
+  const novo = !git('ls-tree', '--name-only', origem, '--', manifesto);
+  const antes = novo ? null : JSON.parse(git('show', `${origem}:${manifesto}`)).version;
+  const agora = JSON.parse(readFileSync(resolve(RAIZ, manifesto), 'utf8')).version;
+  if (novo ? !versaoValida(agora) : !aumentou(antes, agora)) {
+    faltando.push({ plugin, versao: agora, antes });
     continue;
   }
-  // Bumpou. Se o plugin mantém CHANGELOG.md, a nova versão precisa ter entrada nele —
-  // versão cuja explicação vive só na mensagem de merge é histórico que se perde no squash.
   const changelog = resolve(RAIZ, `${plugin}/CHANGELOG.md`);
-  if (!existsSync(changelog)) continue; // changelog é opt-in por plugin (ver cabeçalho)
+  if (!existsSync(changelog)) {
+    semChangelog.push({ plugin, versao: agora });
+    continue;
+  }
   const linhas = readFileSync(changelog, 'utf8');
   const entrada = new RegExp(`^## ${agora.replaceAll('.', '\\.')}(\\s|$)`, 'm');
   if (!entrada.test(linhas)) semChangelog.push({ plugin, versao: agora });
@@ -100,7 +98,7 @@ for (const plugin of [...tocados.keys()].sort()) {
 if (faltando.length > 0 || semChangelog.length > 0) {
   console.error('ERRO: gate de bump reprovou:\n');
   for (const f of faltando) {
-    console.error(`  ${f.plugin} — alterado sem bump de versão (continua em ${f.versao})`);
+    console.error(`  ${f.plugin} — alterado sem bump de versão (base ${f.antes}, atual ${f.versao})`);
   }
   for (const f of semChangelog) {
     console.error(
@@ -113,7 +111,7 @@ if (faltando.length > 0 || semChangelog.length > 0) {
     'do `marketplace.json`. O marketplace Codex não possui essa versão. Mudança só em `tests/`\n' +
     'não exige bump — se o seu diff é só teste e este gate reprovou, algum arquivo\n' +
     'fora de tests/ entrou junto.\n' +
-    'Plugin que mantém CHANGELOG.md registra toda versão nova nele — a explicação da versão\n' +
+    'Todo pacote registra a versão no CHANGELOG.md — a explicação da versão\n' +
     'não pode viver só na mensagem de merge.',
   );
   process.exit(1);

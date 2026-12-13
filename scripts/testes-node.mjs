@@ -51,11 +51,10 @@ const PISO_ARQUIVOS_HEFESTO = 8;
 // do odin dava 23 reais + 2 passes de arquivo vazio = 25, e passava. Verificado.
 // Ao adicionar teste, o piso continua satisfeito; ao remover de propósito, baixe aqui no
 // mesmo commit e diga por quê.
-// Odin 4.0.11: 1.665 casos públicos da base e 42 novos. A suíte de publicação soma 127.
-const PISO_TESTES = 1707;
+const PISO_TESTES = 1786;
 // Publicador e suíte são privados. O package privado solicita a flag; o scrub a
 // remove do package público. Path literal ausente falha, sem skip por existência.
-const PISO_TESTES_PUBLICACAO = 127;
+const PISO_TESTES_PUBLICACAO = 143;
 const argumentos = process.argv.slice(2);
 if (argumentos.length > 1 || (argumentos.length === 1 && argumentos[0] !== '--publicacao')) await morrer('uso: testes-node.mjs [--publicacao]');
 const comPublicacao = argumentos.length === 1;

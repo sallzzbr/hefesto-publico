@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- Limita a retenção de caches, preserva temporários preexistentes em caso de colisão, separa relatórios do inventário e restringe QA a leitura. O guia identifica a memória externa como opcional e indica a versão pelo manifesto.
+
 ## 0.2.3
 
 - Separa propostas de revisão em propostas/, mantendo hashes no inventário sem duplicar nós vigentes. Diagnostica gdd/propostas e IDs duplicados com caminhos, orientando migração autorizada sem mover arquivos. Testes executam as duas distribuições.

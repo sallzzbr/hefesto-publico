@@ -18,14 +18,22 @@ para paths, ferramentas e autorização.
    nos defaults. Com `CODEX_HOME` explícito, arquivo ausente ali não autoriza fallback para `~/.codex`. Ignore scaffold vazio. Respeite a prioridade entre níveis; dentro da descoberta local, resolva concorrência pela regra abaixo. Leia o perfil escolhido por inteiro e não mescle perfis.
 2. Sem perfil preenchido, pare antes de escrever na voz do autor e ofereça `bragir:analisar-voz` com amostras do usuário. O pacote não distribui perfil de voz. Scaffold vazio não é perfil.
 3. Resolva personas no workspace. A persona calibra conhecimento, objeções e exemplos; ela não
-   substitui a voz. Sem persona compatível, anuncie a ausência e use a audiência do pedido ou
-   perfil.
-4. Aplique a voz ao texto inteiro. Exceção explícita do usuário prevalece nesta entrega;
+   substitui a voz. Sem persona compatível, use a audiência do pedido ou do perfil. Avise
+   se a ausência afetar a entrega para o público solicitado. Uso pessoal dispensa persona.
+4. Para artigos ou opinião, extraia a tese do material do autor. Se faltar, peça a fonte.
+   Sem material, proponha a tese em 3 a 5 linhas e o esqueleto e aguarde aprovação antes do
+   rascunho. Use diretamente uma tese já aprovada. Para chamada de divulgação, ligue o motivo
+   à abertura, ao convite e ao link, sem repetir a história ou a provocação. Pedido explícito de
+   resumo pede síntese. Preserve literalmente os trechos já aprovados em ajustes pontuais.
+   Sem teto dado pelo autor, privilegie fluidez e português correto, mesmo em registro informal.
+   Aplique a voz ao texto inteiro. Exceção explícita do usuário prevalece nesta entrega;
    declare o ajuste e preserve o restante do perfil.
 5. Antes de entregar artigos e posts, aplique `bragir:revisar-naturalidade` com o perfil e
    as fontes já resolvidos. Preserve tese, fatos, opiniões e incertezas; não gere um segundo
    texto nem alegue revisão independente. A revisão não chama este escritor de volta.
-6. Entregue no formato, idioma, canal e extensão pedidos. Declare qualquer suposição necessária.
+6. Entregue no formato, idioma, canal e extensão pedidos. Em resumos para arquivo pessoal e
+   pedidos de texto pronto sem comentários, entregue só o texto, sem avisos sobre persona
+   nem perguntas de revisão. Resolva dúvidas indispensáveis antes de escrever.
 
 Personas e perfis ficam no workspace ou path pessoal configurado, nunca no cache. Para criar uma
 persona, use `gerenciar-personas`.

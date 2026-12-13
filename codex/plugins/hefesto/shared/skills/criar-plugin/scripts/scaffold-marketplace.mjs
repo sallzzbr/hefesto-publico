@@ -8,7 +8,7 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 function stat(path) { try { return lstatSync(path); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
-export function scaffold({ repo, kind, plugin, name, description }) {
+export function scaffold({ repo, kind, plugin, name, description, category = 'productivity', tags = plugin }) {
   repo = realpathSync(resolve(repo));
   for (const value of [plugin, name]) if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value ?? '') || value.length > 64) throw Error('nome inválido');
   if (!['plugin', 'skill'].includes(kind) || typeof description !== 'string' || !description.trim() || description.trim().length > 1024) throw Error('kind ou description inválido');
@@ -51,19 +51,27 @@ export function scaffold({ repo, kind, plugin, name, description }) {
     if (!version) throw Error('versão do marketplace inválida');
     if (!market.owner?.name?.trim()) throw Error('owner.name obrigatório no marketplace');
     const manifest = { author: market.owner, name: plugin, version: '0.1.0', description: description.trim() };
+    const keywords = [...new Set(tags.split(',').map(tag => tag.trim()))];
+    category = category.trim();
+    if (!category || keywords.some(tag => !tag)) throw Error('category e tags não podem ser vazios');
+    manifest.keywords = keywords;
+    for (const field of ['license', 'homepage', 'repository']) {
+      const value = market.metadata[field] ?? market[field];
+      if (typeof value === 'string' && value.trim()) manifest[field] = value.trim();
+    }
     put(join(claude, '.claude-plugin/plugin.json'), json(manifest));
-    put(join(claude, 'README.md'), `# ${plugin}\n\n${description.trim()}\n\n## Skills\n\n| Skill | Descrição |\n| --- | --- |\n`);
+    put(join(claude, 'README.md'), `# ${plugin}\n\n${description.trim()}\n`);
     put(join(claude, 'CHANGELOG.md'), '# Changelog\n\n## 0.1.0\n\n- Scaffold inicial.\n');
-    market.plugins.push({ ...manifest, source: `./plugins/${plugin}` });
+    market.plugins.push({ name: plugin, description: manifest.description, version: manifest.version, category, tags: keywords, source: `./plugins/${plugin}` });
     market.metadata.version = `${version[1]}.${Number(version[2]) + 1}.0`;
     put(marketPath, json(market), true);
     if (dual) {
       const path = join(repo, 'codex/.agents/plugins/marketplace.json');
       const marketCodex = JSON.parse(read(path));
       if (!Array.isArray(marketCodex.plugins) || marketCodex.plugins.some(e => e.name === plugin)) throw Error('colisão ou marketplace Codex inválido');
-      marketCodex.plugins.push({ name: plugin, source: { source: 'local', path: `./plugins/${plugin}` }, policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: 'Productivity' });
+      marketCodex.plugins.push({ name: plugin, source: { source: 'local', path: `./plugins/${plugin}` }, policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: category[0].toUpperCase() + category.slice(1) });
       put(path, json(marketCodex), true);
-      put(join(codex, '.codex-plugin/plugin.json'), json({ ...manifest, skills: './skills/', interface: { displayName: plugin, shortDescription: description.trim(), longDescription: description.trim(), developerName: market.owner.name, category: 'Productivity', capabilities: [], defaultPrompt: [`Ajude-me a usar ${plugin}.`] } }));
+      put(join(codex, '.codex-plugin/plugin.json'), json({ ...manifest, skills: './skills/', interface: { displayName: plugin, shortDescription: description.trim(), longDescription: description.trim(), developerName: market.owner.name, category: category[0].toUpperCase() + category.slice(1), capabilities: [], defaultPrompt: [`Ajude-me a usar ${plugin}.`] } }));
       put(join(codex, 'CHANGELOG.md'), '# Changelog\n\n## 0.1.0\n\n- Scaffold inicial.\n');
       resource('codex/runtime/RUNTIME.md', `plugins/${plugin}/RUNTIME.md`);
       resource('codex/runtime/MODELOS.md', `plugins/${plugin}/MODELOS.md`);
@@ -78,6 +86,39 @@ export function scaffold({ repo, kind, plugin, name, description }) {
       const nativeManifest = JSON.parse(read(join(codex, '.codex-plugin/plugin.json')));
       if (nativeManifest.name !== plugin) throw Error('nome divergente no manifesto Codex');
       absent(join(codex, 'skills', name));
+    }
+    const readme = join(claude, 'README.md');
+    if (stat(readme)) {
+      const original = read(readme);
+      const nl = original.includes('\r\n') ? '\r\n' : '\n';
+      const lines = original.split(nl);
+      const section = lines.findIndex(l => /^##\s+Skills\b/i.test(l));
+      const cell = description.trim().replace(/\s+/g, ' ').replaceAll('|', '&#124;');
+      const row = '| `' + name + '` | ' + cell + ' |';
+      if (section < 0) {
+        if (lines.at(-1) !== '') lines.push('');
+        lines.push('## Skills', '', '| Skill | Descrição |', '| --- | --- |', row, '');
+      } else {
+        let at = section + 1;
+        while (at < lines.length && !/^##? /.test(lines[at]) && !/^\|\s*Skill\s*\|/i.test(lines[at])) at++;
+        if (!/^\|\s*Skill\s*\|/i.test(lines[at]) || !/^\|\s*:?-+/.test(lines[at + 1])) throw Error('tabela de Skills não reconhecida no README');
+        const cols = lines[at].split('|').length - 2;
+        at += 2;
+        while (lines[at]?.startsWith('|')) {
+          if (lines[at].split('|')[1].replaceAll('`','').trim() === name) throw Error('colisão no README');
+          at++;
+        }
+        lines.splice(at, 0, row + '  |'.repeat(Math.max(0, cols - 2)));
+      }
+      const updated = lines.join(nl);
+      put(readme, updated, true);
+      const copy = resources?.arquivos.find(e => e.source === `plugins/${plugin}/README.md`);
+      if (copy) {
+        if (copy.target !== `plugins/${plugin}/shared/README.md`) throw Error('destino inválido do README');
+        const path = join(repo, 'codex', copy.target);
+        if (read(path) !== original) throw Error('README Codex divergente, sincronize antes de criar a skill');
+        put(path, updated, true);
+      }
     }
     const header = `---\nname: ${name}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n# ${name}\n\n`;
     put(join(claude, 'skills', name, 'SKILL.md'), header + '## Input\n\nConfirme entradas e saídas do pedido.\n\n## Before writing\n\nLeia os recursos declarados e verifique os pré-requisitos.\n\n## Output\n\nExecute a capacidade solicitada e valide o resultado.\n\n## Important\n\nNão invente ferramentas, conectores ou credenciais ausentes.\n');
@@ -120,7 +161,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   try {
     const options = {};
     for (let i = 2; i < process.argv.length; i += 2) {
-      if (!['--repo', '--kind', '--plugin', '--name', '--description'].includes(process.argv[i]) || process.argv[i + 1] === undefined) throw Error('argumento inválido');
+      if (!['--repo', '--kind', '--plugin', '--name', '--description', '--category', '--tags'].includes(process.argv[i]) || process.argv[i + 1] === undefined) throw Error('argumento inválido');
       options[process.argv[i].slice(2)] = process.argv[i + 1];
     }
     const result = scaffold(options);

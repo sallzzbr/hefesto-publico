@@ -127,7 +127,7 @@ test('produzir (IA): candidatos → seleção pelo validador → a base escolhid
   assert.equal(resultado.rodadasIa, 1);
   assert.equal(labels(chamadas, 'selecao:')[0].opts.agentType, 'hermes:validador-de-criativo');
   const composicao = labels(chamadas, 'composicao:')[0].prompt;
-  assert.ok(composicao.includes('--base cand2.png'), 'o candidato selecionado substitui {{BASE}}');
+  assert.ok(composicao.includes('--base marketing/criativos/base/slug1__cand2_iter1.png'), 'o candidato selecionado substitui {{BASE}}');
   assert.ok(!composicao.includes('{{BASE}}'));
   assert.equal(resultado.pacote, 'pacotes/slug1');
 });
@@ -153,7 +153,7 @@ test('produzir: pre-flight que não retorna, cego, ou que reprova sem falha nome
   assert.equal(r1.resultado.status, 'erro');
   const r2 = await rodar({ args: PRODUZIR, overrides: { 'preflight:': () => ({ ok: true, artefatos: [], falhas: [] }) } });
   assert.match(r2.resultado.detalhe, /cego/);
-  const r3 = await rodar({ args: PRODUZIR, overrides: { 'preflight:': () => ({ ok: false, artefatos: ['out.png'], falhas: [] }) } });
+  const r3 = await rodar({ args: PRODUZIR, overrides: { 'preflight:': () => ({ ok: false, artefatos: [SAIDA], falhas: [] }) } });
   assert.match(r3.resultado.detalhe, /sem reportar falha nomeada/);
   assert.match(r1.resultado.acao, /resumeFromRunId/);
   assert.ok(!r1.resultado.requerRunNovo);
@@ -179,9 +179,9 @@ const FALHA_SCRIPT = {
 const FALHA_VISUAL = { comando: 'fixture-validar.py out.png', criterio: 'dimensao', resumo: 'dimensão diferente do formato' };
 
 for (const [caso, preflight] of [
-  ['flag inválida', { ok: false, artefatos: ['out.png'], falhas: [FALHA_SCRIPT] }],
-  ['ok=true contraditório', { ok: true, artefatos: ['out.png'], falhas: [FALHA_SCRIPT] }],
-  ['check visual misturado com erro operacional', { ok: false, artefatos: ['out.png'], falhas: [FALHA_VISUAL, FALHA_SCRIPT] }],
+  ['flag inválida', { ok: false, artefatos: [SAIDA], falhas: [FALHA_SCRIPT] }],
+  ['ok=true contraditório', { ok: true, artefatos: [SAIDA], falhas: [FALHA_SCRIPT] }],
+  ['check visual misturado com erro operacional', { ok: false, artefatos: [SAIDA], falhas: [FALHA_VISUAL, FALHA_SCRIPT] }],
   ['erro operacional sem artefato', { ok: false, artefatos: [], falhas: [FALHA_SCRIPT] }],
 ]) {
   test(`produzir: pre-flight com ${caso} encerra erro e preserva evidência antes da crítica`, async () => {
@@ -201,7 +201,7 @@ for (const [caso, preflight] of [
 
 test('produzir: falha visual de pre-flight segue para crítica e correção sem receber verde', async () => {
   const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
-    'preflight:': () => ({ ok: false, artefatos: ['out.png'], falhas: [FALHA_VISUAL] }),
+    'preflight:': () => ({ ok: false, artefatos: [SAIDA], falhas: [FALHA_VISUAL] }),
   } });
   assert.equal(resultado.status, 'escalado');
   assert.equal(labels(chamadas, 'crit:').length, 1);
@@ -211,13 +211,13 @@ test('produzir: falha visual de pre-flight segue para crítica e correção sem 
 });
 
 for (const [caso, segundoPreflight, status] of [
-  ['corrigido fecha verde', { ok: true, artefatos: ['out.png'], falhas: [], checks: [{ nome: 'texto_fiel', status: 'pass' }] }, 'verde'],
-  ['com erro de script encerra antes de nova crítica', { ok: false, artefatos: ['out.png'], falhas: [FALHA_SCRIPT] }, 'erro'],
+  ['corrigido fecha verde', { ok: true, artefatos: [SAIDA], falhas: [], checks: [{ nome: 'texto_fiel', status: 'pass' }] }, 'verde'],
+  ['com erro de script encerra antes de nova crítica', { ok: false, artefatos: [SAIDA], falhas: [FALHA_SCRIPT] }, 'erro'],
 ]) {
   test(`produzir: check visual permite recomposição e o pre-flight seguinte ${caso}`, async () => {
     const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
       'preflight:': (opts) => opts.label === 'preflight:i1'
-        ? { ok: false, artefatos: ['out.png'], falhas: [FALHA_VISUAL] }
+        ? { ok: false, artefatos: [SAIDA], falhas: [FALHA_VISUAL] }
         : structuredClone(segundoPreflight),
       'correcao:': () => ({ resumo: 'recompõe dimensão', acoes: ACOES_V2, promptIa: null, copyCorrigida: null }),
     } });
@@ -306,8 +306,8 @@ for (const estagio of ['rough', 'producao']) {
       const chamada = estagio === 'rough' ? 'rough:rota1' : 'producao:i1';
       const { resultado, chamadas } = await rodar({
         args: estagio === 'rough' ? ROTAS : { ...PRODUZIR, tiering: { modelos: { producao: 'opus' } } },
-        overrides: { [chave]: (opts) => {
-          if (opts.label !== chamada) return DEFAULTS[chave](opts);
+        overrides: { [chave]: (opts, chamadas, prompt) => {
+          if (opts.label !== chamada) return DEFAULTS[chave](opts, chamadas, prompt);
           appendFileSync(recibo, JSON.stringify({ chamada: opts.label, efeito: 'fixture-local' }) + '\n');
           if (retorno === 'excecao') throw new Error('fixture: resposta perdida depois do efeito');
           return null;
@@ -325,7 +325,7 @@ for (const estagio of ['rough', 'producao']) {
         assert.equal(resultado.parcial.geracoes[0].chamada, 'rough:rota1');
         assert.ok(resultado.parcial.geracoes[0].comando.includes('gerar_imagem.py'), 'o comando é montado em código a partir da ação gerar');
         assert.equal(resultado.parcial.geracoes[0].resultado, null);
-        assert.deepEqual(resultado.parcial.geracoes[1].resultado.artefatos, ['rough:rota2.png']);
+        assert.deepEqual(resultado.parcial.geracoes[1].resultado.artefatos, ['marketing/criativos/base/slug1__rota2_rough.png']);
       } else {
         assert.equal(resultado.parcial.geracao.chamada, 'producao:i1');
         assert.equal(resultado.parcial.geracao.resultado, null);
@@ -443,10 +443,12 @@ test('A3: args.reproduzir:true libera render existente; sem ele segue bloqueando
 });
 
 test('A3: args.headline substitui a copy do run (crit, pacote e resultado)', async () => {
-  const rota = { ...ROTA, copy: 'copy-original-xyz' };
+  const rota = { ...ROTA, copy: 'copy-original-xyz', textoEsperado: 'headline-nova-abc', acoes: [{ ...COMPOR, textos: { titulo: 'headline-nova-abc' } }] };
   const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, headline: 'headline-nova-abc' }, overrides: portaoCom(rota) });
   assert.equal(resultado.status, 'verde');
   assert.equal(resultado.copy, 'headline-nova-abc');
+  assert.match(labels(chamadas, 'composicao:')[0].prompt, /--titulo headline-nova-abc/);
+  assert.match(labels(chamadas, 'preflight:')[0].prompt, /--texto-esperado headline-nova-abc/);
   assert.ok(labels(chamadas, 'crit:')[0].prompt.includes('headline-nova-abc'));
   assert.ok(!labels(chamadas, 'crit:')[0].prompt.includes('copy-original-xyz'));
   assert.ok(labels(chamadas, 'pacote:')[0].prompt.includes('headline-nova-abc'));
@@ -513,7 +515,7 @@ test('A4: schema de finding aceita alvo e o portão aceita headlineTravada', () 
 
 // Item 1: args.headline troca SÓ o valor do rótulo Headline, ancorado, preservando o resto.
 const copiaFinal = async (copy, headline = 'NOVA') => {
-  const { resultado } = await rodar({ args: { ...PRODUZIR, headline }, overrides: portaoCom({ ...ROTA, copy }) });
+  const { resultado } = await rodar({ args: { ...PRODUZIR, headline }, overrides: portaoCom({ ...ROTA, copy, textoEsperado: headline, acoes: [{ ...COMPOR, textos: { titulo: headline } }] }) });
   assert.equal(resultado.status, 'verde');
   return resultado.copy;
 };
@@ -1253,7 +1255,10 @@ function paraMapa(argv) {
 
 const rotaAcoes = (extra = {}, acoes = [COMPOR]) => ({ ...ROTA, formato: 'feed', acoes, ...extra });
 const portaoAcoes = (rota, extra = {}) => portaoCom(rota, { manifesto: MANIFESTO, ...extra });
-const compSaida = (saida = SAIDA) => ({ 'composicao:': () => ({ ok: true, artefatos: [saida], falhas: [] }) });
+const compSaida = (saida = SAIDA) => ({
+  'composicao:': () => ({ ok: true, artefatos: [saida], falhas: [] }),
+  'preflight:': () => ({ ...DEFAULTS['preflight:'](), artefatos: [saida] }),
+});
 const textoJson = (o) => JSON.stringify(o);
 
 // ── A1 ───────────────────────────────────────────────────────────────────────
@@ -1269,7 +1274,7 @@ test('E1A1T1: rota com acoes monta o argv a partir dos campos; o mecânico receb
   assert.ok(!comp.includes('INJETADO'), 'texto livre do diretor não chega ao mecânico');
   const { pos, flags } = paraMapa(argvDoComando(comandoDe(comp), o.cwd));
   assert.deepEqual(pos, []);
-  assert.equal(flags['--base'], 'cand2.png', '{{BASE}} é trocado em código pelo candidato selecionado');
+  assert.equal(flags['--base'], 'marketing/criativos/base/slug1__cand2_iter1.png', '{{BASE}} é trocado em código pelo candidato selecionado');
   assert.equal(flags['--saida'], SAIDA);
   assert.equal(flags['--formato'], 'feed');
   assert.equal(flags['--titulo'], 'Oferta de verão');
@@ -1294,7 +1299,7 @@ test('E1A1T2: sobrescrever:true anexa a flag declarada no manifesto', async (t) 
 test('E1A1T3: rough da rota vem de campos estruturados da ação gerar, montado em código', async (t) => {
   const o = oficina(t, { executaveis: ['gerar_imagem.py'] });
   const gerar = { op: 'gerar', prompt: 'foto realista de um produto', saida: 'marketing/criativos/base/slug1__rota1_rough.png', referencias: ['referencias/banco visual/a.png'], tamanho: '1024x1024' };
-  const rotasDir = { ok: true, slug: 'slug1', artefatoPath: 'rotas.md', rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [gerar] }] };
+  const rotasDir = { ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [gerar, COMPOR] }] };
   const { resultado, chamadas } = await rodar({
     args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } },
     overrides: { 'rotas:dirigir': () => rotasDir },
@@ -1369,7 +1374,7 @@ test('E1A3T2: prompt e referências do comando gerar com metacaracteres chegam c
   const gerar = { op: 'gerar', prompt, saida: 'marketing/criativos/base/s__rota1_rough.png', referencias: [ref], tamanho: '1024x1024' };
   const { resultado, chamadas } = await rodar({
     args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } },
-    overrides: { 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [gerar] }] }) },
+    overrides: { 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [gerar, COMPOR] }] }) },
   });
   assert.equal(resultado.status, 'aguardando-rota', textoJson(resultado));
   const argv = argvDoComando(comandoDe(labels(chamadas, 'rough:')[0].prompt), o.cwd);
@@ -1382,17 +1387,15 @@ test('E1A3T2: prompt e referências do comando gerar com metacaracteres chegam c
 test('E1A4T1: python com espaço, DIR.scripts, {{BASE}}, saída, baseline e texto esperado passam por quoting na composição e no pre-flight', async (t) => {
   const scripts = 'scripts x;y z';
   const o = oficina(t, { scripts, pythonDir: 'py thon', executaveis: ['compor_x.py', 'validar_criativo.py'] });
-  const baseEsc = "cands/cand 2;$(x)'.png";
-  const marketing = 'mkt dir;`y`';
+  const marketing = "mkt dir;`y`'";
+  const baseEsc = `${marketing}/criativos/base/slug1__cand2_iter1.png`;
   const saida = `${marketing}/criativos/renders/segmento/slug1.png`;
   const baseline = "baselines/v1 a;'b'.png";
   const texto = 'Oferta; "do mês" $(z)';
   const rota = rotaAcoes({ baselinePath: baseline, textoEsperado: texto }, [{ ...COMPOR, saida }]);
   const { resultado, chamadas } = await rodar({
     args: { ...PRODUZIR, python: o.python, dirs: { scripts, marketing } },
-    overrides: { ...portaoAcoes(rota), ...compSaida(saida),
-      'producao:': () => ({ ok: true, candidatos: ['cands/cand 1.png', baseEsc], falhas: [] }),
-      'selecao:': () => ({ escolhido: baseEsc, ranking: [] }) },
+    overrides: { ...portaoAcoes(rota), ...compSaida(saida) },
   });
   assert.equal(resultado.status, 'verde', textoJson(resultado));
   const comp = paraMapa(argvDoComando(comandoDe(labels(chamadas, 'composicao:')[0].prompt), o.cwd));
@@ -1457,7 +1460,7 @@ test('E1A5T3: slug devolvido pelo diretor só passa por ^[a-z0-9][a-z0-9_-]{0,80
     assert.equal(resultado.status, 'erro', `slug=${JSON.stringify(slug)}: ${textoJson(resultado)}`);
     assert.equal(labels(chamadas, 'rough:').length, 0, `slug=${JSON.stringify(slug)}`);
   }
-  const ok = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => ({ ...DEFAULTS['rotas:dirigir'](), slug: 'a'.repeat(81) }) } });
+  const ok = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => JSON.parse(JSON.stringify(DEFAULTS['rotas:dirigir']()).replaceAll('slug1', 'a'.repeat(81))) } });
   assert.equal(ok.resultado.status, 'aguardando-rota', 'limite de 81 caracteres é aceito');
 });
 
@@ -1475,7 +1478,7 @@ test('E1A5T5: saída da ação fora do cwd (.. ou absoluta) encerra em erro ante
     assert.equal(r.resultado.status, 'erro', `compor saida=${saida}: ${textoJson(r.resultado)}`);
     assert.equal(labels(r.chamadas, 'producao:').length, 0);
     assert.equal(labels(r.chamadas, 'composicao:').length, 0);
-    const g = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [{ op: 'gerar', prompt: 'p', saida, referencias: [], tamanho: '1024x1024' }] }] }) } });
+    const g = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [{ op: 'gerar', prompt: 'p', saida, referencias: [], tamanho: '1024x1024' }] }] }) } });
     assert.equal(g.resultado.status, 'erro', `gerar saida=${saida}: ${textoJson(g.resultado)}`);
     assert.equal(labels(g.chamadas, 'rough:').length, 0);
   }
@@ -1489,7 +1492,7 @@ test('E1A5T6: symlink que sai do cwd, informado pelo operário no portão, encer
 });
 
 test('E1A5T7 controle: paths relativos dentro do cwd e slugs válidos seguem aceitos', async () => {
-  const r = await rodar({ args: { ...ROTAS, briefPath: './docs/brief.md', dirs: { marketing: 'ws/marketing', scripts: './ws/scripts' } } });
+  const r = await rodar({ args: { ...ROTAS, briefPath: './docs/brief.md', dirs: { marketing: 'ws/marketing', scripts: './ws/scripts' } }, overrides: { 'rotas:dirigir': () => JSON.parse(JSON.stringify(DEFAULTS['rotas:dirigir']()).replaceAll('marketing/', 'ws/marketing/')) } });
   assert.equal(r.resultado.status, 'aguardando-rota', textoJson(r.resultado));
   const p = await rodar({ args: { ...PRODUZIR, rotasPath: 'docs/rotas.md' } });
   assert.equal(p.resultado.status, 'verde', textoJson(p.resultado));
@@ -1516,7 +1519,7 @@ test('E1A6T1: a saída vem do campo saida, não do último argumento que não se
 });
 
 // ── A7 ───────────────────────────────────────────────────────────────────────
-const PF_OK = { ok: true, artefatos: ['out.png'], falhas: [], checks: [{ nome: 'texto_fiel', status: 'pass' }] };
+const PF_OK = { ok: true, artefatos: [SAIDA], falhas: [], checks: [{ nome: 'texto_fiel', status: 'pass' }] };
 
 test('E1A7T1: com texto esperado o validador recebe --log-render com o log declarado no manifesto', async (t) => {
   const o = oficina(t, { executaveis: ['compor_x.py', 'validar_criativo.py'] });
@@ -1586,7 +1589,7 @@ test('E1A7T5 controle: skip em outro check, ou texto_fiel pass, segue fechando v
 });
 
 test('E1A7T6: rota com acoes e texto esperado: pre-flight sem checks também não fecha verde (fail-closed)', async () => {
-  const { resultado } = await rodar({ args: PRODUZIR, overrides: { ...portaoAcoes(rotaAcoes({ textoEsperado: 'Oferta de verão' })), ...compSaida(), 'preflight:': () => ({ ok: true, artefatos: ['out.png'], falhas: [] }) } });
+  const { resultado } = await rodar({ args: PRODUZIR, overrides: { ...portaoAcoes(rotaAcoes({ textoEsperado: 'Oferta de verão' })), ...compSaida(), 'preflight:': () => ({ ok: true, artefatos: [SAIDA], falhas: [] }) } });
   assert.equal(resultado.status, 'escalado', textoJson(resultado));
   assert.ok(textoJson(resultado).includes('unknown'));
 });
@@ -1717,7 +1720,7 @@ test('C2: com args.segmentos, o diretor recebe a lista e rota com segmento fora 
 });
 
 test('C2: rotas de segmentos diferentes na mesma execução passam quando todos estão na lista (o segmento é por rota)', async () => {
-  const rotas = [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [GERAR, COMPOR] }, { n: 2, nome: 'b', arquetipo: 'texto', segmento: 'outro', acoes: [GERAR, COMPOR] }];
+  const rotas = [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [GERAR, COMPOR] }, { n: 2, nome: 'b', arquetipo: 'texto', segmento: 'outro', acoes: [{ ...COMPOR_TEXTO, saida: SAIDA.replace('/segmento/', '/outro/') }] }];
   const overrides = { 'rotas:dirigir': () => ({ ...DEFAULTS['rotas:dirigir'](), rotas }) };
   const ok = await rodar({ args: { ...ROTAS, segmentos: ['segmento', 'outro'] }, overrides });
   assert.equal(ok.resultado.status, 'aguardando-rota', textoJson(ok.resultado));
@@ -1745,7 +1748,7 @@ test('C2: no estágio B a rota aprovada de um segmento da lista produz sob a pas
 // ── Revisão independente do PR 18 ────────────────────────────────────────────
 // Cada guarda do caminho estruturado e do legado tem pelo menos um caso que falha sem ela; o
 // legado mantém o veredito da 1.5.8 onde a revisão apontou regressão de compatibilidade.
-const ROTAS_COM_ROUGH = (comandoRough, extra = {}) => ({ 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', comandoRough, ...extra }] }) });
+const ROTAS_COM_ROUGH = (comandoRough, extra = {}) => ({ 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', comandoRough, ...extra }] }) });
 
 const RECUSADOS = [
   'out.png | tee x', 'out.png > x', 'out.png < x', 'out.png ; rm x', 'out.png & rm x', 'out.png && rm x',
@@ -1855,7 +1858,7 @@ test('E1R1-a: valor com "-" inicial em flag longa vai como --flag=valor (texto, 
   assert.ok(pre.includes('--formato=-largo'), textoJson(pre));
   assert.ok(pre.includes('--texto-esperado=-30% hoje'), textoJson(pre));
   const g = { op: 'gerar', prompt: '-rm -rf x', saida: 'marketing/criativos/base/s__rota1_rough.png', tamanho: '-1x1', provedor: '-p' };
-  const r = await rodar({ args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } }, overrides: ROTAS_COM_ROUGH('x', { acoes: [g] }) });
+  const r = await rodar({ args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } }, overrides: ROTAS_COM_ROUGH('x', { acoes: [g, COMPOR] }) });
   const argv = argvDoComando(comandoDe(labels(r.chamadas, 'rough:')[0].prompt), o.cwd);
   assert.equal(argv[0], ' -rm -rf x', 'prompt posicional ganha espaço à frente e não vira opção');
   assert.ok(argv.includes('--tamanho=-1x1') && argv.includes('--provedor=-p'), textoJson(argv));
@@ -2065,4 +2068,179 @@ test('H4: o portão pergunta pelo arquivo da saída da ação compor (o que ser�
   const { chamadas } = await rodar({ args: PRODUZIR });
   const prompt = labels(chamadas, 'portao:validar')[0].prompt;
   assert.match(prompt.replace(/\s+/g, ' '), /renderJaExiste: o arquivo da SAÍDA da ação compor/);
+});
+
+test('correção não remove nem altera a validação aprovada', async () => {
+  const validar = { op: 'validar', textoEsperado: 'Oferta de verão', formato: 'feed', arquetipo: 'foto', baseline: 'antes.png' };
+  for (const mudanca of [null, { textoEsperado: 'Ofreta' }, { formato: 'story' }, { arquetipo: 'texto' }, { baseline: 'outra.png' }]) {
+    const acoes = [{ ...COMPOR, textos: { titulo: 'Ofreta' } }];
+    if (mudanca) acoes.push({ ...validar, ...mudanca });
+    let vez = 0;
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+      ...portaoAcoes(rotaAcoes({ textoEsperado: undefined }, [COMPOR, validar])), ...compSaida(),
+      'crit:': () => ({ findings: vez++ ? [] : [CRIT_OVERLAY] }),
+      'correcao:': () => ({ resumo: 'corrigir', acoes, promptIa: null, copyCorrigida: null }),
+    } });
+    assert.equal(resultado.status, 'escalado', textoJson(resultado));
+    assert.match(textoJson(resultado.detalhe), /validar/);
+    assert.equal(labels(chamadas, 'composicao:').length, 1);
+  }
+});
+
+test('pré-voo contraditório ou com status desconhecido interrompe antes da crítica', async () => {
+  for (const status of ['fail', 'resposta-inválida']) {
+    const pf = { ...PF_OK, checks: [...PF_OK.checks, { nome: 'contraste_minimo', status }] };
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: { 'preflight:': () => pf } });
+    assert.equal(resultado.status, 'erro');
+    assert.equal(resultado.requerRunNovo, true);
+    assert.deepEqual(resultado.preflight.checks, pf.checks);
+    assert.equal(labels(chamadas, 'crit:').length, 0);
+  }
+});
+
+test('pré-voo reprovado preserva no histórico também o check omitido pelo mecânico', async () => {
+  for (const falhas of [[], [FALHA_VISUAL]]) {
+    let rodada = 0;
+    const checks = [...PF_OK.checks, { nome: 'contraste_minimo', status: 'fail' }];
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+      'preflight:': () => rodada++ ? PF_OK : { ...PF_OK, ok: false, checks, falhas },
+      'correcao:': () => ({ resumo: 'contraste', acoes: ACOES_V2 }),
+    } });
+    assert.equal(resultado.status, 'verde', textoJson(resultado));
+    const pacote = labels(chamadas, 'pacote:')[0].prompt;
+    const historico = JSON.parse(pacote.match(/Histórico das iterações \(JSON\): (.+)/)[1]);
+    assert.equal(historico[0].preflight.length, falhas.length + 1);
+    assert.match(labels(chamadas, 'correcao:')[0].prompt, /contraste_minimo/);
+    assert.equal(labels(chamadas, 'producao:').length, 1);
+  }
+});
+
+test('candidato omitido, repetido ou fora dos comandos exige reconciliação antes da seleção', async () => {
+  const paths = [1, 2, 3].map(i => 'marketing/criativos/base/slug1__cand' + i + '_iter1.png');
+  for (const candidatos of [[paths[0]], [paths[0], paths[0], paths[1]], [...paths.slice(1), 'outra.png']]) {
+    const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, perfil: 'balanceado' }, overrides: {
+      'producao:': () => ({ ok: true, candidatos, falhas: [] }),
+    } });
+    assert.equal(resultado.status, 'erro', textoJson(resultado));
+    assert.equal(resultado.requerReconciliacao, true);
+    assert.deepEqual(resultado.parcial.geracao.esperados, paths);
+    assert.deepEqual(resultado.parcial.geracao.resultado.candidatos, candidatos);
+    assert.equal(labels(chamadas, 'producao:').length, 1);
+    assert.equal(labels(chamadas, 'selecao:').length + labels(chamadas, 'composicao:').length, 0);
+  }
+});
+
+test('headline nova exige texto do compositor e texto esperado compatíveis antes de gerar', async () => {
+  const headline = 'Nova ideia';
+  for (const rota of [ROTA, { ...ROTA, textoEsperado: headline }, { ...ROTA, acoes: [{ ...COMPOR, textos: { titulo: headline } }] }]) {
+    const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, headline, reproduzir: true }, overrides: portaoCom(rota) });
+    assert.equal(resultado.status, 'bloqueado');
+    assert.match(resultado.acao, /textoEsperado/);
+    assert.equal(labels(chamadas, 'producao:').length + labels(chamadas, 'composicao:').length, 0);
+  }
+});
+
+test('diretor precisa devolver manifesto e ações válidas de todas as rotas antes do primeiro rough', async () => {
+  for (const alterar of [
+    d => { delete d.manifesto; },
+    d => { d.rotas[1].acoes[1].compositor = 'desconhecido'; },
+    d => { d.rotas[1].acoes[1].saida = 'branding/errado.png'; },
+    d => { d.rotas[0].acoes[1].base = 'outra.png'; },
+    d => { d.rotas[0].acoes.pop(); },
+    d => { d.rotas[1].acoes[0].saida = './' + d.rotas[0].acoes[0].saida; },
+    d => { d.rotas[0].acoes.push({ op: 'validar', render: 'outro.png' }); },
+    d => { d.rotas[0].acoes.push({ op: 'validar', textoEsperado: 'Mensagem' }); delete d.manifesto.scripts[0].logRender; },
+  ]) {
+    const dir = structuredClone({ ...DEFAULTS['rotas:dirigir'](), manifesto: MANIFESTO });
+    alterar(dir);
+    const { resultado, chamadas } = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => dir } });
+    assert.ok(['erro', 'bloqueado'].includes(resultado.status), textoJson(resultado));
+    assert.equal(labels(chamadas, 'rough:').length, 0);
+  }
+});
+
+test('rough nunca grava na pasta de renders e nem rough nem composição aceitam diretório', async () => {
+  for (const [indice, saida] of [
+    [0, SAIDA], [0, './marketing/CRIATIVOS/./renders/outro/outro.png'],
+    [0, '.'], [0, GERAR.saida + '/'], [0, GERAR.saida + '/.'], [1, SAIDA + '/'],
+  ]) {
+    const dir = structuredClone(DEFAULTS['rotas:dirigir']());
+    dir.rotas[0].acoes[indice].saida = saida;
+    const { resultado, chamadas } = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => dir } });
+    assert.equal(resultado.status, 'bloqueado', saida);
+    assert.equal(labels(chamadas, 'rough:').length, 0, saida);
+  }
+  const rota = { ...ROTA, acoes: [{ ...COMPOR, saida: SAIDA + '/' }] };
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: portaoCom(rota) });
+  assert.equal(resultado.status, 'bloqueado');
+  assert.equal(labels(chamadas, 'producao:').length, 0);
+});
+
+test('rough fora da saída comandada exige reconciliação antes da escolha visual', async () => {
+  for (const artefatos of [['outra.png'], [GERAR.saida], [GERAR.saida, 'outra.png']]) {
+    const { resultado, chamadas } = await rodar({ args: ROTAS, overrides: {
+      'rough:': () => ({ ok: true, artefatos, falhas: [] }),
+    } });
+    assert.equal(resultado.status, 'erro');
+    assert.equal(resultado.requerReconciliacao, true);
+    assert.deepEqual(resultado.parcial.geracoes[0].resultado.artefatos, artefatos);
+    assert.equal(labels(chamadas, 'rough:').length, 2);
+  }
+});
+
+test('pré-voo precisa confirmar somente o render composto e executar algum check', async () => {
+  for (const pf of [
+    { ...PF_OK, artefatos: ['outro.png'] }, { ...PF_OK, artefatos: [SAIDA, 'outro.png'] },
+    { ...PF_OK, checks: [] }, { ...PF_OK, checks: undefined },
+    { ...PF_OK, checks: [{ nome: 'texto_fiel', status: 'skip' }] },
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+      ...portaoCom({ ...ROTA, textoEsperado: undefined }), 'preflight:': () => pf,
+    } });
+    assert.equal(resultado.status, 'erro');
+    assert.equal(resultado.requerRunNovo, true);
+    assert.deepEqual(resultado.preflight, pf);
+    assert.equal(chamadas.at(-1).label, 'preflight:i1');
+  }
+});
+
+test('headline nova bloqueia copy com dois rótulos de headline antes de produzir', async () => {
+  for (const copy of ['Headline: Velha | Headline: Antiga', '  Headline: Velha / HEADLINE: Antiga']) {
+    const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, headline: 'Oferta' },
+      overrides: portaoCom({ ...ROTA_TEXTO, copy }) });
+    assert.equal(resultado.status, 'bloqueado');
+    assert.match(resultado.detalhe, /headline/i);
+    assert.equal(chamadas.at(-1).label, 'portao:validar');
+  }
+});
+
+test('correção com segunda headline é descartada sem alterar a copy aprovada', async () => {
+  let rodada = 0;
+  const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, headline: 'Oferta' }, overrides: {
+    ...portaoCom({ ...ROTA_TEXTO, copy: 'Headline: Oferta' }),
+    'crit:': () => ({ findings: rodada++ ? [] : [CRIT_OVERLAY] }),
+    'correcao:': () => ({ resumo: 'recompor', acoes: ACOES_V2_TEXTO, copyCorrigida: 'Headline: Oferta\nHeadline: Antiga' }),
+  } });
+  assert.equal(resultado.status, 'verde');
+  assert.equal(resultado.copy, 'Headline: Oferta');
+  assert.doesNotMatch(labels(chamadas, 'crit:')[1].prompt, /Headline: Antiga/);
+});
+
+test('referência de texto dispensa geração e encaminha o log para o pré-voo', async () => {
+  const rota = { ...ROTA_PRODUTO, arquetipo:'texto', textoEsperado:'Teste',
+    acoes:[COMPOR_TEXTO, {op:'validar',logRender:COMPOR_TEXTO.saida+'.json'}] };
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: portaoCom(rota) });
+  assert.equal(resultado.status,'verde',JSON.stringify(resultado).slice(0,300));
+  assert.equal(resultado.rodadasIa,0);
+  assert.equal(labels(chamadas,'producao:').length,0);
+  assert.ok(labels(chamadas,'preflight:')[0].prompt.includes(COMPOR_TEXTO.saida+'.json'));
+});
+
+test('flag ambígua no manifesto bloqueia antes da produção, inclusive se reutilizar a saída', async () => {
+  for (const flag of ['--saida', '--sobrescrever']) {
+    const manifesto = manifestoCom({ saida: { flag: '--saida' }, textos: { titulo: { flag } } });
+    const rota = rotaTexto([composY({ textos: { titulo: 'Texto' } })]);
+    const r = await rodar({ args: PRODUZIR, overrides: portaoCom(rota, { manifesto }) });
+    bloqueadoSemCusto(r, 'flag ' + flag + ' repetida');
+  }
 });

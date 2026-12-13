@@ -19,6 +19,8 @@ entrypoint e o runtime prevalecem para paths, ferramentas e autorização.
    `AAAA-MM-itens.csv` (um cabeçalho) num temporário do workspace. Narre o JSON sem recalcular preços ou desvios.
 3. Respeite as bases mínimas, conversões de unidade e seções omitidas do contrato. Mostre valores
    e percentuais antes da interpretação.
+   Use as somas por semana ISO, `comparacao_marcas` por unidade base, `visao_mensal` e
+   `ausencias_notaveis`. Explique períodos incompletos e possível estoque em casa.
 4. Pesquisa online ocorre só quando pedida e quando houver ferramenta disponível. Informe data,
    fonte, unidade, frete e limitações; não invente preço nem nome de ferramenta.
 
@@ -30,3 +32,5 @@ um relatório em arquivo separado, mostre o caminho e o conteúdo e espere o ok 
 regra prevalece sobre o reaproveitamento de autorização do runtime.
 
 Dados nunca vão para o pacote/cache.
+
+Com `--sugerir-lista`, `mercado.py` retorna `lista_sugerida` para produtos com compras comparáveis em pelo menos três das quatro semanas ISO até o fim informado ou a última compra. Mostre a mediana dos preços positivos por unidade base, confirme estoque e necessidade com o usuário. A lista é uma sugestão e não autoriza compras.

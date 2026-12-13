@@ -89,7 +89,9 @@ frete e prazo de entrega. Cada item com evidência:
     com os descontos ativos (pelo unit-economics citado), menos o CAC real do período (CPA de
     ledger do `pnl-mensal`, ou de plataforma com o fator ledger ÷ plataforma), sobre o ticket. Heurística de mercado:
     abaixo de 10% é risco, 15% é saudável, 20% é muito bom (o workspace pode registrar
-    outra faixa). Sem unit-economics, o item fica "não verificado".
+    outra faixa). Consulte a seção **Oferta vigente** de `hermes:unit-economics` e confira data, oferta, mix e CAC.
+    Use `margem_liquida_pct` diretamente, sem abater o CAC de novo. Se a oferta mudou, recalcule.
+    Sem unit-economics ou com premissas incompletas, o item fica "não verificado".
 15. Descontos sem empilhar: progressivo, Pix e cupom não somam no mesmo pedido (empilhados, comem
     a margem por pedido). Teste no carrinho com os três juntos.
 16. Ordem das opções de frete no checkout conforme a data: o frete mais barato primeiro na Black
@@ -133,3 +135,7 @@ Relatório em `marketing/inteligencia/site-auditorias/AAAA-MM-DD-<alvo>.md`:
 - Screenshots/prints ficam fora do git quando o workspace assim trata (dados, não código).
 - Somente leitura: a skill não altera a loja.
 - Português BR.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

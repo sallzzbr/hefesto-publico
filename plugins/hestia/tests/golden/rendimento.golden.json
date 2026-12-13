@@ -37,6 +37,15 @@
       "ultimo_snapshot": "2026-03-31"
     }
   ],
+  "proventos_do_periodo": {
+    "por_ativo": {
+      "ETF SINTETICO B": "25.00"
+    },
+    "por_mes": {
+      "2026-02": "25.00"
+    },
+    "total": "25.00"
+  },
   "sem_base_de_calculo": [
     {
       "aportes": "75.00",

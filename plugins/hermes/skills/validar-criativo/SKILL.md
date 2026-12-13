@@ -19,9 +19,11 @@ harness de `hermes:criativo-fluxo`; esta skill é o caminho avulso e o contrato 
 ## Camada 1 — pre-flight determinístico
 
 `.venv/bin/python scripts/validar_criativo.py <render> --formato <feed|story|4-5>
---arquetipo <slug> [--texto-esperado "..."] [--baseline <png-da-vencedora>]` — contraste
+--arquetipo <slug> [--texto-esperado "..." --log-render <log>] [--baseline <png-da-vencedora>]` — contraste
 WCAG, zona segura, dimensão, texto fiel ao brief, proporção/área de texto (vs baseline),
 scrim. Exit ≠ 0 em check bloqueante = fail (warns não derrubam).
+
+Para o compositor de referência, use como log o caminho do PNG seguido de `.json`. A referência confere dimensão, contraste, zona segura e título de texto sobre fundo uniforme. Fotos, scrim e comparação com baseline precisam de revisão adicional e não recebem aprovação automática.
 
 - **Área de leitura 1:1 / recorte de superfície** (check nomeado): em formato mais alto que
   quadrado, as superfícies de feed exibem só o quadrado central — texto ou elemento
@@ -162,3 +164,7 @@ Cada item de `findings` aceita somente `criterio`, `resumo`, `evidencia`, `cenar
 ## Resposta inválida no confirmador de promessa
 
 `promessaFalsa: false` com justificativa inválida encerra como `erro`, natureza `resposta_invalida`, identificando a solicitação `promessa:i<N>`. Não reclassifique o achado como verdade comercial, não gere correção ou pacote e não libere a entrega. Corrija a justificativa antes de retomar. O mínimo continua sendo 20 caracteres sem espaços/invisíveis e pelo menos uma letra ou número, com explicação da evidência. Uma promessa falsa confirmada continua bloqueando.
+
+## Fonte dos dados
+
+Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem com origem. Marque lacunas como `unknown` e suspenda só a conclusão dependente. Dados ausentes não valem zero. O envio de dados ou a execução de ações exige autorização.

@@ -12,5 +12,5 @@ Período ou produto (opcional, padrão = últimos 3 meses): $ARGUMENTS
    com aviso se a base for curta (2+ compras por item para preço; 3+ semanas para média/desvio).
 3. Produza, com números na frente e em BRL: evolução de preço unitário (por produto e entre
    marcas do mesmo tipo), desvios de quantidade vs teu padrão semanal, visão do mês (categorias,
-   top 5, itens novos).
+   tipos, top 5 e comparação com o mês anterior).
 4. Feche com 2–3 frases de observação — sem prescrever cortes.

@@ -1,7 +1,26 @@
 {
+  "ausencias_notaveis": [],
+  "comparacao_marcas": [
+    {
+      "marcas": [
+        {
+          "compras": 1,
+          "marca": "Melitta",
+          "preco_medio": "39.80"
+        },
+        {
+          "compras": 2,
+          "marca": "Pilão",
+          "preco_medio": "43.60"
+        }
+      ],
+      "tipo": "café",
+      "unidade_base": "kg"
+    }
+  ],
   "criterios": {
-    "desvio": "amostral (n-1); minimo de 3 compras por item",
-    "fora_do_padrao": "ultima quantidade acima de media + 1 desvio",
+    "desvio": "amostral (n-1), minimo de 3 semanas ISO com compras do item",
+    "fora_do_padrao": "ultima soma semanal acima de media + 1 desvio, incluindo a ultima semana",
     "preco": "convertido para a unidade_base do catalogo (g->kg, ml->l)"
   },
   "evolucao_de_preco": [
@@ -105,13 +124,15 @@
   "sem_base_de_desvio": [
     {
       "compras": 1,
-      "motivo": "desvio amostral exige 3+ compras do item",
-      "produto": "Café Melitta 500g"
+      "motivo": "desvio amostral exige 3+ semanas com compras do item",
+      "produto": "Café Melitta 500g",
+      "semanas": 1
     },
     {
       "compras": 2,
-      "motivo": "desvio amostral exige 3+ compras do item",
-      "produto": "Café Pilão 500g"
+      "motivo": "desvio amostral exige 3+ semanas com compras do item",
+      "produto": "Café Pilão 500g",
+      "semanas": 2
     }
   ],
   "sem_catalogo": [
@@ -119,6 +140,42 @@
       "data": "2026-06-15",
       "motivo": "produto fora do catalogo — sem unidade_base nao ha preco comparavel",
       "produto": "Sal Cisne 1kg"
+    }
+  ],
+  "visao_mensal": [
+    {
+      "itens_sem_total": 0,
+      "mes": "2026-05",
+      "por_categoria": {
+        "Bebidas": "31.20",
+        "Laticínios": "18.36",
+        "Mercearia": "43.60"
+      },
+      "por_tipo": {
+        "café": "43.60",
+        "cerveja": "31.20",
+        "leite": "18.36"
+      },
+      "total": "93.16",
+      "variacao": null
+    },
+    {
+      "itens_sem_total": 0,
+      "mes": "2026-06",
+      "por_categoria": {
+        "(sem categoria)": "3.20",
+        "Bebidas": "32.94",
+        "Laticínios": "14.67",
+        "Mercearia": "19.90"
+      },
+      "por_tipo": {
+        "(sem tipo)": "3.20",
+        "café": "19.90",
+        "cerveja": "32.94",
+        "leite": "14.67"
+      },
+      "total": "70.71",
+      "variacao": "-22.45"
     }
   ]
 }

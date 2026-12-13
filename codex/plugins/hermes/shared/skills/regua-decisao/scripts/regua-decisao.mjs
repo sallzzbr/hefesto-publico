@@ -10,7 +10,7 @@
 // stdout: JSON com { decisao, gatilho, motivo, rotulo, metricas, pisos_atingidos,
 // piso_veredito_pausa_efetivo, reguas, config, entidade, moeda, regras_aplicadas }; exit 0.
 // Métricas na moeda do perfil e ROAS com 2 casas: os mesmos números que decidiram.
-// Heurística não tem valor aqui: `config` a traz do perfil do negócio (a skill injeta) e a
+// Heurística não tem valor aqui: `config` a traz das réguas do workspace (a skill injeta) e a
 // saída diz, em `regras_aplicadas`, se cada regra é oficial (com fonte), heurística (com o
 // parâmetro que a governa) ou metodologia (decisão fixa do plugin). `moeda` (código de 3 letras) também vem do perfil.
 // Entrada inválida: exit 1, mensagem em stderr com o campo, nada em stdout.
@@ -19,10 +19,12 @@
 
 import { readFileSync } from 'node:fs';
 
-// Defaults só do que NÃO é heurística: janela mínima (metodologia, piso 7) e aprendizado
+// Defaults só do que NÃO é heurística: janela mínima, avaliação de degrau e aprendizado
 // (regra de plataforma). Heurística não tem default: o perfil a fornece em `config`.
 const PADRAO = {
   janela_minima_veredito_dias: 7, // decisão da metodologia: não aceita valor menor
+  dias_adicionais_degrau: 7,
+  piso_reversao_sem_venda: 0, // na moeda do perfil, nunca reduz o CAC de equilíbrio
   dias_minimos_desde_edicao: 7, // regra de plataforma: edição significativa reinicia o aprendizado
   eventos_minimos_aprendizado: null, // regra de plataforma, guarda opcional (desligada)
 };
@@ -41,7 +43,7 @@ const HEURISTICAS = [
 const CHAVES_DE_CONFIG = new Set([...Object.keys(PADRAO), ...HEURISTICAS]);
 // Reverter um degrau exige janela pós-degrau completa: fixo, não configurável.
 const DIAS_PARA_REVERTER = 7;
-// O degrau fica em avaliação por uma semana depois da primeira janela mínima inteira depois
+// O degrau fica em avaliação por um prazo adicional após a primeira janela mínima inteira depois
 // dele: com os defaults, de 7 a 13 dias; consolidado com max(7, janela mínima) + 7. Desempenho
 // ruim de degrau consolidado segue a regra de pausa: sem o teto, conjunto que já subiu de verba
 // nunca recebia pausar, só reverter. O teto acompanha a janela mínima configurada, senão uma
@@ -139,9 +141,9 @@ function validar(e) {
   if (cent(r.cac_alvo) > cent(r.cac_breakeven)) recusar('reguas: "cac_alvo" acima do "cac_breakeven"; o alvo é o teto mais exigente: confira as réguas do unit-economics');
   if (r.roas_alvo != null && cent(r.roas_alvo) < cent(r.roas_breakeven)) recusar('reguas: "roas_alvo" abaixo do "roas_breakeven"; o alvo é o piso mais exigente: confira as réguas do unit-economics');
 
-  if (!ehObjeto(e.config)) recusar('campo "config" é obrigatório: os parâmetros de heurística vêm do perfil do negócio');
+  if (!ehObjeto(e.config)) recusar('campo "config" é obrigatório: os parâmetros de heurística vêm das réguas do workspace ou dos defaults');
   for (const k of Object.keys(e.config)) if (!CHAVES_DE_CONFIG.has(k)) recusar(`config: campo desconhecido "${k}"`);
-  for (const k of HEURISTICAS) if (!Object.hasOwn(e.config, k)) recusar(`config: "${k}" é obrigatório (heurística: vem do perfil do negócio, o script não guarda valor)`);
+  for (const k of HEURISTICAS) if (!Object.hasOwn(e.config, k)) recusar(`config: "${k}" é obrigatório (heurística: vem das réguas do workspace ou dos defaults, o script não guarda valor)`);
   const config = { ...PADRAO };
   for (const [k, v] of Object.entries(e.config)) {
     if (k === 'eventos_minimos_aprendizado' && v === null) { config[k] = null; continue; }
@@ -149,6 +151,11 @@ function validar(e) {
     config[k] = v;
   }
   if (!inteiro(config.janela_minima_veredito_dias) || config.janela_minima_veredito_dias < 7) recusar('config: "janela_minima_veredito_dias" não aceita menos de 7 dias (a heurística de janela curta foi rejeitada)');
+  if (!inteiro(config.dias_adicionais_degrau) || config.dias_adicionais_degrau < 1 ||
+      !Number.isSafeInteger(config.janela_minima_veredito_dias + config.dias_adicionais_degrau)) {
+    recusar('config: "dias_adicionais_degrau" exige inteiro positivo e teto de avaliação representável');
+  }
+  if (!Number.isSafeInteger(cent(config.piso_reversao_sem_venda))) recusar('config: "piso_reversao_sem_venda" fora da faixa em centavos');
   if (!inteiro(config.intervalo_minimo_degrau_dias) || config.intervalo_minimo_degrau_dias < 3 || config.intervalo_minimo_degrau_dias > 7) recusar('config: "intervalo_minimo_degrau_dias" aceita inteiro de 3 a 7');
   for (const k of ['dias_minimos_desde_edicao', 'conversoes_minimas_escala']) if (!inteiro(config[k])) recusar(`config: "${k}" deve ser inteiro`);
   if (config.lucro_por_real_referencia_min > config.lucro_por_real_referencia_max) {
@@ -181,6 +188,8 @@ function medir(e, config) {
     roasEscala: cent(r.roas_alvo ?? r.roas_breakeven),
     diagnostico: cent(config.piso_diagnostico),
     fadiga: cent(config.piso_opiniao_fadiga),
+    tetoDegrau: diasParaAvaliarDegrau(config) + config.dias_adicionais_degrau,
+    reversao: Math.max(cent(config.piso_reversao_sem_venda), be),
     pausa: Math.max(cent(config.piso_veredito_pausa), be),
   };
 }
@@ -242,7 +251,7 @@ function lucro(e, config, m) {
 function decidir(e, config, m) {
   const degrau = e.dias_desde_ultimo_degrau ?? null;
   const paraAvaliar = diasParaAvaliarDegrau(config);
-  const emAvaliacao = degrau !== null && degrau < paraAvaliar + DIAS_PARA_REVERTER;
+  const emAvaliacao = degrau !== null && degrau < m.tetoDegrau;
   // com uma janela mínima inteira depois do degrau já disponível, qualquer veredito usa só ela
   const degrauPronto = emAvaliacao && degrau >= paraAvaliar;
   const resultado = (decisao, gatilho, motivo) => ({ decisao, gatilho, motivo });
@@ -282,10 +291,10 @@ function decidir(e, config, m) {
       if (!degrauPronto) {
         return resultado('manter', 'degrau-recente', `desempenho ruim (${ruim}) só ${degrau} dia(s) depois do último degrau: reverter exige ${paraAvaliar} dias, uma janela mínima inteira depois dele`);
       }
-      if (m.cpa === null && m.gasto < m.be) {
-        return resultado('manter', 'piso-reversao', `0 conversões ${degrau} dia(s) depois do último degrau, mas o gasto ${din(m.gasto)} ainda não chegou a um CAC breakeven (${din(m.be)}): sem veredito de reversão`);
+      if (m.cpa === null && m.gasto < m.reversao) {
+        return resultado('manter', 'piso-reversao', `0 conversões ${degrau} dia(s) depois do último degrau, mas o gasto ${din(m.gasto)} ainda não chegou ao piso de reversão (${din(m.reversao)}): sem veredito de reversão`);
       }
-      const gastoTexto = m.cpa === null ? ` com gasto ${din(m.gasto)}, no CAC breakeven ${din(m.be)} ou acima,` : '';
+      const gastoTexto = m.cpa === null ? ` com gasto ${din(m.gasto)}, no piso de reversão ${din(m.reversao)} ou acima,` : '';
       return resultado('reverter-degrau', 'reverter-degrau', `${ruim}${gastoTexto} ${degrau} dia(s) depois do último degrau: voltar ao degrau anterior`);
     }
     const consolidado = degrau !== null ? ` (último degrau há ${degrau} dias, consolidado)` : '';
@@ -323,6 +332,10 @@ function decidir(e, config, m) {
 // pausa e piso-pausa citam o piso EFETIVO: quando o CAC breakeven da régua passa o piso configurado, é ele que
 // governa, e dizer que foi `piso_veredito_pausa` mentiria sobre o número que decidiu.
 function pisoEfetivoDaRegra(regra, m, config) {
+  if (regra === 'piso-reversao' || (regra === 'reverter-degrau' && m.cpa === null)) {
+    return { piso_efetivo: m.reversao / 100,
+      parametro: m.reversao === m.be ? 'reguas.cac_breakeven' : 'piso_reversao_sem_venda' };
+  }
   if (regra !== 'pausa' && regra !== 'piso-pausa') return {};
   const doBreakeven = m.pausa > cent(config.piso_veredito_pausa);
   return { piso_efetivo: m.pausa / 100, ...(doBreakeven ? { parametro: 'reguas.cac_breakeven' } : {}) };
@@ -352,6 +365,8 @@ function principal() {
       veredito_pausa: m.gasto >= m.pausa,
     },
     piso_veredito_pausa_efetivo: valor(m.pausa),
+    teto_avaliacao_degrau_dias: m.tetoDegrau,
+    piso_reversao_efetivo: valor(m.reversao),
     lucro: lucroPeriodo,
     reguas: { ...entrada.reguas },
     config,

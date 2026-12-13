@@ -102,7 +102,7 @@ const MANIFESTO_SCHEMA = { type: 'object', properties: { scripts: { type: 'array
 
 const ROTAS_SCHEMA = { type: 'object', additionalProperties: false, required: ['ok'], properties: {
   ok: { type: 'boolean' }, motivo: { type: 'string' },
-  slug: { type: 'string' },
+  slug: { type: 'string' }, manifesto: MANIFESTO_SCHEMA,
   artefatoPath: { type: 'string' },       // <marketing>/registry/criativos/<slug>__rotas.md, escrito pelo diretor
   conflitoTrilho: { type: 'string' },     // brief pede arquétipo X mas a vencedora do trilho é Y — decisão humana
   prancheta: { type: 'object', properties: {
@@ -113,7 +113,7 @@ const ROTAS_SCHEMA = { type: 'object', additionalProperties: false, required: ['
   rotas: { type: 'array', items: { type: 'object', required: ['n', 'nome', 'arquetipo', 'segmento', 'acoes'], properties: {
     n: { type: 'number' }, nome: { type: 'string' }, arquetipo: { type: 'string' },
     segmento: { type: 'string' },          // segmento do perfil do negócio; nomeia a subpasta de renders
-    composicao: { type: 'string' }, promptIa: { type: ['string', 'null'] },
+    composicao: { type: 'string' }, textoEsperado: { type: 'string' }, promptIa: { type: ['string', 'null'] },
     acoes: ACOES_SCHEMA,                    // contrato estruturado: o rough sai da ação gerar, o render da ação compor
     referencia: { type: 'string' }, porque: { type: 'string' },
     semGeracao: { type: 'boolean' },        // true = sem geração de imagem IA (ex.: produtotexto sobre mockup)
@@ -300,7 +300,9 @@ function validarAcoes(acoes, manifesto) {
   let spec = null
   if (compor) {
     if (!manifesto || typeof manifesto !== 'object' || !Array.isArray(manifesto.scripts)) return falha('bloqueado', 'ação compor exige o manifesto de scripts (manifesto-scripts.json) devolvido pelo portão; ausente ou sem a lista scripts', 'o workspace declara os compositores em manifesto-scripts.json (path em dirs.manifesto, default <dirs.scripts>/manifesto-scripts.json); o operário do portão lê e devolve em `manifesto`')
-    spec = manifesto.scripts.find(x => x && x.nome === compor.compositor)
+    const candidatos = manifesto.scripts.filter(x => x && x.nome === compor.compositor)
+    if (candidatos.length > 1) return falha('bloqueado', 'manifesto: nome de compositor repetido')
+    spec = candidatos[0]
     if (!spec) return falha('bloqueado', `compositor fora do manifesto: ${JSON.stringify(compor.compositor)}`, `declarar o compositor em manifesto-scripts.json (compositores declarados: ${manifesto.scripts.map(x => x && x.nome).filter(Boolean).join(', ') || 'nenhum'})`)
     if (!pathSeguro(spec.executavel)) return falha('bloqueado', `manifesto: executável inválido no compositor ${compor.compositor}`)
     const campos = spec.campos && typeof spec.campos === 'object' ? spec.campos : {}
@@ -309,7 +311,16 @@ function validarAcoes(acoes, manifesto) {
     const campo = (c) => campoPos(c) || campoFlag(c)
     // Posições declaradas do compositor: únicas e sem buraco (0..n-1). Duplicada ou com buraco
     // reordenaria ou deslocaria os argumentos do script em silêncio.
-    const declarados = [campos.saida, campos.base, campos.formato, ...Object.values(campos.textos && typeof campos.textos === 'object' ? campos.textos : {}), ...Object.values(campos.opcoes && typeof campos.opcoes === 'object' ? campos.opcoes : {})].filter(campoPos).map(c => c.posicao)
+    const descritores = [campos.saida, campos.base, campos.formato, ...Object.values(campos.textos || {}), ...Object.values(campos.opcoes || {})]
+    const flags = new Set()
+    for (const c of descritores) {
+      if (!c || typeof c !== 'object') continue
+      if ('flag' in c && 'posicao' in c) return falha('bloqueado', 'manifesto: declare uma posição ou uma flag por campo')
+      if (!campoFlag(c)) continue
+      if (flags.has(c.flag) || c.flag === spec.sobrescrever) return falha('bloqueado', `manifesto: flag ${c.flag} repetida`)
+      flags.add(c.flag)
+    }
+    const declarados = descritores.filter(campoPos).map(c => c.posicao)
     const repetida = declarados.find((n, i) => declarados.indexOf(n) !== i)
     if (repetida !== undefined) return falha('bloqueado', `manifesto: posição ${repetida} repetida em campos do compositor ${compor.compositor}`, 'cada campo posicional do manifesto usa uma posição própria (0, 1, 2...)')
     const buraco = declarados.length ? [...Array(declarados.length).keys()].find(n => !declarados.includes(n)) : undefined
@@ -581,6 +592,18 @@ const relatorioModelos = () => ({
 // ═════════════════════════════════════════════════════════════════════════════
 // ESTÁGIO A — ROTAS: briefing interrogado → prancheta → rotas → roughs → humano
 // ═════════════════════════════════════════════════════════════════════════════
+// Só a pasta admite barra final. Em arquivo, "arte.png/" é um diretório.
+const semPonto = (x) => x.replace(/^(\.\/)+/, '')
+const pastaRenders = semPonto(`${DIR.marketing.replace(/\/+$/, '')}/criativos/renders`)
+const renderDaRota = (segmento, slug) => `${pastaRenders}/${segmento}/${slug}.png`
+// Compare possíveis colisões também em volumes sem distinção de caixa. Para
+// confirmar um arquivo gerado, exija a grafia comandada até em sistemas sensíveis.
+const chaveDestino = p => p.split(/[\\/]+/).filter(x => x && x !== '.').join('/').normalize('NFC').toLowerCase()
+const confirmaSaida = (artefatos, saida) => Array.isArray(artefatos) && artefatos.length === 1 &&
+  pathSeguro(artefatos[0]) && semPonto(artefatos[0]) === semPonto(saida)
+// Texto esperado sem log de render declarado: o validador pularia o texto fiel (A7).
+const semLogRender = (plano, rota) => !!((plano.validar && plano.validar.textoEsperado) || rota.textoEsperado) && !((plano.validar && plano.validar.logRender) || plano.spec.logRender)
+
 if (ARGS.estagio === 'rotas') {
   phase('Rotas')
   log(`Diretor de arte sobre ${ARGS.briefPath} — até ${perfil.rotas} rotas`)
@@ -613,8 +636,8 @@ if (ARGS.estagio === 'rotas') {
        produto) leva semGeracao: true e promptIa null; sem o campo, o harness exige {{BASE}}.
        Rota com semGeracao: true não tem ação gerar: o render sai determinístico do mockup (ação compor, custo zero).
        CONTRATO ESTRUTURADO: leia ${DIR.manifesto} (compositores, campos e logRender que o workspace
-       declara) e devolva em cada rota \`acoes\` (obrigatório) — o harness monta o comando em código.
-       acoes = no máximo uma de cada: gerar {prompt, saida (o rough), referencias?, tamanho?,
+       declara), devolva seu conteúdo no campo manifesto da resposta e, em cada rota, \`acoes\` (obrigatório) — o harness monta o comando em código.
+       acoes = no máximo uma de cada: gerar {prompt, saida (PNG distinto por rough, fora da pasta de renders), referencias?, tamanho?,
        provedor?} · compor {compositor (NOME do manifesto), base: "{{BASE}}" nos arquétipos com imagem IA,
        saida (render canônico), textos, formato, opcoes, sobrescrever} · validar {formato?, arquetipo?,
        textoEsperado?, logRender?, baseline?}. Só compositor, textos e opções declarados no manifesto;
@@ -644,20 +667,34 @@ if (ARGS.estagio === 'rotas') {
   // Comando do rough por rota, ANTES de qualquer gasto: montado em código a partir da ação gerar.
   // Rota sem acoes encerra em erro: o agente nunca entrega comando em texto livre.
   const comandosRough = []
+  const destinosRough = new Set()
   for (const r of dir.rotas) {
     const bloqueio = (detalhe, acao, tipo = 'bloqueado') => ({ status: tipo, fase: 'Rotas', detalhe: `rota ${r.n}: ${detalhe}`, acao, fallbacks: fallbacksModelo, modelos: relatorioModelos() })
     if (!Array.isArray(r.acoes) || r.acoes.length === 0) return bloqueio('a rota não traz acoes (contrato estruturado obrigatório)', 'o diretor devolve acoes (gerar/compor/validar) em toda rota; nenhum rough foi gerado e nenhuma API de imagem foi gasta', 'erro')
     if (ARGS.segmentos && !ARGS.segmentos.includes(r.segmento)) return bloqueio(`segmento ${JSON.stringify(r.segmento)} fora dos segmentos do perfil ${JSON.stringify(ARGS.segmentos)}`, 'o diretor usa, em cada rota, um dos segmentos do perfil; nenhum rough foi gerado', 'erro')
-    const gerar = r.acoes.filter(a => a && a.op === 'gerar')
-    if (gerar.length === 0) {
-      // Rota sem geração de imagem (arquétipo texto ou semGeracao): não há rough a gerar nem gasto; o
-      // render composto é o primeiro preview. Rota com imagem IA exige a ação gerar.
-      if (r.arquetipo === 'texto' || r.semGeracao === true) { comandosRough.push(null); continue }
-      return bloqueio('acoes sem ação gerar em rota com imagem IA: o rough estruturado sai da ação gerar', 'incluir uma ação gerar na rota (ou marcar semGeracao: true se a rota não gera imagem)')
+    if (typeof r.segmento !== 'string' || !SLUG_RE.test(r.segmento)) return bloqueio('segmento inválido', 'corrigir o segmento e reinvocar', 'erro')
+    const v = validarAcoes(r.acoes, dir.manifesto)
+    if (v.falha) return bloqueio(v.falha.detalhe, v.falha.acao || 'corrigir as ações da rota e reinvocar; nenhum rough foi gerado', v.falha.tipo)
+    const { gerar, compor, validar } = v.plano
+    if (!compor) return bloqueio('sem ação compor', 'declarar como a rota será composta antes de gerar')
+    const saida = renderDaRota(r.segmento, dir.slug)
+    if (semPonto(compor.saida) !== saida) return bloqueio('saída de compor fora do render da rota', `corrigir compor.saida para ${saida}`)
+    if (r.textoEsperado && validar?.textoEsperado && r.textoEsperado !== validar.textoEsperado) return bloqueio('textoEsperado divergente', 'confirmar o texto aprovado')
+    if (semLogRender(v.plano, r)) return bloqueio('texto esperado sem logRender', 'declarar o logRender no compositor ou na ação validar')
+    if (r.arquetipo === 'texto' || r.semGeracao === true) {
+      if (gerar || compor.base === '{{BASE}}') return bloqueio('rota sem geração pede imagem IA', 'retirar a ação gerar e a base de imagem IA')
+      comandosRough.push(null)
+      continue
     }
-    const v = validarAcoes(gerar)
-    if (v.falha) return bloqueio(v.falha.detalhe, v.falha.acao || 'corrigir a ação gerar da rota e reinvocar; nenhum rough foi gerado', v.falha.tipo)
-    comandosRough.push(comandoGerar(v.plano.gerar, v.plano.gerar.saida))
+    if (!gerar) return bloqueio('acoes sem ação gerar em rota com imagem IA', 'incluir uma ação gerar na rota ou marcar semGeracao: true')
+    if (compor.base !== '{{BASE}}') return bloqueio('compor.base precisa de {{BASE}}', 'declarar o placeholder para receber o candidato selecionado')
+    const destino = chaveDestino(gerar.saida)
+    if (!/\.png$/i.test(gerar.saida) || destino.startsWith(chaveDestino(pastaRenders) + '/')) {
+      return bloqueio('saída de rough inválida ou reservada a render final', 'escolher um arquivo PNG de rascunho fora da pasta de renders')
+    }
+    if (destinosRough.has(destino)) return bloqueio('saída de rough repetida', 'escolher um arquivo de rough distinto para cada rota')
+    destinosRough.add(destino)
+    comandosRough.push({ comando: comandoGerar(gerar, gerar.saida), saida: gerar.saida })
   }
   phase('Roughs')
   log(`Gerando ${dir.rotas.length} rough(s) em paralelo — 1 por rota`)
@@ -665,22 +702,22 @@ if (ARGS.estagio === 'rotas') {
     chamarMecanico('roughs',
       `Execute EXATAMENTE este comando no diretório de trabalho ATUAL da sessão (venv: ${ARGS.python})
       e confirme que o arquivo de saída existe no disco depois:
-${blocoSh(comandosRough[i])}
+${blocoSh(comandosRough[i].comando)}
       REGRA DE CWD: rode a partir do cwd atual da sessão, SEM cd para nenhum outro diretório —
       os paths relativos do comando resolvem a partir dele; se não resolverem, reporte falha em
       vez de procurar o workspace em outro lugar.
-      ok=true SOMENTE se o arquivo de saída existe. artefatos = [path do arquivo gerado].
+      ok=true SOMENTE se o arquivo de saída existe. Nesse caso, artefatos = ${JSON.stringify([comandosRough[i].saida])}.
       ${POLITICA_GERACAO}
       Não ajuste flag nenhuma.`,
       { label: `rough:rota${r.n}`, phase: 'Roughs', schema: EXEC_SCHEMA }
     )
   ))
   const geracoes = dir.rotas.map((r, i) => ({
-    chamada: `rough:rota${r.n}`, comando: comandosRough[i], resultado: roughs[i] || null,
-  })).filter((g) => g.comando !== null)
+    chamada: `rough:rota${r.n}`, ...comandosRough[i], resultado: roughs[i] || null,
+  })).filter((g) => g.comando)
   // O lote já iniciado pode terminar; nenhuma rota segue enquanto existir efeito incerto.
-  if (geracoes.some(({ resultado: r }) => !r || !r.ok || !r.artefatos?.length || r.falhas?.length)) {
-    return falhaGeracao('Roughs', 'rough sem confirmação de sucesso ou com falha declarada', {
+  if (geracoes.some(({ resultado: r, saida }) => !r?.ok || !confirmaSaida(r.artefatos, saida) || r.falhas?.length)) {
+    return falhaGeracao('Roughs', 'rough sem confirmação da saída comandada ou com falha declarada', {
       rotasPath: dir.artefatoPath, geracoes,
     })
   }
@@ -767,20 +804,27 @@ if (ARGS.segmentos && !ARGS.segmentos.includes(rota.segmento)) return falhaPorta
 // Entrada da rota validada antes de qualquer geração paga ou composição.
 if (typeof rota.slug !== 'string' || !SLUG_RE.test(rota.slug)) return falhaPortao('erro', `slug da rota inválido: ${JSON.stringify(rota.slug)} — só ^[a-z0-9][a-z0-9_-]{0,80}$`, 'corrigir o slug no artefato de rotas (minúsculas, dígitos, _ e -) e reinvocar; nenhuma geração foi feita')
 if (Array.isArray(portao.symlinksForaDoCwd) && portao.symlinksForaDoCwd.length > 0) return falhaPortao('erro', `symlink que resolve fora do cwd: ${portao.symlinksForaDoCwd.join(', ')}`, 'remover ou refazer o symlink dentro do workspace e reinvocar; o harness não escreve nem lê fora do cwd')
-// Texto esperado sem log de render declarado: o validador pularia o texto fiel (A7).
-const semLogRender = (plano) => !!((plano.validar && plano.validar.textoEsperado) || rota.textoEsperado) && !((plano.validar && plano.validar.logRender) || plano.spec.logRender)
 const v = validarAcoes(rota.acoes, portao.manifesto)
 if (v.falha) return falhaPortao(v.falha.tipo, `acoes da rota: ${v.falha.detalhe}`, v.falha.acao || 'corrigir as acoes da rota (ou o manifesto) e reinvocar; nenhuma geração foi feita')
 if (!v.plano.compor) return falhaPortao('bloqueado', 'acoes da rota sem ação compor: não há composição a executar', 'incluir a ação compor na rota e reinvocar')
 if (rota.baselinePath && !pathCru(rota.baselinePath)) return falhaPortao('erro', `baselinePath inválido: ${JSON.stringify(rota.baselinePath)} — deve ser relativo ao cwd, sem .. nem caminho absoluto`, 'corrigir a baseline da prancheta no artefato de rotas e reinvocar')
 // A saída da ação compor é o arquivo que será sobrescrito e validado: precisa ficar sob
 // <marketing>/criativos/renders/<segmento>/<slug>.png (a convenção do registry), nunca em branding/ ou em outro diretório.
-const semPonto = (x) => String(x).replace(/^(\.\/)+/, '').replace(/\/+$/, '')
-const pastaRender = `${semPonto(DIR.marketing)}/criativos/renders/${rota.segmento}/`
+const destinoRender = renderDaRota(rota.segmento, rota.slug)
 // Forma exata: <pasta do segmento>/<slug da rota>.png, sem subpasta, sem outro slug e só com a extensão documentada.
-if (semPonto(v.plano.compor.saida) !== `${pastaRender}${rota.slug}.png`) return falhaPortao('bloqueado', `a saída da ação compor (${JSON.stringify(v.plano.compor.saida)}) não é ${pastaRender}${rota.slug}.png: o render é gravado só na pasta do segmento, com o slug da rota e extensão png, sem subpasta`, `corrigir compor.saida no artefato de rotas para ${pastaRender}${rota.slug}.png e reinvocar; nenhuma geração foi feita`)
+if (semPonto(v.plano.compor.saida) !== destinoRender) return falhaPortao('bloqueado', `a saída da ação compor (${JSON.stringify(v.plano.compor.saida)}) não é ${destinoRender}: o render é gravado só na pasta do segmento, com o slug da rota e extensão png, sem subpasta`, `corrigir compor.saida no artefato de rotas para ${destinoRender} e reinvocar; nenhuma geração foi feita`)
 const planoAcoes = v.plano
-if (semLogRender(planoAcoes)) return falhaPortao('bloqueado', 'a rota tem texto esperado mas nenhum logRender (na ação validar nem no compositor do manifesto): o validador deixaria o check texto_fiel em skip', 'declarar logRender no compositor do manifesto ou na ação validar e reinvocar; nenhuma geração foi feita')
+if (rota.textoEsperado && planoAcoes.validar?.textoEsperado && rota.textoEsperado !== planoAcoes.validar.textoEsperado) {
+  return falhaPortao('bloqueado', 'textoEsperado difere entre rota e ação validar', 'confirmar um único texto aprovado antes de produzir')
+}
+// A ordem das chaves no JSON do produtor não muda o contrato.
+const assinaturaValidacao = plano => {
+  const val = plano.validar || {}
+  return JSON.stringify([plano.validar != null, ...Object.keys(val).sort().map(k => [k, val[k]]),
+    val.formato || rota.formato || plano.compor.formato || 'feed', val.logRender || plano.spec.logRender])
+}
+const validacaoAprovada = assinaturaValidacao(planoAcoes)
+if (semLogRender(planoAcoes, rota)) return falhaPortao('bloqueado', 'a rota tem texto esperado mas nenhum logRender (na ação validar nem no compositor do manifesto): o validador deixaria o check texto_fiel em skip', 'declarar logRender no compositor do manifesto ou na ação validar e reinvocar; nenhuma geração foi feita')
 // semGeracao explícito (não inferido de promptIa vazio): "sem prompt" ≠ "sem geração". Rota
 // com semGeracao se comporta como arquétipo texto no que toca custo: zero API de imagem.
 const ehTexto = rota.arquetipo === 'texto' || rota.semGeracao === true
@@ -808,10 +852,23 @@ let promptIaAtual = rota.promptIa || (planoAcoes.gerar ? planoAcoes.gerar.prompt
 // descrição e CTA; copy sem nenhum rótulo reconhecido é só a headline e é substituída inteira.
 // Rótulo ancorado (início, após | / quebra de linha ou ". ") — nunca dentro de "Subheadline".
 const headlineNova = typeof ARGS.headline === 'string' ? ARGS.headline.trim() : ''
-const ROTULO_COPY = /(^|[ \t]*[|/][ \t]*|\.[ \t]+|\n[ \t]*)(Subheadline|Headline|Body|Corpo|Descri[cç][aã]o|CTA)[ \t]*:[ \t]*/gi
+// A headline solicitada precisa constar na arte aprovada e no contrato do pré-voo.
+// Nunca adivinhe qual texto de um compositor personalizado deve ser sobrescrito.
+const headlineCoerente = plano => {
+  const textos = plano.compor.textos || {}
+  const campos = ['titulo', 'headline'].filter(k => Object.hasOwn(textos, k))
+  return campos.length === 1 && textos[campos[0]] === headlineNova &&
+    (plano.validar?.textoEsperado || rota.textoEsperado) === headlineNova
+}
+if (headlineNova && !headlineCoerente(planoAcoes)) {
+  return falhaPortao('bloqueado', 'args.headline diverge da composição ou do pré-voo',
+    'editar e aprovar o artefato de rotas antes de produzir: usar a nova headline em compor.textos.titulo ou compor.textos.headline (um só) e em textoEsperado')
+}
+const ROTULO_COPY = /(^[ \t]*|[ \t]*[|/][ \t]*|\.[ \t]+|\n[ \t]*)(Subheadline|Headline|Body|Corpo|Descri[cç][aã]o|CTA)[ \t]*:[ \t]*/gi
 function trocarHeadline(copy, nova) {
   const rotulos = [...copy.matchAll(ROTULO_COPY)]
   if (!rotulos.length) return nova
+  if (rotulos.filter(m => m[2].toLowerCase() === 'headline').length > 1) return null
   const i = rotulos.findIndex(m => m[2].toLowerCase() === 'headline')
   if (i < 0) return `Headline: ${nova} | ${copy}`
   const ini = rotulos[i].index + rotulos[i][0].length
@@ -822,6 +879,7 @@ function trocarHeadline(copy, nova) {
   return copy.slice(0, ini) + nova + resto + copy.slice(fim)
 }
 let copyAtual = (headlineNova ? (rota.copy ? trocarHeadline(rota.copy, headlineNova) : headlineNova) : rota.copy) || null
+if (headlineNova && !copyAtual) return falhaPortao('bloqueado', 'a copy contém mais de uma Headline', 'aprovar uma única headline no artefato de rotas antes de produzir')
 const sinalizacoes = []         // findings de headline com a trava ligada: sinalizados, nunca bloqueantes
 // Rebaixados com a trava, qualquer custo. tres_segundos e coerencia_imagem_copy entram porque o
 // validador os remapeava para mensagem_completa antes da 1.5.2, e a regra 2 da decisão 14 manda
@@ -914,7 +972,8 @@ while (iteracao < MAX_ITERACOES && !verde) {
     // Os comandos saem de campos estruturados, montados em código (um por candidato); sem ação gerar,
     // o comando sai do promptIa (nunca texto livre ao produtor).
     const gerarAcao = acoesAtuais.gerar || {}
-    const comandosCand = Array.from({ length: n }, (_, k) => comandoGerar({ ...gerarAcao, prompt: promptIaAtual }, `${DIR.marketing}/criativos/base/${rota.slug}__cand${k + 1}_iter${iteracao}.png`))
+    const esperados = Array.from({ length: n }, (_, k) => `${DIR.marketing}/criativos/base/${rota.slug}__cand${k + 1}_iter${iteracao}.png`)
+    const comandosCand = esperados.map(saida => comandoGerar({ ...gerarAcao, prompt: promptIaAtual }, saida))
     if (comandosCand.some(c => c.includes('```'))) return await escaladoComPacote('Produzir', { motivo: 'prompt de geração contém cerca de código (```)' }, 'tirar a cerca do prompt de IA e reinvocar')
     const prod = await chamarProdutor('producao',
       `Gere ${n} candidatos de imagem-base pra rota aprovada do slug ${rota.slug}.
@@ -930,47 +989,50 @@ ${comandosCand.map(blocoSh).join('\n')}
       Texto NUNCA na imagem gerada.`,
       { label: `producao:i${iteracao}`, phase: 'Produzir', schema: PRODUCAO_SCHEMA }
     )
-    if (!prod || !prod.ok || !prod.candidatos?.length || prod.falhas?.length) {
+    if (!prod || !prod.ok || !Array.isArray(prod.candidatos) || !prod.candidatos.length || prod.falhas?.length) {
+      historico.push({ iteracao, evento: 'produção incompleta', esperados, candidatos: prod?.candidatos, falhas: prod?.falhas })
       return falhaGeracao('Produzir', 'produção sem confirmação de sucesso ou com falha declarada', {
         iteracao, rodadasIa, rotasPath: ARGS.rotasPath,
-        geracao: { chamada: `producao:i${iteracao}`, resultado: prod || null },
+        geracao: { chamada: `producao:i${iteracao}`, esperados, resultado: prod || null },
         candidatosTodos, baseEscolhida, renderAtual, historico, findingsJulgados,
       })
     }
     if (prod.candidatos.length > n) {
       historico.push({ iteracao, evento: 'teto de candidatos excedido', autorizado: n, recebido: prod.candidatos.length, candidatos: prod.candidatos })
-      return await escaladoComPacote('Produzir', `produção retornou ${prod.candidatos.length} candidatos para teto ${n}`, 'reconciliar custo e artefatos com o dono antes de continuar; não repetir geração')
+      return await encerrarComPacote('escalado', 'Produzir', `produção retornou ${prod.candidatos.length} candidatos para teto ${n}`, 'reconciliar custo e artefatos com o dono antes de continuar; não repetir geração', { requerReconciliacao: true })
     }
-    const candidatoInseguro = prod.candidatos.find(c => !pathSeguro(c))
+    const candidatoInseguro = prod.candidatos.find(c => !pathSeguro(c) || c.includes('```'))
     if (candidatoInseguro !== undefined) {
       historico.push({ iteracao, evento: 'candidato com path inválido', candidatos: prod.candidatos })
-      return await escaladoComPacote('Produzir', `candidato com path inválido (relativo ao cwd, sem ..): ${JSON.stringify(candidatoInseguro)}`, 'o produtor devolveu path fora do contrato; conferir os arquivos gerados e reinvocar sem repetir geração')
+      return await encerrarComPacote('escalado', 'Produzir', `candidato com path inválido (sem cerca de código, relativo ao cwd, sem ..): ${JSON.stringify(candidatoInseguro)}`, 'o produtor devolveu path fora do contrato; conferir os arquivos gerados e reinvocar sem repetir geração', { requerReconciliacao: true })
+    }
+    if (prod.candidatos.length !== n || !esperados.every(path => prod.candidatos.includes(path))) {
+      historico.push({ iteracao, evento: 'candidatos divergentes dos comandos', esperados, candidatos: prod.candidatos })
+      return falhaGeracao('Produzir', 'candidatos ausentes, repetidos ou fora das saídas comandadas', {
+        iteracao, rodadasIa, rotasPath: ARGS.rotasPath,
+        geracao: { chamada: `producao:i${iteracao}`, esperados, resultado: prod },
+        candidatosTodos, baseEscolhida, renderAtual, historico, findingsJulgados,
+      })
     }
     candidatosTodos.push(...prod.candidatos.map(c => ({ iteracao, path: c })))
 
     // ── seleção: o validador ranqueia contra a baseline — nada segue sem escolha ──
-    if (prod.candidatos.length === 1) {
-      baseEscolhida = prod.candidatos[0]
-      selecaoInfo = { escolhido: baseEscolhida, ranking: [{ candidato: baseEscolhida, nota: 0, porque: 'candidato único — os demais falharam na geração' }] }
-      log(`Seleção trivial: 1 candidato disponível`)
-    } else {
-      const sel = await chamarValidador('selecao',
-        `Tarefa T1 (seleção). Ranqueie os candidatos de imagem-base contra a baseline e a rota.
-        Candidatos (leia TODOS os PNGs): ${prod.candidatos.join(', ')}
-        Baseline da vencedora: ${rota.baselinePath || 'não fornecida — julgue pela rota e princípios'}
-        Rota aprovada (composição/mood/paleta): ${ARGS.rotasPath} (rota ${rota.n})
-        Julgue: aderência à composição da rota, naturalidade da cena (artefatos IA), força em
-        thumbnail, proximidade do padrão da vencedora. escolhido = o melhor path.`,
-        { label: `selecao:i${iteracao}`, phase: 'Produzir', schema: SELECAO_SCHEMA }
-      )
-      if (!sel) return { status: 'erro', fase: 'Produzir', iteracao, detalhe: 'o validador da seleção não retornou', fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'sem seleção não há como compor sem viés do produtor; reinvocar com resumeFromRunId' }
-      if (!prod.candidatos.includes(sel.escolhido)) {
-        return { status: 'erro', fase: 'Produzir', iteracao, detalhe: `seleção apontou path fora dos candidatos: ${sel.escolhido}`, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'preservar os candidatos já gerados e pedir ao validador uma seleção entre esses arquivos' }
-      }
-      baseEscolhida = sel.escolhido
-      selecaoInfo = sel
-      log(`Selecionado: ${baseEscolhida}`)
+    const sel = await chamarValidador('selecao',
+      `Tarefa T1 (seleção). Ranqueie os candidatos de imagem-base contra a baseline e a rota.
+      Candidatos (leia TODOS os PNGs): ${prod.candidatos.join(', ')}
+      Baseline da vencedora: ${rota.baselinePath || 'não fornecida — julgue pela rota e princípios'}
+      Rota aprovada (composição/mood/paleta): ${ARGS.rotasPath} (rota ${rota.n})
+      Julgue: aderência à composição da rota, naturalidade da cena (artefatos IA), força em
+      thumbnail, proximidade do padrão da vencedora. escolhido = o melhor path.`,
+      { label: `selecao:i${iteracao}`, phase: 'Produzir', schema: SELECAO_SCHEMA }
+    )
+    if (!sel) return { status: 'erro', fase: 'Produzir', iteracao, detalhe: 'o validador da seleção não retornou', fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'sem seleção não há como compor sem viés do produtor; reinvocar com resumeFromRunId' }
+    if (!prod.candidatos.includes(sel.escolhido)) {
+      return { status: 'erro', fase: 'Produzir', iteracao, detalhe: `seleção apontou path fora dos candidatos: ${sel.escolhido}`, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'preservar os candidatos já gerados e pedir ao validador uma seleção entre esses arquivos' }
     }
+    baseEscolhida = sel.escolhido
+    selecaoInfo = sel
+    log(`Selecionado: ${baseEscolhida}`)
     precisaGerarIa = false
   } else {
     log(`Iteração ${iteracao}/${MAX_ITERACOES} — ${ehTexto ? 'arquétipo texto: composição direta' : 'correção de overlay sobre a base existente (custo zero de API)'}`)
@@ -1001,8 +1063,7 @@ ${blocoSh(comandoComposicao)}
   if (!comp.ok || comp.artefatos.length === 0) {
     return await escaladoComPacote('Produzir', comp.falhas, 'a composição falhou (fonte/flag/path?) — as acoes da rota precisam de correção humana')
   }
-  const norm = (x) => String(x).replace(/^(\.\/)+/, '')
-  if (!comp.artefatos.some(a => norm(a) === norm(saidaDeclarada))) return await escaladoComPacote('Produzir', { motivo: `a composição não confirmou a saída declarada na ação compor: ${saidaDeclarada}`, artefatos: comp.artefatos }, 'conferir o compositor e a saída do manifesto; o render validado é sempre o declarado na ação')
+  if (!comp.artefatos.some(a => pathSeguro(a) && semPonto(a) === semPonto(saidaDeclarada))) return await escaladoComPacote('Produzir', { motivo: `a composição não confirmou a saída declarada na ação compor: ${saidaDeclarada}`, artefatos: comp.artefatos }, 'conferir o compositor e a saída do manifesto; o render validado é sempre o declarado na ação')
   renderAtual = saidaDeclarada
 
   // ── pre-flight determinístico (fail-closed, guarda de check cego) ──────────
@@ -1042,22 +1103,33 @@ ${blocoSh(comandoPf)}
   if (pf.artefatos.length === 0) {
     return { status: 'erro', fase: 'Produzir', iteracao, detalhe: 'pre-flight cego: render composto mas 0 artefatos analisados', preflight: pf, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ...repetirPreflight }
   }
-  // ok=false SEM falha nomeada = o script quebrou (crash ≠ reprovação) e o mecânico não soube
-  // dizer o quê. Fingir pre-flight verde aqui era o fail-open nº 1 da revisão 1.0.1 (pf.ok
-  // nunca era lido) — portão que falha aberto não é portão.
-  if (!pf.ok && (!pf.falhas || pf.falhas.length === 0)) {
+  const norm1 = x => String(x).trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const checksPf = Array.isArray(pf.checks) ? pf.checks : []
+  const falhasPreflight = [...(pf.falhas || [])]
+  for (const check of checksPf) {
+    const status = norm1(check?.status)
+    if (typeof check?.nome !== 'string' || !check.nome.trim() || !['pass', 'warn', 'skip', 'fail'].includes(status) || (status === 'fail' && pf.ok)) {
+      return { status: 'erro', fase: 'Produzir', iteracao, detalhe: 'resposta de pré-voo inválida ou contraditória com os checks', preflight: pf, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ...repetirPreflight }
+    }
+    if (status === 'fail' && !falhasPreflight.some(f => norm1(f.criterio) === norm1(check.nome))) {
+      falhasPreflight.push({ comando: comandoPf, criterio: check.nome, resumo: `check ${check.nome} reprovado pelo validador` })
+    }
+  }
+  // Sem falha nomeada no resumo nem nos checks, um erro de execução não é uma falha visual.
+  if (!pf.ok && !falhasPreflight.length) {
     return { status: 'erro', fase: 'Produzir', iteracao, detalhe: 'pre-flight reprovou (exit ≠ 0) sem reportar falha nomeada — provável crash do validar_criativo.py (venv/flags/formato)', preflight: pf, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ...repetirPreflight }
   }
-  preflightFinal = pf
-  const falhasPreflight = pf.falhas || []
-  // pass sem texto_fiel comprovado (skip, ausente ou outro status) não prova o texto da arte: veredito
-  // unknown, o run escala em vez de fechar verde. Nome e status comparados normalizados (caixa, '-' e
-  // espaço). Resposta sem `checks` conta como check ausente: fail-closed.
-  const norm1 = (x) => String(x).toLowerCase().replace(/[\s-]+/g, '_')
+  if (!confirmaSaida(pf.artefatos, renderAtual)) {
+    return { status: 'erro', fase: 'Produzir', iteracao, detalhe: 'o pré-voo não confirmou exclusivamente o render composto', preflight: pf, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ...repetirPreflight }
+  }
+  if (!textoPf && !falhasPreflight.length && !checksPf.some(c => ['pass', 'warn'].includes(norm1(c.status)))) {
+    return { status: 'erro', fase: 'Produzir', iteracao, detalhe: 'pré-voo sem nenhum check executado', preflight: pf, fallbacks: fallbacksModelo, modelos: relatorioModelos(), ...repetirPreflight }
+  }
+  preflightFinal = { ...pf, falhas: falhasPreflight }
   if (falhasPreflight.length === 0 && textoPf) {
-    const checksPf = Array.isArray(pf.checks) ? pf.checks : []
-    const tf = checksPf.find(c => c && norm1(c.nome) === 'texto_fiel')
-    const naoComprovado = !tf || !['pass', 'warn'].includes(norm1(tf.status))
+    const textos = checksPf.filter(c => norm1(c.nome) === 'texto_fiel')
+    const tf = textos.find(c => !['pass', 'warn'].includes(norm1(c.status)))
+    const naoComprovado = !textos.length || tf !== undefined
     if (naoComprovado) {
       historico.push({ iteracao, render: renderAtual, preflight: [], veredito: 'unknown', checks: checksPf })
       return await encerrarComPacote('escalado', 'Produzir', `pre-flight sem texto_fiel comprovado (${tf ? `status ${JSON.stringify(tf.status)}` : 'check ausente'}): o texto da arte não foi verificado, veredito unknown (não fecha verde)`,
@@ -1213,7 +1285,7 @@ ${blocoSh(comandoPf)}
   if (promessaTravada.length > 0) {
     return await encerrarComPacote('bloqueado', 'Crit',
       `headline travada com verdade_comercial confirmada: ${promessaTravada.map(f => reclassificadosNaIteracao.has(f) ? `${f.resumo} (headline_tem_ideia reclassificado como verdade_comercial: ${f.reclassificacao})` : f.resumo).join('; ')}. A copy não se reescreve no run, então não há correção possível aqui`,
-      'decisão do dono: destravar a headline (tirar headlineTravada da rota e dos args) para o run poder corrigir a copy, ou trocá-la por uma headline verdadeira com args.headline; reinvocar com args.reproduzir: true, porque o render do slug já foi composto. O harness não itera sem correção possível nem fecha verde sobre promessa falsa',
+      'decisão do dono: destravar a headline, ou editar e aprovar o artefato de rotas com uma headline verdadeira na copy, nos textos de compor e em textoEsperado. Reinvocar com args.headline correspondente e args.reproduzir: true somente após autorizar a sobrescrita',
       { findingsBloqueio: promessaTravada })
   }
 
@@ -1237,6 +1309,7 @@ ${blocoSh(comandoPf)}
     ${promptIaAtual ? `Prompt de IA atual: ${promptIaAtual}` : 'Arquétipo texto — sem prompt de IA.'}
     ${copyAtual ? `Copy atual: ${copyAtual}` : ''}
     ${headlineTravada ? 'HEADLINE TRAVADA: não reescreva a copy — copyCorrigida deve ser null.' : ''}
+    Mantenha intacta a ação validar da rota aprovada. Não acrescente nem remova essa ação.
     Devolva: acoes corrigidas (o array inteiro, só campos do contrato e só compositor/opções/textos declarados no manifesto; null/omitido pra manter${ehTexto ? '' : '; em arquétipo com imagem IA, mantenha base: "{{BASE}}" na ação compor'}), promptIa corrigido (SÓ se alguma
     falha tem custo ia — senão null), copyCorrigida (SÓ se alguma falha tem custo copy — senão
     null). Corrija TODAS as falhas de uma vez. Não invente correção fora da tabela.`,
@@ -1251,15 +1324,25 @@ ${blocoSh(comandoPf)}
     if (v.falha) avisosCorrecao.push(`acoes corrigidas recusadas: ${v.falha.detalhe}`)
     else if (!v.plano.compor) avisosCorrecao.push('acoes corrigidas recusadas: sem ação compor')
     else if (!ehTexto && v.plano.compor.base !== '{{BASE}}') avisosCorrecao.push('acoes corrigidas recusadas: sem base {{BASE}} na ação compor (arquétipo IA)')
-    else if (semLogRender(v.plano)) avisosCorrecao.push('acoes corrigidas recusadas: texto esperado sem logRender declarado')
+    else if (headlineNova && !headlineCoerente(v.plano)) avisosCorrecao.push('acoes corrigidas recusadas: headline diferente da aprovada')
+    else if (semLogRender(v.plano, rota)) avisosCorrecao.push('acoes corrigidas recusadas: texto esperado sem logRender declarado')
     else if (v.plano.compor.saida !== acoesAtuais.compor.saida) avisosCorrecao.push('acoes corrigidas recusadas: a saída da ação compor não muda no run')
-    else if (JSON.stringify(v.plano.compor) !== JSON.stringify(acoesAtuais.compor) || JSON.stringify(v.plano.validar) !== JSON.stringify(acoesAtuais.validar)) { acoesAtuais = { ...v.plano, gerar: acoesAtuais.gerar }; comandoAceito = true }
+    else if (assinaturaValidacao(v.plano) !== validacaoAprovada) {
+      const motivo = 'a correção tentou alterar a ação validar ou os parâmetros de validação aprovados'
+      historico[historico.length - 1].correcao = { resumo: cor.resumo, avisos: [motivo] }
+      return await escaladoComPacote('Crit', { motivo }, 'revisar o texto e os critérios com o humano antes de aprovar outra rota')
+    } else if (JSON.stringify(v.plano.compor) !== JSON.stringify(acoesAtuais.compor)) {
+      acoesAtuais = { ...v.plano, gerar: planoAcoes.gerar, validar: planoAcoes.validar }
+      comandoAceito = true
+    }
   }
   let copyAceita = false
   if (cor.copyCorrigida) {
     if (headlineTravada) {
       avisosCorrecao.push('copyCorrigida descartada: headline travada')
       sinalizacoes.push({ iteracao, tipo: 'copyCorrigida', motivo: 'copyCorrigida descartada: headline travada', descartada: cor.copyCorrigida })
+    } else if (headlineNova && trocarHeadline(cor.copyCorrigida, headlineNova) !== cor.copyCorrigida) {
+      avisosCorrecao.push('copyCorrigida descartada: headline diferente da aprovada')
     } else { copyAtual = cor.copyCorrigida; copyFoiCorrigida = true; copyAceita = true }
   }
   if (custoIa && cor.promptIa) { promptIaAtual = cor.promptIa; precisaGerarIa = true }
