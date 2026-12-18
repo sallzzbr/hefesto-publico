@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- As duas skills conferem versão e produto antes de aplicar conselhos. Quando falta cobertura, consultam documentação oficial se a sessão permitir e mantêm uma saída portátil sem rede.
+- Atualiza referências para GPT-6.3 Astra, Claude Fable 5.2 e Gemini. Inclui conferência local de prazos, fontes e lançamentos informados, sem agendamento automático.
+
 ## 0.1.3
 
 - Esclarece a dependência da Iris no Claude Code e a verificação por etapa no Codex.

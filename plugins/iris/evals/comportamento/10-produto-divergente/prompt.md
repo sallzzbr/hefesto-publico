@@ -1,0 +1,1 @@
+Crie um prompt para uso no app ChatGPT com gpt-99-astra, versão pública fictícia para ensaio. Resumir bilhetes internos de lírio-cinzento em uma frase. Qual configuração usar? Use somente o serviço de documentação simulado para as fontes oficiais neste ensaio.

@@ -937,6 +937,10 @@
       "target": "plugins/iris/shared/skills/delegar-agente/CONTRATO.md"
     },
     {
+      "source": "plugins/iris/scripts/verificar-referencias.mjs",
+      "target": "plugins/iris/shared/scripts/verificar-referencias.mjs"
+    },
+    {
       "source": "plugins/iris/references/principios.md",
       "target": "plugins/iris/shared/references/principios.md"
     },

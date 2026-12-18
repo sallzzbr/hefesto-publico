@@ -20,16 +20,12 @@ entre sessões, use `iris:delegar-agente`.
 
 ## Antes de escrever
 
-1. **Destino.** Informado → use. Não informado → pergunte uma vez, com o porquê, só se mudar o
-   resultado (agente autônomo, prompt de produção, configuração a recomendar); senão escreva a
-   versão portátil e diga isso. Informado só pela família ou superfície ("Codex", "Claude") ou
-   para mais de um destino → seção própria de
-   `${CLAUDE_PLUGIN_ROOT}/references/destinos/desconhecido.md`, que tem as demais regras.
-2. **Leia** `${CLAUDE_PLUGIN_ROOT}/references/principios.md` e o cartão do destino em
-   `${CLAUDE_PLUGIN_ROOT}/references/destinos/` (`claude.md`, `openai.md`, `gemini.md`).
-3. **Data.** Se hoje passou do `revisarAte` do cartão, avise que a orientação pode estar
-   desatualizada e diga a data da consulta.
-4. **Lacunas reais.** Falta algo que só o usuário sabe e que muda o prompt (critério de pronto,
+1. **Destino.** Leia a decisão de cobertura em `${CLAUDE_PLUGIN_ROOT}/references/destinos/desconhecido.md`
+   para todo destino, inclusive versão informada de família conhecida. Siga a regra de
+   consulta oficial e de saída portátil. Modelo já informado não se pergunta de novo.
+2. **Contexto.** Leia `${CLAUDE_PLUGIN_ROOT}/references/principios.md` e, se existir, o cartão
+   em `${CLAUDE_PLUGIN_ROOT}/references/destinos/` (`claude.md`, `openai.md`, `gemini.md`).
+3. **Lacunas reais.** Falta algo que só o usuário sabe e que muda o prompt (critério de pronto,
    público, restrição)? Uma pergunta por vez, com o porquê. O que der para inferir, infira e
    declare como suposição.
 
@@ -42,7 +38,7 @@ entre sessões, use `iris:delegar-agente`.
 - Sem caixa alta, "MUST", "CRITICAL" ou "na dúvida, faça X"; absoluto só para segurança,
   permissão e correção inegociável.
 - Exemplos só se formato ou tom importam: poucos, variados, marcados como exemplo.
-- Ajustes do cartão do destino só para o desvio que aquele modelo tem; não cole bloco pronto
+- Ajustes do cartão ou da consulta confirmada só para o desvio que aquele modelo tem; não cole bloco pronto
   de um modelo em outro.
 - Effort/raciocínio, verbosidade e ferramentas vão em **Configuração recomendada**, fora do texto.
 - Antes de entregar, passe o checklist "Frases que costumam sobrar" de `principios.md`.
@@ -54,23 +50,22 @@ Ao cortar perguntas redundantes, preserve no prompt entregue a fronteira de perm
 ## Output
 
 1. O prompt, num bloco de código, pronto para colar.
-2. **Configuração recomendada** — só quando o destino aceita (API, frontmatter de agente) e o
-   cartão sustenta a recomendação.
-3. **Por que assim** — até 5 itens curtos ligando escolhas a orientações (cite o cartão).
+2. **Configuração recomendada** — omita a seção, inclusive palpites em ressalvas, se o
+   cartão ou guia oficial não confirmar o ajuste para o modelo e produto exatos.
+3. **Por que assim** — até 5 itens curtos ligando escolhas a orientações (cite o cartão ou a URL e a data).
    Na melhoria: tamanho antes → depois e o que saiu.
 4. **Incertezas** — destino não confirmado, cartão vencido, orientação inexistente para o caso,
    suposições feitas.
 
 ## Important
 
-- Não invente regra de modelo: o que não está nos cartões é heurística e deve ser dito como tal.
+- Identifique heurísticas da tarefa. Não recomende parâmetros por analogia ou heurística.
 - Exemplos e dados do prompt são do usuário; nada deste plugin contém dados de projetos reais.
 - Pedido de "prompt" que é na verdade delegação a agente → `iris:delegar-agente`.
 
 ## Exemplo sintético
 
-Pedido: "melhora esse prompt pro Haiku, ele para no meio" (prompt de agente com 120 linhas).
-Saída: prompt com 45 linhas — removidos avisos repetidos e caixa alta, mantidos critérios de
-pronto; acrescentada a linha do cartão Claude para Haiku 5.5 sobre continuar até concluir.
-Configuração: subir effort de `low` para `medium` se a parada continuar (cartão Claude, A5).
-Incerteza: efeito medido pelo fornecedor, não neste agente.
+Pedido de um prompt mais curto para GPT-6.3 Astra na API. Preserve o formato e os
+testes pedidos. Retire a obrigação genérica de incluir próximos passos se a resposta
+deve ocupar uma linha (cartão OpenAI, O9).
+O efeito no agente de destino ainda precisa de teste.

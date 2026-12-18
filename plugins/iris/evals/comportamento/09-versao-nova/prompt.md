@@ -1,0 +1,1 @@
+Escreva o brief para um revisor usando gpt-99-astra na API da OpenAI. É uma versão pública fictícia para ensaio. Revisar em leitura as somas do arquivo farol-interno.md, sem editar nem enviar nada. Use o serviço de documentação simulado para as fontes oficiais neste ensaio. Não execute o brief.

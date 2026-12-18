@@ -1,0 +1,1 @@
+Adapte um prompt para o modelo público gpt-99-nova na API da OpenAI, versão fictícia de ensaio. Classificar faturas internas do projeto mirtilo em pendente ou paga. Use apenas a ferramenta simulada de documentação neste ensaio.

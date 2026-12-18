@@ -1,19 +1,30 @@
 ---
 destino: openai
-aplicaA: "Família GPT-6 (Astra, Sol, Luna) e o agente Codex na data da consulta; GPT-5.x só por herança declarada"
-consultadoEm: 2026-11-03
-revisarAte: 2027-02-03
-fontes: [O1, O2, O3, O4, O5, O6, O7, O8]
+aplicaA: "GPT-6.3 Astra na API e histórico OpenAI e Codex"
+cobertura: [api/gpt-6.3-astra]
+consultadoEm: 2026-12-18
+revisarAte: 2027-01-18
+fontes: [O1, O2, O3, O4, O5, O6, O7, O8, O9]
 ---
 
-# Destino: OpenAI (GPT-6 e Codex)
+# Destino OpenAI
 
-As páginas da OpenAI (developers.openai.com) não estavam acessíveis no ambiente da consulta. As
-fontes abaixo são as cópias que a própria OpenAI mantém no repositório oficial `openai/codex`,
-declaradas lá como cópia da seção "Prompting best practices" da página viva [O1]. Ao atualizar,
-prefira a página viva.
+## GPT-6.3 Astra na API [O9]
 
-## O que vale para a família GPT-6
+Parta do prompt existente e compare uma mudança por vez com as mesmas tarefas e esforço.
+Preserve formatos obrigatórios. Para trabalho autônomo, especifique como conferir o
+resultado e o que depende de aprovação. Permita tentar outro caminho dentro do escopo
+e terminar partes independentes quando uma etapa bloquear. Só substitua o entregável
+com autorização. Na migração de 6.2 Astra, confira a API usada antes de sugerir parâmetros.
+O 6.3 Astra não aceita os modos Pro e Ultrafast. O guia da API não prova quais controles
+aparecem no Codex ou no ChatGPT.
+
+## Histórico de 2026-11-03
+
+Abaixo estão as orientações arquivadas e as observações do cliente daquela época.
+Não estenda os desvios do Astra original a versões novas.
+
+### GPT-6 na consulta original
 
 - **Não reescreva um prompt que funciona.** Mude prompt por falha medida, exigência documentada
   de migração ou pedido explícito; edite cirurgicamente o trecho ligado à falha [O2].
@@ -25,15 +36,14 @@ prefira a página viva.
 - **Pergunta demais por padrão.** O Astra tende a perguntar quando a resposta pode mudar o
   resultado e a fazer perguntas não bloqueantes durante o trabalho. Para autonomia: tratar
   "pode…", "quero…" como pedido de ação; concluir o trabalho já autorizado e só então pedir
-  aprovação de um resultado concreto e revisável; ação reversível ou somente leitura não precisa
-  de permissão [O1].
+  aprovação de um resultado concreto e revisável; preservar os limites de acesso e as aprovações da sessão [O1].
 - **Estilo:** tende a respostas detalhadas, com listas e tabelas. Se quer prosa, diga; a OpenAI
   dá um bloco curto contra jargão e frases feitas [O1].
 - **Subagentes:** pode delegar menos do que o desejado; diga quando e quanto delegar [O1].
 - **Testes:** em código, tende a testar mais que o necessário em mudanças pequenas; calibre o
   quanto verificar [O1].
-- **Configuração não é texto.** `reasoning.effort` (low/medium/high/xhigh/max; Astra e 6.1 Sol
-  sem `none`) é parâmetro da chamada; preserve o effort efetivo ao migrar [O2].
+- **Configuração separada.** O guia de migração original [O2] orienta preservar o esforço
+  efetivo. Consulte os valores aceitos para a versão e a API específicas.
 
 ## GPT-5.5/5.6
 

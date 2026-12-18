@@ -1,9 +1,10 @@
 ---
 destino: claude
-aplicaA: "Modelos Claude atuais na data da consulta (Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 e anteriores listados pela Anthropic), via API, apps e Claude Code"
-consultadoEm: 2026-11-01
-revisarAte: 2027-02-01
-fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9]
+aplicaA: "Claude Fable 5.2 na API e histórico Claude e Claude Code"
+cobertura: [api/claude-fable-5-2]
+consultadoEm: 2026-12-18
+revisarAte: 2027-01-18
+fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A11]
 ---
 
 # Destino: Claude (Anthropic)
@@ -12,7 +13,20 @@ Orientações oficiais da Anthropic resumidas para decidir **nível de detalhe e
 item cita a fonte em `../fontes.md`. A própria Anthropic avisa que técnica medida num modelo
 específico deve ser reconferida antes de valer para outro [A1].
 
-## O que vale para os modelos Claude atuais
+## Fable 5.2 na API [A11]
+
+Para tarefas longas, delimite o resultado e as ações que exigem aprovação. Se faltar
+uma permissão, indique qual parte depende dela e permita concluir o restante autorizado.
+Peça atualizações se a interface as exibir e houver silêncio excessivo. A frequência de
+delegação depende das ferramentas e do contexto. Meça antes de acrescentar uma ordem
+permanente para delegar. Preserve a independência das revisões exigidas pela tarefa.
+
+## Referências anteriores de 2026-11-01
+
+Os trechos seguintes conservam o escopo e a data das fontes originais. Para ajustar outra
+versão ou configurar o Claude Code, aplique a regra de cobertura em `desconhecido.md`.
+
+### Técnicas gerais
 
 - **Explícito e direto.** Pedir exatamente o resultado, o formato e as restrições; se quer mais
   do que o mínimo, pedir — o modelo não infere ambição de pedido vago. Teste prático: um colega

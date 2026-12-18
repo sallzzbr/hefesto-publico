@@ -24,11 +24,12 @@ Prompt avulso para um modelo, sem delegação → `iris:escrever-prompt`.
    "Descobrir o destino"). Modelo herdado da sessão conta como conhecido quando a sessão o
    informa; preferência configurada não prova o modelo efetivo. Desconhecido em agente fixo,
    autônomo ou de longa duração → uma pergunta curta com o porquê, que encerra o turno; nos
-   demais casos, versão portátil declarada. Família sem versão segue
-   `${CLAUDE_PLUGIN_ROOT}/references/destinos/desconhecido.md`.
-2. **Leia** `${CLAUDE_PLUGIN_ROOT}/references/delegacao.md`,
-   `${CLAUDE_PLUGIN_ROOT}/references/principios.md` e o cartão do destino em
-   `${CLAUDE_PLUGIN_ROOT}/references/destinos/`. Cartão com `revisarAte` vencido → avise.
+   demais casos, versão portátil declarada. Modelo informado sem cartão é alvo conhecido.
+2. **Cobertura.** Para todo destino, inclusive versão nova de família conhecida, leia e
+   aplique `${CLAUDE_PLUGIN_ROOT}/references/destinos/desconhecido.md` antes de ajustar o
+   brief. Use a mesma regra de consulta oficial ou saída portátil para cada papel.
+   Leia `${CLAUDE_PLUGIN_ROOT}/references/principios.md` e o cartão, se existir, em
+   `${CLAUDE_PLUGIN_ROOT}/references/destinos/`.
 3. **Roteamento.** Se a pergunta é qual agente ou modelo deve receber a tarefa, decida pelo papel
    (quem julga não executa o que julga; mecânico para coleta/execução prescrita; modelo mais
    capaz para julgamento e arquitetura) e pelo que o ambiente oferece; diga o critério.
@@ -46,7 +47,7 @@ o que o checklist "Frases que costumam sobrar" de `principios.md` aponta para es
 ninguém decidiu ainda se vale delegar, confira a seção "Delegar ou não" de `delegacao.md`; com a
 decisão tomada pelo usuário ou pelo fluxo que chamou, só escreva o brief.
 
-Ajuste ao destino só o que o cartão sustenta (ex.: dizer o que não acrescentar, quando parar,
+Ajuste ao destino só o que o cartão ou a consulta oficial sustenta (ex.: dizer o que não acrescentar, quando parar,
 quando delegar, precedência entre usuário e skill).
 
 ## Agente fixo
@@ -65,8 +66,9 @@ verificado); comandos de verificação; decisões do dono; limitações do ambie
 ## Output
 
 1. O brief (ou a definição do agente) num bloco de código.
-2. **Destino e configuração** — modelo/effort usados ou recomendados e de onde veio o dado.
-3. **Por que assim** — até 5 itens, citando o cartão.
+2. **Destino e configuração** — separe pedido e efetivo. Só recomende parâmetros
+   comprovados para a versão e o produto exatos. Cite a fonte.
+3. **Por que assim** — até 5 itens, citando o cartão ou a URL e a data da consulta.
 4. **Incertezas** — destino presumido, cartão vencido, mecanismo do ambiente não verificado.
 
 ## Important

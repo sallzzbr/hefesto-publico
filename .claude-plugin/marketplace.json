@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "8.2.0"
+    "version": "8.3.0"
   },
   "plugins": [
     {
@@ -106,7 +106,7 @@
       "name": "iris",
       "source": "./plugins/iris",
       "description": "Íris — prompts e briefs de delegação no tamanho certo para o modelo de destino (Claude, GPT/Codex, Gemini ou desconhecido), com orientações oficiais datadas e fontes citadas.",
-      "version": "0.1.3",
+      "version": "0.2.0",
       "category": "productivity",
       "tags": [
         "prompts",

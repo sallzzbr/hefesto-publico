@@ -1,6 +1,6 @@
 {
   "name": "iris",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Íris — prompts e briefs de delegação no tamanho certo para o modelo de destino (Claude, GPT/Codex, Gemini ou desconhecido), com orientações oficiais datadas e fontes citadas.",
   "author": {
     "name": "Antonio Salgado",

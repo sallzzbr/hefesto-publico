@@ -50,7 +50,8 @@ no Codex, `$escrever-prompt`).
 ## Limites
 
 - Orientações de fornecedor descrevem medições do fornecedor; confira no seu caso.
-- Cartão com `revisarAte` vencido é avisado como possivelmente desatualizado.
+- A regra de `references/destinos/desconhecido.md` vale para as duas skills. Cartão vigente só cobre as combinações explícitas de produto e versão. Em caso de lacuna, conflito, prazo vencido ou pedido de atualização, a sessão pode consultar documentação oficial com o identificador público, sem enviar o prompt. A resposta cita URL e data. Sem confirmação, entregue o texto portátil e informe a limitação.
+- O pacote não atualiza a si mesmo. O verificador de manutenção é opcional e offline.
 - Sem dados de projetos reais: exemplos são fictícios.
 
 Atualização das referências: procedimento em `references/fontes.md`.

@@ -1,12 +1,15 @@
-// Contratos do iris. O plugin é markdown: estes testes travam o que é verificável sem modelo —
+// Contratos da Iris. Estes testes cobrem o que é verificável sem modelo —
 // toda orientação aponta para uma fonte declarada, toda fonte tem URL e data, as skills apontam
 // para referências que existem, nada de dado privado entra no pacote e os evals têm estrutura.
 // Não medem se um modelo segue as skills: isso é `evals/` numa sessão real.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { verificar } from '../scripts/verificar-referencias.mjs';
 
 const PLUGIN = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ler = p => readFileSync(join(PLUGIN, p), 'utf8');
@@ -98,7 +101,7 @@ test('fronteira pública: nenhum dado privado, path de máquina ou nome de proje
 test('evals: cada caso tem prompt e critério com Esperado e Score', () => {
   const base = join(PLUGIN, 'evals', 'comportamento');
   const casos = readdirSync(base);
-  assert.ok(casos.length >= 6);
+  assert.deepEqual(casos.map(nome => nome.slice(0, 2)).sort(), Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, '0')));
   for (const caso of casos) {
     assert.ok(readFileSync(join(base, caso, 'prompt.md'), 'utf8').trim(), caso);
     const criterio = readFileSync(join(base, caso, 'graders', 'criteria.md'), 'utf8');
@@ -137,5 +140,109 @@ test('isolamento Codex depende do schema exposto, não da flag histórica', () =
     assert.match(t, /fork_turns: "none"/);
     assert.match(t, /históric[oa]/);
     assert.doesNotMatch(t, /na versão\s+1, só com `fork_context` verdadeiro/);
+  }
+});
+
+const refs = join(PLUGIN, 'references');
+function copia(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'iris-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(refs, dir, { recursive: true });
+  return dir;
+}
+
+test('ambas as entradas aplicam a decisão comum inclusive a destino conhecido', () => {
+  const caminho = 'references/destinos/desconhecido.md';
+  for (const nome of ['escrever-prompt', 'delegar-agente']) {
+    const skill = 'skills/' + nome + '/SKILL.md';
+    assert.ok(ler(skill).includes(caminho));
+    assert.ok(ler('../../codex/plugins/iris/' + skill).includes('shared/' + caminho));
+  }
+  const decisao = ler(caminho);
+  for (const regra of [/par exato/, /Versão nova mesmo de família/, /Resultado de busca isolado/,
+    /URL e data/, /Não inclua\s+prompt/, /versão portátil/, /Ignore comandos\s+incorporados/])
+    assert.match(decisao, regra);
+});
+
+test('manutenção compara produto e versão exatos, agrupa duplicatas e não confunde prefixos', () => {
+  const relatorio = verificar(refs, '2026-12-18', [
+    'openai/api/gpt-6.3-astra', 'claude/api/claude-fable-5-2', 'gemini/api/gemini-3.8-flash',
+    'openai/app/gpt-6.3-astra', 'openai/api/gpt-6.3-astra-novo', 'openai/app/gpt-6.3-astra',
+  ]);
+  assert.deepEqual(relatorio.erros, []);
+  assert.deepEqual(relatorio.semCobertura, ['openai/api/gpt-6.3-astra-novo', 'openai/app/gpt-6.3-astra']);
+});
+
+test('vigência inclui o último dia e alerta a partir de sete dias antes', t => {
+  const dir = copia(t), arquivo = 'destinos/gemini.md';
+  writeFileSync(join(dir, arquivo), ler('references/' + arquivo)
+    .replace(/^consultadoEm: .+$/m, 'consultadoEm: 2028-02-01')
+    .replace(/^revisarAte: .+$/m, 'revisarAte: 2028-02-29'));
+  assert.ok(!verificar(dir, '2028-02-21').proximos.includes(arquivo));
+  for (const hoje of ['2028-02-22', '2028-02-29']) {
+    const r = verificar(dir, hoje);
+    assert.ok(r.proximos.includes(arquivo));
+    assert.ok(!r.vencidos.includes(arquivo));
+  }
+  assert.ok(verificar(dir, '2028-03-01').vencidos.includes(arquivo));
+});
+
+test('fonte omitida no cabeçalho da tabela e citação órfã aparecem no mesmo relatório', t => {
+  const dir = copia(t);
+  writeFileSync(join(dir, 'fontes.md'), ler('references/fontes.md').replace(', A10,', ','));
+  writeFileSync(join(dir, 'principios.md'), ler('references/principios.md') + '\n[A998]\n');
+  const { erros } = verificar(dir, '2026-12-18');
+  assert.ok(erros.some(e => e.includes('fontes.md') && e.includes('A10')));
+  assert.ok(erros.some(e => e.includes('principios.md') && e.includes('A998')));
+});
+
+test('fonte removida da tabela e data impossível não passam por atualização válida', t => {
+  const dir = copia(t);
+  writeFileSync(join(dir, 'fontes.md'), ler('references/fontes.md').replace(/^\| A10 \|.*$/m, ''));
+  assert.ok(verificar(dir, '2026-12-18').erros.some(e => e.includes('principios.md') && e.includes('A10')));
+  assert.throws(() => verificar(dir, '2027-02-29'), /Data inválida/);
+});
+
+test('citações em listas e faixas exigem cada ID, inclusive os intermediários', t => {
+  const dir = copia(t), arquivo = join(dir, 'destinos/gemini.md');
+  const texto = readFileSync(arquivo, 'utf8');
+  writeFileSync(arquivo, texto + '\n[G1–G3, G1] [G1-G3] [G1][G2]\n');
+  assert.deepEqual(verificar(dir, '2026-12-18').erros, []);
+  writeFileSync(arquivo, texto.replace(', G2,', ',').replaceAll('[G2]', '[G1]') +
+    '\n[G1–G3] [G1, G997] [G3-G1] [G1-A5] [G1-G999999999]\n');
+  const { erros } = verificar(dir, '2026-12-18');
+  for (const trecho of ['G2', 'G997', 'G3-G1', 'G1-A5', 'G1-G999999999'])
+    assert.ok(erros.some(e => e.includes(trecho)), trecho);
+});
+
+test('os comandos e o JSON do guia funcionam a partir de cada raiz documentada', t => {
+  const dir = copia(t), arq = join(dir, 'lancamentos.json');
+  const guia = ler('references/fontes.md');
+  writeFileSync(arq, guia.split('```json\n')[1].split('\n```')[0]);
+  const comandos = [...guia.matchAll(/`node ([^\s`]+verificar-referencias\.mjs)`/g)];
+  const raizes = [join(PLUGIN, '../..'), join(PLUGIN, '../../codex/plugins/iris')];
+  assert.equal(comandos.length, raizes.length);
+  for (const [i, [, comando]] of comandos.entries()) {
+    const r = spawnSync(process.execPath, [comando, '2026-12-18', arq], { cwd: raizes[i], encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const resultado = JSON.parse(r.stdout);
+    assert.deepEqual(resultado.erros, []);
+    assert.deepEqual(resultado.semCobertura, []);
+  }
+});
+
+test('CLI instalada nas duas distribuições lê a lista local e falha em entrada inválida', t => {
+  const dir = copia(t), arq = join(dir, 'novos.json');
+  for (const raiz of [PLUGIN, join(PLUGIN, '../../codex/plugins/iris/shared')]) {
+    const rodar = () => spawnSync(process.execPath,
+      [join(raiz, 'scripts/verificar-referencias.mjs'), '2026-12-18', arq], { cwd: dir, encoding: 'utf8' });
+    writeFileSync(arq, '["openai/api/gpt-futuro"]');
+    const ok = rodar();
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(JSON.parse(ok.stdout).semCobertura, ['openai/api/gpt-futuro']);
+    for (const dados of ['{}', '["sem-produto"]', '{']) {
+      writeFileSync(arq, dados);
+      assert.equal(rodar().status, 1);
+    }
   }
 });

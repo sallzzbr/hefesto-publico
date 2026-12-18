@@ -1,37 +1,27 @@
 ---
 destino: gemini
-aplicaA: "Modelos Gemini (Google) — sem orientação específica de modelo verificada nesta versão"
-consultadoEm: 2026-11-01
-revisarAte: 2026-12-01
-fontes: [G1, G2]
+aplicaA: "Gemini 3.8 Flash na API e restrições da família Gemini 4"
+cobertura: [api/gemini-3.8-flash]
+consultadoEm: 2026-12-18
+revisarAte: 2027-01-18
+fontes: [G1, G2, G3]
 ---
 
-# Destino: Gemini (Google)
+# Destino Gemini
 
-**Cobertura limitada.** A página oficial de estratégias de prompting
-(`ai.google.dev/gemini-api/docs/prompting-strategies`) e os guias por modelo não estavam
-acessíveis no ambiente da consulta. O que há aqui vem do cookbook oficial do Google no GitHub,
-que lista técnicas genéricas e os modelos em destaque [G1][G2]. Por isso o prazo de revisão é
-curto e a skill trata este destino como **portátil com técnicas genéricas**.
+## Gemini 3.8 Flash na API [G3]
 
-## O que o cookbook oficial mostra
+Explicite tarefa, contexto e formato. Para uma extração, mostre um exemplo com campo
+ausente e indique como representá-lo. Se o produto aceitar saída estruturada, separe o
+schema da instrução e confira os valores contra a entrada. Um formato válido pode
+conter um dado inventado. Esta última conferência é uma precaução da Iris.
 
-- Técnicas demonstradas para a API Gemini: contexto adicional, prefixos para estruturar entrada
-  e saída, exemplos (few-shot), papel, casos-base, cadeia de raciocínio e extração em formato
-  definido [G1].
-- Orientação geral do próprio cookbook: experimentar e iterar [G1].
-- Modelos em destaque na data: Gemini 3.8 Flash (agentes e engenharia de software de longo
-  prazo) e Gemini 3.5 Flash-Lite (alto volume) [G2].
+A documentação desaconselha personalizar `temperature`, `top_p` e `top_k` no Gemini
+3.8 Flash e na família Gemini 4. Remova esses ajustes ao migrar. Valores podem ser
+ignorados mesmo com sucesso HTTP e a Interactions API rejeita `top_k` [G3].
+Confira a versão específica antes de extrapolar para outro modelo ou para o aplicativo.
 
-## Como a skill usa este cartão
+## Histórico de 2026-11-01
 
-- Escreva a versão portátil (`desconhecido.md`) e, quando formato importa, acrescente exemplos
-  e prefixos de estrutura.
-- Não recomende configuração (raciocínio, temperatura) nem bloco de comportamento específico de
-  modelo Gemini: não há fonte verificada nesta versão.
-- Diga ao usuário que a orientação Gemini é genérica e sugira conferir a página oficial.
-
-## Incertezas
-
-- Sem leitura da orientação vigente do Google para os modelos 3.x; qualquer regra específica
-  seria suposição.
+O cookbook fornece exemplos genéricos [G1] e uma lista de modelos da época [G2].
+Consulte a documentação atual para outra combinação de modelo e produto.
