@@ -1,0 +1,1 @@
+Revise a description da skill checar-lista do plugin feira. Hoje é “Check items”. Ela aponta itens repetidos em listas coladas, sem editar. Pode propor a nova description e um roteiro curto para testar o comportamento aqui no chat. Não crie arquivos nem execute testes.

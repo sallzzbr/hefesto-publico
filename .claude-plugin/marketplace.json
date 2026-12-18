@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "8.3.1"
+    "version": "8.3.2"
   },
   "plugins": [
     {
       "name": "hefesto",
       "source": "./plugins/hefesto",
       "description": "A forja de plugins: criar, validar e versionar plugins e skills de Claude Code.",
-      "version": "4.2.6",
+      "version": "4.2.7",
       "category": "productivity",
       "tags": [
         "plugin-development",

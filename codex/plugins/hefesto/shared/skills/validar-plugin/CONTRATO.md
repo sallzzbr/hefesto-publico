@@ -7,6 +7,8 @@ description: "Validate a Claude Code plugin/marketplace repo: manifests, version
 
 Valida um repo-marketplace e seus plugins. As checagens objetivas são feitas por script determinístico — não reimplemente na mão o que o script já cobre; seu papel é rodá-lo, interpretar a saída e corrigir.
 
+Na revisão de comportamento de uma skill, use `${CLAUDE_PLUGIN_ROOT}/skills/criar-skill/references/avaliar-comportamento.md`. Se o pedido se limitar ao roteiro, entregue-o e pare. A validação de estrutura é offline e não comprova a execução da skill.
+
 ## Como rodar
 
 ```bash

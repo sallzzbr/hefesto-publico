@@ -249,7 +249,7 @@ test('runner Codex preserva diagnóstico de falha além de 64 KiB no pipe', asyn
   for (const dir of ['tests','plugins','scripts']) await mkdir(join(root, dir));
   const script = join(root, 'scripts/testes.mjs');
   await cp(join(REPO, 'codex/scripts/testes.mjs'), script);
-  for (let n=0;n<16;n++) await writeFile(join(root, 'tests', n+'.test.mjs'), n ? '' :
+  for (let n=0;n<17;n++) await writeFile(join(root, 'tests', n+'.test.mjs'), n ? '' :
     "import test from 'node:test'; for(let i=0;i<200;i++) test(i+'x'.repeat(1100),()=>{}); test('fim',()=>{throw new Error('DIAGNOSTICO_FINAL_731')});");
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   const r = spawnSync(process.execPath, [script], {encoding:'utf8', env});

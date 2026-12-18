@@ -1,17 +1,21 @@
 ---
 name: criar-skill
-description: "Scaffold a new skill (SKILL.md) inside a Claude Code plugin, with valid frontmatter and effective description. Use when the user asks to criar uma skill, adicionar skill a um plugin, escrever um SKILL.md, ou melhorar a description/gatilhos de uma skill existente."
+description: "Write or review a plugin skill (SKILL.md). Use when o usuário pedir para criar uma skill, adicionar uma capacidade a um plugin, revisar a description, ajustar gatilhos ou testar quando uma skill deve entrar, agir ou pedir autorização."
 ---
 
 # Criar Skill
 
-Scaffolda uma skill nova dentro de um plugin, com frontmatter válido e corpo no padrão da casa. As convenções completas estão em `${CLAUDE_PLUGIN_ROOT}/skills/criar-skill/references/convencoes-skill.md` — leia antes de escrever.
+As convenções completas estão em `${CLAUDE_PLUGIN_ROOT}/skills/criar-skill/references/convencoes-skill.md` — leia antes de escrever.
+
+Reaproveite as autorizações da sessão. Se o pedido for só um rascunho ou uma sugestão, entregue no chat e pare antes de escrever em disco ou rodar testes. Na revisão, preserve o que funciona e altere só o trecho autorizado. O scaffold e o bump de skill nova só se aplicam à criação em disco.
+
+Ao avaliar gatilhos, autonomia ou permissões, consulte `${CLAUDE_PLUGIN_ROOT}/skills/criar-skill/references/avaliar-comportamento.md`. Reutilize casos existentes. Se entregar um roteiro, inclua os quatro controles e duas formas de testar o mesmo pedido em sessões separadas, primeiro sem nomear a skill e depois chamando-a pelo nome. Sem sessão real, indique avaliação comportamental pendente.
 
 ## Input
 
-Pergunte ao usuário (o que ainda não tiver sido dito):
+Na criação, aproveite as informações já fornecidas. Pergunte só pelo que muda o resultado.
 
-1. **Plugin de destino** — se houver mais de um em `plugins/`, confirme qual.
+1. **Plugin de destino** — se houver mais de um candidato e o pedido não indicar qual, pergunte.
 2. **Nome da skill** — kebab-case, PT quando o público é PT-BR (ex.: `analisar-voz`).
 3. **O que ela faz** — uma frase de capacidade ("escreve X", "valida Y").
 4. **Gatilhos** — 3+ frases que o usuário diria quando precisa dela ("na minha voz", "analisa esses docx").

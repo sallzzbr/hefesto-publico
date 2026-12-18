@@ -1,0 +1,1 @@
+O plugin farol tem uma skill para contar menções de cidades num texto colado. O gatilho “Handle words” está amplo demais. Como você reescreveria só o campo que decide quando ela entra? Traga a sugestão aqui, sem alterar o plugin.

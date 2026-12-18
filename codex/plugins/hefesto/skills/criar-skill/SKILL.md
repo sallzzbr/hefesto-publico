@@ -1,6 +1,6 @@
 ---
 name: criar-skill
-description: "Use when o usuário pedir para criar, adicionar ou scaffoldar uma skill nativa do Codex em um plugin existente."
+description: "Write or review a plugin skill (SKILL.md). Use when o usuário pedir para criar uma skill, adicionar uma capacidade a um plugin, revisar a description, ajustar gatilhos ou testar quando uma skill deve entrar, agir ou pedir autorização."
 ---
 
 # Criar Skill
@@ -8,6 +8,10 @@ description: "Use when o usuário pedir para criar, adicionar ou scaffoldar uma 
 Na primeira utilização, leia `../../RUNTIME.md` e o [contrato de domínio](../../shared/skills/criar-skill/CONTRATO.md) e `../../shared/skills/criar-skill/references/convencoes-skill.md`. Aplique o formato nativo: frontmatter com `name` e `description`, corpo focado e recursos locais descobertos por links relativos.
 
 Leia também [as dependências](../../DEPENDENCIAS.md) e confira a disponibilidade real de `iris:escrever-prompt` antes de gerar corpo e descrição. Dependência ausente deve ser informada e resolvida conforme esse contrato; não instale nem substitua silenciosamente.
+
+Reaproveite as autorizações da sessão. Se o pedido for só um rascunho ou uma sugestão, entregue no chat e pare antes de escrever em disco ou rodar testes. Na revisão, preserve o que funciona e altere só o trecho autorizado. O scaffold e o bump de skill nova só se aplicam à criação em disco.
+
+Ao avaliar gatilhos, autonomia ou permissões, use o [roteiro de avaliação](../../shared/skills/criar-skill/references/avaliar-comportamento.md). Se entregar um roteiro, inclua os quatro controles e duas formas de testar o mesmo pedido em sessões separadas, primeiro sem nomear a skill e depois chamando-a pelo nome. Sem sessão real, indique avaliação comportamental pendente.
 
 ## Entrada
 

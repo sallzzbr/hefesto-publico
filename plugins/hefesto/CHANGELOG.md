@@ -1,5 +1,9 @@
 # Changelog — hefesto
 
+## 4.2.7 (2026-12-18)
+
+A forja distingue rascunho, revisão e criação no disco. O roteiro opcional separa seleção natural e execução explícita, com controles de autonomia e autorização. A validação local continua offline.
+
 ## 4.2.6 (2026-12-12)
 
 Detecta nomes duplicados no catálogo e corrige os inventários e metadados dos scaffolds.

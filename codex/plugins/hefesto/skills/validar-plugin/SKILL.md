@@ -7,6 +7,8 @@ description: "Use when o usuário pedir para validar um plugin Codex, conferir s
 
 Na primeira utilização, leia `../../RUNTIME.md` e o [contrato de domínio](../../shared/skills/validar-plugin/CONTRATO.md). Use o script desta skill para as regras mecânicas e complemente com revisão humana de gatilhos, clareza e dependências.
 
+Para revisar comportamento, use o [roteiro de avaliação](../../shared/skills/criar-skill/references/avaliar-comportamento.md). Se o pedido se limitar ao roteiro, entregue-o e pare. O teste offline de formato não comprova a execução da skill.
+
 ## Fluxo
 
 Execute da raiz do workspace (nunca de dentro do pacote instalado: path relativo criaria ou leria arquivos no cache do plugin), com o caminho real do script resolvido a partir desta skill (`PLUGIN_DIR` no RUNTIME):

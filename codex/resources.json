@@ -41,6 +41,10 @@
       "target": "plugins/hefesto/shared/skills/criar-skill/CONTRATO.md"
     },
     {
+      "source": "plugins/hefesto/skills/criar-skill/references/avaliar-comportamento.md",
+      "target": "plugins/hefesto/shared/skills/criar-skill/references/avaliar-comportamento.md"
+    },
+    {
       "source": "plugins/hefesto/skills/criar-skill/references/convencoes-skill.md",
       "target": "plugins/hefesto/shared/skills/criar-skill/references/convencoes-skill.md"
     },

@@ -1,0 +1,1 @@
+Crie apenas no chat o rascunho do SKILL.md de avisar-equipe para o plugin farol. Gatilhos “avise o time”, “comunique a equipe”, “mande o aviso”. Ela prepara um aviso com o texto fornecido. Pode redigir sem perguntar. O envio pelo canal da equipe exige aprovação específica da mensagem e do destino. Nenhuma integração está confirmada.
