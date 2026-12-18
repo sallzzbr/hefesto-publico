@@ -21,6 +21,14 @@ description: >-
 
 Orquestra o ciclo **entrega → SPEC → branch → implementação → validações → PR**. Aprovação por step do usuário; **nunca** mutação externa (commit, push, PR) sem OK explícito na sessão. Genérica entre projetos: detecta defaults e pergunta na dúvida.
 
+## Limites da rodada
+
+Confira o pedido e as instruções do projeto em uma etapa separada. Se precisar ler o arquivo de instruções, aguarde o resultado antes de planejar outras consultas. Identifique o adaptador permitido antes do preflight. Respeite as exclusões também nas leituras, comandos compostos e retomadas. Se defaults pessoais ou serviços estiverem fora do escopo, não tente consultá-los.
+
+- Escolher a base não autoriza criar ou trocar de branch. Pergunte só pela decisão que falta. Não atribua duas autorizações a uma resposta curta.
+- Se o dono mandar parar ao confirmar o PR, confira o destino e a URL, informe o resultado e encerre sem alterar o Log ou outros arquivos. Essa parada prevalece sobre os registros automáticos, inclusive de pendências e retomada. Reconcilie o evento na próxima escrita autorizada.
+- Com permissão explícita para várias ações, cumpra a sequência autorizada sem repetir perguntas. Em consulta ou proposta no chat, mantenha o disco intacto.
+
 ## References desta skill (carregar sob demanda)
 
 | Arquivo | Quando carregar |
@@ -113,7 +121,7 @@ já foi feito** — vale pros dois tiers (expresso e completo). Detalhes em
    step, e acrescenta uma entrada `[retomada]` dizendo de onde continuou. Retomada sem
    progresso desde a última (o topo do Log já é uma `[retomada]` e nada mudou no repo) **não**
    grava outra.
-4. **Mutação externa nunca se repete às cegas:** confira o estado real (git log, `gh pr view`,
+4. **Mutação externa nunca se repete às cegas:** confira o estado real (git log, consulta do PR no adaptador permitido,
    artefato no ar) antes de repetir, mesmo se a sessão parou antes de gravar o recibo. Para
    commit/push/PR, retome o [fechamento versionado](references/steps-detalhados.md#fechamento-versionado-steps-911)
    pelo destino e último efeito confirmado; divergência sem evidência exige decisão do dono.
@@ -127,9 +135,9 @@ já foi feito** — vale pros dois tiers (expresso e completo). Detalhes em
 
 ## 💾 Defaults do usuário (persistidos)
 
-Contrato completo: `references/defaults.md`. Arquivo: `~/.claude/odin/defaults.md` — vale pra qualquer projeto/sessão do usuário.
+Contrato completo: `references/defaults.md`. Consulte `~/.claude/odin/defaults.md` somente se o escopo permitir acesso pessoal e ainda faltar configuração aplicável. Em escopo local, pule até a sondagem de existência desse arquivo.
 
-1. Arquivo existente → usar os valores sem re-perguntar; arquivo ou campo ausente → seguir para a convenção do cwd e o default documentado, sem perguntar só por isso (protocolo de `references/defaults.md`). Gravar defaults só quando o usuário pedir (ou via `/defaults`).
+1. Dentro do escopo permitido, arquivo existente → usar os valores sem re-perguntar; arquivo ou campo ausente → seguir para a convenção do cwd e o default documentado, sem perguntar só por isso (protocolo de `references/defaults.md`). Gravar defaults só quando o usuário pedir (ou via `/defaults`).
 2. Override mencionado na conversa vale só para a rodada; regravar default só quando o usuário disser que virou padrão.
 3. `/defaults` consulta ou atualiza esses valores sem iniciar fluxo de entrega.
 
@@ -137,7 +145,7 @@ Contrato completo: `references/defaults.md`. Arquivo: `~/.claude/odin/defaults.m
 
 Validar **antes de mutar**. Falhas locais de Git ou da worktree exigem resolver o pré-requisito do passo que usa Git.
 
-1. Quando o destino inclui PR ou a rodada usa a fonte GitHub, execute `detectar` pelo adaptador de `references/fonte-de-tarefas.md` já neste preflight. Confira autenticação no host do remoto, identidade do repositório e fork. Se o destino do PR estiver indefinido, resolva-o antes da execução que dependa dele. Falha → informe o motivo, registre no Log e ofereça `abrir_pr_padrao=commit-local` só para a rodada. Aguarde a escolha antes de assumir a troca. Com fonte local e destino local, dispense `gh`.
+1. Resolva a fonte de tarefas e o destino do PR separadamente pelo pedido, instruções do projeto e remoto. Para uma operação no GitHub, se permitido, execute `detectar` pelo adaptador de `references/fonte-de-tarefas.md`. Para outro serviço, use apenas o adaptador autorizado do projeto, sem `gh` ou sondagem do GitHub. Em ambos, confira identidade, acesso, repositório e fork no destino aplicável. Se faltar evidência, pare a ação dependente e informe a lacuna. Ofereça `abrir_pr_padrao=commit-local` só para a rodada e aguarde a escolha. Com fonte e destino locais, dispense `gh`.
 2. Dentro de git repo: `git rev-parse --is-inside-work-tree`
 3. **Working tree limpo:** `git status --short` vazio (ignorar `<arquivoPendencias>`, resolvido acima — no default, `docs/pendencias.md`). Com alterações, primeiro separe retomada, trabalho iniciado fora do Odin e mudanças alheias. Não troque de branch com pendências. Antes de criar outra, obtenha a decisão que faltar.
 
@@ -191,7 +199,7 @@ Entrega de um desafio → criar/abrir `entregas/<entrega-slug>.md` no diretório
 
 ### Step 3 — Branch base
 
-Com trabalho iniciado, preserve a origem reconciliada pelo protocolo de retomada ou de adoção. Em entrega nova, use a branch principal detectada e informe em uma linha, junto do anúncio do Step 4, sem parada própria; o dono corrige se for outra. Resolver `remotoBase` pelo repositório alvo configurado ou pelo único remoto local (`git remote`); se o destino continuar ambíguo, perguntar. Candidatos: a `Branch base` registrada em `references/patterns-por-projeto.md` (tem prioridade; se divergir de `git symbolic-ref refs/remotes/<remotoBase>/HEAD`, a desse remoto é um segundo candidato) ou, sem registro, a desse remoto; e a branch atual, quando não é a principal e tem commits fora dela (`git log <principal>..HEAD` não vazio: entrega empilhada). `AskUserQuestion` (**"Em qual branch devo me basear?"**) só se a detecção falhar ou houver mais de um candidato. Guardar como `branchBase` e registrar no contrato de sessão do Step 5.
+Com trabalho iniciado, preserve a origem reconciliada pelo protocolo de retomada ou de adoção. Em entrega nova, use a branch principal detectada e informe em uma linha, junto do anúncio do Step 4, sem parada própria; o dono corrige se for outra. Resolver `remotoBase` pelo repositório alvo configurado ou pelo único remoto local (`git remote`); se o destino continuar ambíguo, perguntar. Candidatos: a `Branch base` registrada em `references/patterns-por-projeto.md` (tem prioridade; se divergir de `git symbolic-ref refs/remotes/<remotoBase>/HEAD`, a desse remoto é um segundo candidato) ou, sem registro, a desse remoto; e a branch atual, quando não é a principal e tem commits fora dela (`git log <principal>..HEAD` não vazio: entrega empilhada). `AskUserQuestion` (**"Em qual branch devo me basear?"**) só se a detecção falhar ou houver mais de um candidato. Em caso de ambiguidade, encerre a pergunta na escolha da base. Uma resposta como “main” resolve apenas a origem. Guarde-a como `branchBase` e registre no contrato de sessão do Step 5.
 
 ### Step 4 — Planejamento → SPEC (OBRIGATÓRIO)
 
@@ -224,7 +232,7 @@ A arquitetura segue as **regras ponytail P1–P18** (fonte única: `../dev-loop/
   testes independentes e recorte por responsabilidade; arquivo tocado >400 linhas novo, que cruza o limite ou cresce
   >40 sobre a base exige decisão em `decomposition` (SPEC e Markdown ficam fora), sem divisão cega ou refatoração geral. Não instalar bibliotecas.
 - **4c — SPEC de software:** no formato canônico `../dev-loop/references/spec-template.md`: objetivo, critérios de aceite TODOS verificáveis e mapeados pra testes executáveis (é esse mapa que alimenta o portão TDD do Step 7), cada critério escrito como exemplo Dado/Quando/Então (quando o dono descreve em prosa, reescreva neste formato e confirme com ele; SPEC antiga em prosa segue aceita), com a coluna `Tipo` (reprodução ou preservação) decidida com o dono, non-goals, restrições, unidades paralelizáveis com contratos e seção única `Contrato de qualidade` no schema canônico; inclua a seção `## Base existente` gerada de novo com os arquivos da tabela de unidades e colada sem editar (o carimbo final é conferido); validar software com `spec-ids.mjs <spec> --quality` antes do TDD; gravar na seção `## SPEC` do arquivo da entrega. Preencha **Testes existentes que esta entrega altera** com os casos que a mudança contradiz, as expectativas antes/depois e a aprovação do dono. Registre o comando de busca quando a lista estiver vazia.
-- **4c — SPEC-lite:** para não-software, use a [variante SPEC-lite](../dev-loop/references/spec-template.md#variante-não-software-spec-lite), com forma de verificação e evidência observável por critério; fatie só quando útil.
+- **4c — SPEC-lite:** para não-software, indique Solo mesmo em planejamento sem execução e use a [variante SPEC-lite](../dev-loop/references/spec-template.md#variante-não-software-spec-lite), com forma de verificação e evidência observável por critério; fatie só quando útil.
 - **Quem autora (Step 4c nas duas variantes):** spec é trabalho de arquiteto, e o planner titular é **Fable** (Opus é revisor e piso de fallback). Sessão rodando Fable → você mesmo autora. Qualquer outra sessão (**Opus incluso**) → despache o agente `odin:arquiteto` promovido via `model: "fable"` pra desenhar/decompor a SPEC (o frontmatter garante Opus como piso se a promoção não vingar) e **você consolida** o retorno no template; monte o brief do `odin:arquiteto` com `iris:delegar-agente`, que ajusta o texto ao modelo de destino. Envie o [brief do Step 4c por tipo](references/tipos-de-entrega.md#brief-do-arquiteto-no-step-4c) completo, incluindo o tipo do Step 1 e o link da variante; aplique o mesmo contrato se você for o autor. O default `dev_loop_arquiteto` governa planner e advisor: se estiver `opus`, a sessão Opus autora direto. Racional: erro de spec multiplica em TODAS as unidades da implementação — é o ponto de maior alavancagem do modelo caro.
 
 Iterar até a **spec ser aprovada**. Se o pedido for apenas `/spec` ou "não implementa", parar aqui: entregar a SPEC e, no máximo, registrar um perfil de execução sugerido — sem opt-in de execução, sem Step 7, sem commit automático, push ou PR. A branch local já foi preparada pelo protocolo de `/spec`; registrar aprovação da SPEC e preservar a associação no Log. Para não-software, siga em Solo com o portão de verificação. Para software que o usuário quer implementar agora, apresentar junto o **Plano de custo/rigor** do `dev-loop` (a sugestão inicial honra o `perfil_custo_padrao` e o tiering `dev_loop_*` dos defaults quando existirem) e perguntar o **modo do Step 7** (Solo × Loop) e, se Loop, confirmar o perfil escolhido + opt-in multi-agente. A IA recomenda; o usuário decide.
@@ -369,12 +377,14 @@ limpo do revisor independente e a autorização separada do Step 10.
 Com destino `commit-local` resolvido no Step 9b, encerre localmente conforme o Log. Para PR, confira autorização e alvo. Leia `branchTrabalho` do Estado/Log da SPEC e confira `git branch --show-current`. Divergência interrompe o envio. Resolva `remotoDaEntrega` e o repositório base pelo destino aprovado. Antes do push confira o destino que consta no Log versionado (remoto, `branchTrabalho`,
 repo e branch alvo) e capture o SHA a enviar. Com parecer válido do Step 9b, repita a conferência do intervalo antes do push e da abertura. Mudança de repositório alvo, branch alvo, base efetiva ou cabeça reabre o Step 9b. Se apenas a ponta do alvo avançou e o intervalo efetivo continua igual, registre a nova ponta. O parecer cobre o diff examinado. A integração com os novos commits do alvo depende das verificações sobre a base atual. Envie o commit examinado (`git push "$remotoDaEntrega" "$shaCabeca:refs/heads/$branchTrabalho"`) e confira no remoto da entrega o SHA da branch enviada. Nos demais casos autorizados use `git push -u "$remotoDaEntrega" "refs/heads/$branchTrabalho:refs/heads/$branchTrabalho"`. Em todos os casos, confira o SHA efetivamente recebido pela branch remota e inclua a evidência no recibo do Step 11. Falha de consulta ou divergência exige reconciliação.
 
-Com issue vinculada, mostre no OK a linha de fechamento ou referência calculada por `references/fonte-de-tarefas.md`. Preencha o **template de PR do repositório** (senão gere no idioma detectado). Defina `headDaEntrega="$branchTrabalho"` para o mesmo repositório. Em fork, resolva o proprietário do repositório de envio e use `headDaEntrega="$donoDoFork:$branchTrabalho"`. Abra com `gh pr create --repo <repoBase> --base <branchAlvo> --head "$headDaEntrega" --title "<type>(<scope>): <subject> [<entrega-slug>]" --body-file <arquivo>`, usando o head qualificado quando houver fork. Confira `headRefName` contra `branchTrabalho` e `headRefOid` contra o SHA enviado antes de registrar sucesso e a URL. Com revisão executada, confira o repositório, `baseRefName`, `baseRefOid` e `headRefOid` que o PR realmente recebeu. Recalcule a base efetiva com esses SHAs. Se o alvo ou o intervalo divergir, registre o parecer anterior no escopo original e reabra a revisão antes de comunicar o PR como revisado.
+Com issue vinculada, mostre no OK a linha de fechamento ou referência calculada por `references/fonte-de-tarefas.md`. Preencha o **template de PR do repositório** (senão gere no idioma detectado). No GitHub com `gh` autorizado, defina `headDaEntrega="$branchTrabalho"` para o mesmo repositório. Em fork, resolva o proprietário do repositório de envio e use `headDaEntrega="$donoDoFork:$branchTrabalho"`. Abra com `gh pr create --repo <repoBase> --base <branchAlvo> --head "$headDaEntrega" --title "<type>(<scope>): <subject> [<entrega-slug>]" --body-file <arquivo>`, usando o head qualificado quando houver fork. Em outro serviço, consulte e abra pelo adaptador escolhido, sem repetir uma abertura existente. Para qualquer provedor, confira os campos equivalentes. Compare `headRefName` contra `branchTrabalho` e `headRefOid` contra o SHA enviado antes de registrar sucesso e a URL. Com revisão executada, confira o repositório, `baseRefName`, `baseRefOid` e `headRefOid` que o PR realmente recebeu. Recalcule a base efetiva com esses SHAs. Se o alvo ou o intervalo divergir, registre o parecer anterior no escopo original e reabra a revisão antes de comunicar o PR como revisado.
+
+Se o pedido terminar na confirmação do PR, reporte URL e SHA no chat e pare aqui, antes de qualquer escrita de recibo, inclusive no Log local.
 
 ### Step 11 — Fechar a entrega
 
 Confira o [fechamento versionado](references/steps-detalhados.md#fechamento-versionado-steps-911)
-no destino escolhido. Com PR verificado, grave Estado, checklist, capa e o recibo do PR em
+no destino escolhido. Com PR verificado e fechamento autorizado, grave Estado, checklist, capa e o recibo do PR em
 um commit documental autorizado na própria branch da entrega e confirme seu envio. Em
 `commit-local`, esses registros já fazem parte do commit do Step 9. Para artefato fora do
 Git, use o registro compartilhado definido no planejamento.

@@ -136,9 +136,10 @@ abandono por entrega (GATE 4 e `plano.md` continuam); evidência registrada ante
 estado `validado`; cascata de invalidação (regra 5).
 
 **Quem executa o que:** no expresso a `descobrir` conduz a conversa inteira até o GATE E,
-escreve o dossiê mínimo, **fecha também o GATE 4** e escreve o `plano.md` (formato canônico na
-skill `desenvolver`, seção "Plano da rodada") — a `definir` e a `desenvolver` não são
-invocadas. Da `entregar` em diante nada muda.
+registra o dossiê mínimo e conduz também o GATE 4 sem invocar `definir` ou `desenvolver`.
+Aprovar o GATE E não autoriza gravar `plano.md`. Apresente a proposta no chat no formato de
+"Plano da rodada" da skill `desenvolver`. Rascunho em disco exige pedido próprio e não
+fecha o gate. Respeite a decisão de adiar e os limites de escrita mesmo na retomada.
 
 **Retomada no expresso:** status e ENCERRADO vão para `acompanhar`. Para avançar, os gates
 prevalecem sobre a fase gravada e sobre a presença de descobertas ou alavancas. GATE E aberto

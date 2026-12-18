@@ -38,7 +38,9 @@ function repositorio(t) {
 test('SPEC e entrega direta criam do SHA aprovado com a base ocupada e preservam a retomada', t => {
   const { base, trabalho, git, shell, sha } = repositorio(t);
   assert.match(skill.split('### Step 6')[1].split('### Step 7')[0], /steps-detalhados.md#branch-local-no-planejamento-spec/);
-  assert.match(protocolo, /múltiplos candidatos.*pergunta/);
+  const origem = protocolo.split('2. Na retomada ou adoção')[1].split('3. Para branch nova')[0].replace(/\s+/g, ' ');
+  assert.match(origem, /(?:múltiplos|vários) candidatos.*pergunt[ae]/i);
+  assert.match(origem, /escolher a base não autoriza criar ou trocar de branch/i);
   assert.match(protocolo, /obter OK.*antes de gravar a SPEC/);
   assert.match(skill, /apenas `\/spec`.*parar aqui/);
   const outra = git(trabalho, 'rev-parse', 'HEAD');

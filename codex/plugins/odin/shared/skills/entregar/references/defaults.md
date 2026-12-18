@@ -4,7 +4,7 @@ Contrato compartilhado entre as skills do Odin e o comando `/defaults`.
 
 ## Arquivo
 
-`~/.claude/odin/defaults.md` — vale para qualquer projeto/sessão do usuário.
+Leia as instruções do projeto antes de consultar `~/.claude/odin/defaults.md`. Se o pedido ou o projeto excluir acesso pessoal, pule essa fonte por completo, inclusive a verificação de existência. Resolva o que faltar pelas demais fontes permitidas.
 
 ## Resolução de paths do workspace (regra única)
 

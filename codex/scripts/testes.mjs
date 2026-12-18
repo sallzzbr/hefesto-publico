@@ -19,7 +19,7 @@ const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // comportamento e podem também conter asserções sobre a documentação.
 const DOCUMENTAIS = new Set(['bragir-confirmacao','bragir-perfil-de-voz','dependencias-iris',
   'hefesto-avaliacao','odin-roteamento','runtime-pergunta'].map(nome=>join(CODEX,'tests',nome+'.test.mjs')));
-const PISO_DOCUMENTAIS = 41;
+const PISO_DOCUMENTAIS = 44;
 const PISO_EXECUCAO = 181;
 // Casos que só existem onde há pacote excluído da distribuição (um por pacote, iterando o marketplace). O
 // script de teste local passa `--privado`; o publicador tira a opção do package.json

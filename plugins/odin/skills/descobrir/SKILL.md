@@ -78,10 +78,12 @@ Na prática: **você (IA) NUNCA pede para o humano "levantar os dados"** — voc
   com régua fixada (baseline medido ou `AUSENTE` com plano; nunca inventado) e 1-2 hipóteses
   com evidência — gravando o dossiê mínimo (`../definir/references/dossie-template.md`,
   variante expressa). Marque o GATE E e registre a decisão na capa. **Mantenha DISCOVER
-  até o dono aprovar o plano no GATE 4**, conduzido pela própria `descobrir`: escreva ou recupere
-  `plano.md` no formato da skill `desenvolver` (`../desenvolver/SKILL.md`, "Plano da rodada"),
-  com sucesso e abandono por entrega, reaproveitando dossiê e rascunho existentes. Só depois
-  de gravar o plano aprovado e marcar o GATE 4, passe a DELIVER e encaminhe conforme o plano.
+  até o dono aprovar o plano no GATE 4**, conduzido pela própria `descobrir`.
+  Aprovar o GATE E não autoriza gravar `plano.md`, nem como rascunho. Se a decisão ficou
+  para outra sessão, pare após os registros autorizados. Ao retomar, leia o que já existe
+  e apresente a proposta no chat no formato de "Plano da rodada" de `../desenvolver/SKILL.md`,
+  com sucesso, abandono e cadência. Só grave um rascunho se solicitado, mantendo o gate aberto.
+  Com aprovação e escrita autorizada, grave o plano, marque GATE 4 e passe a DELIVER.
   Para crescer a `completo`, peça decisão do dono e siga a promoção do contrato da capa.
 - **Baseline `AUSENTE` no expresso:** critério de sucesso que se compara a um baseline
   inexistente é inavaliável. Quando o placar nasce `AUSENTE`, a **primeira entrega do plano é

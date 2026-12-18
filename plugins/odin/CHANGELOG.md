@@ -1,5 +1,10 @@
 # Changelog — odin
 
+## 4.0.13 (2026-12-18)
+
+- A escolha da base fica separada da autorização da branch. O expresso mantém a proposta no chat até o aceite ou pedido de rascunho em disco.
+- A entrega usa o serviço permitido e respeita a interrupção após confirmar o PR, inclusive antes de gravar o Log. A retomada consulta o destino antes de completar o registro.
+
 ## 4.0.12 (2026-12-18)
 
 - Sem uma capa, o comando `/odin:acompanhar` oferece a abertura do desafio e aguarda confirmação. A avaliação de dashboard exige entrada por entregar e indicação de Solo.

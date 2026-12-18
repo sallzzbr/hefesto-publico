@@ -285,7 +285,7 @@ acordado no Step 3 e o recibo da publicação ou aceite aplicável.
 | Entrega validada em `commit-local` | O diff autorizado do Step 9 já contém a evidência do Step 8, o destino, Estado `entregue`, checklist marcada, capa atualizada e `[Step 11 · fechamento] commit-local`. Confirme a gravação em HEAD antes de reportar. Alteração só no diretório de trabalho é fechamento local pendente. |
 | PR aberto e conferido | A branch autorizada recebe um commit documental com Estado `entregue`, checklist marcada, capa atualizada e `[Step 11 · fechamento]` com URL, repo/head/base e SHA do commit de entrega conferido. `entregue` aqui significa entregue para revisão pelo PR, antes de merge ou publicação. |
 
-**Após a criação do PR:** confira a URL e o evento por leitura. Use o Step 9 para mostrar o
+**Após a criação do PR:** confira a URL e o evento por leitura no serviço autorizado. Se a interrupção foi pedida nesse ponto, encerre no chat, sem gravar nem mesmo uma entrada local de Step 10. Na retomada, a ausência da URL no Log exige consultar o destino antes de agir. Se o fechamento estiver no escopo, use o Step 9 para mostrar o
 diff documental e obter autorização de commit e o Step 10 para autorizar o envio do novo SHA
 ao mesmo head do PR. Antes do push, reaplique o Step 9b se a revisão estiver ligada; o
 parecer anterior continua registrado no intervalo original. Faça push normal para o
@@ -298,7 +298,7 @@ mesmo PR e confira a ponta do remoto e `headRefOid` após o envio.
    o PR corresponder. Consulte o commit que contém a evidência, além dos arquivos locais.
 2. Push confirmado e PR ausente → confira o Step 9b se aplicável e abra somente o PR,
    com autorização corrente.
-   PR existente no head esperado → recupere a URL e prepare só o fechamento documental.
+   PR existente no head esperado → recupere a URL e prepare só o fechamento documental. Sem permissão de escrita, mantenha a proposta no chat.
    Commit de fechamento já existe localmente → confira o diff e só envie com autorização,
    se ainda faltar no remoto. Commit de fechamento já confirmado no destino → apenas reporte.
    Para fechamento local, só faça o commit se ele ainda faltar e estiver autorizado.
@@ -343,7 +343,7 @@ Antes de cada step principal, anunciar em 1 frase — curto, específico, escane
 O Step 6 da entrega direta usa esta mesma preparação. Para artefatos versionados no repo, em `/spec` ou pedido de gerar SPEC sem implementar, antecipar a preparação da branch para antes de gravar o arquivo da entrega/SPEC do Step 2. Isso não autoriza implementação, opt-in de execução, commit, push ou PR. Preservar a exceção de `tipos-de-entrega.md` para artefatos fora de Git: registrar destino/versionamento, sem inventar branch ou inicializar repositório.
 
 1. Ler Estado e Log existentes antes de escrever. Inspecionar `git status --short` e a branch atual. Entrega nova exige árvore limpa no início. Na adoção autorizada de trabalho iniciado fora do Odin, siga a regra de retomada na branch ativa. No Step 6 direto, identificar também as alterações de planejamento desta entrega já autorizadas nos Steps 2–5. Alteração alheia ou de origem incerta exige decisão antes de qualquer troca; não trocar de branch com alterações pendentes. Na retomada, alterações da própria entrega podem permanecer na branch correta; se seria necessário trocar de branch, parar e pedir decisão. Prosseguir sem stash, reset ou pull automáticos.
-2. Na retomada ou adoção, confira e preserve a origem aprovada, mesmo se a base avançou. Para entrega nova, resolver `branchBase` pelo Step 3, somente por leitura. Obter o SHA completo da branch local com `git rev-parse --verify "refs/heads/${branchBase}^{commit}"` e guardá-lo em `shaBaseAprovado`. Falha encerra a preparação. Um candidato inequívoco é anunciado; múltiplos candidatos ou detecção falha exigem uma pergunta. Não escolher silenciosamente outra base nem criar repositório quando Git não estiver disponível.
+2. Na retomada ou adoção, confira e preserve a origem aprovada, mesmo se a base avançou. Para entrega nova, resolver `branchBase` pelo Step 3, somente por leitura. Obter o SHA completo da branch local com `git rev-parse --verify "refs/heads/${branchBase}^{commit}"` e guardá-lo em `shaBaseAprovado`. Falha encerra a preparação. Um candidato inequívoco é anunciado. Com vários candidatos ou detecção falha, pergunte pela origem e aguarde. Escolher a base não autoriza criar ou trocar de branch. Não combine a escolha da origem com um OK implícito para a ação seguinte. Não escolher silenciosamente outra base nem criar repositório quando Git não estiver disponível.
 3. Para branch nova, propor `branchTrabalho` legível pela `convencao_branch` (default `feat/<entrega-slug>`; com issue, propor `feat/<N>-<entrega-slug>` pelo vínculo). Validar com `git check-ref-format --branch`. Apresentar nome, base e SHA e obter OK para criar/entrar na branch antes de gravar a SPEC. Uma pergunta por vez; reutilizar autorização da sessão para a mesma ação e entrega.
 4. Branch inexistente: executar o bloco abaixo com os valores já aprovados, na worktree da entrega. A base pode estar aberta em outra worktree. Se a referência local avançou desde a aprovação, parar e resolver a revisão com o dono. Qualquer falha interrompe a escrita da SPEC e o Step 7; conservar a árvore e registrar o diagnóstico.
 

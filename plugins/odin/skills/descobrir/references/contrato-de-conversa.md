@@ -50,7 +50,10 @@
    Trabalho que não depende dela vem antes da pergunta, nunca depois (no Codex a pergunta
    encerra o turno). Com várias decisões abertas, pergunte uma e liste as outras numa linha
    ("ainda abertas: ..."); tire uma da lista só quando for respondida ou dispensada, e diga qual.
-   Pergunta que muda args, escopo ou custo, ou que autoriza mutação externa, é registrada
+   Os registros das regras 7 e 8 respeitam os arquivos autorizados e o ponto de parada.
+   Em consulta, escopo de escrita restrito ou interrupção solicitada, mantenha no chat o
+   que não puder gravar. Na retomada, confira o efeito real antes de completar o registro.
+   Dentro desse escopo, a pergunta que muda args, escopo ou custo, ou que autoriza mutação externa, é registrada
    **antes de perguntar**, porque depois da pergunta nada mais se executa: no Log da entrega como
    `[Step N] [pendente] <pergunta>` (a entrada referencia o step, como toda entrada do Log); se é
    do desafio, como linha da tabela `Pendências e riscos abertos` da capa, com a Decisão vazia.

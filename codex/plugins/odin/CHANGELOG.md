@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.13 (2026-12-18)
+
+- A escolha da base fica separada da autorização da branch. O expresso mantém a proposta no chat até o aceite ou pedido de rascunho em disco.
+- A entrega usa o serviço permitido e respeita a interrupção após confirmar o PR, inclusive antes de gravar o Log. A retomada consulta o destino antes de completar o registro.
+
 ## 2.0.12 (2026-12-18)
 
 - A mensagem de ativação do dev-loop informa que vai conferir a SPEC e a autorização de custo. Antes ela anunciava aprovação mesmo quando faltava a SPEC.

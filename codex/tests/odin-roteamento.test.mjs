@@ -60,3 +60,31 @@ test('matriz registra auditoria manual Codex para todas as 46 frases sem alegar 
   assert.match(rows[31], /`defaults`/);
   assert.match(rows[20], /`entregar`.*SPEC/);
 });
+
+// As respostas e os efeitos em Git são verificados em sessões reais, fora do CI.
+const contrato = nome => read(`../plugins/odin/shared/skills/${nome}/CONTRATO.md`);
+const normalizar = texto => texto.replace(/\s+/g, ' ');
+
+test('planejamento distingue escolher a base de autorizar a branch de trabalho', () => {
+  for (const texto of [skill('entregar'), contrato('entregar'),
+    read('../plugins/odin/shared/skills/entregar/references/steps-detalhados.md')]) {
+    assert.match(normalizar(texto), /escolher a base não autoriza criar (?:ou|nem) trocar de branch/i);
+  }
+});
+
+test('expresso preserva a proposta no chat enquanto faltar autorização para gravar o plano', () => {
+  for (const texto of [skill('descobrir'), contrato('descobrir'),
+    read('../plugins/odin/shared/skills/descobrir/references/capa-template.md')]) {
+    assert.match(normalizar(texto), /GATE E não autoriza [^.]*plano\.md/i);
+    assert.match(normalizar(texto), /proposta no chat/i);
+    assert.doesNotMatch(normalizar(texto), /escreva ou recupere .?plano\.md/i);
+  }
+});
+
+test('a confirmação do PR respeita o adaptador permitido e a parada antes do Log', () => {
+  for (const texto of [skill('entregar'), contrato('entregar')]) {
+    assert.match(normalizar(texto), /adaptador [^.]*antes [^.]*preflight/i);
+    assert.match(normalizar(texto), /parar .*?PR.{0,140}sem .*?Log/i);
+    assert.doesNotMatch(texto, /Quando o destino inclui PR ou a rodada usa a fonte GitHub|Antes do trabalho dependente de PR ou issues/);
+  }
+});
