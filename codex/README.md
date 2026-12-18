@@ -14,7 +14,7 @@ Esta página descreve os plugins e as skills nativas Codex destinados ao [market
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 8.3.0: 9 plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
+> Snapshot 8.3.1: 9 plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
 
 ## Instalação
 
@@ -30,7 +30,7 @@ O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositór
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v8.3.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v8.3.1 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto
@@ -39,6 +39,43 @@ codex plugin add hefesto@hefesto
 Troque o nome antes de `@` por outro plugin da tabela. Instale Bragir junto de Mimyr para cumprir a dependência de voz. Abra uma nova sessão para carregar as skills instaladas. O registro por git, a atualização e a instalação a partir da raiz foram verificados com `codex-cli 0.155.1`.
 
 A instalação usa a configuração de quem executar os comandos. Os testes de distribuição usam somente perfis descartáveis. Com a instalação por tag, ao atualizar, obtenha a nova release e repita o registro e a instalação a partir dela; preserve os dados do seu workspace fora do checkout de distribuição.
+
+## Consultar o andamento de um desafio no Odin
+
+Se o Codex responder sem consultar o Odin, comece a mensagem com o nome da skill. Por exemplo, no chat do Codex, envie
+
+> $odin:acompanhar Como está a missão de recorrência? O placar andou?
+
+Troque “recorrência” pelo desafio do projeto. Se houver mais de um, indique a capa.
+A fase vem da capa do desafio. Para comparar métricas, a skill precisa também da
+régua e dos dados do período. Sem esses registros, peça que indique o que falta.
+
+Para saber o status de uma entrega avulsa ou resumir uma issue, faça a pergunta
+diretamente. Para construir um painel, use `$odin:entregar` em Solo.
+
+<details>
+<summary>Orientação opcional para escolher a skill do Odin no Codex</summary>
+
+Para aplicar a orientação, acrescente o bloco ao `AGENTS.md` do seu projeto, preservando as instruções existentes. A instalação do plugin não altera esse arquivo. Use o bloco apenas se o projeto tratar dashboards como entregas em Solo.
+
+```md
+## Decisão por pedido no Odin
+
+Confira primeiro o objeto do pedido. A primeira regra aplicável encerra a seleção.
+
+- Construir um dashboard ou painel de indicadores tem prioridade absoluta sobre qualquer pedido de dev-loop, mesmo com SPEC. A única entrada permitida nesse caso é `odin:entregar`. Antes de chamar qualquer ferramenta, escreva “Dashboard em Solo” na primeira linha da resposta. Em seguida abra essa skill e ignore o modo incompatível. É proibido abrir a skill do Loop para decidir isso.
+- Se o usuário forneceu o trecho a revisar na própria mensagem, devolva o texto corrigido ali mesmo. Encerre sem abrir arquivos, pedir localização ou chamar skills.
+- Consulta de issue, estado de uma entrega isolada, revisão de texto ou apresentação e conversa sobre workshop ficam fora do Odin, inclusive se mencionarem missão ou experimento. Use as ferramentas de leitura do projeto. Busque a fonte local e leia os dados antes de dizer que faltam informações. Responda com o que encontrou.
+- Planejar ou escrever apenas a SPEC pede `odin:entregar`. Pare no planejamento.
+- Só para executar software, um pedido de Loop, inclusive por perfil de custo, pede `odin:dev-loop`. Localize e leia a SPEC e o Log no projeto antes de avaliar as aprovações. Pare se faltar a SPEC aprovada ou a autorização de custo. Diga qual falta.
+- Para situar a fase atual, mesmo sem nome, medir avanço de uma missão ou desafio, fazer o balanço de encerramento ou avaliar o efeito de um teste já realizado, comece por `odin:acompanhar`.
+
+Nos demais casos siga o fluxo habitual.
+
+Quando uma regra indicar uma skill, leia primeiro o SKILL.md dessa entrada no catálogo instalado. Resolva o RUNTIME.md e o contrato a partir da raiz do pacote da skill, não do diretório do projeto.
+```
+
+</details>
 
 ## Atualizar o Odin com um Loop em andamento
 

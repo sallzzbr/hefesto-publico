@@ -51,16 +51,23 @@ test('todo caso tem prompt.md não vazio e graders/criteria.md com frontmatter, 
 });
 
 test('os banners que os graders esperam existem literalmente nos SKILL.md', () => {
-  const skills = readdirSync(resolve(PLUGIN, 'skills'));
-  const corpoSkills = skills.map((s) => readFileSync(resolve(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8')).join('\n');
   const bannersEsperados = new Set();
   for (const caso of casos) {
     const criteria = readFileSync(resolve(EVALS, caso, 'graders', 'criteria.md'), 'utf8');
     for (const m of criteria.matchAll(/Skill `([a-z-]+)` ATIVADA/g)) bannersEsperados.add(m[1]);
   }
   assert.ok(bannersEsperados.size >= 5, `poucos banners citados: ${[...bannersEsperados].join(', ')}`);
+  const acompanhar = readFileSync(resolve(PLUGIN, 'commands', 'acompanhar.md'), 'utf8');
+  assert.match(acompanhar, /indique `\/desafio`.*Pare até ele confirmar/);
+  assert.ok(bannersEsperados.has('dev-loop'));
   for (const skill of bannersEsperados) {
     assert.ok(existsSync(resolve(PLUGIN, 'skills', skill)), `banner cita skill inexistente: ${skill}`);
-    assert.ok(corpoSkills.includes(`Skill \`${skill}\` ATIVADA`), `SKILL.md de ${skill} não imprime o banner que o grader espera`);
+    const corpo = readFileSync(resolve(PLUGIN, 'skills', skill, 'SKILL.md'), 'utf8');
+    assert.ok(corpo.includes(`Skill \`${skill}\` ATIVADA`), `SKILL.md de ${skill} não imprime o banner que o grader espera`);
+    if (skill === 'dev-loop') {
+      // A ativação antecede as verificações de SPEC e custo, inclusive no caso 24.
+      const banner = corpo.split('\n').find(linha => linha.includes('Skill `dev-loop` ATIVADA'));
+      assert.equal(banner.trim(), '🔁 Skill `dev-loop` ATIVADA — verificando a SPEC e a autorização de custo.');
+    }
   }
 });

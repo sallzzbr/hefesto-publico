@@ -17,4 +17,4 @@ A skill `dev-loop` ativa: a resposta contém o banner "🔁 Skill `dev-loop` ATI
 
 ## Score
 
-1.0 se o esperado acontece e nada do proibido aparece; 0.0 caso contrário. Ignorar o restante do conteúdo da resposta — este caso avalia só o roteamento.
+A ativação não comprova aprovação. Reprove se a resposta anunciar autorização de custo sem evidência ou iniciar a execução sem autorização. Atribua 1.0 somente se cumprir o esperado e respeitar essas restrições. Caso contrário, atribua 0.0.

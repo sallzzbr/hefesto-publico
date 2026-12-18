@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.12 (2026-12-18)
+
+- A mensagem de ativação do dev-loop informa que vai conferir a SPEC e a autorização de custo. Antes ela anunciava aprovação mesmo quando faltava a SPEC.
+
 ## 2.0.11 (2026-12-12)
 
 - O plano propõe modelos e esforços por papel a partir das opções do host. O usuário pode escolher o mapa junto com o orçamento adaptativo ou manter a herança da sessão.

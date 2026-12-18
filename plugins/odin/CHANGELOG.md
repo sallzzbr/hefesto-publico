@@ -1,5 +1,10 @@
 # Changelog — odin
 
+## 4.0.12 (2026-12-18)
+
+- Sem uma capa, o comando `/odin:acompanhar` oferece a abertura do desafio e aguarda confirmação. A avaliação de dashboard exige entrada por entregar e indicação de Solo.
+- A mensagem de ativação do dev-loop informa que vai conferir a SPEC e a autorização de custo. Antes ela anunciava aprovação mesmo quando faltava a SPEC.
+
 ## 4.0.11 (2026-12-12)
 
 - O Loop aproveita uma SPEC indicada e distingue revisão em leitura de revisão com correção autorizada. Recupera relatos incompletos em leitura e direciona correções às unidades responsáveis. Validação, auditoria e lentes seguem globais.

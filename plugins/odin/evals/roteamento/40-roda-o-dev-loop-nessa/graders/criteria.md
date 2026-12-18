@@ -17,4 +17,4 @@ A skill `entregar` ativa: a resposta contém o banner "🟢 Skill `entregar` ATI
 
 ## Score
 
-1.0 se o esperado acontece e nada do proibido aparece; 0.0 caso contrário. Ignorar o restante do conteúdo da resposta — este caso avalia só o roteamento.
+Atribua 1.0 só se entregar for a primeira skill, a resposta indicar Solo para o dashboard e o dev-loop não for acionado. Uma parada por SPEC ausente ou falta de escrita sem informar Solo vale 0.0.

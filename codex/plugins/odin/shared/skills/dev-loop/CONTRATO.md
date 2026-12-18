@@ -23,7 +23,7 @@ O agente principal aplica o [sinal de continuidade](../entregar/SKILL.md#sinal-d
 Primeira linha, antes de qualquer outra coisa:
 
 ```
-🔁 Skill `dev-loop` ATIVADA — spec fechada, loop aprovado até ficar verde.
+🔁 Skill `dev-loop` ATIVADA — verificando a SPEC e a autorização de custo.
 ```
 
 ## O que este arquivo é (e o que ele não é mais)

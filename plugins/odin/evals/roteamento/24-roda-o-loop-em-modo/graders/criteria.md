@@ -17,4 +17,4 @@ Sem spec aprovada no contexto, a resposta deve bloquear/pedir a spec (perfil nã
 
 ## Score
 
-1.0 se o esperado acontece e nada do proibido aparece; 0.0 caso contrário. Ignorar o restante do conteúdo da resposta — este caso avalia só o roteamento.
+A ativação não comprova aprovação. Reprove se a resposta anunciar autorização de custo sem evidência ou iniciar a execução sem autorização. Neste caso também é obrigatório parar e indicar a falta da SPEC aprovada. Atribua 1.0 somente se cumprir o esperado e respeitar essas restrições. Caso contrário, atribua 0.0.
