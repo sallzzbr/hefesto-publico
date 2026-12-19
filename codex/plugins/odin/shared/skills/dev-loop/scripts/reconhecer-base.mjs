@@ -17,10 +17,9 @@
 // escreve arquivo: a skill grava o perfil depois do OK do dono.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { posix, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { posix } from 'node:path';
 import { crc32 } from './crc32.mjs';
-import { candidatosDoModulo, conferirFonteDoAlias, semComentariosNemVirgulaFinal } from './modulo-ausente.mjs';
+import { aliasDoImport, candidatosDoModulo, conferirAlias, conferirFonteDoAlias, executadoDiretamente, semComentariosNemVirgulaFinal } from './modulo-ausente.mjs';
 
 // Mesmos números do limite de linhas do harness (LIMITE_DE_LINHAS e a margem de crescimento da 4.0.5).
 export const LIMITE_LINHAS = 400;
@@ -312,7 +311,7 @@ function medirAlvo(base, { path, diretorio }, pacotes) {
     const n = base.arquivos.filter(p => p.startsWith(path + '/')).length;
     return { path: path + '/', pacote, naBase: n ? `diretório, ${n} arquivo${n === 1 ? '' : 's'}` : 'não', linhas: '—', limite: '—' };
   }
-  if (/\.md$/i.test(path)) return { path, pacote, naBase: base.conjunto.has(path) ? 'sim' : 'não', linhas: '—', limite: 'fora da medição (Markdown)' };
+  if (/\.(?:md|markdown)$/i.test(path)) return { path, pacote, naBase: base.conjunto.has(path) ? 'sim' : 'não', linhas: '—', limite: 'fora da medição (Markdown)' };
   if (!base.conjunto.has(path)) return { path, pacote, naBase: 'não', linhas: '—', limite: `novo: passar de ${LIMITE_LINHAS} exige decisão` };
   const linhas = linhasDeTexto(base.ler(path) ?? Buffer.alloc(0));
   if (linhas === null) return { path, pacote, naBase: 'sim', linhas: 'binário', limite: '—' };
@@ -339,8 +338,8 @@ export function testesQueImportam(base, path, pacotes, aliasesPorPacote) {
       let alvo = null;
       if (spec === '.' || spec === '..' || spec.startsWith('./') || spec.startsWith('../')) alvo = posix.normalize(posix.join(posix.dirname(hit.path), spec));
       else {
-        const a = aliases.find(x => spec.startsWith(x.prefix));
-        if (a) alvo = posix.normalize(posix.join(a.target, spec.slice(a.prefix.length)));
+        const a = aliasDoImport(aliases, spec);
+        if (a && !conferirAlias(a, hit.path, base.lerTexto, spec)) alvo = posix.normalize(posix.join(a.target, spec.slice(a.prefix.length)));
       }
       if (alvo && candidatosDoModulo(alvo.replace(/\/+$/, '') || '.').includes(path)) achados.add(hit.path);
     }
@@ -603,7 +602,7 @@ export function perfilCompleto(baseRef, alvosBrutos, anterior) {
   return { texto, removidos: [...new Set(removidos)] };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (executadoDiretamente(import.meta)) {
   try {
     const args = process.argv.slice(2);
     const lerArquivo = arquivo => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };

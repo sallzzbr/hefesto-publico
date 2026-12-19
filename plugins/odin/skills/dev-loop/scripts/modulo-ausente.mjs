@@ -133,13 +133,34 @@ export function semComentariosNemVirgulaFinal(texto) {
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 const diretorioDaFonte = source => posix.dirname(source) === '.' ? '' : posix.dirname(source)
 // O alias vale para o teste que mora sob o diretório da fonte e cuja fonte o confirma na base.
-export function conferirAlias(alias, teste, ler) {
+export function conferirAlias(alias, teste, ler, especificador) {
   const dir = diretorioDaFonte(alias.source)
   if (dir && !teste.startsWith(dir + '/')) return `o teste fica fora de ${dir}, onde ${alias.source} vale`
-  return conferirFonteDoAlias(alias, ler)
+  return conferirFonteDoAlias(alias, ler, especificador)
 }
-// Só a fonte: o mapa estático declarado leva o prefixo ao destino. null quando confere.
-export function conferirFonteDoAlias({ prefix, target, source }, ler) {
+
+// Em paths, uma chave exata vence. Entre curingas que casam, vale o maior prefixo
+// antes do asterisco. Empate conserva a primeira chave na ordem do arquivo.
+function regraDoImport(paths, esp) {
+  if (Object.hasOwn(paths, esp)) return { chave: esp, trecho: '' }
+  let melhor = null
+  for (const chave of Object.keys(paths)) {
+    const i = chave.indexOf('*')
+    if (i < 0 || i <= (melhor?.inicio ?? -1) || i !== chave.lastIndexOf('*')) continue
+    const fim = chave.slice(i + 1)
+    if (esp.length >= i + fim.length && esp.startsWith(chave.slice(0, i)) && esp.endsWith(fim)) {
+      melhor = { chave, inicio: i, trecho: esp.slice(i, esp.length - fim.length) }
+    }
+  }
+  return melhor
+}
+
+// Recuse caminhos absolutos antes de posix.join, que apagaria a raiz de /src/*.
+// A fonte pode ser de outro SO. Só aceitamos caminhos relativos com barras normais.
+const caminhoRelativo = p => typeof p === 'string' && !posix.isAbsolute(p) && !/[:\\]/.test(p)
+
+// No ensaio só há o prefixo. No portão também conferimos o import concreto.
+export function conferirFonteDoAlias({ prefix, target, source }, ler, especificador) {
   const dir = diretorioDaFonte(source)
   const nome = posix.basename(source)
   const tipo = /^(?:ts|js)config(?:\.[^/]+)?\.json$/.test(nome) ? 'tsconfig' : ['package.json', 'jest.config.json'].includes(nome) ? 'jest'
@@ -155,10 +176,26 @@ export function conferirFonteDoAlias({ prefix, target, source }, ler) {
     const co = objeto(json) && objeto(json.compilerOptions) ? json.compilerOptions : null
     const alvos = co && objeto(co.paths) ? co.paths[prefix + '*'] : undefined
     if (!Array.isArray(alvos)) return `${source} não tem compilerOptions.paths["${prefix}*"] (extends não é seguido)`
-    if (alvos.length !== 1 || typeof alvos[0] !== 'string' || !alvos[0].endsWith('/*')) return `compilerOptions.paths["${prefix}*"] precisa de um destino só, terminado em /*`
-    if (co.baseUrl !== undefined && (typeof co.baseUrl !== 'string' || posix.isAbsolute(co.baseUrl))) return 'compilerOptions.baseUrl absoluto ou fora do formato'
-    const achado = destinoDe(posix.join(co.baseUrl ?? '.', alvos[0].slice(0, -2)))
-    return achado === target ? null : `compilerOptions.paths["${prefix}*"] leva a ${achado}, não a ${target}`
+    if (alvos.length !== 1 || typeof alvos[0] !== 'string') return `compilerOptions.paths["${prefix}*"] precisa de um destino só, terminado em /*`
+    if (!caminhoRelativo(alvos[0])) return `compilerOptions.paths["${prefix}*"] exige destino relativo`
+    if (!alvos[0].endsWith('/*') || alvos[0].indexOf('*') !== alvos[0].length - 1) return `compilerOptions.paths["${prefix}*"] exige um único curinga final /*`
+    if (co.baseUrl !== undefined && !caminhoRelativo(co.baseUrl)) return 'compilerOptions.baseUrl absoluto ou fora do formato'
+    const destinoTS = rel => destinoDe(posix.join(co.baseUrl ?? '.', rel))
+    const achado = destinoTS(alvos[0].slice(0, -2))
+    if (achado !== target) return `compilerOptions.paths["${prefix}*"] leva a ${achado}, não a ${target}`
+    if (especificador === undefined) return null
+    const regra = regraDoImport(co.paths, especificador)
+    if (!regra) return `compilerOptions.paths não cobre ${especificador}`
+    if (regra.chave === prefix + '*') return null
+    const valores = co.paths[regra.chave]
+    const campo = `compilerOptions.paths["${regra.chave}"]`
+    if (!Array.isArray(valores) || valores.length !== 1 || !caminhoRelativo(valores[0]) || valores[0].split('*').length > 2) {
+      return `${campo} exige um único destino relativo verificável`
+    }
+    if (!regra.trecho && valores[0].includes('*')) return `${campo} usa curinga sem captura`
+    const efetivo = destinoTS(valores[0].replace('*', () => regra.trecho))
+    const esperado = posix.join(target, especificador.slice(prefix.length))
+    return efetivo === esperado ? null : `${campo} leva a ${efetivo}, não a ${esperado}`
   }
   if (tipo === 'jest') {
     const jest = nome === 'package.json' ? (objeto(json) ? json.jest : undefined) : json
@@ -174,6 +211,7 @@ export function conferirFonteDoAlias({ prefix, target, source }, ler) {
   const plugin = objeto(json) && Array.isArray(json.plugins) ? json.plugins.find(p => Array.isArray(p) && ['module-resolver', 'babel-plugin-module-resolver'].includes(p[0])) : undefined
   const valor = plugin && objeto(plugin[1]) && objeto(plugin[1].alias) ? plugin[1].alias[prefix.slice(0, -1)] : undefined
   if (typeof valor !== 'string') return `${source} não tem alias "${prefix.slice(0, -1)}" no module-resolver`
+  if (!caminhoRelativo(valor)) return 'o module-resolver exige destino relativo'
   const achado = destinoDe(valor)
   return achado === target ? null : `o module-resolver leva ${prefix} a ${achado}, não a ${target}`
 }
@@ -188,9 +226,13 @@ export function conferirAliasesNaBase(base, declarados, ler = lerDaBase(base)) {
   return { aliases, conferencia: crc32(JSON.stringify(ordenado({ base, declarados, aliases }))) }
 }
 
+export function aliasDoImport(aliases, esp) {
+  return aliases.filter(a => esp.startsWith(a.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0]
+}
+
 // Classifica e resolve um erro. O especificador relativo resolve a partir do arquivo de teste; o
 // importador da mensagem precisa ser esse arquivo (Jest e Vite o mostram relativo ao pacote).
-// `aliases`: os declarados, cada um com `motivo` (null quando conferido).
+// Cada alias traz a conferência do import concreto ou o motivo de uma recusa prévia.
 export function resolverErro(erro, teste, raizes, aliases = []) {
   const { formato, especificador } = erro;
   const importador = semUrl(erro.importador);
@@ -215,8 +257,9 @@ export function resolverErro(erro, teste, raizes, aliases = []) {
     else { tipo = 'absoluto'; resolvido = r; }
   } else tipo = 'externo';
   let aliasRecusado = null;
-  const alias = tipo === 'externo' && formato !== 'pacote' ? aliases.filter(a => esp.startsWith(a.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0] : undefined;
-  if (alias && alias.motivo) aliasRecusado = `${alias.prefix}: ${alias.motivo}`;
+  const alias = tipo === 'externo' && formato !== 'pacote' ? aliasDoImport(aliases, esp) : undefined;
+  const motivo = alias?.conferir ? alias.conferir(esp) : alias?.motivo;
+  if (motivo) aliasRecusado = `${alias.prefix}: ${motivo}`;
   else if (alias) {
     const r = posix.normalize(posix.join(alias.target, esp.slice(alias.prefix.length))).replace(/\/+$/, '');
     if (r === alias.target || r.startsWith(alias.target + '/')) { tipo = 'alias'; resolvido = r; }
@@ -279,8 +322,13 @@ export function medir(base, teste, comando, raiz = process.cwd(), declarados = n
   if (typeof teste !== 'string' || !teste || isAbsolute(teste) || /[:\\]/.test(teste) || posix.normalize(teste) !== teste || teste.startsWith('../')) throw new Error(`arquivo de teste inválido: ${teste}`);
   if (typeof comando !== 'string' || !comando.trim()) throw new Error('comando vazio');
   execFileSync('git', ['rev-parse', '--verify', '--quiet', base + '^{commit}'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Capture as fontes antes do comando, mesmo quando a referência é HEAD.
+  const ler = lerDaBase(base);
   const aliases = (declarados ?? []).map(a => {
-    return { ...a, motivo: conferirAlias(a, teste, lerDaBase(base)) };
+    let texto;
+    try { texto = ler(a.source); }
+    catch { return { ...a, motivo: `${a.source} ausente na base ou ilegível` }; }
+    return { ...a, conferir: esp => conferirAlias(a, teste, () => texto, esp) };
   });
   const fisica = realpathSync(raiz);
   // macOS: /tmp e /var são links para /private/...; as duas grafias da raiz valem.
@@ -337,7 +385,14 @@ export function compactar({ base, teste, comando, aliases, exitCode, modulos }) 
   return { ...r, conferencia: crc32(JSON.stringify(ordenado(r))) };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node 22 anterior a import.meta.main também precisa reconhecer o caminho por link.
+export function executadoDiretamente(meta) {
+  if (meta.main !== undefined) return meta.main;
+  try { return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(meta.url)); }
+  catch { return false; }
+}
+
+if (executadoDiretamente(import.meta)) {
   try {
     const args = process.argv.slice(2);
     const compacto = args[0] === '--compacto';

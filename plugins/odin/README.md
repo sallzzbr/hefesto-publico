@@ -174,7 +174,10 @@ Em todos os perfis, a validação executa cada comando de qualidade sem cache e 
 seguro de paths, linhas, bytes e status. A auditoria cobre cada regra com evidência inspecionada;
 issue semântico recebe confirmação independente de existência e severidade. O relatório `quality`
 preserva contrato, execuções, inventário, revisão, confirmações e limitações. Ausência de evidência
-não fecha verde. Mais de 400 linhas pede decisão explícita de coesão, nunca divisão automática.
+não fecha verde. Acima de 400 linhas, registre a decisão de coesão em `decomposition` se o arquivo
+for novo, cruzar o limite ou crescer mais de 40 linhas sobre a base. O legado que já passava
+de 400 e fica dentro da margem entra em `quality.debitoDeTamanho`. A SPEC e os arquivos
+`.md` e `.markdown` ficam fora dessa regra. Arquivos `.mdx` continuam na medição.
 Um consumidor pode justificar interface por fronteira e testabilidade. P10 exige fonte verificável
 e contexto do porquê; booleano com nome de manifesto não prova justificativa.
 

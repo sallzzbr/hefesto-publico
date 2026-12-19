@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULTS, IMP_C, TESTE, execucao, repro } from './fixtures-harness.mjs';
 import { hashesDeTestes } from '../../skills/dev-loop/scripts/hashes-testes.mjs';
 
 // Só os papéis do Workflow são simulados. Os comandos do pedido passam pelo node:test.
@@ -84,5 +85,56 @@ test('controle', () => assert.ok(true));
     assert.deepEqual(medidas.slice(-2).map(m => m.resultados.map(c => [c.nome, c.resultado])), [
       [['param 1', 'passou'], ['param 2', 'passou']], [['controle', 'passou']],
     ]);
+  }
+}
+
+// A medição lê a configuração versionada e a falha de import do próprio node:test.
+// O executor e a implementação depois do portão são simulados nos dois clientes.
+export async function conferirPortaoDeAlias(t, scriptsDir, executar) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'odin-alias-')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  delete env.NODE_TEST_CONTEXT;
+  const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  const paths = { '~/*': ['src/*'], '~/constants': ['outros/constants'], '~/feature/*': ['outros/*'] };
+  writeFileSync(join(cwd, 'tsconfig.json'), JSON.stringify({ compilerOptions: { paths } }));
+  writeFileSync(join(cwd, 'tsconfig.abs.json'), JSON.stringify({ compilerOptions: { paths: { '~/*': ['/src/*'] } } }));
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
+  const baseRef = git('rev-parse', 'HEAD');
+  mkdirSync(join(cwd, 'tests'));
+  const teste = { ...repro('C1'), comando: 'node --test --test-reporter=tap ' + TESTE };
+  for (const [source, esp, aceito] of [
+    ['tsconfig.json', '~/livre', true], ['tsconfig.json', '~/constants', false],
+    ['tsconfig.json', '~/feature/foo', false], ['tsconfig.abs.json', '~/livre', false],
+  ]) {
+    writeFileSync(join(cwd, TESTE), "require('" + esp + "');\n");
+    const importAliases = [{ prefix: '~/', target: 'src', source }];
+    const { resultado, chamadas } = await executar({ baseRef, scriptsDir, workspaceRoot: cwd }, {
+      'spec:ids': () => {
+        const spec = DEFAULTS['spec:ids']();
+        spec.quality.importAliases = importAliases;
+        spec.unidades = [{ id: 'U1', arquivos: ['src/'] }];
+        return spec;
+      },
+      'tdd:portao': () => ({ vermelhoConfirmado: true, testes: [teste] }),
+      'tdd:vermelho': o => ({ ...DEFAULTS['tdd:vermelho'](o), impressaoAntes: IMP_C, impressaoWorktree: IMP_C,
+        execucoes: [{ ...execucao('T1', false, 'infra', 0), moduloAusente: esp }] }),
+      'tdd:modulo-ausente': (o, _c, prompt) => {
+        const args = ['--compacto', '--aliases', JSON.stringify(importAliases), baseRef, TESTE, teste.comando];
+        assert.ok((prompt ?? o.prompt).includes("--aliases '" + args[2] + "'"));
+        const saida = JSON.parse(execFileSync(process.execPath, [join(scriptsDir, 'modulo-ausente.mjs'), ...args], { cwd, env, encoding: 'utf8' }));
+        return { impressaoAntes: IMP_C, impressaoDepois: IMP_C, medicoes: [{ id: 'T1', saida }] };
+      },
+    });
+    const medida = resultado.tdd?.execucoes[0];
+    assert.equal(medida?.moduloCriadoPelaEntrega, aceito, source + ' ' + esp);
+    assert.equal(chamadas.some(c => c.label.startsWith('impl:')), aceito);
+    if (aceito) assert.equal(medida.conferenciaDoModulo.modulos[0].resolvido, 'src/livre');
+    else {
+      assert.equal(resultado.motivo, 'evidencia-invalida');
+      assert.match(medida.conferenciaDoModulo.recusa, /paths/);
+    }
   }
 }

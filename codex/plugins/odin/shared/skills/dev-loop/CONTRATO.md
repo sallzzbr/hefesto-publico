@@ -404,11 +404,15 @@ prefixo ao destino (tsconfig/jsconfig `paths`, Jest `moduleNameMapper` em JSON o
 em Babel JSON; detalhes em `references/quality-contract.md`). Conferido, `~/features/x/constants`
 resolve como o relativo e passa pelas mesmas regras. Com `moduleNameMapper`, o Jest relata
 `Could not locate module X mapped as: <caminho>`, e o caminho mapeado precisa ser o que a
-declaração dá. Config em JS (`jest.config.js`) não é lida: declare a fonte JSON com o mesmo mapa,
+declaração dá. Em tsconfig e jsconfig, o portão confere o destino efetivo de cada import.
+Uma chave exata ou um curinga mais específico pode mudar o destino indicado pelo prefixo.
+Destino absoluto, ambíguo ou divergente invalida a evidência. Config em JS (`jest.config.js`) não é lida: declare a fonte JSON com o mesmo mapa,
 em geral o `tsconfig.json` do pacote. O alvo compacto amarra também a lista declarada.
 
 **Limitações conhecidas:**
 - alias só em config JSON estática; config em JS (`babel.config.js`, `jest.config.js`) e `extends` do tsconfig não são lidos;
+- o mapa conferido e o teste verde não garantem que a aplicação carregue o alias. Se o código
+  de produção passar a usá-lo, siga a orientação de **Aliases em runtime** no contrato de qualidade.
 - módulo Python (`ModuleNotFoundError`) não é resolvido.
 
 **O "não" do operário** (`vermelhoConfirmado: false`) não dispensa a medição: com testes escritos,

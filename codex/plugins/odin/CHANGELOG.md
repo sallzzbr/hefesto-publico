@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.15 (2026-12-19)
+
+- O portão TDD confere a regra de `paths` que vale para cada import em tsconfig e jsconfig. Recusa destinos absolutos, ambíguos ou divergentes e preserva os aliases válidos.
+- O reconhecimento da base respeita a precedência dos aliases e exclui também `.markdown` do limite de linhas. Os dois scripts funcionam quando o caminho do pacote passa por um link simbólico.
+
 ## 2.0.14 (2026-12-18)
 
 - O agente oferece um texto para outro chat se voltar a perder a mesma restrição ou se o conflito persistir. A retomada confere fonte, efeitos e permissões. Uma omissão corrigida segue na conversa.

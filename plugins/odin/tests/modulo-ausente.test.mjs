@@ -393,3 +393,61 @@ test('--conferir-aliases confere cada alias na fonte da base, na ordem da declar
     assert.equal(r.stdout, '', ruim.join(' '));
   }
 });
+
+test('235: a fonte recusa destinos absolutos antes de combiná-los com o diretório do pacote', () => {
+  const alias = { prefix: '~/', target: 'app/src', source: 'app/tsconfig.json' };
+  for (const destino of ['/src/*', 'D:/src/*', '\\\\servidor\\src\\*']) {
+    const ler = () => JSON.stringify({ compilerOptions: { paths: { '~/*': [destino] } } });
+    assert.match(conferirFonteDoAlias(alias, ler), /absoluto|relativo/, destino);
+  }
+  assert.match(conferirFonteDoAlias({ ...alias, source: 'app/jsconfig.json' },
+    () => JSON.stringify({ compilerOptions: { baseUrl: 'D:/', paths: { '~/*': ['src/*'] } } })), /baseUrl absoluto/);
+});
+
+test('235: o import concreto segue a chave exata ou o curinga de maior prefixo, inclusive com sufixo', t => {
+  const { dir } = repo(t);
+  const paths = {
+    '*': ['geral/*'], '~/*': ['./src/*'], '~/item': ['lib/item'], '~/feature/*': ['lib/*'],
+    '~/feature/ok/*': ['./src/feature/ok/*'], '~/unico': ['src/unico'], '~/tema/*.css': ['estilos/*'],
+    '~/duplo/*': ['src/duplo/*', 'extra/*'], '~/igual/*': ['src/igual/*'], '~/igual/especial': ['fora/especial'],
+  };
+  writeFileSync(join(dir, 'jsconfig.json'), JSON.stringify({ compilerOptions: { paths } }));
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
+  git('add', 'jsconfig.json'); git('commit', '-qm', 'mapa');
+  const base = git('rev-parse', 'HEAD');
+  writeFileSync(join(dir, 'jsconfig.json'), JSON.stringify({ compilerOptions: { paths: { '~/*': ['./src/*'] } } }));
+  const aliases = JSON.stringify([{ prefix: '~/', target: 'src', source: 'jsconfig.json' }]);
+  const teste = 'src/exemplo.test.ts';
+  const saida = ['item', 'feature/a', 'feature/ok/x', 'unico', 'tema/a.css', 'tema/a.ts', 'duplo/x', 'igual/especial', 'livre']
+    .map(nome => "Cannot find module '~/" + nome + "' from '" + teste + "'").join('\n');
+  writeFileSync(join(dir, 'runner.cjs'), 'console.error(' + JSON.stringify(saida) + ');process.exitCode=1');
+  const p = rodar(dir, '--aliases', aliases, base, teste, 'node runner.cjs');
+  assert.equal(p.status, 0, p.stderr);
+  const { modulos } = JSON.parse(p.stdout);
+  assert.deepEqual(modulos.map(m => m.resolvido), [null, null, 'src/feature/ok/x', 'src/unico', null, 'src/tema/a.ts', null, null, 'src/livre']);
+  for (const i of [0, 1, 4, 6, 7]) {
+    assert.equal(modulos[i].tipo, 'externo');
+    assert.match(modulos[i].aliasRecusado, /paths/);
+  }
+});
+
+test('235: CLI de aliases por diretório simbólico produz JSON no ensaio e na medição', t => {
+  const { dir, base } = repo(t);
+  const link = join(dir, 'atalho');
+  symlinkSync(resolve(SCRIPT, '..'), link, process.platform === 'win32' ? 'junction' : 'dir');
+  const aliases = JSON.stringify([{ prefix: '~/', target: 'src', source: 'tsconfig.json' }]);
+  const executar = (...args) => execFileSync(process.execPath, [join(link, 'modulo-ausente.mjs'), ...args], { cwd: dir, encoding: 'utf8' });
+  for (const args of [['--conferir-aliases', aliases, base], ['--compacto', '--aliases', aliases, base, 'src/existe.ts', 'node -v']]) {
+    const saida = executar(...args);
+    assert.ok(saida.trim(), 'a CLI terminou sem JSON');
+    assert.deepEqual(JSON.parse(saida), JSON.parse(rodar(dir, ...args).stdout));
+  }
+});
+
+test('235: um destino com curinga sem captura não comprova o módulo e Babel recusa a raiz absoluta', () => {
+  const alias = { prefix: '~/', target: 'src', source: 'tsconfig.json' };
+  const paths = { '~/*': ['src/*'], '~/literal': ['src/literal*'] };
+  assert.match(conferirFonteDoAlias(alias, () => JSON.stringify({ compilerOptions: { paths } }), '~/literal'), /paths/);
+  const babel = { plugins: [['module-resolver', { alias: { '~': '/src' } }]] };
+  assert.match(conferirFonteDoAlias({ ...alias, source: '.babelrc' }, () => JSON.stringify(babel)), /relativo/);
+});

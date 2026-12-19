@@ -1309,7 +1309,7 @@ test('o bridge fecha inventário sem histórico, negado ou de outro run e só ab
     }
   }
 });
-import { conferirCasos } from '../../plugins/odin/tests/support/casos-runner.mjs';
+import { conferirCasos, conferirPortaoDeAlias } from '../../plugins/odin/tests/support/casos-runner.mjs';
 for (const modo of ['ambiguo', 'parametrizado', 'troca']) {
   test('identidade dos casos no bridge com Node real: ' + modo, async t => {
     const { DEFAULTS } = fixtures();
@@ -1441,4 +1441,9 @@ test('adaptativo: o replay de consultas paralelas em ordem inversa respeita o te
   const ids = chamadas.map(c => c.id).sort();
   assert.deepEqual(resultado.modelos.execucoes.map(c => c.id).sort(), ids);
   assert.deepEqual((await proximo(PACOTE, runDir)).resultado.modelos.execucoes.map(c => c.id).sort(), ids);
+});
+
+test('235: o bridge só despacha a implementação pelo alias que leva ao módulo declarado', async t => {
+  await conferirPortaoDeAlias(t, join(PACOTE, 'shared/skills/dev-loop/scripts'),
+    (args, overrides) => replay(t, { ...ARGS, ...args }, overrides));
 });

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { errosDaBaseExistente, lerPerfil, perfilCompleto, secaoDaSpec } from '../skills/dev-loop/scripts/reconhecer-base.mjs';
@@ -305,4 +305,35 @@ test('monorepo com prefixo repetido conserva os fatos por pacote e só sugere al
   assert.match(secao, /- `apps\/b\/src\/util\.ts`: `apps\/b\/src\/util\.test\.ts`/);
   assert.equal(sugeridos(medir(['apps/app/src/util.ts']))[0].prefix, '~/');
   assert.deepEqual(errosDaBaseExistente(secao), []);
+});
+
+test('235: reconhecimento exclui .md e .markdown novos e existentes, mas mede .mdx', t => {
+  const { dir, base } = repo(t, { 'guia.MARKDOWN': linhas(480), 'pagina.mdx': linhas(480) });
+  const secao = emRepo(dir, () => secaoDaSpec(base, ['guia.MARKDOWN', 'novo.markdown', 'manual.Md', 'pagina.mdx']));
+  for (const path of ['guia.MARKDOWN', 'novo.markdown', 'manual.Md']) {
+    assert.match(secao.split('\n').find(l => l.startsWith('| `' + path + '`')), /fora da medição/);
+  }
+  assert.match(secao, /pagina\.mdx` .*480.*mais de 40/);
+});
+
+test('235: reconhecimento pelo diretório simbólico imprime a mesma seção da SPEC', t => {
+  const { dir, base } = repo(t, { 'guia.md': 'texto' });
+  const link = join(dir, 'atalho');
+  symlinkSync(SCRIPTS, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const secao = execFileSync(process.execPath, [join(link, 'reconhecer-base.mjs'), base, 'guia.md'], { cwd: dir, encoding: 'utf8' });
+  assert.match(secao, /Base existente/);
+  assert.equal(secao, rodar(dir, base, 'guia.md').stdout);
+});
+
+test('235: reconhecimento não atribui import redirecionado ao alvo genérico nem sugere destino absoluto', t => {
+  const { dir, base } = repo(t, {
+    'package.json': { name: 'app' }, 'tsconfig.json': { compilerOptions: { paths: { '~/*': ['./src/*'], '~/x': ['./outro/x'], '~/sub/*': ['lib/*'], '@/*': ['/src/*'] } } },
+    'src/x.ts': linhas(1), 'src/sub/y.ts': linhas(1), 'lib/y.ts': linhas(1),
+    'teste.test.ts': "import {x} from '~/x';\nimport {y} from '~/sub/y';\n",
+  });
+  const secao = emRepo(dir, () => secaoDaSpec(base, ['src/x.ts', 'src/sub/y.ts', 'lib/y.ts']));
+  assert.doesNotMatch(secao, /"prefix":"@\/"/);
+  assert.match(secao, /- `src\/x.ts`: nenhum/);
+  assert.match(secao, /- `src\/sub\/y.ts`: nenhum/);
+  assert.match(secao, /- `lib\/y.ts`: `teste.test.ts`/);
 });

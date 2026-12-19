@@ -5788,7 +5788,7 @@ test('retomada do inventário só abre TDD com stdout conferido do mesmo pedido'
     assert.ok(!r.chamadas.some(c => c.label === 'tdd:portao'));
   }
 });
-import { conferirCasos } from './support/casos-runner.mjs';
+import { conferirCasos, conferirPortaoDeAlias } from './support/casos-runner.mjs';
 for (const modo of ['ambiguo', 'parametrizado', 'troca']) {
   test('identidade dos casos no Workflow com Node real: ' + modo, async t => {
     await conferirCasos(t, overrides => rodar({ args: ARGS, overrides }), DEFAULTS,
@@ -6994,4 +6994,9 @@ test('adaptativo: casos medidos pelo runner dentro de T1 distinguem três falhas
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe));
   assert.equal(resultado.numeros.iteracoes, 4);
   assert.ok(!chamadas.some(c => c.label.startsWith('estrategia:')));
+});
+
+test('235: o Workflow só despacha a implementação pelo alias que leva ao módulo declarado', async t => {
+  await conferirPortaoDeAlias(t, resolve(dirname(HARNESS), '../scripts'),
+    (args, overrides) => rodar({ args: { ...ARGS, ...args }, overrides }));
 });

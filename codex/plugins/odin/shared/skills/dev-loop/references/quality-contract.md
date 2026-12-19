@@ -143,6 +143,22 @@ Antes do TDD, preencha uma única seção `## Contrato de qualidade`, com um ún
   module-resolver do Babel costuma reescrever o alias para caminho relativo antes do runner, e aí
   o erro já chega relativo. Alias não declarado ou não conferido não conta como vermelho.
 
+  Em tsconfig e jsconfig, use caminhos relativos para `baseUrl` e para os destinos de `paths`.
+  O ensaio confere a declaração do prefixo. Ao medir o erro, o portão também confere qual regra
+  da base se aplica ao import. A chave exata tem precedência. Entre curingas compatíveis, vence
+  o maior prefixo antes de `*`. Em empate vale o primeiro no arquivo. Uma regra mais específica
+  só comprova o vermelho se indicar um único destino verificável e igual ao declarado para
+  aquele import. Se `~/*` leva a `src/*` e `~/constants` leva a `outros/constants`, o erro de
+  `~/constants` não comprova a ausência de `src/constants`. Os demais imports continuam elegíveis.
+
+  **Aliases em runtime.** A conferência estática mostra para onde o mapa da base aponta.
+  O runner pode registrar um resolvedor que a aplicação não carrega. Por exemplo, um teste
+  que carrega `tsconfig-paths/register` pode importar `~/frete` enquanto o Node iniciado
+  diretamente falha com `MODULE_NOT_FOUND`. Se o código de produção passar a usar o alias,
+  confira o ponto de entrada pelo comando de execução ou build autorizado do projeto,
+  sem acrescentar o preparo exclusivo dos testes. Registre o resultado ou, se essa
+  execução estiver fora do escopo, a limitação da validação.
+
 Extraia com `spec-ids.mjs <spec> --quality`; ausência/ambiguidade/invalidez bloqueia antes do
 TDD. A CLI histórica sem a flag não valida este piso e não substitui o preflight novo.
 O operário recebe o contrato aprovado e recorta sua unidade; não reabre escolha por gosto.
