@@ -1,5 +1,9 @@
 # Changelog — odin
 
+## 4.0.14 (2026-12-18)
+
+- O agente oferece um texto para outro chat se voltar a perder a mesma restrição ou se o conflito persistir. A retomada confere fonte, efeitos e permissões. Uma omissão corrigida segue na conversa.
+
 ## 4.0.13 (2026-12-18)
 
 - A escolha da base fica separada da autorização da branch. O expresso mantém a proposta no chat até o aceite ou pedido de rascunho em disco.

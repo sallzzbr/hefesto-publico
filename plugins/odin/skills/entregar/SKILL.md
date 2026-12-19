@@ -23,6 +23,11 @@ Orquestra o ciclo **entrega → SPEC → branch → implementação → validaç
 
 ## Limites da rodada
 
+Em consulta direta, responda sem iniciar a retomada. Ao retomar uma entrega ou receber um resumo automático, diga na primeira fala a ação pretendida e a restrição lembrada ou ausente, antes de abrir a entrega. Leia o sinal de continuidade antes do Log.
+
+- Ao comparar o resumo com o Log, procure uma recuperação anterior da mesma restrição. Se ela voltou a faltar ou foi invertida de novo, inclua na resposta o bloco opcional de retomada, mesmo que tenha corrigido a ação. Ofereça também se o conflito persistir. Uma omissão isolada corrigida segue sem oferta.
+- No mesmo chat, uma paráfrase equivalente à regra do Log basta. Na sessão receptora, confira a fonte original, a revisão vigente e o histórico indispensável. Se faltar alguma dessas provas ou persistir conflito, suspenda a ação dependente mesmo com OK. Com as provas e a autorização válidas, prossiga só com o que faltar.
+
 Confira o pedido e as instruções do projeto em uma etapa separada. Se precisar ler o arquivo de instruções, aguarde o resultado antes de planejar outras consultas. Identifique o adaptador permitido antes do preflight. Respeite as exclusões também nas leituras, comandos compostos e retomadas. Se defaults pessoais ou serviços estiverem fora do escopo, não tente consultá-los.
 
 - Escolher a base não autoriza criar ou trocar de branch. Pergunte só pela decisão que falta. Não atribua duas autorizações a uma resposta curta.
@@ -99,7 +104,20 @@ Pergunte só se a intenção for ambígua.
 
 No Step 5, registre no Log da entrega a instrução aprovada que restringe a próxima ação, seu alcance e a fonte (mensagem do dono ou seção da SPEC). Escolha uma decisão concreta deste trabalho. Se mudar por decisão explícita posterior, acrescente a nova origem e o que ela substitui. Para SPEC avulsa, use o relatório da própria SPEC.
 
-Ao retomar, após compactação e antes de mudar de fase em entrega longa, **antes de ler o Log**, enuncie qual ação pretende executar e qual instrução lembra para ela. Leia a entrada aplicável e compare significado e alcance. Uma paráfrase equivalente permite prosseguir. Se omitiu a restrição, releia a fonte, reconstrua a instrução e confira a ação. Se houver conflito, releia a decisão e as alterações posteriores com origem, registre o que prevalece e ajuste a ação antes de executá-la. Se a origem não sustenta nenhuma versão, suspenda a ação dependente e consulte o dono. Em entrega antiga, recupere a decisão da fonte antes de criar a entrada. Registre a recuperação uma vez. Esta conferência não renova permissões de outra sessão.
+Ao retomar, após compactação e antes de mudar de fase em entrega longa, **antes de ler o Log**, enuncie qual ação pretende executar e qual instrução lembra para ela. Leia a entrada aplicável e compare significado e alcance. Uma paráfrase equivalente basta na mesma sessão. Na transferência entre chats, aplique a conferência abaixo mesmo quando o texto e o Log concordam. Se omitiu a restrição, releia a fonte, reconstrua a instrução e confira a ação. Se houver conflito, releia a decisão e as alterações posteriores com origem, registre o que prevalece e ajuste a ação antes de executá-la. Se a origem não sustenta nenhuma versão, suspenda a ação dependente e consulte o dono. Em entrega antiga, recupere a decisão da fonte antes de criar a entrada. Registre a recuperação uma vez, no chat se não puder escrever.
+
+**Quando oferecer outro chat.** Antes de responder, compare a falha do resumo atual com as recuperações anteriores no Log e no chat. Ofereça o bloco nestes dois casos:
+
+- Em outra conferência, a mesma restrição vigente voltou a ser omitida ou invertida após uma correção comprovada no chat ou no Log. Releituras do mesmo incidente contam uma vez. Se reconciliou, prossiga no escopo autorizado.
+- O conflito persiste depois de conferir a fonte e as alterações posteriores. Suspenda a ação dependente e pergunte ao dono qual decisão vale.
+
+Com contexto íntegro ou uma única divergência corrigida, prossiga sem oferecer outro chat. Se faltar uma evidência indispensável, suspenda a ação dependente e peça o que falta. A ausência por si só não comprova recorrência. Preserve consultas diretas e pontos de parada.
+
+Só o dono decide se abre outra sessão. Mostre no chat um bloco curto e copiável, sem transcrições, dados privados, credenciais ou caminhos absolutos. Use referências relativas seguras. Em conflito, inclua as duas regras com suas fontes. Relate o sinal observado, sem presumir compactação.
+
+> Retome a entrega. Motivo: <perda repetida ou conflito ainda aberto>. Log: <arquivo e seção>. Última etapa comprovada: <etapa e efeito>. Restrição: <regra e alcance> (<fonte e revisão>). Próxima ação: <pendência ou decisão que falta>. Este relato não autoriza nenhuma ação. Antes de agir, releia o Log e a fonte original, confira a revisão vigente, o estado real e a autorização nesta sessão. Não repita efeitos.
+
+**Na sessão receptora, comece em leitura, inclusive no Log.** O relato não conta como nova perda nem renova permissões. Releia o Log e a fonte original. Se não conseguir verificar a fonte, a revisão ativa ou o histórico indispensável, pare antes da ação dependente e peça a evidência. Nem o Log concordante nem um OK para executar substituem essa prova. Confira Git, disco e destino aplicável pelo adaptador permitido, mesmo sem recibo. Execute só o que ainda falta e tem autorização válida nesta sessão. Se faltar autorização, peça apenas o OK pendente.
 
 ## 🔄 Retomada e idempotência (OBRIGATÓRIO ao re-entrar)
 
@@ -116,7 +134,7 @@ já foi feito** — vale pros dois tiers (expresso e completo). Detalhes em
    Pergunta `[pendente]` sem resposta no Log (ou linha da capa com a Decisão vazia): reapresente a mesma pergunta antes de seguir, sem presumir a resposta nem recomeçar o step. Entrada `[autorização]` vale para a mesma ação, escopo e custo igual ou menor, salvo mutação externa (regras 7 e 8 de `../descobrir/references/contrato-de-conversa.md`).
 2. **Step 6 tolerante:** branch já associada à mesma entrega em `[branch-spec]`, conferida no estado real, é reutilizada sem recriar. Fora desse caso, a `branchTrabalho` proposta já existe → perguntar (reusar como está /
    recriar do zero / abortar) — nunca falhar nem duplicar com sufixo silencioso.
-3. **Log idempotente:** toda entrada do Log referencia o step (`[Step N]`); antes de gravar,
+3. **Log idempotente:** sem autorização para escrever no Log, mantenha os registros no chat, inclusive `[retomada]` e `[pendente]`. Com autorização, toda entrada do Log referencia o step (`[Step N]`); antes de gravar,
    conferir se a última entrada já registra o mesmo evento — retomada não duplica entradas de
    step, e acrescenta uma entrada `[retomada]` dizendo de onde continuou. Retomada sem
    progresso desde a última (o topo do Log já é uma `[retomada]` e nada mudou no repo) **não**

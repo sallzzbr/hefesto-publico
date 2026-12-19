@@ -241,7 +241,7 @@ Válido pros dois tiers (expresso e completo). Ao re-entrar no fluxo de uma entr
 4. **Working tree sujo é esperado numa retomada.** Na branch associada, preserve o trabalho
    parcial conferido e siga. Separe alterações alheias ou de autoria incerta antes de escrever.
    Nunca troque de branch com mudanças pendentes.
-5. **Registrar a retomada:** para os Steps 9–11, use o recibo idempotente descrito em
+5. **Registrar a retomada:** sem permissão para gravar o Log, mantenha o registro no chat. Com permissão, para os Steps 9–11, use o recibo idempotente descrito em
    [Fechamento versionado](#fechamento-versionado-steps-911). Nos demais passos, uma entrada `[retomada]` no Log — "retomando do Step N: <como a
    posição foi confirmada>" — e seguir do step aberto. Antes de seguir, `[pendente]` sem resposta (ou linha da capa com a Decisão vazia): reapresente a pergunta, nunca presuma a resposta. `[autorização]` registrada vale para a mesma ação, escopo e custo igual ou menor, sem perguntar de novo, salvo mutação externa (item 6). Não duplicar: se a última entrada já
    registra o evento que seria gravado, não gravar de novo; e retomada sem nenhum progresso
