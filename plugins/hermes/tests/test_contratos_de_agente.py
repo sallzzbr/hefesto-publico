@@ -41,6 +41,7 @@ PISO_DE_MODELO = {
     "produtor-de-criativo": "sonnet",
     "validador-de-criativo": "opus",
     "mecanico-de-criativo": "haiku",
+    "pesquisador": "sonnet",
 }
 
 # `Task` E `Agent`: a tool chamava-se `Task` e virou `Agent`, com `Task(...)` valendo como
@@ -147,8 +148,8 @@ ADS_MCP = re.compile(r"^mcp__[\w*-]*(ads|anuncios)[\w*-]*", re.I)
 VERBO_DE_ESCRITA = re.compile(r"(create|update|delete|pause|enable|set|edit|write|upload|publish|duplicate|remove|budget|\*)", re.I)
 TOOLS_DE_ARQUIVO = {"Write", "Edit", "NotebookEdit", "MultiEdit"}
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
-# Nenhum dos 4 agents pesquisa na web: o diretor trabalha sobre referencias do workspace.
-PESQUISAM_NA_WEB: set[str] = set()
+# So o pesquisador vai a web (hermes 2.4.0); o diretor trabalha sobre referencias e o dossie.
+PESQUISAM_NA_WEB: set[str] = {"pesquisador"}
 SKILLS_ANALITICAS = [
     "analisar-criativos", "analisar-produto", "analise-diaria", "auditoria-cro",
     "auditoria-de-estrutura", "diagnostico-site-funil", "fadiga-criativa", "otimizar-verba",

@@ -9,11 +9,13 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
+Consulte o dossiê do segmento antes de propor conceitos. Se faltar ou estiver vencido (`valido_ate` anterior a hoje), pare e use [pesquisar-antes-de-criar](../pesquisar-antes-de-criar/SKILL.md). Só prossiga sem dossiê se o humano disser "sem pesquisa". Registre a dispensa no brief e no backlog. Com o dossiê, cite o achado que fundamenta cada ideia e justifique divergências de evidência forte.
+
 1. Exija produto, público e objetivo. Leia branding, claims/ofertas/catálogo e frases banidas por lookup, personas e evidência recente. Sem análise na janela recente do contrato, inclua banner de conceitos baseados só em contexto de marca.
 2. Cubra cinco ângulos: escalar vencedor, dor PAS, resultado BAB, prova social/UGC e combinação não testada. Não invente performance nem prova social. Falta de evidência para ângulo vira lacuna explícita, nunca frase vazia para cumprir contagem.
-3. Antes de entregar qualquer headline, declare hook ou afirmação direta. Aplique quatro testes do contrato: troca do termo definidor (só hook; registre dispensa na direta), fala humana, e daí, verdade comercial. Cumplicidade sem observação específica reprova. Travessão/meia-risca e desconto escrito como preço reprovam fala.
-4. Por conceito: hipótese com fonte, observação humana, arte executável/arquétipo, headline dentro do limite do contrato, body/CTA/URL reais e teste com UMA variável, sucesso/pausa ancorados no CAC vigente. Sem economia, faixa provisória a ajustar, não régua confirmada.
-5. Grave cinco briefs datados c1..c5 + backlog com prioridades e links no marketing/criativos/briefs resolvido. Não produza nem publique arte; brief escolhido segue criativo-fluxo e portão de ideia.
+3. Consulte a voz de cliente disponível. Prepare de oito a dez candidatas distribuídas pelos ângulos e estilos do cardápio. Antes de entregar qualquer headline, declare hook ou afirmação direta. Aplique quatro testes do contrato: troca do termo definidor (só hook; registre dispensa na direta), fala humana, e daí, verdade comercial. Cumplicidade sem observação específica reprova. Travessão/meia-risca e desconto escrito como preço reprovam fala.
+4. Peça ao humano que escolha entre as candidatas aprovadas. Por conceito: hipótese com fonte, observação humana, arte executável, estilo do anúncio, arquétipo, headline dentro do limite do contrato, body/CTA/URL reais e teste com UMA variável, sucesso/pausa ancorados no CAC vigente. Sem economia, faixa provisória a ajustar, não régua confirmada.
+5. Grave os briefs escolhidos com `estilo` e o backlog com lacunas, prioridades e links no marketing/criativos/briefs resolvido. Não produza nem publique arte; brief escolhido segue criativo-fluxo e portão de ideia.
 
 ## Dependências e saída
 

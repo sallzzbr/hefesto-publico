@@ -59,6 +59,7 @@ O plugin não carrega dado de nenhum negócio. O workspace do consumidor declara
 | Skill | O que faz |
 |---|---|
 | `criativo-fluxo` | Orquestra o fluxo completo em 2 estágios via **harness** `criativo.mjs`, abrindo pelo **Portão 1 de ideia** (texto puro, bloqueante — nenhuma imagem antes do OK humano na ficha) → rotas visuais com roughs (humano escolhe VENDO) → candidatos em paralelo → seleção → composição → pre-flight → crítica adversarial fail-closed → pacote com rationale |
+| `pesquisar-antes-de-criar` | Dossiê do segmento antes de qualquer ideia: público, concorrentes e comunidades, pesquisados em paralelo pelo agente `pesquisador`, cada achado com fonte, data e força; vale 60 dias e trava `sugerir-criativos`, `direcao-de-arte` e o Portão 1 |
 | `direcao-de-arte` | Rotas e decisões estéticas ancoradas em referência, com os princípios de design de estúdio (hierarquia, contraste, 1 mensagem, squint test) |
 | `sugerir-criativos` | Portfólio de 5 conceitos (escalar vencedor · dor · resultado · prova social · não testado) com hipótese, arte, copy e critério de teste |
 | `validar-criativo` | Crítica adversarial avulsa: pre-flight determinístico + critérios A-Q — acabamento (texto PT-BR correto, legibilidade em thumbnail, mensagem completa, voz da copy) e ideia (6 testes pós-render + headline) — qualquer bloqueante = fail |
@@ -95,6 +96,7 @@ O plugin não carrega dado de nenhum negócio. O workspace do consumidor declara
 | `produtor-de-criativo` | sonnet | Portão de rota, geração de candidatos, correção pela tabela |
 | `validador-de-criativo` | opus | Seleção, crítica adversarial (critérios A-Q: acabamento + semântica), confirmação de findings |
 | `mecanico-de-criativo` | haiku | Roughs, composição, pre-flight, pacote (steps whitelisted em código) |
+| `pesquisador` | sonnet | Uma frente de pesquisa por despacho (público, concorrentes, comunidades), somente leitura, com fonte em cada achado |
 
 Roughs e produção não têm retry nem fallback automático após falha: o fluxo preserva
 resultados parciais e exige reconciliação antes de outra tentativa.
@@ -135,3 +137,7 @@ réguas por lookup, versões sincronizadas). Rodar: `python3 -m pytest plugins/h
 ## Custo por pedido e avaliação de verba
 
 [Unit economics](skills/unit-economics/SKILL.md) inclui a conferência local da conta com Python 3.10 ou superior, sem dependências externas. A [análise diária](skills/analise-diaria/SKILL.md) separa pedidos pagos externos de compras atribuídas. A [régua](skills/regua-decisao/SKILL.md) recebe o prazo adicional e o piso de reversão sem venda de cada projeto. Nenhum desses cálculos executa mudanças de verba.
+
+### Retomada da análise diária
+
+O [ritual diário](skills/analise-diaria/references/ritual.md) usa Python 3.10+ com dados de fuso IANA. Mantém relatórios datados por execução, propostas no Histórico e um registro auxiliar em `.hermes-diaria/` na base de marketing. Preserve esse diretório com o projeto. Uma nova tentativa pode completar gravações interrompidas. Revisões preservam as anteriores. A coordenação entre processos é local à base compartilhada. Snapshot fica separado.

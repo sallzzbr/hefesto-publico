@@ -9,12 +9,12 @@ Esta página descreve os plugins e as skills nativas Codex destinados ao [market
 | Hestia | 6 | Orçamento, gastos, compras e investimentos |
 | Odin | 8 | Investigar, definir e entregar desafios com SPEC e TDD |
 | Mimyr | 5 | Planejar, escrever e revisar cursos |
-| Hermes | 18 | Diagnóstico de marketing, réguas de decisão e produção de criativos |
+| Hermes | 19 | Diagnóstico de marketing, réguas de decisão e produção de criativos |
 | TitBits | 11 | GDD, direção audiovisual, produção, playtests e aprendizados privados |
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 8.3.5: 9 plugins, 70 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
+> Snapshot 8.6.0: 9 plugins, 71 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
 
 ## Instalação
 
@@ -30,7 +30,7 @@ O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositór
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v8.3.5 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v8.6.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto

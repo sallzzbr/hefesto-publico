@@ -1,5 +1,54 @@
 # Changelog — hermes
 
+## 2.5.0 (2026-12-19)
+
+A análise diária fixa o dia no fuso da conta, separa coberturas e retoma gravações de relatório, Histórico e índice local. Preserva revisões e decisões humanas. A otimização de verba consulta a análise vigente antes de sugerir aumento. A trava coordena processos na mesma base local. O ritual confere versões ordenadas da fonte, dependências transitivas e a cadeia de revisões antes de concluir uma retomada. Preserva leituras independentes quando falta um recibo.
+
+## 2.4.2 (2026-12-19)
+
+O diretor e o controlador usam `formatoAnuncio` apenas no protocolo interno. O artefato de rotas e o banco visual conservam `estilo`. A proporção e as opções do compositor continuam independentes. A rota pode omitir o campo opcional. Se trouxer um valor vazio, inválido ou repetido ou uma chave desconhecida, inclusive `linguagem` da 2.4.0, o fluxo para antes de gerar imagens.
+
+## 2.4.1 (2026-12-19)
+
+Ajustes da pesquisa antes de criar, pedidos pelo primeiro dossiê real. Passo 0 novo: a skill
+confere se o segmento tem produto à venda e anúncio antes de pesquisar. O público é recortado por
+anúncio ou produto, nunca pelo nome do conjunto (conjunto com vários segmentos mistura públicos).
+O pesquisador devolve a lista do que leu, e arquivo pedido e não lido volta uma vez. Página sem
+data na origem é aceita com "sem data na fonte". Leitura própria do pesquisador entra como
+palpite ou sai. Concorrentes incluem anúncios inativos e apontam produto com o mesmo nome que o
+do negócio. Comunidades começam pela fala direta; achados que vêm na maioria de portais ficam com
+força no máximo fraco.
+
+## 2.4.0 (2026-12-19)
+
+Pesquisa antes de criar. A skill nova `pesquisar-antes-de-criar` monta o dossiê de um segmento
+em três frentes (público, concorrentes e comunidades), pesquisadas em paralelo pelo agent novo
+`pesquisador`, somente leitura. Cada achado sai com fonte, data e força (forte, médio, fraco); o
+que não tem fonte vai como palpite, e conhecimento do modelo não conta como fonte. Concorrentes
+que a ferramenta devolve sem imagem são conferidos pelo id na biblioteca pública de anúncios. O
+dossiê vale 60 dias e é reaproveitado no período.
+
+`sugerir-criativos`, `direcao-de-arte` e o Portão 1 do `criativo-fluxo` passam a exigir o dossiê
+do segmento; seguem sem ele só quando o humano diz "sem pesquisa", registrado no brief.
+
+No schema das rotas, o campo de estilo da 2.3.0 passa a se chamar `linguagem`: a palavra antiga
+colidia com o guard de publicação do harness. Rota que ainda traz o nome antigo continua válida,
+só não o repassa ao retorno de `aguardando-rota`.
+
+## 2.3.0 (2026-12-19)
+
+Criativos com mais variedade de forma. As rotas passam a ter um eixo de estilo de anúncio
+(post-it, conversa de celular, foto de produto, nativo de celular, entre outros), separado do
+arquétipo: cada rota declara um estilo, duas rotas não repetem estilo e ao menos uma usa um
+estilo que a conta nunca rodou. O campo `estilo` entra no schema das rotas e no retorno de
+`aguardando-rota`. A prancheta busca referência por estilo primeiro e inclui ao menos uma de
+fora da conta, para a skill não copiar só as próprias vencedoras.
+
+O `sugerir-criativos` lê a voz de cliente do workspace antes de escrever, gera 8 a 10
+headlines candidatas para o humano escolher e recusa os padrões de texto de máquina listados.
+No `criativo-fluxo`, as rotas aparecem lado a lado numa imagem só, e a rota só de overlay ganha
+prévia composta de custo zero. Nenhuma chave de entrada muda; rota sem `estilo` continua válida.
+
 ## 2.2.0 (2026-12-12)
 
 A régua aceita prazo adicional e piso de reversão sem venda por projeto, preservando os padrões de 14 dias e um CAC de equilíbrio. A análise diária compara o custo atribuído e o confirmado com a mesma base de gasto, sinaliza perda acumulada e suspende pareceres sem ficha ou edição comprovada. Não altera verba.

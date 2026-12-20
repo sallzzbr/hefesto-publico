@@ -32,11 +32,51 @@ produto/diferencial, público-alvo (persona, dores/desejos), objetivo (conversã
 lead), padrão de vencedores (da análise recente ou descrito pelo usuário), insights de
 concorrentes (se houver), restrições (mandatórios/proibidos/claims vigentes).
 
+**Dossiê do segmento (trava, antes de tudo).** Procure em `marketing/inteligencia/dossies/` um
+dossiê do segmento dentro da validade (`valido_ate`). Sem ele, **pare** e rode
+`hermes:pesquisar-antes-de-criar`; só siga sem dossiê se o humano disser "sem pesquisa", e
+registre isso no backlog. Com ele, toda observação e todo ângulo citam o achado do dossiê que os
+sustenta; ideia que contraria um achado forte do dossiê precisa dizer por que contraria.
+
+**Voz de cliente (lookup obrigatório, antes de escrever qualquer headline).** Leia o registro de
+comentários, mensagens e avaliações reais do workspace (`marketing/inteligencia/voz-de-cliente.md`
+quando existir). Palavra que o cliente usa vale mais que palavra que a marca gostaria que ele
+usasse: anote as expressões, dúvidas e objeções literais e use-as como matéria-prima das
+observações. Registro ausente, vazio ou só com elogio genérico → declare no backlog "voz de
+cliente: insuficiente" e diga ao humano de onde ela poderia vir (comentários, mensagens
+diretas, avaliações, atendimento); não invente fala de cliente, e nenhum conceito cita
+comentário que não esteja no registro.
+
 Leia a camada de marca do workspace: princípios criativos, arquétipos canônicos, claims e
 ofertas vigentes (**nunca inventar promo**), tom de voz aplicado **com a lista de frases
 banidas da marca (lookup obrigatório, nunca de memória)**, personas/mascotes, e a
 camada de evidência (vencedoras narradas, frases validadas, análise de criativos mais
 recente em `marketing/inteligencia/analises-criativas/` se existir).
+
+## Divergir antes de convergir (8 a 10 ideias em texto)
+
+Antes de montar os 5 conceitos, escreva **8 a 10 headlines candidatas**, cada uma com a
+observação que a sustenta, a categoria (hook ou afirmação direta) e o ângulo. Espalhe entre os
+5 ângulos e, quando o workspace tem cardápio de estilos de anúncio
+(`branding/estilos-de-anuncio.md`), entre estilos diferentes. Rode os 4 testes em todas;
+mostre ao humano **só as que passaram**, em lista curta, e peça que ele escolha as que
+viram conceito. Os conceitos se escrevem a partir das escolhidas; ângulo sem headline
+escolhida cai (e o backlog diz por quê), em vez de ganhar frase de enchimento.
+
+Volume é a defesa contra a primeira ideia: a primeira frase que ocorre é a mais provável, e
+a mais provável é a que o concorrente também escreveu.
+
+## Sinais de texto de máquina (checar em toda headline e body)
+
+Além do teste 2 (fala humana), recuse a frase que tem qualquer destes padrões; eles denunciam
+texto gerado e derrubam a confiança na peça:
+
+- "não é só X, é Y" / "mais que um X";
+- trinca de adjetivos ou de itens em paralelo perfeito;
+- verbo de comando genérico abrindo a frase ("descubra", "eleve", "transforme", "desperte");
+- pergunta retórica seguida da própria resposta;
+- abstração no lugar de cena ("conexão", "estilo de vida", "jornada", "essência");
+- travessão ou meia-risca (já cobertos pelo teste 2).
 
 ## Portão de copy — os 4 testes (nenhum conceito sai sem passar)
 
@@ -119,7 +159,9 @@ de cena é o atalho que produz frase intercambiável.
   dado/comportamento — cite a fonte]".
 - **Observação humana**: em 1 frase, a verdade específica observável que sustenta a headline.
   Sem ela o conceito não é escrito — headline sem observação é template com palavra dentro.
-- **Arte**: arquétipo (slug canônico da marca), formato, composição executável (plano
+- **Arte**: arquétipo (slug canônico da marca), **estilo** (slug do cardápio de estilos do
+  workspace, quando existir, ex.: post-it, conversa de celular, foto de produto, nativo de
+  celular; sem cardápio, descreva o estilo em 2-3 palavras), formato, composição executável (plano
   principal, ambiente, texto sobreposto exato ≤ ~5 palavras + posição, cor dominante),
   orientação.
 - **Copy**: headline (≤125 chars) **aprovada nos 4 testes** — declare no brief o resultado do
@@ -133,9 +175,10 @@ de cena é o atalho que produz frase intercambiável.
 ## Gravação
 
 6 arquivos em `marketing/criativos/briefs/`: `AAAA-MM-DD-<tema>-c1.md` … `-c5.md` (um por
-conceito, frontmatter: tema, angulo, publico_alvo, objetivo, observacao_humana, criado_em,
+conceito, frontmatter: tema, angulo, estilo, publico_alvo, objetivo, observacao_humana, criado_em,
 status: a-produzir, baseado_em_analise) + `-backlog.md` (tabela-resumo com prioridade 🔴 evidência / 🟡 clássico
-/ 🟢 exploração e links).
+/ 🟢 exploração e links; registra também as headlines candidatas que o humano não escolheu,
+com o motivo, e o estado da voz de cliente).
 
 ## Regras
 

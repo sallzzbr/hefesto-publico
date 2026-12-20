@@ -12,14 +12,14 @@ allowed-tools: Read, Grep, Glob
 
 Encoda o ritual "análise de hoje" de uma conta Meta Ads: ler o portfólio ativo, montar a
 série dia-a-dia do vencedor e dos testes, conferir as réguas de decisão e levantar alertas.
-É o complemento diário do briefing semanal — mais raso, mais rápido, **sem mexer em nada**.
+É o complemento diário do briefing semanal — mais raso, mais rápido, **sem agir na plataforma**.
 
 **Somente leitura + sugestões.** Nunca crie, atualize ou ative uma entidade da plataforma de anúncios. Toda decisão (pausar, escalar,
 manter) é do humano.
 
 ## Modos e argumentos
 
-- **Modo diário** (default): ritual operacional de ontem + MTD descrito nos passos 1–6.
+- **Modo diário** (default): último dia completo no fuso da conta ou data explícita + MTD desse dia descrito nos passos 1–6.
 - **Modo snapshot**: resumo rápido da conta e das campanhas no período pedido, descrito na
   seção própria abaixo. Aceita `last_7d` (default), `last_14d`, `last_30d`, `maximum`,
   `lifetime` ou range explícito `since/until`.
@@ -38,11 +38,15 @@ válidos do conector** (consulte o adaptador para gasto, ROAS, custo por resulta
 compras, CTR, frequência, impressões e unidade da verba diária) e as **análises anteriores**
 (`marketing/inteligencia/analises-diarias/`). Sem workspace de marketing no cwd, **PARE**.
 
-## Passos
+## Passos do ritual diário
+
+No diário, siga o formato comum de `ritual.md` desde a primeira coleta. Confira a sequência da extração e informe `versao_fonte` em cada gravação. Uma correção posterior pode restaurar valores antigos. Atribuição, identificação financeira, métricas e parâmetros têm formato fixo. Em qualquer conflito preserve os arquivos e confira por `consultar`. Se a leitura for a única autorização, responda sem criar arquivos, inclusive temporários.
+
+**Antes da coleta**, siga `${CLAUDE_PLUGIN_ROOT}/skills/analise-diaria/references/ritual.md`. Execute `${CLAUDE_PLUGIN_ROOT}/skills/analise-diaria/scripts/diaria.py` com Python 3.10+ e a base de marketing resolvida. Confirme ID, moeda e fuso IANA na fonte e no workspace. Divergência ou ausência bloqueia a agregação. Use `recorte` uma vez e depois `consultar`. Uma retomada usa `retomar` com a chave original, mesmo após meia-noite. Informe atraso e lacunas. Snapshot vai direto à seção própria, sem usar o controlador.
 
 ### 1. Identificar o portfólio ativo (3 níveis)
 
-Consulte o estado efetivo via adaptador de anúncios em **cascata: campanha → conjunto → ad**.
+Diferencie o estado observado agora do estado comprovado no dia analisado. Não projete edições posteriores sobre o passado. Consulte o estado efetivo via adaptador de anúncios em **cascata: campanha → conjunto → ad**.
 **ACTIVE em campanha não garante entrega** — só conta como "rodando" o ad ACTIVE nos 3
 níveis. Saída: lista de ads entregando com ids, verba diária do conjunto e slug local
 (cruzar com os `_indice.csv` do registry do workspace).
@@ -52,9 +56,9 @@ NOMINALMENTE o que voltou a ACTIVE, item a item — lote ressuscita anúncio pau
 propósito, e um pausado-por-decisão rodando de novo é regressão silenciosa de decisão
 humana. Cruze a lista com o registry e alerte o que não deveria estar rodando.
 
-### 2. Puxar métricas de ONTEM e MTD por ad
+### 2. Puxar métricas do dia de referência e MTD por ad
 
-Para cada anúncio ativo, colete dois períodos, ontem e MTD (dia 1 do mês até ontem). **Funil completo só quando houver
+Para cada anúncio ativo, colete o dia de referência D e o MTD inclusivo de 1º do mês de D até D. Mostre o mês corrente e o dia aberto separadamente, se pedidos. Confira paginação, datas, cobertura e totais independentes antes de marcar o dia completo. **Funil completo só quando houver
 sinal estranho** (gasto alto sem compra, ATC alto sem fechar): puxar o detalhamento das ações
 etapa a etapa. Se o MCP não cobrir alguma etapa e o workspace tiver credencial de leitura
 própria documentada, use-a conforme as regras do workspace — nunca por fora delas.
@@ -78,7 +82,7 @@ Mostre o alerta de perda no topo. Quando o limite aprovado for atingido, interro
 
 ### 3. Montar a série dia-a-dia
 
-Ler as análises anteriores e **estender a série** de cada ad acompanhado com o dia de ontem
+Use `serie` e o legado reconciliado para **estender a série** com um fato por conta, ID do anúncio e dia D
 (gasto, compras, CPA, ROAS, CTR, freq). Primeira execução começa a série (sinalizar).
 Julgamento: vendas podem vir **em rajadas** — um dia seco isolado NÃO é sinal de morte. A
 janela mínima e as demais travas do veredito vêm da `hermes:regua-decisao`.
@@ -113,20 +117,15 @@ nessa rodada e o relatório cita o critério ao lado do veredito dela, que vale 
   período) cresce por definição — nunca é proxy de métrica diária nem evidência de fadiga.
   Fadiga só se lê em janelas iguais e adjacentes: CTR caindo COM frequência subindo na MESMA
   janela.
-- **Pacing:** gasto MTD vs alvo mensal **vigente do workspace** (estratégia/doutrina — nunca
+- **Pacing:** gasto de venda MTD vs alvo mensal **vigente do workspace** para o mês de D, com dias decorridos até D (estratégia/doutrina — nunca
   um número decorado). Gap ou estouro > 15% vira alerta.
 - **Próximos checkpoints:** listar com data, puxando gatilhos do backlog e dos registries.
 
 ### 6. Gravar análise + fechar o loop
 
-Salvar em `marketing/inteligencia/analises-diarias/AAAA-MM-DD.md` (append-only, arquivo novo
-por data), com: tabela do portfólio (verba, ontem, MTD, CTR, freq, veredito), séries por ad,
-tabela de réguas (critério + fonte + acumulado + status), alertas e recomendações. Seguir o
-formato das análises anteriores do workspace quando existirem.
+Use exclusivamente `gravar` do controlador local. A data do arquivo é a da execução. Em `marketing/inteligencia/analises-diarias/AAAA-MM-DD.md`, inclua portfólio (verba, D, MTD, CTR, frequência e veredito), fontes, cobertura, séries por ad, réguas com critério e acumulado, alertas e recomendações. Preserve o estilo local e os arquivos existentes.
 
-**Recomendação relevante → linha no registry** (trilha no `.md` correspondente,
-`proxima_acao`/Histórico): se a decisão não virou linha no registry, ela não aconteceu para
-o painel de operação.
+Inclua cada recomendação relevante na trilha do registry da entidade adequada como **proposta**, separada de aprovação ou execução. Preserve ações humanas. Ao repetir, complete apenas pendências. Para corrigir, compare a versão vigente, documente o delta e use uma revisão vinculada. Confira a conclusão em `consultar`. Se a ferramenta estiver bloqueada, entregue o diagnóstico e explicite o que ficou sem gravar. Não faça append manual, não envie nada nem crie agenda.
 
 ## Modo snapshot
 

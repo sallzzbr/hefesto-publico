@@ -98,3 +98,7 @@ Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem c
 ## Antes de sugerir aumento
 
 Confira a análise diária do mesmo recorte e a fonte financeira vigente. Havendo `alerta_perda` verdadeiro, revisão de limite pendente, fonte divergente ou dados insuficientes para um limite obrigatório, suspenda a proposta de aumento e peça revisão. Não proponha mudança individual para anúncio sem ficha ou sem última edição comprovada. Um sinal agregado favorável não substitui o veredito da régua nem a autorização humana de cada mudança.
+
+Antes da proposta, execute a consulta local do diário com Python 3.10+ e a base de marketing resolvida. Envie pelo stdin o JSON com `conta` e `dia_referencia` (último dia fechado da janela avaliada). Exija `estado=concluido` e cobertura completa. Confira fuso, moeda, atribuição, janela, fonte financeira e os alertas em `dia`, `mtd` e `perda`. Não use o relatório mais recente pelo nome. Em erro, ausência, pendência, revisão desatualizada ou período incompatível, suspenda a proposta de aumento e indique a reconciliação necessária. Preserve conclusões independentes. Nunca retome gravações nesta skill. Encaminhe a pendência para `retomar` na análise diária e nova consulta. Não existe comando de desfazer. O arquivo `.trava` permanece mesmo sem bloqueio ativo. Nunca recomende removê-lo.
+
+    python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/analise-diaria/scripts/diaria.py" consultar "<base resolvida>"

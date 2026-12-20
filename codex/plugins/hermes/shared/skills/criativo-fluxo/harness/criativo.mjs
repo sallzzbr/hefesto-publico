@@ -110,8 +110,9 @@ const ROTAS_SCHEMA = { type: 'object', additionalProperties: false, required: ['
     clonar: { type: 'string' }, evitar: { type: 'string' },
     aprendizados: { type: 'array', items: { type: 'string' } },
   } },
-  rotas: { type: 'array', items: { type: 'object', required: ['n', 'nome', 'arquetipo', 'segmento', 'acoes'], properties: {
+  rotas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'nome', 'arquetipo', 'segmento', 'acoes'], properties: {
     n: { type: 'number' }, nome: { type: 'string' }, arquetipo: { type: 'string' },
+    formatoAnuncio: { type: 'string', minLength: 1 },  // linguagem da peça na comunicação com o diretor
     segmento: { type: 'string' },          // segmento do perfil do negócio; nomeia a subpasta de renders
     composicao: { type: 'string' }, textoEsperado: { type: 'string' }, promptIa: { type: ['string', 'null'] },
     acoes: ACOES_SCHEMA,                    // contrato estruturado: o rough sai da ação gerar, o render da ação compor
@@ -620,11 +621,17 @@ if (ARGS.estagio === 'rotas') {
        rota: rough custa API e peça sem ideia não se conserta em composição.
     2. PRANCHETA: leia ${DIR.branding}/principios-criativos.md, ${DIR.branding}/arquetipos-criativos.md,
        ${DIR.contexto}/identidade-visual.md, o índice ${DIR.marketing}/referencias/banco-visual/_indice.csv
-       (e os .md/.png das referências que casam com o brief — vencedora do arquétipo+segmento é a
-       baseline), e a seção de aprendizados de produção do branding se existir. Compile:
+       (e os .md/.png das referências que casam com o brief;
+       priorize a linguagem do anúncio pela coluna indicada no contrato do diretor de arte e inclua
+       ao menos uma referência de fora da conta. A vencedora do arquétipo e segmento serve de comparação).
+       Consulte o cardápio em ${DIR.branding} conforme o contrato do diretor e os aprendizados de
+       produção do branding, quando disponíveis. Compile:
        baselinePath (PNG da vencedora ou null), paleta, o que clonar, o que evitar, aprendizados.
     3. ROTAS: proponha ${perfil.rotas} rotas visuais GENUINAMENTE distintas (composição/ângulo/
        mood — não variações da mesma ideia), cada uma com: n (1..${perfil.rotas}), nome curto,
+       formatoAnuncio (slug do cardápio quando existir, diferente em cada rota. Pelo menos uma rota usa
+       um formato que a conta nunca rodou. Se depender de material real, como comentário ou mensagem
+       de cliente, só proponha a rota se o material existir no workspace),
        arquetipo (slug canônico do branding), segmento (${ARGS.segmentos ? `UM de ${JSON.stringify(ARGS.segmentos)}, o que melhor descreve a peça; os segmentos permitidos vêm do perfil do negócio` : 'um dos segmentos permitidos pelo perfil do negócio'}, que nomeia a
        subpasta de renders), composicao executável, promptIa (fotografia
        realista, SEM texto na imagem; null se arquétipo texto), acoes (contrato estruturado, abaixo) —
@@ -646,10 +653,11 @@ if (ARGS.estagio === 'rotas') {
        ação validar). Rota sem acoes encerra o run em erro, antes de qualquer rough.
     4. Defina o slug na convenção do registry (${DIR.marketing}/registry/README.md) e ESCREVA o artefato
        ${DIR.marketing}/registry/criativos/<slug>__rotas.md com frontmatter YAML: slug, brief_path,
-       criado_em: ${ARGS.hoje}, rota_aprovada: null, prancheta e as rotas completas (todos os
-       campos acima) — mais uma seção legível '## Rotas' com o porquê de cada uma. O campo
-       rota_aprovada fica null: quem aprova é o humano, fora deste run.
-    Retorne o objeto estruturado espelhando o que gravou.`,
+       criado_em: ${ARGS.hoje}, rota_aprovada: null, prancheta e as rotas completas nas chaves
+       locais indicadas pelo diretor, mais uma seção legível '## Rotas' com o porquê de cada uma.
+       A aprovação é humana, fora deste run.
+    Use formatoAnuncio apenas na resposta estruturada de cada rota. Preserve no artefato a chave
+    local do cardápio. Mantenha formato e opcoes da ação compor exatamente como definidos no manifesto.`,
     { label: 'rotas:dirigir', phase: 'Rotas', schema: ROTAS_SCHEMA }
   )
 
@@ -668,9 +676,18 @@ if (ARGS.estagio === 'rotas') {
   // Rota sem acoes encerra em erro: o agente nunca entrega comando em texto livre.
   const comandosRough = []
   const destinosRough = new Set()
+  const formatosAnuncio = new Set()
   for (const r of dir.rotas) {
     const bloqueio = (detalhe, acao, tipo = 'bloqueado') => ({ status: tipo, fase: 'Rotas', detalhe: `rota ${r.n}: ${detalhe}`, acao, fallbacks: fallbacksModelo, modelos: relatorioModelos() })
     if (!Array.isArray(r.acoes) || r.acoes.length === 0) return bloqueio('a rota não traz acoes (contrato estruturado obrigatório)', 'o diretor devolve acoes (gerar/compor/validar) em toda rota; nenhum rough foi gerado e nenhuma API de imagem foi gasta', 'erro')
+    // Confira o protocolo mesmo quando o runtime entrega o objeto sem validar o schema.
+    const extra = Object.keys(r).find(k => !Object.hasOwn(ROTAS_SCHEMA.properties.rotas.items.properties, k))
+    if (extra !== undefined) return bloqueio(`campo extra na resposta do diretor: ${JSON.stringify(extra)}`, 'conferir a versão do diretor e o schema da rota antes de gerar', 'erro')
+    if (Object.hasOwn(r, 'formatoAnuncio')) {
+      const formato = typeof r.formatoAnuncio === 'string' && r.formatoAnuncio.trim().toLowerCase()
+      if (!formato || formatosAnuncio.has(formato)) return bloqueio('formatoAnuncio inválido ou repetido', 'distinguir as linguagens das rotas antes de gerar', 'erro')
+      formatosAnuncio.add(formato)
+    }
     if (ARGS.segmentos && !ARGS.segmentos.includes(r.segmento)) return bloqueio(`segmento ${JSON.stringify(r.segmento)} fora dos segmentos do perfil ${JSON.stringify(ARGS.segmentos)}`, 'o diretor usa, em cada rota, um dos segmentos do perfil; nenhum rough foi gerado', 'erro')
     if (typeof r.segmento !== 'string' || !SLUG_RE.test(r.segmento)) return bloqueio('segmento inválido', 'corrigir o segmento e reinvocar', 'erro')
     const v = validarAcoes(r.acoes, dir.manifesto)
@@ -725,7 +742,7 @@ ${blocoSh(comandosRough[i].comando)}
     const res = roughs[i]
     const okRough = !!(res && res.ok && res.artefatos && res.artefatos.length > 0)
     const semRough = !!(res && res.semRough)
-    return { n: r.n, nome: r.nome, arquetipo: r.arquetipo, referencia: r.referencia, porque: r.porque, rough: okRough ? res.artefatos[0] : null, ...(semRough ? { semRough: true } : {}), falha: okRough || semRough ? null : (res && res.falhas && res.falhas.length ? res.falhas[0].resumo : 'o mecânico do rough não retornou') }
+    return { n: r.n, nome: r.nome, arquetipo: r.arquetipo, ...(r.formatoAnuncio ? { formatoAnuncio: r.formatoAnuncio } : {}), referencia: r.referencia, porque: r.porque, rough: okRough ? res.artefatos[0] : null, ...(semRough ? { semRough: true } : {}), falha: okRough || semRough ? null : (res && res.falhas && res.falhas.length ? res.falhas[0].resumo : 'o mecânico do rough não retornou') }
   })
 
   return {

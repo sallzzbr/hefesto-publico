@@ -77,6 +77,10 @@
       "target": "plugins/hermes/shared/agents/mecanico-de-criativo.md"
     },
     {
+      "source": "plugins/hermes/agents/pesquisador.md",
+      "target": "plugins/hermes/shared/agents/pesquisador.md"
+    },
+    {
       "source": "plugins/hermes/agents/produtor-de-criativo.md",
       "target": "plugins/hermes/shared/agents/produtor-de-criativo.md"
     },
@@ -111,6 +115,14 @@
     {
       "source": "plugins/hermes/skills/analise-diaria/SKILL.md",
       "target": "plugins/hermes/shared/skills/analise-diaria/CONTRATO.md"
+    },
+    {
+      "source": "plugins/hermes/skills/analise-diaria/references/ritual.md",
+      "target": "plugins/hermes/shared/skills/analise-diaria/references/ritual.md"
+    },
+    {
+      "source": "plugins/hermes/skills/analise-diaria/scripts/diaria.py",
+      "target": "plugins/hermes/shared/skills/analise-diaria/scripts/diaria.py"
     },
     {
       "source": "plugins/hermes/skills/auditoria-cro/SKILL.md",
@@ -159,6 +171,10 @@
     {
       "source": "plugins/hermes/skills/otimizar-verba/SKILL.md",
       "target": "plugins/hermes/shared/skills/otimizar-verba/CONTRATO.md"
+    },
+    {
+      "source": "plugins/hermes/skills/pesquisar-antes-de-criar/SKILL.md",
+      "target": "plugins/hermes/shared/skills/pesquisar-antes-de-criar/CONTRATO.md"
     },
     {
       "source": "plugins/hermes/skills/pnl-mensal/SKILL.md",

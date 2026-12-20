@@ -9,11 +9,13 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
+Consulte o dossiê do segmento antes de definir as rotas. Se faltar ou estiver vencido (`valido_ate` anterior a hoje), pare e use [pesquisar-antes-de-criar](../pesquisar-antes-de-criar/SKILL.md). Só prossiga sem dossiê se o humano disser "sem pesquisa". Registre a dispensa no brief. Com o dossiê, cite o achado que fundamenta cada ideia e justifique divergências de evidência forte.
+
 1. Leia brief com produto/público/objetivo/UMA mensagem e ideia aprovada: observação humana, headline nos quatro testes e hierarquia. Ausência bloqueia também o caminho avulso. Ordem: ideia→hierarquia→composição.
-2. Leia branding/identidade e 2–4 referências (PNG e texto), vencedora primeiro; sinalize fallback textual, baseline ausente e conflito de trilho. Medição só vira regra com amostra/variância, variantes e contraexemplo, senão OBSERVAÇÃO.
-3. Defina 2–3 rotas distintas. Cada uma declara ideia, o que entender primeiro/complemento/produto/ação, um recurso de contraste e justificativa de cada elemento. Teto: headline, complemento necessário, produto, oferta OU CTA, assinatura; limite de famílias tipográficas do contrato. Dominante carrega significado e produto não desaparece sob oferta.
+2. Leia branding/identidade e 2–4 referências (PNG e texto), por estilo de anúncio primeiro, incluindo uma referência de fora da conta e usando a vencedora para comparação. Sinalize fallback textual, baseline ausente e conflito de trilho. Medição só vira regra com amostra/variância, variantes e contraexemplo, senão OBSERVAÇÃO.
+3. Defina 2–3 rotas com estilos distintos, ao menos um inédito na conta. Consulte o cardápio da marca e respeite a disponibilidade de material real. Cada uma declara ideia, o que entender primeiro/complemento/produto/ação, um recurso de contraste e justificativa de cada elemento. Teto: headline, complemento necessário, produto, oferta OU CTA, assinatura; limite de famílias tipográficas do contrato. Dominante carrega significado e produto não desaparece sob oferta.
 4. Preserve banda central 1:1, margens da banda e recomposição de formatos; use produto oficial, sombra de contato, escala/luz coerentes e geometria da arte medida no produto. Fotografia IA sem texto: texto é overlay. Cores/efeitos exigem referência/justificativa.
-5. Grave registry/criativos/<slug>__rotas.md com prancheta, prompts/comandos executáveis reais e rota_aprovada:null. Esta skill não gera imagens; aprovação visual exige roughs reais no fluxo criativo e decisão humana, jamais escolha automática.
+5. Grave registry/criativos/<slug>__rotas.md com o campo `estilo` por rota, prancheta, prompts/comandos executáveis reais e rota_aprovada:null. Esta skill não gera imagens; aprovação visual exige roughs reais no fluxo criativo e decisão humana, jamais escolha automática.
 
 ## Dependências e saída
 

@@ -116,7 +116,8 @@ cada campo, testes de copy, teto de elementos e formato do artefato em
 2. **Estágio do funil** — topo/meio/fundo, e o que isso permite e proíbe na peça.
 3. **Observação humana que fundamenta a ideia** — comportamento observável, situação
    cotidiana, contradição ou característica reconhecível. Cumplicidade sem verdade específica
-   não é observação.
+   não é observação. Cite o achado do dossiê do segmento que a sustenta
+   (`hermes:pesquisar-antes-de-criar`); sem dossiê, só com "sem pesquisa" dito pelo humano.
 4. **Headline** — uma só, já aprovada nos quatro testes de copy (troca do termo definidor,
    fala humana, "e daí?", verdade comercial).
 5. **Produto exibido** — qual produto real aparece e como.
@@ -223,8 +224,12 @@ Workflow({
 > rota; o de ideia não aparece lá porque acontece antes de invocar o harness.
 
 Desfecho `aguardando-rota` → **apresente os roughs ao humano**: Read em cada PNG de rough,
-mostre lado a lado com nome/arquétipo/referência/porquê de cada rota (e `conflitoTrilho` se
-veio), cada uma amarrada à hierarquia de leitura aprovada no Portão 1 — rota que trai a ficha
+monte **uma imagem só com as rotas lado a lado** (mesma altura, na ordem das rotas) e mostre
+com nome, estilo do anúncio, arquétipo, referência e porquê de cada rota (e `conflitoTrilho` se
+veio). Leia o estilo em `formatoAnuncio` na resposta interna. Preserve `estilo` no artefato e
+as opções do compositor conforme o manifesto. Rota sem geração (`semRough: true`, arquétipo `texto` ou `semGeracao`) não chega sem
+imagem: rode a ação `compor` dela com a saída trocada por um PNG de rascunho fora da pasta de
+renders (custo zero, nenhum render final gravado) e use essa prévia no lado a lado. Cada rota vem amarrada à hierarquia de leitura aprovada no Portão 1 — rota que trai a ficha
 não vai pro humano, volta pro diretor. O humano escolhe VENDO. Grave então no frontmatter de
 `<slug>__rotas.md`:
 `rota_aprovada: <n>` e `aprovada_em: <data>`. **Nunca** grave sem escolha explícita do

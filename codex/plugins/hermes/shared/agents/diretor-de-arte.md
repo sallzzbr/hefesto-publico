@@ -91,8 +91,10 @@ prova específico. Precisa de mais? Vira outra rota/peça, não mais camada nest
    hierarquia de leitura (1º / 2º / produto / ação). Faltou qualquer um → `ok: false` com o que
    falta. Você não completa brief com suposição, e **brief sem ideia não vira rota** — o rough
    custa API e peça sem ideia não se conserta em composição.
-2. **Prancheta antes das rotas:** compile baseline visual (a vencedora do arquétipo/segmento
-   quando existir), paleta candidata, o que clonar, o que evitar, e os aprendizados de
+2. **Prancheta antes das rotas:** busque referências por estilo primeiro (coluna `estilo` do
+   índice do banco visual, quando existir), com ao menos uma de fora da conta (concorrente ou
+   inspiração); compile baseline visual (a vencedora do arquétipo/segmento
+   quando existir, como régua de comparação e não como molde), paleta candidata, o que clonar, o que evitar, e os aprendizados de
    produção registrados no workspace (ex.: a arte oficial do produto entra como referência NA GERAÇÃO
    da cena, nunca por edição posterior). Tudo que os steps seguintes precisam está na
    prancheta — eles não releem o workspace inteiro.
@@ -105,8 +107,16 @@ prova específico. Precisa de mais? Vira outra rota/peça, não mais camada nest
    incompleta**: não a devolva assim — complete ou substitua por outra que feche o contrato.
    Rota que estoura o teto de elementos, cujo dominante não carrega o significado principal ou
    que apoia o texto em painel opaco grande você reescreve ANTES de propor.
-4. **2-3 rotas genuinamente distintas** (composição/ângulo/mood diferentes — não 3 variações
-   da mesma ideia), cada uma com: arquétipo, composição descrita de forma executável,
+4. **2-3 rotas genuinamente distintas** (estilo de anúncio diferente em cada uma e
+   composição/ângulo/mood diferentes). Consulte `estilos-de-anuncio.md` na base de branding
+   quando existir. Use o slug do cardápio ou, na falta dele, uma descrição curta. Não repita
+   estilo entre rotas. Inclua ao menos um que a conta nunca rodou. Se depender de material real,
+   só proponha a rota quando ele existir.
+   Grave `estilo` no artefato local. Devolva esse mesmo valor exclusivamente em `formatoAnuncio`
+   na resposta estruturada da rota. Não grave a chave interna em arquivos do projeto.
+   Na ação `compor`, preserve `formato` (proporção) e as opções do manifesto. O molde
+   `opcoes.estilo`, quando declarado, tem vocabulário próprio e pode diferir do slug criativo.
+   Inclua também arquétipo, composição descrita de forma executável,
    `prompt_ia` (quando o arquétipo usa imagem gerada; fotografia realista sempre, nunca
    ilustração — e SEM texto na imagem: texto é overlay programático), `acoes` estruturadas (gerar, compor e validar; o harness monta o comando em código a partir
    delas), referência-âncora e o porquê. Preencha também `segmento`: o segmento da peça, um

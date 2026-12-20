@@ -80,7 +80,9 @@ Rough e produção usam uma tentativa por comando de geração. Não repita por 
 
 Exemplo ilustrativo. Substitua data, executável e caminhos pelos valores resolvidos no workspace. Use o array `segmentos` do perfil devolvido pelo preflight (`verificar_workspace.py --perfil`). Cada rota escolhe um `segmento` dessa lista. Passe o brief, as rotas e cada entrada de `dirs` relativos ao cwd, sem subir diretórios. Inclua o manifesto resolvido. Use a mesma raiz em todos os executores e os scripts do workspace.
 
-`resultado.status: aguardando-rota` é terminal do estágio A. Abra todos os roughs e apresente junto de nome/arquétipo/referência e hierarquia; rota que contradiz ideia volta ao diretor. Somente escolha explícita do humano vendo os roughs permite `rota_aprovada` e `aprovada_em` em __rotas.md. Esse é o Portão 2, distinto da ideia.
+`resultado.status: aguardando-rota` é terminal do estágio A. O diretor usa `formatoAnuncio` apenas na resposta estruturada e o controlador repassa esse valor em cada rota. Preserve `estilo` no artefato e no banco visual. A proporção `formato` e o molde `opcoes.estilo`, quando declarado no manifesto, são independentes.
+
+Apresente os roughs lado a lado com nome, estilo do anúncio, arquétipo, referência e hierarquia. Para a rota sem geração, componha a prévia de custo zero fora dos renders finais como no contrato. Rota que contradiz a ideia volta ao diretor. Somente escolha explícita do humano vendo os roughs permite `rota_aprovada` e `aprovada_em` em __rotas.md. Esse é o Portão 2, distinto da ideia.
 
 Antes do primeiro rough, o diretor devolve o `manifesto` do workspace. Cada ação precisa passar pela validação completa, com destinos de rough distintos.
 

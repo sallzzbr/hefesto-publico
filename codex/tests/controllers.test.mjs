@@ -219,6 +219,40 @@ test('Hermes real: headline travada com verdade_comercial confirmada encerra blo
   assert.equal(chamadas.at(-1).label, 'pacote:montar');
 });
 
+test('Hermes real: formatoAnuncio passa pelo bridge sem alterar o contrato local do compositor', async t => {
+  const { resultado, chamadas } = await completar(t, {
+    plugin: 'hermes',
+    args: { estagio: 'rotas', briefPath: 'brief.md', python: '.venv/bin/python', hoje: DATA },
+    overrides: { 'rotas:dirigir': () => {
+      const dir = structuredClone(hermesFixtures['rotas:dirigir']());
+      dir.rotas[0].formatoAnuncio = 'mensagem-de-celular';
+      dir.rotas[1].formatoAnuncio = 'post-it';
+      dir.manifesto.scripts[0].campos.opcoes.estilo = { flag: '--estilo' };
+      dir.rotas[0].acoes[1] = { ...dir.rotas[0].acoes[1], formato: '4-5', opcoes: { estilo: 'conversa' } };
+      return dir;
+    } },
+  });
+  assert.equal(resultado.status, 'aguardando-rota');
+  assert.deepEqual(resultado.rotas.map(r => r.formatoAnuncio), ['mensagem-de-celular', 'post-it']);
+  assert.ok(resultado.rotas.every(r => !('estilo' in r)));
+  assert.equal(chamadas.filter(c => c.label.startsWith('rough:')).length, 2);
+});
+
+test('Hermes real: bridge recusa chave antiga da rota e preserva o pedido pendente', async t => {
+  const { pacote, run, pedido } = await ateSolicitacao(t, {
+    plugin: 'hermes',
+    args: { estagio: 'rotas', briefPath: 'brief.md', python: '.venv/bin/python', hoje: DATA },
+  }, 'rotas:dirigir');
+  const dir = hermesFixtures['rotas:dirigir']();
+  for (const campo of ['estilo', 'linguagem']) {
+    const resposta = structuredClone(dir);
+    resposta.rotas[0][campo] = 'post-it';
+    await assert.rejects(responder(pacote, run, pedido.id, { resultado: resposta }), new RegExp('campo extra ' + campo));
+  }
+  const proxima = await proximo(pacote, run);
+  assert.deepEqual(proxima.solicitacoes.map(s => s.id), [pedido.id]);
+});
+
 test('Hermes real: rotas e roughs param na escolha visual sem iniciar produção via replay', async t => {
   const { resultado, chamadas } = await completar(t, {
     plugin: 'hermes',

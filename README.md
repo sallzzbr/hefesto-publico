@@ -8,7 +8,7 @@ O repo é um **marketplace** que publica plugins e descreve aqui o catálogo pú
 
 > **Migração v3**: as skills de voz (`escrever-como-autor`, `analisar-voz`, `gerenciar-personas`) saíram do plugin `hefesto` e agora vivem no plugin `bragir`. Se você as usava, rode `/plugin install bragir@hefesto`. O artefato de perfil de voz agora se chama `perfil-de-voz.md` (projetos com `voice-profile.md` legado continuam funcionando; a skill oferece renomear).
 
-> Snapshot 8.3.5: 9 plugins, 68 skills Claude e 70 skills Codex, com Iris 0.2.0. A instalação por tag abaixo requer esta versão publicada no espelho. O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
+> Snapshot 8.6.0: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.0. A instalação por tag abaixo requer esta versão publicada no espelho. O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
 
 ## Como instalar no Codex
 
@@ -24,7 +24,7 @@ Para atualizar depois, siga [Atualizar](#atualizar). O Codex lê o manifesto `.a
 Para fixar uma release, registre o marketplace a partir de um checkout da tag:
 
 ```sh
-git clone --branch v8.3.5 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
+git clone --branch v8.6.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
 cd hefesto-publico
 codex plugin marketplace add .
 codex plugin add hefesto@hefesto
@@ -159,6 +159,7 @@ operação acoplada a dados e credenciais fica no workspace do consumidor.
 |---|---|
 | `criativo-fluxo` | Fluxo de estúdio multi-agente via harness `criativo.mjs` (2 estágios): rotas visuais em rough → humano escolhe VENDO → candidatos em paralelo → seleção → composição → pre-flight → crítica adversarial fail-closed → pacote com rationale. |
 | `direcao-de-arte` | Rotas e decisões estéticas ancoradas em referência, com princípios de design de estúdio. |
+| `pesquisar-antes-de-criar` | Dossiê de público, concorrentes e comunidades com fontes, datas e limites da coleta. |
 | `sugerir-criativos` | Portfólio de 5 conceitos (escalar vencedor · dor · resultado · prova social · não testado). |
 | `validar-criativo` | Crítica adversarial avulsa (critérios A-Q: inclui PT-BR correto, legibilidade em thumbnail, completude da mensagem, voz da copy) — qualquer bloqueante = fail. |
 | `evoluir-vencedor` | 3 variações controladas de um vencedor sustentado — 1 variável por variação. |

@@ -23,6 +23,8 @@ EXPECTED_SKILLS = [
     "analisar-produto",
     # hermes 1.5.0
     "regua-decisao",
+    # hermes 2.4.0
+    "pesquisar-antes-de-criar",
 ]
 
 
@@ -317,3 +319,39 @@ def test_onboarding_e_alternativa_sem_conector():
         texto = (PLUGIN_DIR / 'skills' / nome / 'SKILL.md').read_text(encoding='utf-8')
         assert not re.search(r"(?:parâmetros?|`piso_\w+`) do perfil", texto), nome
         assert all(t in texto for t in ('Declare fonte', 'CSV ou colagem', 'unknown')), nome
+
+
+def test_pesquisa_antes_de_criar_e_trava_nas_skills_de_ideia():
+    """hermes 2.4.0: ideia nasce de dossiê com fonte, não de palpite do modelo."""
+    pesquisa = (PLUGIN_DIR / "skills" / "pesquisar-antes-de-criar" / "SKILL.md").read_text(encoding="utf-8")
+    for termo in ("valido_ate", "60 dias", "palpite", "pesquisador", "Limites da coleta",
+                  "Somente leitura", "sem pesquisa", "Sem dado pessoal"):
+        assert termo in pesquisa, f"pesquisar-antes-de-criar perdeu: {termo}"
+    agente = (PLUGIN_DIR / "agents" / "pesquisador.md").read_text(encoding="utf-8")
+    for termo in ("forte", "médio", "fraco", "palpite", "Conhecimento do seu treinamento não é fonte",
+                  "limites da coleta", "Nenhum nome"):
+        assert termo in agente, f"pesquisador perdeu: {termo}"
+    for skill in ("sugerir-criativos", "direcao-de-arte", "criativo-fluxo"):
+        texto = (PLUGIN_DIR / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+        assert "pesquisar-antes-de-criar" in texto and "sem pesquisa" in texto, f"{skill} sem a trava do dossiê"
+
+
+def test_pesquisa_ajustes_do_primeiro_uso_real():
+    """hermes 2.4.1: os sete ajustes que o primeiro dossiê real pediu."""
+    pesquisa = (PLUGIN_DIR / "skills" / "pesquisar-antes-de-criar" / "SKILL.md").read_text(encoding="utf-8")
+    agente = (PLUGIN_DIR / "agents" / "pesquisador.md").read_text(encoding="utf-8")
+    ajustes = {
+        "corte por anúncio, não por conjunto": ("anúncio ou produto", "nome do conjunto"),
+        "lista do que leu": ("o que leu",),
+        "leitura própria é palpite": ("palpite",),
+        "página sem data": ("sem data na fonte",),
+        "segmento sem produto": ("Passo 0", "produto à venda"),
+        "concorrentes inativos": ("ativos e inativos", "mesmo nome de produto"),
+        "fala direta antes de portal": ("fala direta",),
+    }
+    for ajuste, termos in ajustes.items():
+        for termo in termos:
+            assert termo in pesquisa, f"skill perdeu o ajuste '{ajuste}': {termo}"
+    for termo in ("anúncio ou produto", "o que você leu", "sem data na fonte",
+                  "ativos e inativos", "fala direta", "rotulada **palpite**"):
+        assert termo in agente, f"pesquisador perdeu: {termo}"

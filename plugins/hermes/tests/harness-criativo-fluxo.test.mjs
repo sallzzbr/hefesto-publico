@@ -75,6 +75,56 @@ test('rotas: um rough por rota, no mecânico, e o run para em aguardando-rota (q
   assert.equal(resultado.modelos.porStep.rotas.modelo, 'fable');
 });
 
+test('formatoAnuncio só trafega na rota e não substitui formato ou opções do compositor', async () => {
+  const dir = structuredClone(DEFAULTS['rotas:dirigir']());
+  const [a, b] = dir.rotas;
+  a.formatoAnuncio = 'mensagem-de-celular';
+  b.formatoAnuncio = 'post-it';
+  dir.manifesto.scripts[0].campos.opcoes.estilo = { flag: '--estilo' };
+  a.acoes[1] = { ...COMPOR, formato: '4-5', opcoes: { estilo: 'conversa' } };
+  const { resultado, chamadas } = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => dir } });
+  const diretor = labels(chamadas, 'rotas:dirigir')[0];
+  const schema = diretor.opts.schema.properties.rotas.items;
+  assert.equal(schema.properties.formatoAnuncio.type, 'string');
+  assert.ok(!schema.required.includes('formatoAnuncio'));
+  assert.equal(schema.properties.estilo, undefined);
+  assert.equal(schema.additionalProperties, false);
+  assert.match(diretor.prompt, /formatoAnuncio/);
+  assert.equal(resultado.status, 'aguardando-rota');
+  assert.deepEqual(resultado.rotas.map(r => r.formatoAnuncio), ['mensagem-de-celular', 'post-it']);
+  assert.ok(resultado.rotas.every(r => !('estilo' in r)));
+  assert.equal(labels(chamadas, 'producao:').length, 0);
+
+  const producao = await rodar({ args: PRODUZIR, overrides: {
+    'portao:validar': () => ({ ...DEFAULTS['portao:validar'](), manifesto: dir.manifesto,
+      rota: { ...ROTA, formato: '4-5', acoes: [a.acoes[1]] } }),
+  } });
+  assert.equal(producao.resultado.status, 'verde');
+  const comando = labels(producao.chamadas, 'composicao:')[0].prompt;
+  assert.match(comando, /--formato 4-5\b/);
+  assert.match(comando, /--estilo conversa\b/);
+  assert.doesNotMatch(comando, /formatoAnuncio|mensagem-de-celular/);
+});
+
+test('formatoAnuncio ausente preserva rotas anteriores sem inventar valor', async () => {
+  const { resultado } = await rodar({ args: ROTAS });
+  assert.equal(resultado.status, 'aguardando-rota');
+  assert.ok(resultado.rotas.every(r => !('formatoAnuncio' in r) && !('estilo' in r)));
+});
+
+test('formatoAnuncio inválido, repetido ou enviado na chave antiga para antes dos roughs', async () => {
+  for (const campos of [{ estilo: 'quiz' }, { linguagem: 'cartaz' }, { comandoRough: 'legado' }, { formatoAnuncio: '  ' }, { formatoAnuncio: 42 },
+    { formatoAnuncio: ' Quiz ' }, { formatoAnuncio: 'cartaz', estilo: 'post-it' }]) {
+    const dir = DEFAULTS['rotas:dirigir']();
+    dir.rotas[0].formatoAnuncio = 'quiz';
+    Object.assign(dir.rotas[1], campos);
+    const { resultado, chamadas } = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => dir } });
+    assert.equal(resultado.status, 'erro', JSON.stringify(campos));
+    assert.match(resultado.detalhe, 'estilo' in campos || 'linguagem' in campos || 'comandoRough' in campos ? /campo extra/ : /formatoAnuncio/);
+    assert.equal(labels(chamadas, 'rough:').length, 0);
+  }
+});
+
 test('rotas: diretor promovido a fable que não retorna cai pro opus e desliga a promoção', async () => {
   const { resultado } = await rodar({ args: ROTAS, overrides: { 'rotas:dirigir': (opts) => (opts.model === 'fable' ? null : DEFAULTS['rotas:dirigir']()) } });
   assert.equal(resultado.status, 'aguardando-rota');
@@ -1748,7 +1798,7 @@ test('C2: no estágio B a rota aprovada de um segmento da lista produz sob a pas
 // ── Revisão independente do PR 18 ────────────────────────────────────────────
 // Cada guarda do caminho estruturado e do legado tem pelo menos um caso que falha sem ela; o
 // legado mantém o veredito da 1.5.8 onde a revisão apontou regressão de compatibilidade.
-const ROTAS_COM_ROUGH = (comandoRough, extra = {}) => ({ 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', comandoRough, ...extra }] }) });
+const rotasComAcoes = extra => ({ 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', ...extra }] }) });
 
 const RECUSADOS = [
   'out.png | tee x', 'out.png > x', 'out.png < x', 'out.png ; rm x', 'out.png & rm x', 'out.png && rm x',
@@ -1858,7 +1908,7 @@ test('E1R1-a: valor com "-" inicial em flag longa vai como --flag=valor (texto, 
   assert.ok(pre.includes('--formato=-largo'), textoJson(pre));
   assert.ok(pre.includes('--texto-esperado=-30% hoje'), textoJson(pre));
   const g = { op: 'gerar', prompt: '-rm -rf x', saida: 'marketing/criativos/base/s__rota1_rough.png', tamanho: '-1x1', provedor: '-p' };
-  const r = await rodar({ args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } }, overrides: ROTAS_COM_ROUGH('x', { acoes: [g, COMPOR] }) });
+  const r = await rodar({ args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } }, overrides: rotasComAcoes({ acoes: [g, COMPOR] }) });
   const argv = argvDoComando(comandoDe(labels(r.chamadas, 'rough:')[0].prompt), o.cwd);
   assert.equal(argv[0], ' -rm -rf x', 'prompt posicional ganha espaço à frente e não vira opção');
   assert.ok(argv.includes('--tamanho=-1x1') && argv.includes('--provedor=-p'), textoJson(argv));
@@ -1887,7 +1937,7 @@ test('E1R1-c: cada cláusula do pathSeguro recusa a sua entrada (saída da açã
     assert.equal(r.resultado.status, 'erro', `saida=${JSON.stringify(saida)}: ${textoJson(r.resultado)}`);
     assert.equal(labels(r.chamadas, 'composicao:').length, 0);
   }
-  const ref = await rodar({ args: ROTAS, overrides: ROTAS_COM_ROUGH('x', { acoes: [{ op: 'gerar', prompt: 'p', saida: 'ok.png', referencias: ['-ref.png'] }] }) });
+  const ref = await rodar({ args: ROTAS, overrides: rotasComAcoes({ acoes: [{ op: 'gerar', prompt: 'p', saida: 'ok.png', referencias: ['-ref.png'] }] }) });
   assert.equal(ref.resultado.status, 'erro', textoJson(ref.resultado));
   assert.equal(labels(ref.chamadas, 'rough:').length, 0);
 });
@@ -1919,7 +1969,7 @@ test('E1R1-e: cerca de código em valor de ação, de candidato ou de render nun
   assert.equal(r1.resultado.status, 'erro', textoJson(r1.resultado));
   assert.match(r1.resultado.detalhe, /cerca de código/);
   assert.equal(labels(r1.chamadas, 'producao:').length, 0);
-  const r2 = await rodar({ args: ROTAS, overrides: ROTAS_COM_ROUGH('x', { acoes: [{ op: 'gerar', prompt: cerca, saida: 'ok.png' }] }) });
+  const r2 = await rodar({ args: ROTAS, overrides: rotasComAcoes({ acoes: [{ op: 'gerar', prompt: cerca, saida: 'ok.png' }] }) });
   assert.equal(r2.resultado.status, 'erro', textoJson(r2.resultado));
   assert.equal(labels(r2.chamadas, 'rough:').length, 0);
   // candidato com crase (path aceito pelo pathSeguro) monta comando com cerca: escala antes de compor
@@ -2004,12 +2054,12 @@ test('E1R1-i: acoes corrigidas passam pela mesma validação do plano inicial; c
 
 test('E1R1-j: no estágio de rotas, acoes sem ação gerar em rota com imagem IA bloqueia; arquétipo texto e semGeracao seguem sem rough', async () => {
   const gerarSem = [{ op: 'compor', compositor: 'compor_x', saida: SAIDA }];
-  const ruim = await rodar({ args: ROTAS, overrides: ROTAS_COM_ROUGH('x', { acoes: gerarSem }) });
+  const ruim = await rodar({ args: ROTAS, overrides: rotasComAcoes({ acoes: gerarSem }) });
   assert.equal(ruim.resultado.status, 'bloqueado', textoJson(ruim.resultado));
   assert.match(ruim.resultado.detalhe, /sem ação gerar/);
   assert.equal(labels(ruim.chamadas, 'rough:').length, 0);
   for (const extra of [{ arquetipo: 'texto' }, { semGeracao: true }]) {
-    const ok = await rodar({ args: ROTAS, overrides: ROTAS_COM_ROUGH('x', { acoes: gerarSem, ...extra }) });
+    const ok = await rodar({ args: ROTAS, overrides: rotasComAcoes({ acoes: gerarSem, ...extra }) });
     assert.equal(ok.resultado.status, 'aguardando-rota', textoJson(extra));
     assert.equal(labels(ok.chamadas, 'rough:').length, 0, 'sem geração não há rough');
   }

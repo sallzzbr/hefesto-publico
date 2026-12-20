@@ -32,6 +32,26 @@ composição que serve essa ordem. Template escolhido antes da hierarquia é rot
 8. **A camada de marca do workspace vence**: princípios duros, arquétipos e identidade visual
    do workspace são contrato. Em conflito, a marca ganha da sua ideia.
 
+## Eixo de estilo (o que diferencia uma rota da outra)
+
+Arquétipo diz **o que** a peça mostra (texto, personagem, gente, produto). Estilo diz **em que
+forma de anúncio** ela chega: post-it, conversa de celular, print de comentário, quiz, foto de
+produto, foto estilizada, nativo de celular, placa, meme, comparativo. Dois eixos, decididos
+separados. Rotas que só variam composição dentro do mesmo estilo saem parecidas, e a conta
+aprende pouco com elas.
+
+Quando o workspace tem cardápio de estilos (`branding/estilos-de-anuncio.md`), ele é o
+contrato: slug, evidência, custo e regras de cada estilo vêm de lá, por lookup.
+
+- **Cada rota declara um estilo**, e **duas rotas não repetem estilo**.
+- **Ao menos uma rota usa um estilo que a conta nunca rodou** (o cardápio diz quais têm
+  evidência própria). É a rota exploratória: barata, isolada, e o resultado ensina algo novo.
+- **Prefira estilo de custo zero no rough** (só overlay sobre fundo liso ou foto já
+  existente) quando ele serve à ideia: a aprovação visual sai sem gastar geração.
+- Estilo que depende de material real (comentário, mensagem, foto de cliente) **só entra se
+  o material existe** no workspace; sem ele, o estilo fica fora da rodada e o artefato diz
+  por quê. Nunca fabrique depoimento.
+
 ## Hierarquia semântica (antes de qualquer estilização)
 
 Hierarquia **não** é "deixar algumas palavras maiores". Antes de escolher corpo, peso, cor ou
@@ -151,32 +171,41 @@ mesmo argumento canibalizam o leilão e tornam o resultado inatribuível. Difere
    as rotas daqui alimentam o estágio `produzir`, que não reabre a questão da ideia.
 2. **Prancheta** — leia a camada de marca do workspace (`branding/`,
    `contexto/identidade-visual.md`) e busque referências no banco visual
-   (`marketing/referencias/banco-visual/_indice.csv`): hit direto (arquétipo + segmento) →
+   (`marketing/referencias/banco-visual/_indice.csv`): **por estilo primeiro** (a coluna
+   `estilo`, quando existir, para o estilo de cada rota), depois arquétipo + segmento →
    relaxar filtro → fallback textual (sinalize `fallback_textual: true`). Selecione 2-4,
-   leia o PNG **e** o .md de cada uma. Compile: baseline (a vencedora-régua), paleta, o que
+   leia o PNG **e** o .md de cada uma. **Pelo menos uma referência vem de fora da conta**
+   (concorrente ou inspiração): uma prancheta só com as vencedoras da casa faz a skill copiar
+   a si mesma. A vencedora continua sendo a baseline de comparação, não o molde das rotas. **Leia também o
+   dossiê do segmento** (`marketing/inteligencia/dossies/`, dentro da validade): o que os
+   concorrentes longevos mostram na imagem, as brechas e o perfil de quem compra (idade pesa em
+   tamanho de letra e formato). Sem dossiê válido, pare e peça `hermes:pesquisar-antes-de-criar`,
+   salvo "sem pesquisa" dito pelo humano e registrado no brief. Compile: baseline (a vencedora-régua), paleta, o que
    clonar, o que evitar, aprendizados de produção registrados no branding.
    **Cláusula de inferência (bloqueante)** — antes de tratar uma medição da prancheta (ou um
    aprendizado registrado) como regra de rota, responda: (1) **quantos casos** foram olhados,
    e com que **variância**? (2) a amostra cobre as **variantes relevantes** (cor/modelo/
    contexto)? (3) qual **contra-exemplo** barato refutaria — foi checado? Medição sem essas
    três respostas entra na prancheta como OBSERVAÇÃO, não como regra.
-3. **Rotas** — 2-3 rotas genuinamente distintas (composição/ângulo/mood, não variações da
-   mesma ideia). **Cada rota declara obrigatoriamente**: a ideia única em uma frase, as
+3. **Rotas** — 2-3 rotas genuinamente distintas (**estilo** diferente em cada uma, e
+   composição/ângulo/mood, não variações da mesma ideia; regras do eixo de estilo acima). **Cada rota declara obrigatoriamente**: a ideia única em uma frase, as
    respostas às quatro perguntas da hierarquia na ordem de leitura, o recurso de contraste
    escolhido entre os quatro, e **a justificativa de cada elemento presente** (por que existe
    e por que ocupa o espaço que ocupa). Rota sem hierarquia declarada e sem justificativa por
    elemento é **entrega incompleta** — não apresente, complete. Além disso, por rota:
-   arquétipo (slug canônico da marca), composição executável,
+   estilo (slug do cardápio do workspace, ou descrição curta sem cardápio, e se a conta já o
+   rodou), arquétipo (slug canônico da marca), composição executável,
    `prompt_ia` quando houver imagem gerada (fotografia realista, nunca ilustração; **sem
    texto na imagem** — texto é overlay programático), comando de rough barato, comando de
    overlay previsto completo, referência-âncora e porquê. Brief pedindo arquétipo diferente
    do trilho vencedor → **sinalize o conflito**, não resolva sozinho.
 4. **Artefato auditável** — grave `marketing/registry/criativos/<slug>__rotas.md`
    (frontmatter: slug, brief_path, prancheta, rotas completas, `rota_aprovada: null`,
-   criado_em) + seção legível com, por rota, ideia única, ordem de leitura, recurso de
+   criado_em) + seção legível com, por rota, estilo, ideia única, ordem de leitura, recurso de
    contraste e a justificativa de cada elemento. Rota sem esses quatro não vai pro artefato.
-5. **Aprovação é humana e VISUAL** — apresente as rotas (com roughs quando existirem) e
-   espere a escolha. Nunca marque `rota_aprovada` sem decisão explícita do humano.
+5. **Aprovação é humana e VISUAL** — apresente as rotas **lado a lado numa imagem só**
+   (com roughs quando existirem; rota só de overlay ganha uma prévia composta, de custo zero)
+   e espere a escolha. Nunca marque `rota_aprovada` sem decisão explícita do humano.
 
 ## Regras
 

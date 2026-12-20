@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 (2026-12-19)
+
+A análise diária fixa o dia no fuso da conta, separa coberturas e retoma gravações de relatório, Histórico e índice local. Preserva revisões e decisões humanas. A otimização de verba consulta a análise vigente antes de sugerir aumento. A trava coordena processos na mesma base local. O ritual confere versões ordenadas da fonte, dependências transitivas e a cadeia de revisões antes de concluir uma retomada. Preserva leituras independentes quando falta um recibo.
+
+## 1.3.0 (2026-12-19)
+
+A nova skill `pesquisar-antes-de-criar` reúne fontes, datas e limites sobre público, concorrentes e comunidades. As etapas de ideia e direção de arte pedem um dossiê válido por 60 dias ou a dispensa explícita do humano.
+
+O fluxo criativo distingue o estilo do anúncio, a proporção da imagem e o molde do compositor. O diretor e o controlador trocam o estilo em `formatoAnuncio` apenas no protocolo interno. O banco visual, o artefato de rotas e as opções do compositor conservam os nomes locais. Uma resposta com campo desconhecido ou formatos de anúncio repetidos interrompe a rodada antes de gerar imagens. Os contratos sincronizados incluem a pesquisa de referências por estilo, a seleção de headlines e a apresentação das rotas lado a lado.
+
 ## 1.2.0 (2026-12-12)
 
 A régua aceita prazo adicional e piso de reversão sem venda por projeto, preservando os padrões de 14 dias e um CAC de equilíbrio. A análise diária compara o custo atribuído e o confirmado com a mesma base de gasto, sinaliza perda acumulada e suspende pareceres sem ficha ou edição comprovada. Não altera verba.
