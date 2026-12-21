@@ -14,7 +14,7 @@ Esta página descreve os plugins e as skills nativas Codex destinados ao [market
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 8.7.0: 9 plugins, 71 skills nesta distribuição. A instalação por tag abaixo requer esta versão publicada no espelho.
+> Snapshot 8.7.1: 9 plugins, 71 skills nesta distribuição. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest).
 
 ## Instalação
 
@@ -27,12 +27,12 @@ codex plugin add hefesto@hefesto
 
 O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositório, derivado do manifesto desta pasta, com paths para `codex/plugins/<nome>`. Para atualizar, siga [Atualizar o Odin com um Loop em andamento](#atualizar-o-odin-com-um-loop-em-andamento) antes de rodar `codex plugin marketplace upgrade hefesto`. Em seguida, confirme a versão instalada e abra uma nova sessão.
 
-Para fixar uma release, registre o marketplace a partir de um checkout da tag:
+Para fixar uma versão, escolha uma tag nas [releases publicadas](https://github.com/sallzzbr/hefesto-publico/releases). O exemplo usa a versão deste snapshot. Se ela ainda não constar na lista, substitua a tag após `--branch` pela que você escolheu antes de executar os comandos.
 
 ```sh
-git clone --branch v8.7.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git
-cd hefesto-publico
-codex plugin marketplace add .
+git clone --branch v8.7.1 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
+cd hefesto-publico &&
+codex plugin marketplace add . &&
 codex plugin add hefesto@hefesto
 ```
 
