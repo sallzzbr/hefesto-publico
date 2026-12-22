@@ -1,7 +1,7 @@
 ---
 destino: claude
-aplicaA: "Claude Fable 5.2, Opus 5.6 e Sonnet 5.6 na API e histórico Claude e Claude Code"
-cobertura: [api/claude-fable-5-2, api/claude-opus-5-6, api/claude-sonnet-5-6]
+aplicaA: "Claude Fable 5.2, Opus 5.6, Sonnet 5.6 e Haiku 5.5 na API e histórico Claude e Claude Code"
+cobertura: [api/claude-fable-5-2, api/claude-opus-5-6, api/claude-sonnet-5-6, api/claude-haiku-5-5]
 consultadoEm: 2026-12-22
 revisarAte: 2027-01-22
 fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A11, A12, A13]
@@ -63,9 +63,33 @@ Rode primeiro o prompt atual e corrija só o desvio visto.
 Configuração: o effort padrão é `medium` (era `high` no Sonnet 5.5). Em `low` confere menos o
 próprio trabalho. Deixe `max` por último. O raciocínio não pode ser desligado.
 
-## Opus 5.6 e Sonnet 5.6 no Claude Code
+## Haiku 5.5 na API [A5]
 
-Não há guia de prompt específico para esse par de produto e versão nas fontes lidas. O guia do
+O prompt que já funciona no Haiku 4.5 costuma servir sem mudança. Corrija só o desvio visto.
+
+- **Busca:** com ferramenta de busca, informe a data de hoje. Se ainda responder de memória, o que
+  é mais comum em `low` e com prompt de sistema longo, diga que recordes, cargos, preços, versões e
+  regras podem ter mudado e pedem busca. Não mande buscar sempre: isso só aumenta buscas inúteis.
+- **Para antes do fim** em prompt longo de agente com `low`: peça para continuar até concluir,
+  perguntar só se não puder seguir ou antes de passo arriscado, e parar sem acrescentar extras.
+- **Diz que terminou sem testar** em `low` e `medium`: peça uma checagem que exercite a mudança.
+  Sem checagem possível, deve dizer qual não rodou e por quê.
+- **Chatbot cede quando o usuário insiste:** diga no prompt de sistema que as regras valem para a
+  conversa toda, mesmo com argumento, pedido parcial ou exceção supostamente aprovada.
+- **JSON com ferramentas e raciocínio desligado:** pode pular a chamada. Mantenha o raciocínio
+  ligado ou diga que o formato JSON vale só para a resposta final.
+- **Mensagem do usuário no meio da tarefa** pode ser ignorada se vier dentro do resultado de uma
+  ferramenta. Quem monta a chamada deve enviá-la como texto do usuário, depois do resultado.
+- **Não peça o raciocínio escrito na resposta:** o pedido pode ser recusado.
+
+Configuração: comece em effort `medium`, o padrão. `low` serve para conversa, tarefa curta e alto
+volume. `high` serve para agente longo e instrução estrita. Em `xhigh` e `max`, compare com o
+Sonnet 5.6. Pedir no texto que responda direto não reduz o raciocínio: baixe o effort. O raciocínio
+conta em `max_tokens` e só pode ser desligado em `high` ou abaixo.
+
+## Opus 5.6, Sonnet 5.6 e Haiku 5.5 no Claude Code
+
+Não há guia de prompt específico para essas versões no Claude Code nas fontes lidas. O guia do
 Opus 5.6 diz que seus textos são para quem chama a API e que não é preciso acrescentá-los ao
 Claude Code [A12]. Use a versão portátil e a regra de cobertura de `desconhecido.md`.
 
@@ -102,7 +126,6 @@ versão ou configurar o Claude Code, aplique a regra de cobertura em `desconheci
 | Opus 5 | Já verifica e corrige o próprio trabalho: tirar "inclua etapa final de verificação", "use um subagente para verificar", "confira de novo". Em prompt de revisão, "só reporte alta severidade" ou "seja conservador" é seguido ao pé da letra e reduz o que ele reporta — peça tudo e filtre numa passada separada. Escopo de tarefa estreita precisa ser declarado | [A9] |
 | Fable 5.1 | Escreve menos atualizações entre ferramentas: peça progresso explicitamente; prosa às vezes densa — uma linha contra "prosa maneirista" ajuda; para trabalho autônomo, dizer que o usuário não está acompanhando e definir o escopo como entregável; dizer explicitamente o que **não** acrescentar | [A3] |
 | Sonnet 5.5 | Em `low`/`medium` pode parar para confirmar antes de terminar e, em `low`, dar por pronto sem rodar a checagem: peça para levar até o fim e rodar uma checagem real. Em `xhigh`/`max` faz rodadas próprias de revisão e verificação, às vezes com subagentes: peça para parar e reportar quando as checagens passarem, sem revisão nem revisores não pedidos (em `high` isso é raro). Em qualquer effort acrescenta testes, docs e arquivos não pedidos: diga o que não acrescentar. Pedido de ideias deve dizer que não é para construir | [A4] |
-| Haiku 5.5 | Com prompt longo de agente e effort baixo, para cedo e devolve a tarefa: linha de "continue até concluir"; pode reportar mudança sem rodar verificação: peça verificação real; prompt mandando "responder direto" não reduz o pensamento — use effort | [A5] |
 
 ## Texto × configuração
 
@@ -120,7 +143,7 @@ hard"/"be thorough" (effort é o controle); "continue até terminar"/"não seja 
 excesso; dar um check a passar continua útil); delegar a subagente "para uma resposta melhor"
 (não melhora; revisor novo, que não viu o raciocínio, é outra coisa); descrever arquitetura e
 layout no `CLAUDE.md` (o modelo lê o repositório). Para agentes autônomos sem ninguém olhando,
-os blocos por modelo da tabela acima continuam valendo [A2][A3][A5].
+os blocos por modelo acima continuam valendo [A2][A3][A5].
 
 ## Claude Code: skills e subagentes
 

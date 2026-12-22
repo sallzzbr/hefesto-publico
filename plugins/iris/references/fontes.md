@@ -19,7 +19,7 @@ usado apenas como pista, nunca como base de orientação).
 | A2 | [Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5) | Opus 5.5 | direto | alta |
 | A3 | [Prompting Claude Fable 5.1](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1) | Fable 5.1 / Mythos 5.1 | direto | alta |
 | A4 | [Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5) | Sonnet 5.5 | direto | alta |
-| A5 | [Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5) | Haiku 5.5 | direto | alta |
+| A5 | [Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5) | Claude Haiku 5.5, API, 2026-12-22 | direto | alta |
 | A6 | [Claude Code: subagents](https://code.claude.com/docs/en/sub-agents) | Claude Code (produto) | direto | média |
 | A7 | [Claude Code: skills](https://code.claude.com/docs/en/skills) | Claude Code (produto) | direto | média |
 | A8 | [Claude Code: best practices](https://code.claude.com/docs/en/best-practices) (dateModified 2026-10-30) | Claude Code (produto): instruções determinísticas × não determinísticas, conselhos superados | direto | média |

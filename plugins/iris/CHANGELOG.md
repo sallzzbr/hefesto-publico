@@ -1,5 +1,9 @@
 # Changelog — iris
 
+## 0.2.2 (2026-12-22)
+
+- O cartão Claude cobre o Haiku 5.5 na API, a partir do guia oficial lido em 2026-12-22: busca com data, parada antes do fim, checagem de código, chatbot, JSON com ferramentas e escolha de effort. A linha antiga da tabela por modelo saiu, porque a seção nova a substitui.
+
 ## 0.2.1 (2026-12-22)
 
 - Os cartões cobrem Claude Opus 5.6 e Sonnet 5.6 na API, GPT-6.2 Sol e GPT-6 Luna na API e a escolha de Sol e Luna em subagentes do Codex, a partir dos guias oficiais lidos em 2026-12-22 (issue 276).
