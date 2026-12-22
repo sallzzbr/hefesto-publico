@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from skill_completa import criativo_fluxo_completo
+
 
 PLUGIN_DIR = Path(__file__).parent.parent
 MARKETPLACE = PLUGIN_DIR.parent.parent / ".claude-plugin" / "marketplace.json"
@@ -93,7 +95,7 @@ def test_ruler_numbers_are_lookup_not_literals() -> None:
     # réguas de decisão vêm do unit-economics mais recente, nunca hardcoded (achado da Fase 7:
     # R$X × R$Y inconsistentes entre commands do workspace)
     for d in skill_dirs():
-        text = (d / "SKILL.md").read_text(encoding="utf-8")
+        text = _skill(d.name)
         assert not re.search(r"CAC (alvo|máximo|max)[^.\n]*R\$\s*\d", text), (
             f"{d.name} hardcodes a CAC ruler — must be lookup do unit-economics"
         )
@@ -129,13 +131,8 @@ def test_boost_traffic_stays_out_of_the_rulers() -> None:
 def test_inference_clause_guards_measurement_to_rule_promotion() -> None:
     # os 3 pontos onde medição vira regra carregam a cláusula de inferência (3 perguntas);
     # sem as respostas, a medição entra como OBSERVAÇÃO, não como regra
-    alvos = {
-        "criativo-fluxo": "SKILL.md",
-        "direcao-de-arte": "SKILL.md",
-        "sintese-semanal": "SKILL.md",
-    }
-    for skill, arquivo in alvos.items():
-        text = (PLUGIN_DIR / "skills" / skill / arquivo).read_text(encoding="utf-8")
+    for skill in ("criativo-fluxo", "direcao-de-arte", "sintese-semanal"):
+        text = _skill(skill)
         for termo in ("Cláusula de inferência", "variância", "variantes relevantes",
                       "contra-exemplo", "OBSERVAÇÃO, não como regra"):
             assert termo in text, f"{skill} lost inference-clause marker: {termo}"
@@ -192,6 +189,8 @@ def test_analisar_produto_is_in_both_readmes() -> None:
 # --- hermes 1.4.1: custo fixo, reconciliação plataforma x ledger, regra de rampa ---
 
 def _skill(name: str) -> str:
+    if name == "criativo-fluxo":
+        return criativo_fluxo_completo()
     return (PLUGIN_DIR / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
 
@@ -310,7 +309,9 @@ def test_moeda_reguas_e_manifesto_resolvidos():
         assert "valores em BRL" not in _skill(nome)
     for campo in ["cac_breakeven","cac_alvo","roas_breakeven","roas_alvo"]:
         assert campo in _skill("unit-economics")
-    for exemplo in re.findall(r"dirs:\s*\{([^}]+)", _skill("criativo-fluxo")):
+    exemplos = re.findall(r"dirs:\s*\{([^}]+)", _skill("criativo-fluxo"))
+    assert len(exemplos) == 2, "os dois estágios trazem o exemplo de dirs"
+    for exemplo in exemplos:
         assert "manifesto:" in exemplo
 
 def test_onboarding_e_alternativa_sem_conector():

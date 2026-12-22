@@ -5,7 +5,7 @@ description: "Use para produzir criativo de anúncio de ponta a ponta, com aprov
 
 # criativo-fluxo
 
-Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar este fluxo, leia o [contrato de domínio completo](../../shared/skills/criativo-fluxo/CONTRATO.md), incluindo os gates e formatos aplicáveis; abra as referências de domínio sob demanda. Os caminhos relativos no contrato são relativos à sua localização em shared, conforme RUNTIME. A instrução nativa deste arquivo e o RUNTIME governam ferramentas, paths, autorização e identidade de execução: referências históricas não autorizam chamadas de plataforma antigas, aliases de modelos ou configuração pessoal legada.
+Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar este fluxo, leia o [contrato de domínio](../../shared/skills/criativo-fluxo/CONTRATO.md), que traz os portões e as proibições, e, antes de cada fase, a reference que ele indica em **Leitura por fase** (`shared/skills/criativo-fluxo/references/`), com os gates e formatos aplicáveis; abra as demais referências de domínio sob demanda. Após uma compactação, releia esta skill, o contrato e as references da fase atual antes de agir. Os caminhos relativos no contrato são relativos à sua localização em shared, conforme RUNTIME. A instrução nativa deste arquivo e o RUNTIME governam ferramentas, paths, autorização e identidade de execução: referências históricas não autorizam chamadas de plataforma antigas, aliases de modelos ou configuração pessoal legada.
 
 ## Fluxo Codex
 

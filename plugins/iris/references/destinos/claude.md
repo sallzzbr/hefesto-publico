@@ -1,10 +1,10 @@
 ---
 destino: claude
-aplicaA: "Claude Fable 5.2 na API e histórico Claude e Claude Code"
-cobertura: [api/claude-fable-5-2]
-consultadoEm: 2026-12-18
-revisarAte: 2027-01-18
-fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A11]
+aplicaA: "Claude Fable 5.2, Opus 5.6 e Sonnet 5.6 na API e histórico Claude e Claude Code"
+cobertura: [api/claude-fable-5-2, api/claude-opus-5-6, api/claude-sonnet-5-6]
+consultadoEm: 2026-12-22
+revisarAte: 2027-01-22
+fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A11, A12, A13]
 ---
 
 # Destino: Claude (Anthropic)
@@ -20,6 +20,54 @@ uma permissão, indique qual parte depende dela e permita concluir o restante au
 Peça atualizações se a interface as exibir e houver silêncio excessivo. A frequência de
 delegação depende das ferramentas e do contexto. Meça antes de acrescentar uma ordem
 permanente para delegar. Preserve a independência das revisões exigidas pela tarefa.
+
+## Opus 5.6 na API [A12]
+
+Mantenha o prompt que já funciona no Opus 5.5 e acrescente só o que corrige um desvio visto.
+Prompt escrito para modelo mais antigo passa antes pelo guia do Opus 5.5 [A2].
+
+- **Lê mais do que precisa** em pesquisa e documentos: peça buscas estreitas e só o trecho
+  necessário. O guia não recomenda esse ajuste para código.
+- **Começa pelas ferramentas sem dizer o plano:** peça o plano em uma ou duas frases e um aviso
+  curto a cada mudança de etapa.
+- **Cautela demais:** pode parar por efeito colateral pequeno ou tratar o aviso de outro agente
+  como regra. Diga o que já está autorizado e o que exige aprovação. O texto pronto do guia
+  também deixou o modelo menos fiel a algumas instruções, então teste casos em que ele deve parar.
+- **Escreve mais curto:** em trabalho detalhado, peça que nenhum ponto fique de fora. Isso
+  alonga e encarece a resposta. Não use por padrão. Retire regras antigas que cortam a gramática.
+- **Limite de palavras** pode ser ultrapassado por pouco. Resposta só com um número pode sair
+  errada em `low` e `medium`: peça o cálculo antes.
+- **Visual** fica simples se o pedido não disser que quer mais acabamento.
+- **Estimativa de prazo** costuma supor que o próprio modelo fará o trabalho. Diga quando
+  forem pessoas.
+
+Configuração: comece em effort `medium`, o padrão, e compare níveis nas suas tarefas. O mesmo
+nível não equivale ao do Opus 5.5.
+
+## Sonnet 5.6 na API [A13]
+
+Rode primeiro o prompt atual e corrija só o desvio visto.
+
+- **Pergunta demais ou muda o que ninguém pediu:** peça para terminar escolhendo a opção mais
+  sensata e dizendo qual foi, com parada só antes de passo arriscado ou difícil de desfazer.
+  Junte a isso o pedido da menor mudança que resolve. Sozinha, a primeira parte aumenta
+  palpites e edições extras.
+- **Pesquisa longa:** poucas buscas por vez e resposta assim que cada parte tiver boa fonte.
+- **Relatório final omite detalhes:** peça mudanças feitas, falhas, suposições e o que não foi
+  lido ou testado.
+- **Regra de formato ou persona cede ao usuário:** ponha a regra no prompt de sistema e diga que
+  vale para a conversa toda.
+- **Segue formatação ao pé da letra:** regra antiga contra Markdown pode eliminar toda lista.
+- **Não peça o raciocínio escrito na resposta:** o pedido pode ser recusado.
+
+Configuração: o effort padrão é `medium` (era `high` no Sonnet 5.5). Em `low` confere menos o
+próprio trabalho. Deixe `max` por último. O raciocínio não pode ser desligado.
+
+## Opus 5.6 e Sonnet 5.6 no Claude Code
+
+Não há guia de prompt específico para esse par de produto e versão nas fontes lidas. O guia do
+Opus 5.6 diz que seus textos são para quem chama a API e que não é preciso acrescentá-los ao
+Claude Code [A12]. Use a versão portátil e a regra de cobertura de `desconhecido.md`.
 
 ## Referências anteriores de 2026-11-01
 

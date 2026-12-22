@@ -1,6 +1,6 @@
 # Política de modelos no Codex
 
-Esta é a política nativa dos seis plugins. Leia-a junto de RUNTIME.md antes de despachar agentes. Ela substitui instruções de modelos, effort e fallback das fontes históricas em `shared/`, tanto no frontmatter quanto nas seções do corpo. Preserve responsabilidades, gates, limites e independência dos papéis.
+Esta é a política nativa dos plugins que incluem este arquivo. Leia-a junto de RUNTIME.md antes de despachar agentes. Ela substitui instruções de modelos, effort e fallback das fontes históricas em `shared/`, tanto no frontmatter quanto nas seções do corpo. Preserve responsabilidades, gates, limites e independência dos papéis.
 
 ## Padrão: herdar a sessão
 
@@ -8,13 +8,13 @@ Sem escolha explícita do usuário, herde o modelo e o esforço de raciocínio d
 
 O Codex permite herança e configuração explícita por agente; a combinação realmente disponível depende do host e do modelo. Consulte a ferramenta/configuração efetiva antes de usar um override. [Documentação de subagentes](https://learn.chatgpt.com/docs/agent-configuration/subagents).
 
-| Responsabilidade | Padrão deste pacote | Exemplos OpenAI para escolha explícita, se disponíveis |
+| Responsabilidade | Padrão deste pacote | Critério se o usuário pedir outro modelo |
 |---|---|---|
-| Executar scripts, coletar saídas e hashes | Modelo e effort da sessão | `gpt-5.6-luna`, `gpt-5.6-terra` |
-| Escrever, implementar, planejar ou dirigir | Modelo e effort da sessão | `gpt-5.6-terra`, `gpt-6-astra` |
-| Revisar e confirmar em contexto independente | Modelo e effort da sessão | `gpt-6-astra` |
+| Executar scripts, coletar saídas e hashes | Modelo e effort da sessão | O mais econômico indicado para tarefa clara, estreita e repetível |
+| Escrever, implementar, planejar ou dirigir | Modelo e effort da sessão | O indicado para trabalho do dia a dia, que planeja, usa ferramentas e confere o resultado |
+| Revisar e confirmar em contexto independente | Modelo e effort da sessão | Ao menos a capacidade usada na autoria. O mais capaz quando a decisão for difícil ou cara de desfazer |
 
-Os nomes são exemplos de configuração observados no host de teste em 2026-09-08. Não constituem catálogo de disponibilidade, recomendação automática, equivalência com modelos de outro fornecedor ou garantia de custo/qualidade. A avaliação desta adaptação usa herança; não comparou esses modelos. Perfis econômico, balanceado e máximo alteram lotes e rigor do domínio, não o modelo.
+Este arquivo não lista modelos, porque nomes e disponibilidade mudam. Para traduzir o critério em identificador, veja o que o seletor ou a ferramenta desta sessão oferece e a [página oficial de modelos](https://learn.chatgpt.com/docs/models), que também informa retiradas e substitutos. O critério não é recomendação automática nem garantia de custo ou qualidade. A avaliação desta adaptação usa herança; não comparou modelos. Perfis econômico, balanceado e máximo alteram lotes e rigor do domínio, não o modelo.
 
 ## Preferência explícita por papel no bridge
 
@@ -24,17 +24,17 @@ Opcionais em `args.json`, além dos argumentos de domínio:
 {
   "execucaoCodex": {
     "papeis": {
-      "odin:mecanico": { "modelo": "gpt-5.6-luna", "effort": "medium" }
+      "odin:mecanico": { "modelo": "<identificador disponível na sessão>", "effort": "medium" }
     }
   }
 }
 ```
 
-Inclua apenas papéis existentes em `shared/agents/` deste pacote, com o prefixo do plugin. Para Mimyr e Hermes, use os nomes da tabela de papéis da referência de execução nativa. Cada papel aceita somente `modelo` e `effort`; campos omitidos herdam a sessão. `papeis: {}` mantém toda a herança. Não transporte `tiering`, `modeloArquiteto` nem mapas de fallback históricos.
+Troque o texto entre `<` e `>` por um identificador real: o bridge recusa o exemplo como está. Inclua apenas papéis existentes em `shared/agents/` deste pacote, com o prefixo do plugin. Para Mimyr e Hermes, use os nomes da tabela de papéis da referência de execução nativa. Cada papel aceita somente `modelo` e `effort`; campo omitido não gera override. Ao pedir um modelo, informe também o `effort`: na documentação atual de subagentes, escolher só o modelo usa o effort padrão dele, não o da sessão. `papeis: {}` mantém toda a herança. Não transporte `tiering`, `modeloArquiteto` nem mapas de fallback históricos.
 
 O bridge valida estrutura, papel existente, formato de identificador OpenAI (`gpt-*` ou `o` seguido de número) e valores de effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`). Isso não prova que um identificador existe, que a conta tem acesso ou que o modelo suporta o effort. Esses formatos delimitam a configuração desta versão; novos formatos exigem atualização explícita.
 
-Cada solicitação inclui `modeloSolicitado` e `effort`, ambos `null` quando herdados. São preferências a aplicar no executor, não mecanismos de execução: o bridge não inicia sessões. Verifique suporte e autorização antes do despacho. Se não puder atender uma preferência explícita, registre `{"erro":"causa observada"}` e encerre esse run; não substitua silenciosamente o modelo ou reduza o esforço. A alternativa depende de nova decisão do usuário. Não instale modelos, CLI ou conectores para contornar a ausência.
+Cada solicitação inclui `modeloSolicitado` e `effort`, `null` quando não informados. São preferências a aplicar no executor, não mecanismos de execução: o bridge não inicia sessões. Verifique suporte e autorização antes do despacho. Se não puder atender uma preferência explícita, registre `{"erro":"causa observada"}` e encerre esse run; não substitua silenciosamente o modelo ou reduza o esforço. A alternativa depende de nova decisão do usuário. Não instale modelos, CLI ou conectores para contornar a ausência.
 
 ## Identidade e revisão
 

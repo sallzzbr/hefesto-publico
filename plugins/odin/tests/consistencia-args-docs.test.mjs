@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { skillCompleta } from './support/skill-completa.mjs';
 
 const ODIN = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RAIZ = resolve(ODIN, '..', '..');
@@ -21,7 +22,7 @@ const ler = (rel) => readFileSync(resolve(ODIN, rel), 'utf8');
 const lerCodex = (rel) => readFileSync(resolve(CODEX, rel), 'utf8');
 const LOOP = ler('skills/dev-loop/harness/loop.mjs');
 const BRIDGE = readFileSync(resolve(RAIZ, 'codex', 'runtime', 'bridge.mjs'), 'utf8');
-const SKILL = ler('skills/dev-loop/SKILL.md');
+const SKILL = skillCompleta(resolve(ODIN, 'skills'), 'dev-loop');
 const EXECUCAO = lerCodex('skills/dev-loop/references/execucao.md');
 
 // Trecho entre dois marcadores; marcador ausente falha alto em vez de devolver o arquivo inteiro.

@@ -4,7 +4,7 @@
 > `../../descobrir/references/capa-template.md`; os literais nesta referência são ilustrativos
 > do default, não hardcode.
 
-> Carregue a seção certa quando o SKILL.md mandar. O fluxo essencial está no SKILL.md;
+> Carregue a seção certa quando o SKILL.md mandar. O núcleo está no SKILL.md e o fluxo por step, nas references que ele indica;
 > aqui ficam templates e critérios expandidos.
 
 ## Template de descrição da entrega (Step 2)

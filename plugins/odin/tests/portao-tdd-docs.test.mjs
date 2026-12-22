@@ -20,6 +20,11 @@ const RAIZ = resolve(ODIN, '..', '..');
 const ler = (rel) => readFileSync(resolve(ODIN, rel), 'utf8');
 const CODEX = resolve(RAIZ, 'codex', 'plugins', 'odin');
 const lerCodex = (rel) => readFileSync(resolve(CODEX, rel), 'utf8');
+const lerCompleta = (skill) => skillCompleta(resolve(ODIN, 'skills'), skill);
+// As varreduras por arquivo também leem as references que receberam o detalhe das skills longas.
+const referenciasPorFase = () => Object.entries(REFERENCIAS_POR_FASE)
+  .flatMap(([skill, refs]) => refs.map((ref) => [`skills/${skill}/references/${ref}.md`, ler]));
+import { REFERENCIAS_POR_FASE, skillCompleta } from './support/skill-completa.mjs';
 import { estimar, revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
 
 // Trecho entre dois marcadores (o fim é opcional). Marcador ausente falha alto, em vez de
@@ -34,14 +39,14 @@ function recorte(texto, inicio, fim) {
 const linhaCom = (texto, marca) => texto.split('\n').find((l) => l.includes(marca)) ?? '';
 
 test('a skill dev-loop descreve reprodução, preservação e verificações complementares', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   for (const termo of ['reprodução', 'preservação', 'verificações complementares', 'evidência inválida', 'controle vermelho']) {
     assert.ok(s.includes(termo), `dev-loop/SKILL.md sem "${termo}"`);
   }
 });
 
 test('a skill dev-loop documenta a exceção humana sem falsificar o vermelho', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   for (const termo of ['autorizacoesTdd', 'escopo', 'evidência', 'vermelhoConfirmado', 'run novo']) {
     assert.ok(s.includes(termo), `dev-loop/SKILL.md sem "${termo}"`);
   }
@@ -50,7 +55,7 @@ test('a skill dev-loop documenta a exceção humana sem falsificar o vermelho', 
 });
 
 test('a skill dev-loop documenta rebaseline da retomada tardia e reuso de validação', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   for (const termo of ['rebaselineTdd', 'criteriosAprovados', 'validacaoAnterior', 'validacaoFinal', '--impressao']) {
     assert.ok(s.includes(termo), `dev-loop/SKILL.md sem "${termo}"`);
   }
@@ -58,7 +63,7 @@ test('a skill dev-loop documenta rebaseline da retomada tardia e reuso de valida
 });
 
 test('a skill manda explicar reprodução e preservação ao dono antes de pedir decisão', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   assert.match(s, /antes de pedir (a )?decisão[^\n]*(reprodução|preservação)|(reprodução|preservação)[^\n]*antes de pedir (a )?decisão/i);
 });
 
@@ -67,7 +72,7 @@ test('o resumo canônico do portão e a entregar acompanham o contrato novo', ()
   for (const termo of ['reprodução', 'preservação', 'evidência inválida', 'rebaselineTdd']) {
     assert.ok(canon.includes(termo), `escada-ponytail.md sem "${termo}"`);
   }
-  assert.ok(ler('skills/entregar/SKILL.md').includes('rebaselineTdd'), 'entregar precisa apontar o rebaseline na retomada');
+  assert.ok(lerCompleta('entregar').includes('rebaselineTdd'), 'entregar precisa apontar o rebaseline na retomada');
 });
 
 test('a revisão gravada representa o conteúdo do harness nas duas distribuições', () => {
@@ -78,7 +83,7 @@ test('a revisão gravada representa o conteúdo do harness nas duas distribuiç�
   const crlf = harness.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n');
   assert.deepEqual(revisaoHarness(crlf), { revisao, gravada });
   assert.notEqual(revisaoHarness(harness + '\n').revisao, gravada);
-  assert.match(ler('skills/dev-loop/SKILL.md'), /odin-dev-loop: revisão do harness <revisao>/);
+  assert.match(lerCompleta('dev-loop'), /odin-dev-loop: revisão do harness <revisao>/);
 });
 
 // A versão não é fixada aqui: cada release do odin mudaria este caso sem mudar o que ele prova (os
@@ -99,7 +104,7 @@ test('odin com marketplace sincronizado, CHANGELOG e dependência da iris', () =
 
 // Iteração 2 (revisão adversarial): o portão antigo sobrevivia na entregar e no resumo canônico.
 test('a entregar não descreve mais o portão antigo de "testes executáveis vermelhos"', () => {
-  const s = ler('skills/entregar/SKILL.md');
+  const s = lerCompleta('entregar');
   assert.doesNotMatch(s, /testes executáveis vermelhos/);
   // A lista NUNCA sobreviveu à iteração 2 com o portão antigo (achado docs-fluxo-13).
   assert.doesNotMatch(s, /sem critérios de aceite \+ testes vermelhos \(portão TDD\)/);
@@ -112,7 +117,7 @@ test('o resumo canônico manda explicar reprodução e preservação antes de pe
 });
 
 test('a skill dev-loop orienta medir os IDs solicitados e consultar o recibo parcial antes do run novo', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   assert.match(s, /arquivos ignorados/);
   assert.match(s, /execute somente os IDs solicitados/i);
   assert.match(s, /medicaoParcial[^\n]*run novo/);
@@ -145,7 +150,7 @@ test('contrato de conversa: mecânico se verifica e autorização registrada se 
 });
 
 test('a retomada reapresenta a pergunta [pendente] sem resposta antes de seguir', () => {
-  const entregar = recorte(ler('skills/entregar/SKILL.md'), '## 🔄 Retomada', '## Quando NÃO usar');
+  const entregar = recorte(lerCompleta('entregar'), '## 🔄 Retomada', '## Quando NÃO usar');
   assert.match(entregar, /\[pendente\][^\n]*reapresent/);
   const protocolo = recorte(ler('skills/entregar/references/steps-detalhados.md'), '## Protocolo de retomada', '## Reporte final');
   assert.match(protocolo, /\[pendente\][^\n]*reapresent/);
@@ -154,14 +159,14 @@ test('a retomada reapresenta a pergunta [pendente] sem resposta antes de seguir'
 });
 
 test('a entregar não pergunta antes de passo mecânico nem pede OK de novo para o que está autorizado no Log', () => {
-  const s = ler('skills/entregar/SKILL.md');
+  const s = lerCompleta('entregar');
   assert.match(linhaCom(s, '**Regra geral'), /exceto[^.]*Exceções[^.]*autorizado no Log/);
   assert.match(s, /❌ Encadear steps sem pedir OK entre eles \(salvo/);
   assert.doesNotMatch(s, /e antes de \*\*cada\*\* step\/fase/);
 });
 
 test('desvio fora do escopo vira pendência pela P14 sem perguntar', () => {
-  const s = ler('skills/entregar/SKILL.md');
+  const s = lerCompleta('entregar');
   const passos = ler('skills/entregar/references/steps-detalhados.md');
   assert.match(s, /Fora do escopo vira pendência pela P14, sem perguntar; pergunte só se o desvio impede um critério da SPEC/);
   assert.doesNotMatch(s, /perguntar se corrige agora ou depois/);
@@ -171,7 +176,7 @@ test('desvio fora do escopo vira pendência pela P14 sem perguntar', () => {
 });
 
 test('Step 3 usa a branch principal detectada e só pergunta com falha ou mais de um candidato', () => {
-  const step3 = recorte(ler('skills/entregar/SKILL.md'), '### Step 3', '### Step 4');
+  const step3 = recorte(lerCompleta('entregar'), '### Step 3', '### Step 4');
   assert.doesNotMatch(step3, /^### Step 3[^\n]*\n\n`AskUserQuestion`: \*\*"Em qual branch/);
   assert.match(step3, /informe em uma linha/);
   assert.match(step3, /mais de um candidato/);
@@ -180,7 +185,7 @@ test('Step 3 usa a branch principal detectada e só pergunta com falha ou mais d
 });
 
 test('Step 8 é passo mecânico e reporta falha de ambiente como ambiente', () => {
-  const step8 = recorte(ler('skills/entregar/SKILL.md'), '### Step 8', '### Step 9');
+  const step8 = recorte(lerCompleta('entregar'), '### Step 8', '### Step 9');
   assert.doesNotMatch(step8, /após OK/);
   assert.match(step8, /passo mecânico/);
   assert.match(step8, /ambiente[^\n]*path[^\n]*variável/);
@@ -189,7 +194,7 @@ test('Step 8 é passo mecânico e reporta falha de ambiente como ambiente', () =
 });
 
 test('Step 8 reaproveita a validação verde do loop pela impressão com a mesma exclusão', () => {
-  const step8 = recorte(ler('skills/entregar/SKILL.md'), '### Step 8', '### Step 9');
+  const step8 = recorte(lerCompleta('entregar'), '### Step 8', '### Step 9');
   for (const termo of ['validacaoFinal', 'hashes-testes.mjs" --impressao', 'validacaoFinal.excluidos', 'validacaoFinal.excluidosNaoRastreados', 'validacaoFinal.comandos', 'validação reaproveitada do dev-loop']) {
     assert.ok(step8.includes(termo), `Step 8 sem "${termo}"`);
   }
@@ -199,7 +204,7 @@ test('Step 8 reaproveita a validação verde do loop pela impressão com a mesma
 });
 
 test('Step 7 passa a origem aprovada à cópia e à revisão do Loop nos dois hosts', () => {
-  const loop = recorte(ler('skills/entregar/SKILL.md'), '**Modo LOOP**', '**Modo SOLO**');
+  const loop = recorte(lerCompleta('entregar'), '**Modo LOOP**', '**Modo SOLO**');
   assert.match(loop, /inspecionar-git\.mjs" base-loop/);
   assert.match(loop, /steps-detalhados\.md#base-da-entrega-no-loop/);
   assert.match(loop, /`baseRef` \(o SHA completo da origem aprovada\)/);
@@ -212,7 +217,7 @@ test('Step 7 passa a origem aprovada à cópia e à revisão do Loop nos dois ho
 });
 
 test('d24: baseRef exige o SHA completo da origem aprovada nas duas distribuições', () => {
-  for (const [nome, texto] of [['dev-loop/SKILL.md', ler('skills/dev-loop/SKILL.md')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]]) {
+  for (const [nome, texto] of [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]]) {
     assert.match(texto, /SHA completo/, nome);
     assert.match(texto, /40 ou 64/, nome);
     assert.match(texto, /maiúsculas valem como minúsculas/i, `${nome}: diz o que acontece com maiúsculas`);
@@ -262,7 +267,7 @@ test('d24: toda doc do odin que cita baseRef diz que é o SHA completo, e o READ
 });
 
 test('Solo com a implementação já presente mede o vermelho numa cópia da base, sem reverter', () => {
-  const solo = recorte(ler('skills/entregar/SKILL.md'), '**Modo SOLO**', '**Exceções');
+  const solo = recorte(lerCompleta('entregar'), '**Modo SOLO**', '**Exceções');
   assert.match(solo, /copia-base\.mjs" criar <baseRef do Log>/);
   assert.match(solo, /sem reverter a worktree/);
   assert.match(solo, /vermelho não medido/);
@@ -271,8 +276,8 @@ test('Solo com a implementação já presente mede o vermelho numa cópia da bas
 });
 
 test('o planner da SPEC monta o brief do arquiteto com iris:delegar-agente', () => {
-  for (const rel of ['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md']) {
-    const s = ler(rel);
+  for (const rel of ['entregar', 'dev-loop']) {
+    const s = lerCompleta(rel);
     assert.match(s, /monte o brief do `odin:arquiteto` com `iris:delegar-agente`/, rel);
     // Dependência declarada no plugin: sem condicional de instalação no Claude.
     assert.doesNotMatch(s, /iris[^\n]{0,40}instalad/, rel);
@@ -299,7 +304,7 @@ test('o README descreve o portão da 2.5/2.6, não o antigo', () => {
 // ── Porte da 2.6.0: documentação dos recursos do harness e dos scripts ──────────────────────
 
 test('o tipo do critério vem da coluna Tipo da SPEC, não do operário', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   assert.match(s, /coluna `Tipo` da SPEC/);
   assert.match(s, /tipo-divergente/);
   const t = ler('skills/dev-loop/references/spec-template.md');
@@ -310,7 +315,7 @@ test('o tipo do critério vem da coluna Tipo da SPEC, não do operário', () => 
 });
 
 test('o desfecho bloqueado lista todos os motivos do portão, nas duas distribuições', () => {
-  const bloqueado = recorte(ler('skills/dev-loop/SKILL.md'), '- **`status: "bloqueado"`**', '- **`status: "escalado"`**');
+  const bloqueado = recorte(lerCompleta('dev-loop'), '- **`status: "bloqueado"`**', '- **`status: "escalado"`**');
   const codex = recorte(lerCodex('skills/dev-loop/references/execucao.md'), '- `bloqueado`', '- `escalado`');
   assert.doesNotMatch(bloqueado, /um dos três `motivo`/);
   for (const motivo of ['evidencia-invalida', 'controle-vermelho', 'sem-vermelho', 'tipo-divergente', 'implementacao-preexistente', 'nao-confirmado']) {
@@ -320,7 +325,7 @@ test('o desfecho bloqueado lista todos os motivos do portão, nas duas distribui
 });
 
 test('a exceção humana exige perfil máximo e a citação literal do dono, e não se estende ao rebaseline', () => {
-  const excecao = recorte(ler('skills/dev-loop/SKILL.md'), '**Exceção humana (`autorizacoesTdd`).**', '**Retomada tardia');
+  const excecao = recorte(lerCompleta('dev-loop'), '**Exceção humana (`autorizacoesTdd`).**', '**Retomada tardia');
   assert.match(excecao, /perfil `maximo`/);
   assert.match(excecao, /fase `Args`/);
   assert.match(excecao, /`autorizacao`[^\n]*citação literal/);
@@ -333,7 +338,7 @@ test('a exceção humana exige perfil máximo e a citação literal do dono, e n
 });
 
 test('a retomada com a implementação presente mede o vermelho na base (baseRef + vermelhoNaBase)', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   for (const termo of ['vermelhoNaBase', 'copia-base.mjs', 'base-da-entrega-no-loop', '`apoio`', 'implementacaoPreexistente', 'criado pela entrega']) {
     assert.ok(s.includes(termo), `dev-loop/SKILL.md sem "${termo}"`);
   }
@@ -353,15 +358,15 @@ test('a retomada com a implementação presente mede o vermelho na base (baseRef
 });
 
 test('auditoria e lentes leem o diff acumulado contra a origem aprovada', () => {
-  const inspecao = recorte(ler('skills/dev-loop/SKILL.md'), '## Inspeção do trabalho sem escrita', '## 📋 A SPEC');
+  const inspecao = recorte(lerCompleta('dev-loop'), '## Inspeção do trabalho sem escrita', '## 📋 A SPEC');
   assert.match(inspecao, /inspecionar-git\.mjs diff <paths> <baseRef>/);
   assert.match(inspecao, /commits da entrega/);
-  assert.doesNotMatch(ler('skills/dev-loop/SKILL.md'), /o script não tem SHA\s+base/);
+  assert.doesNotMatch(lerCompleta('dev-loop'), /o script não tem SHA\s+base/);
   assert.match(recorte(lerCodex('skills/dev-loop/references/execucao.md'), '## Inspeção Git', '## Args'), /baseRef/);
 });
 
 test('o relato de escada aceita semCriacao e a auditoria confronta o diff com o relato', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   assert.match(s, /sem `semCriacao: true`/);
   assert.match(s, /criacoesSemRelato/);
   assert.match(s, /buscaChamadores/);
@@ -373,7 +378,7 @@ test('o relato de escada aceita semCriacao e a auditoria confronta o diff com o 
 });
 
 test('o escalado traz resumoDaEscalada e só-procedimento não é verde nem falha funcional', () => {
-  const escalado = recorte(ler('skills/dev-loop/SKILL.md'), '- **`status: "escalado"`**', '- **`status: "erro"`**');
+  const escalado = recorte(lerCompleta('dev-loop'), '- **`status: "escalado"`**', '- **`status: "erro"`**');
   assert.match(escalado, /resumoDaEscalada/);
   assert.match(escalado, /somenteProcedimento: true` não é verde/);
   for (const natureza of ['procedimento', 'integridade-dos-testes', 'dependencia', 'funcional', 'evidencia', 'peso-de-diff', 'revisao']) {
@@ -383,7 +388,7 @@ test('o escalado traz resumoDaEscalada e só-procedimento não é verde nem falh
 });
 
 test('falha de ambiente na validação tem natureza própria, para o run e não vira correção de código', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   assert.match(s, /`natureza` \(`funcional`, `ambiente`, `indeterminada`\)/);
   assert.match(s, /UV_CACHE_DIR=\.cache\/uv/);
   const erro = recorte(s, '- **`status: "erro"`**', '**Destino do relatório');
@@ -396,7 +401,7 @@ test('falha de ambiente na validação tem natureza própria, para o run e não 
 });
 
 test('a impressão deixa de fora a SPEC e o pendenciasPath, e a skill diz o limite disso', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   assert.match(s, /pendenciasPath: "<arquivo de pendências resolvido>"/);
   assert.match(s, /`validacaoFinal\.excluidos`/);
   assert.match(s, /`validacaoFinal\.excluidosNaoRastreados`/);
@@ -412,7 +417,7 @@ test('a impressão deixa de fora a SPEC e o pendenciasPath, e a skill diz o limi
 });
 
 test('o relatório tdd traz a declaração do operário e as execuções medidas no portão', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   for (const termo of ['tdd.declaracaoDoOperario', 'tdd.execucoes', 'modelos.nota']) {
     assert.ok(s.includes(termo), `dev-loop/SKILL.md sem "${termo}"`);
   }
@@ -426,11 +431,11 @@ test('afirmação mecânica (uso único, nenhum chamador) só vale com a busca e
   assert.match(p, /Afirmação mecânica se confere, não se presume/);
   assert.match(p, /reconta/);
   assert.match(p, /--untracked/);
-  assert.match(ler('skills/dev-loop/SKILL.md'), /afirmação mecânica/i);
+  assert.match(lerCompleta('dev-loop'), /afirmação mecânica/i);
 });
 
 test('perfil com acento ou caixa é normalizado e perfil desconhecido é erro de Args', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   assert.match(s, /`"Máximo"` vale `maximo`/);
   assert.match(s, /perfil desconhecido[^\n]*fase `Args`/);
 });
@@ -467,6 +472,7 @@ test('nenhuma doc do odin usa nomes da 2.5 paralela que o porte trocou pelos do 
     ['skills/descobrir/references/contrato-de-conversa.md', ler], ['README.md', ler],
     ['agents/operario.md', ler], ['agents/mecanico.md', ler], ['agents/revisor.md', ler],
     ['skills/dev-loop/SKILL.md', lerCodex], ['skills/entregar/SKILL.md', lerCodex], ['skills/dev-loop/references/execucao.md', lerCodex],
+    ...referenciasPorFase(),
   ];
   for (const [rel, leitor] of docs) {
     const texto = leitor(rel);
@@ -540,7 +546,7 @@ test('decisão 12: a regra canônica separa os modos (harness só no maximo; Sol
 });
 
 test('decisão 12: a entregar manda a exceção do Solo para o Loop no perfil Máximo, com opt-in, e remete à regra canônica', () => {
-  const s = ler('skills/entregar/SKILL.md');
+  const s = lerCompleta('entregar');
   const cabecalho = plano(linhaCom(s, '🔴 Portão TDD (vale pros DOIS modos'));
   assert.doesNotMatch(cabecalho, /citada literalmente, e no perfil Máximo\./);
   assert.match(cabecalho, /só roda no modo Loop, perfil Máximo/);
@@ -563,7 +569,7 @@ test('decisão 12: a entregar manda a exceção do Solo para o Loop no perfil M�
 });
 
 test('decisão 12: o dev-loop recebe a exceção do Solo em run novo no perfil maximo, com opt-in pedido e registrado', () => {
-  const s = ler('skills/dev-loop/SKILL.md');
+  const s = lerCompleta('dev-loop');
   const excecao = plano(recorte(s, '**Exceção humana (`autorizacoesTdd`).**', '**Retomada tardia'));
   assert.match(excecao, /No Solo da `entregar` não há exceção[^.]*passa para cá[^.]*perfil `maximo`/);
   assert.match(excecao, /passa para cá com fases já implementadas no Solo[^.]*`baseRef` \+ `vermelhoNaBase: true`[^.]*só os critérios sem vermelho/);
@@ -588,6 +594,7 @@ test('decisão 12: nenhuma doc condiciona a exceção ao perfil máximo fora do 
     ['skills/dev-loop/references/spec-template.md', ler], ['skills/descobrir/references/contrato-de-conversa.md', ler],
     ['README.md', ler], ['commands/entregar.md', ler],
     ['skills/entregar/SKILL.md', lerCodex], ['skills/dev-loop/SKILL.md', lerCodex], ['skills/dev-loop/references/execucao.md', lerCodex],
+    ...referenciasPorFase(),
   ];
   for (const [rel, leitor] of docs) {
     assert.deepEqual(frasesAmbiguas(leitor(rel)), [], `${leitor === ler ? 'plugins' : 'codex/plugins'}/odin/${rel}`);
@@ -599,7 +606,7 @@ test('decisão 12: nenhuma doc condiciona a exceção ao perfil máximo fora do 
 // pelo que a doc diz. Cada exigência é uma frase inteira, nas duas distribuições.
 const frasesDe = (texto) => texto.split(/(?<=[.!?])\s+|\n+/);
 test('A27: as docs do dev-loop nas duas distribuições dizem que o apoio é protegido por hash, que alvo do contrato ausente volta como correção e citam aliases e linhasRemovidasAcumuladas', () => {
-  const docs = [['dev-loop/SKILL.md', ler('skills/dev-loop/SKILL.md')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
   for (const [nome, texto] of docs) {
     const frases = frasesDe(texto);
     assert.ok(frases.some((f) => /apoio/i.test(f) && /hash/i.test(f) && /como os testes/i.test(f)), `${nome}: sem a frase de que o apoio do portão é protegido por hash como os testes`);
@@ -614,7 +621,7 @@ test('A27: as docs do dev-loop nas duas distribuições dizem que o apoio é pro
 // comportamento está travado em `harness-dev-loop.test.mjs`; aqui só se cobra que a sessão saiba
 // ler o desfecho (campo, chamada, recoleta), os labels das duas medições.
 test('304-A26: as docs do dev-loop nas duas distribuições dizem recoleta única por campo e quem recolhe, a segunda falha, as medições cedo e o bloqueio antes da implementação', () => {
-  const docs = [['dev-loop/SKILL.md', ler('skills/dev-loop/SKILL.md')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
   for (const [nome, texto] of docs) {
     const frases = frasesDe(texto);
     assert.ok(frases.some((f) => f.includes('`recoleta:`') && /campo/i.test(f) && /(uma vez|única|uma só)/i.test(f)), `${nome}: sem a frase de que a recoleta é única por campo, com o prefixo \`recoleta:\``);
@@ -629,7 +636,7 @@ test('304-A26: as docs do dev-loop nas duas distribuições dizem recoleta únic
 });
 
 test('304-F6: as docs não prometem bloqueio por smudge, dizem que a segunda falha de execucoes é o bloqueante de evidência e mantêm as regras de decomposição sob o título dela', () => {
-  const docs = [['dev-loop/SKILL.md', ler('skills/dev-loop/SKILL.md')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')], ['quality-contract.md', ler('skills/dev-loop/references/quality-contract.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')], ['quality-contract.md', ler('skills/dev-loop/references/quality-contract.md')]];
   for (const [nome, texto] of docs) {
     assert.ok(!/smudge/.test(texto), `${nome}: promete bloqueio por smudge, que o script não mede`);
     assert.ok(frasesDe(texto).some((f) => f.includes('execucoes') && /segunda falha/i.test(f) && f.includes('`evidencia`')), `${nome}: sem a frase de que a segunda falha de execucoes vira o bloqueante de evidência`);
@@ -664,8 +671,7 @@ test('A9: o template da SPEC pede cada critério como Dado/Quando/Então e o exe
 });
 
 test('A9: a skill entregar e o arquiteto pedem os critérios em Dado/Quando/Então quando o dono os descreve em prosa', () => {
-  for (const rel of ['skills/entregar/SKILL.md', 'agents/arquiteto.md']) {
-    const s = ler(rel);
+  for (const [rel, s] of [['entregar', lerCompleta('entregar')], ['agents/arquiteto.md', ler('agents/arquiteto.md')]]) {
     assert.match(s, DADO_QUANDO_ENTAO, `${rel} sem a instrução Dado/Quando/Então`);
     assert.match(s, /prosa/i, `${rel} não liga o formato à descrição em prosa do dono`);
   }
@@ -683,7 +689,7 @@ test('A9-controle: SPEC antiga, sem Dado/Quando/Então, continua aceita pelo spe
 // A1/A8/A11 na documentação: a sessão que monta a invocação precisa saber que a fase existe, em que
 // perfis roda, o que o relatório traz e o que escala.
 test('A1/A8: as docs do dev-loop nas duas distribuições descrevem a fase Mutar, os perfis, o relatório e a escalada', () => {
-  const docs = [['dev-loop/SKILL.md', ler('skills/dev-loop/SKILL.md')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
   for (const [nome, texto] of docs) {
     for (const termo of ['mutantes.mjs', 'mutar:medir', 'confirmar:mutante', 'reforcos', 'paraConferir', 'numeros', 'nao-medida']) assert.ok(texto.includes(termo), `${nome}: sem "${termo}"`);
     const frases = frasesDe(texto);
@@ -695,7 +701,7 @@ test('A1/A8: as docs do dev-loop nas duas distribuições descrevem a fase Mutar
 
 
 test('a entrega liga o default das duas distribuições ao Log e ao intervalo do PR', () => {
-  const contrato = ler('skills/entregar/SKILL.md');
+  const contrato = lerCompleta('entregar');
   const revisao = recorte(contrato, '### Step 9b', '### Step 10');
   const destino = recorte(revisao, 'abrir_pr_padrao', 'Quando o destino inclui PR');
   assert.match(destino, /commit-local[\s\S]*sem despachar revisor nem fazer push/);
@@ -737,7 +743,7 @@ test('entrada pelo meio distingue revisão, SPEC indicada e retomada com evidên
 });
 
 test('o exemplo de orçamento dos dois hosts executa o estimador e separa previsão e teto', () => {
-  for (const doc of [ler('skills/dev-loop/SKILL.md'), lerCodex('skills/dev-loop/references/execucao.md')]) {
+  for (const doc of [lerCompleta('dev-loop'), lerCodex('skills/dev-loop/references/execucao.md')]) {
     const exemplo = doc.match(/preflight-loop[.]mjs" custo '([^']+)'/);
     assert.ok(exemplo, 'exemplo executável de custo ausente');
     const args = JSON.parse(exemplo[1]);
@@ -751,7 +757,7 @@ test('o exemplo de orçamento dos dois hosts executa o estimador e separa previs
 });
 
 test('o plano consulta a Iris e aplica a preferência pelo mecanismo de cada host', () => {
-  const claude = recorte(ler('skills/dev-loop/SKILL.md'), '## 💸 Plano de custo/rigor', '## Recuperar o inventário inicial');
+  const claude = recorte(lerCompleta('dev-loop'), '## 💸 Plano de custo/rigor', '## Recuperar o inventário inicial');
   const codex = recorte(lerCodex('skills/dev-loop/references/execucao.md'), '## Plano de custo e instalação', '## Base da entrega no Loop');
   for (const plano of [claude, codex]) {
     for (const termo of ['iris:delegar-agente', 'dificuldade', 'risco', 'preferência', 'arquiteto', 'revisor']) {
@@ -766,7 +772,7 @@ test('o plano consulta a Iris e aplica a preferência pelo mecanismo de cada hos
 });
 
 test('o controlador decide extensões e a auditoria limita a poda ao que a entrega deixou sem uso', () => {
-  const regra = recorte(ler('skills/dev-loop/SKILL.md'), '### Quando o Loop pode continuar', '## Contrato de qualidade');
+  const regra = recorte(lerCompleta('dev-loop'), '### Quando o Loop pode continuar', '## Contrato de qualidade');
   for (const termo of ['orcamentoChamadas', 'cenários', 'duas tentativas', 'quinta', 'revisor independente', 'código morto']) {
     assert.ok(regra.includes(termo), `regra sem ${termo}`);
   }

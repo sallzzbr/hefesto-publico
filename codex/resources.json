@@ -141,12 +141,40 @@
       "target": "plugins/hermes/shared/skills/criativo-fluxo/harness/criativo.mjs"
     },
     {
+      "source": "plugins/hermes/skills/criativo-fluxo/references/aprovacao-da-ideia.md",
+      "target": "plugins/hermes/shared/skills/criativo-fluxo/references/aprovacao-da-ideia.md"
+    },
+    {
+      "source": "plugins/hermes/skills/criativo-fluxo/references/contrato-de-acoes.md",
+      "target": "plugins/hermes/shared/skills/criativo-fluxo/references/contrato-de-acoes.md"
+    },
+    {
       "source": "plugins/hermes/skills/criativo-fluxo/references/defaults.md",
       "target": "plugins/hermes/shared/skills/criativo-fluxo/references/defaults.md"
     },
     {
+      "source": "plugins/hermes/skills/criativo-fluxo/references/estagio-produzir.md",
+      "target": "plugins/hermes/shared/skills/criativo-fluxo/references/estagio-produzir.md"
+    },
+    {
+      "source": "plugins/hermes/skills/criativo-fluxo/references/estagio-rotas.md",
+      "target": "plugins/hermes/shared/skills/criativo-fluxo/references/estagio-rotas.md"
+    },
+    {
+      "source": "plugins/hermes/skills/criativo-fluxo/references/plano-de-custo.md",
+      "target": "plugins/hermes/shared/skills/criativo-fluxo/references/plano-de-custo.md"
+    },
+    {
       "source": "plugins/hermes/skills/criativo-fluxo/references/portao-de-ideia.md",
       "target": "plugins/hermes/shared/skills/criativo-fluxo/references/portao-de-ideia.md"
+    },
+    {
+      "source": "plugins/hermes/skills/criativo-fluxo/references/pos-verde-e-fallback.md",
+      "target": "plugins/hermes/shared/skills/criativo-fluxo/references/pos-verde-e-fallback.md"
+    },
+    {
+      "source": "plugins/hermes/skills/criativo-fluxo/references/workspace-e-preflight.md",
+      "target": "plugins/hermes/shared/skills/criativo-fluxo/references/workspace-e-preflight.md"
     },
     {
       "source": "plugins/hermes/skills/criativo-fluxo/references/workspace-minimo.md",
@@ -565,12 +593,44 @@
       "target": "plugins/odin/shared/skills/dev-loop/harness/loop.mjs"
     },
     {
+      "source": "plugins/odin/skills/dev-loop/references/desfechos.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/desfechos.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/ensaio-do-portao.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/ensaio-do-portao.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/entrada-e-plano-de-custo.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/entrada-e-plano-de-custo.md"
+    },
+    {
       "source": "plugins/odin/skills/dev-loop/references/escada-ponytail.md",
       "target": "plugins/odin/shared/skills/dev-loop/references/escada-ponytail.md"
     },
     {
+      "source": "plugins/odin/skills/dev-loop/references/fallback-sequencial.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/fallback-sequencial.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/invocar-harness.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/invocar-harness.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/portao-tdd.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/portao-tdd.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/principios-e-continuidade.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/principios-e-continuidade.md"
+    },
+    {
       "source": "plugins/odin/skills/dev-loop/references/protocolo-revisao-adversarial.md",
       "target": "plugins/odin/shared/skills/dev-loop/references/protocolo-revisao-adversarial.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/qualidade-e-ponytail.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/qualidade-e-ponytail.md"
     },
     {
       "source": "plugins/odin/skills/dev-loop/references/spec-template.md",
@@ -649,6 +709,14 @@
       "target": "plugins/odin/shared/skills/entregar/references/aprendizados.md"
     },
     {
+      "source": "plugins/odin/skills/entregar/references/commit-e-pr.md",
+      "target": "plugins/odin/shared/skills/entregar/references/commit-e-pr.md"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/references/continuidade-e-retomada.md",
+      "target": "plugins/odin/shared/skills/entregar/references/continuidade-e-retomada.md"
+    },
+    {
       "source": "plugins/odin/skills/entregar/scripts/aprendizados.mjs",
       "target": "plugins/odin/shared/skills/entregar/scripts/aprendizados.mjs"
     },
@@ -673,8 +741,20 @@
       "target": "plugins/odin/shared/skills/entregar/references/defaults.md"
     },
     {
+      "source": "plugins/odin/skills/entregar/references/entrada-da-entrega.md",
+      "target": "plugins/odin/shared/skills/entregar/references/entrada-da-entrega.md"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/references/implementacao-e-validacao.md",
+      "target": "plugins/odin/shared/skills/entregar/references/implementacao-e-validacao.md"
+    },
+    {
       "source": "plugins/odin/skills/entregar/references/patterns-por-projeto.md",
       "target": "plugins/odin/shared/skills/entregar/references/patterns-por-projeto.md"
+    },
+    {
+      "source": "plugins/odin/skills/entregar/references/planejamento-da-spec.md",
+      "target": "plugins/odin/shared/skills/entregar/references/planejamento-da-spec.md"
     },
     {
       "source": "plugins/odin/skills/entregar/references/steps-detalhados.md",
@@ -1031,6 +1111,14 @@
     {
       "source": "plugins/odin/skills/dev-loop/references/quality-backend.md",
       "target": "plugins/odin/shared/skills/dev-loop/references/quality-backend.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/recuperar-inventario.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/recuperar-inventario.md"
+    },
+    {
+      "source": "plugins/odin/skills/dev-loop/references/validacao-e-mutacao.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/validacao-e-mutacao.md"
     },
     {
       "source": "plugins/odin/skills/dev-loop/scripts/quality-contract.mjs",

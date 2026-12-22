@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1 (2026-12-22)
+
+- `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).
+
 ## 0.17.0 — 2026-11-29
 
 - Arquiva alterações selecionadas com as conversões internas do Git. A prévia mostra os commits ainda por confirmar no destino e os arquivos deixados de fora. Após conferir o commit remoto, copia o checkout e o índice para recuperação local. A remoção da worktree tem prévia e confirmação próprias.

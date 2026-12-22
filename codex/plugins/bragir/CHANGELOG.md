@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3 (2026-12-22)
+
+- `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).
+
 ## 1.0.2 (2026-12-22)
 
 - `planejar-agenda` resolve cadência, duração e início pelo pedido, pelas regras do projeto e pelo calendário. Seg/qua/sex por quatro semanas passa a ser só o padrão na falta de regra. O início só é perguntado quando nada o define.

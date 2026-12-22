@@ -646,7 +646,10 @@ test('decisão 12: a cópia em shared do resumo canônico separa os modos', () =
 test('decisão 12: nenhuma doc do pacote odin condiciona a exceção ao perfil máximo fora do Loop, nem a deixa seguir no Solo', () => {
   for (const rel of ['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md', 'skills/dev-loop/references/execucao.md', 'RUNTIME.md',
     'shared/skills/dev-loop/references/escada-ponytail.md', 'shared/skills/entregar/CONTRATO.md', 'shared/skills/dev-loop/CONTRATO.md',
-    'shared/skills/entregar/references/steps-detalhados.md', 'shared/skills/dev-loop/references/spec-template.md']) {
+    'shared/skills/entregar/references/steps-detalhados.md', 'shared/skills/dev-loop/references/spec-template.md',
+    'shared/skills/dev-loop/references/portao-tdd.md', 'shared/skills/dev-loop/references/entrada-e-plano-de-custo.md',
+    'shared/skills/dev-loop/references/fallback-sequencial.md', 'shared/skills/dev-loop/references/desfechos.md',
+    'shared/skills/entregar/references/implementacao-e-validacao.md']) {
     assert.deepEqual(frasesAmbiguas(ler(rel)), [], `codex/plugins/odin/${rel}`);
   }
 });

@@ -1,10 +1,10 @@
 ---
 destino: openai
-aplicaA: "GPT-6.3 Astra na API e histórico OpenAI e Codex"
-cobertura: [api/gpt-6.3-astra]
-consultadoEm: 2026-12-18
-revisarAte: 2027-01-18
-fontes: [O1, O2, O3, O4, O5, O6, O7, O8, O9]
+aplicaA: "GPT-6.3 Astra, GPT-6.2 Sol e GPT-6 Luna na API, escolha de Sol e Luna no Codex e histórico OpenAI e Codex"
+cobertura: [api/gpt-6.3-astra, api/gpt-6.2-sol, api/gpt-6-luna, codex/gpt-6.2-sol, codex/gpt-6-luna]
+consultadoEm: 2026-12-22
+revisarAte: 2027-01-22
+fontes: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13, O14, O15]
 ---
 
 # Destino OpenAI
@@ -18,6 +18,48 @@ e terminar partes independentes quando uma etapa bloquear. Só substitua o entre
 com autorização. Na migração de 6.2 Astra, confira a API usada antes de sugerir parâmetros.
 O 6.3 Astra não aceita os modos Pro e Ultrafast. O guia da API não prova quais controles
 aparecem no Codex ou no ChatGPT.
+
+## GPT-6.2 Sol na API [O11, O12]
+
+O guia da família 6.2 vale para Astra e Sol. A lista detalhada de comportamentos está sob o
+nome do Astra, e não há seção de desvios só do Sol. Trate os itens como ponto de partida e
+confira nas suas tarefas.
+
+- Reveja "seja conciso" herdado: o 6.2 Astra já escreve de forma mais curta e direta.
+- Com intenção pouco clara, o modelo pode propor o próximo passo e esperar. Diga qual resultado
+  terminar, que suposições reversíveis pode fazer e que decisões dependem do usuário.
+- Peça uma resposta final que se entenda sem as mensagens intermediárias.
+- Em código, descreva convenções, o que reaproveitar e quando um teste novo é necessário.
+- Em interface, descreva imagens e tipografia quando o visual importar.
+
+Configuração: comece em esforço `medium` numa integração nova. `none` não é aceito. Uso de
+ferramentas exige a Responses API. Omita `temperature`, `top_p` e `top_logprobs`.
+
+## GPT-6 Luna na API [O10, O13]
+
+Não há guia de comportamento específico do Luna. A OpenAI oferece os textos do guia GPT-6 como
+ponto de partida para a família, mas eles tratam de comportamentos vistos no Astra e devem ser
+avaliados no modelo escolhido. Não atribua ao Luna os desvios do Astra. A indicação oficial é
+tarefa delimitada e de alto volume. Dar um critério claro do que é um bom resultado é prática da
+Iris coerente com esse uso.
+
+Configuração: esforço de `none` a `max`, com `medium` de padrão. Na Chat Completions, chamada de
+função só funciona com `none`. Com raciocínio e ferramentas, use a Responses API. Com esforço
+diferente de `none`, retire `temperature`, `top_p` e `top_logprobs`.
+
+## Sol e Luna em subagentes do Codex [O14, O15]
+
+As páginas orientam escolha e esforço, não texto de prompt específico por modelo. Para o texto,
+use o núcleo portátil e as seções do Codex abaixo.
+
+- **GPT-6.2 Sol:** trabalho do dia a dia em que o agente planeja, usa ferramentas e confere o
+  resultado. Para subagentes de uma sessão Sol, comece com o mesmo modelo e esforço.
+- **GPT-6 Luna:** tarefa clara, estreita, repetível ou de alto volume. Se escolhido
+  explicitamente, comece em `high`. Aceita até `max`, sem `ultra`.
+- Sem configuração, o subagente herda modelo e esforço. Se só o modelo for escolhido, por
+  chamada ou no padrão de `[agents]`, vale o esforço padrão dele. Declare os dois quando o
+  esforço importar.
+- O brief diz como dividir o trabalho, se é preciso esperar todos e que resumo devolver.
 
 ## Histórico de 2026-11-03
 

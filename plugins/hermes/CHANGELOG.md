@@ -1,5 +1,9 @@
 # Changelog — hermes
 
+## 2.5.2 (2026-12-22)
+
+- `criativo-fluxo` foi reorganizada para sobreviver à compactação da conversa (issue 274). O Claude Code devolve só os primeiros 5.000 tokens de cada skill, e regras críticas ficavam depois disso. Agora o arquivo principal traz ativação, portões humanos, invocação do harness, proibições e um índice que diz qual arquivo de `references/` ler em cada fase, com a ordem de reler tudo isso depois de uma compactação. As regras são as mesmas; o detalhe mudou de arquivo.
+
 ## 2.5.1 (2026-12-22)
 
 - Diretor de arte, produtor, validador e mecânico deixam de herdar os conectores MCP e a lista de skills da sessão, que só ocupavam contexto (issue 273). O pesquisador continua com os dois. A geração de imagem segue pelo `gerar_imagem.py` do workspace, chamado pelo shell.

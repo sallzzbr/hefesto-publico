@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from skill_completa import criativo_fluxo_completo
+
 
 PLUGIN_DIR = Path(__file__).parent.parent
 HARNESS = PLUGIN_DIR / "skills" / "criativo-fluxo" / "harness" / "criativo.mjs"
 AGENTS_DIR = PLUGIN_DIR / "agents"
-SKILL = PLUGIN_DIR / "skills" / "criativo-fluxo" / "SKILL.md"
 DEFAULTS_REF = PLUGIN_DIR / "skills" / "criativo-fluxo" / "references" / "defaults.md"
 
 # papel fixo → piso de modelo no frontmatter (promoções são override de runtime do harness)
@@ -163,7 +164,7 @@ def test_harness_never_uses_forbidden_runtime_calls() -> None:
 
 
 def test_skill_documents_both_stages_and_optin() -> None:
-    text = SKILL.read_text(encoding="utf-8")
+    text = criativo_fluxo_completo()
     assert "estagio: \"rotas\"" in text and "estagio: \"produzir\"" in text
     assert "opt-in" in text, "cost opt-in is mandatory before invoking"
     assert "rota_aprovada" in text
@@ -180,14 +181,14 @@ def test_defaults_reference_matches_harness_steps() -> None:
 
 def test_skill_translates_every_documented_default() -> None:
     """Campo documentado em references/defaults.md sem tradução na SKILL é contrato órfão."""
-    skill = SKILL.read_text(encoding="utf-8")
+    skill = criativo_fluxo_completo()
     for campo in ("criativo_diretor", "criativo_haiku", "criativo_produtor", "criativo_perfil",
                   "criativo_modelo_por_step", "criativo_effort_por_step"):
         assert campo in skill, f"SKILL.md must teach how to translate {campo}"
 
 
 def test_skill_always_injects_resolved_dirs_and_harness_only_defaults_for_legacy_callers() -> None:
-    skill = SKILL.read_text(encoding="utf-8")
+    skill = criativo_fluxo_completo()
     harness = HARNESS.read_text(encoding="utf-8")
     assert "sempre injeta" in skill, "the skill must pass every resolved base through dirs"
     assert "retrocompatibilidade" in harness, "missing dirs must be documented as legacy fallback only"
@@ -291,7 +292,7 @@ def test_design_principles_mirrored_in_agent_and_skill() -> None:
 # ── hermes 1.4.0 (A3, A5, A6) ────────────────────────────────────────────────
 
 def _skill_text() -> str:
-    return SKILL.read_text(encoding="utf-8")
+    return criativo_fluxo_completo()
 
 
 def test_a3_harness_reads_reproduzir_and_headline_args() -> None:

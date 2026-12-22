@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.9 (2026-12-22)
+
+- `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).
+
 ## 0.2.8 (2026-12-18)
 
 A forja distingue rascunho, revisão e criação no disco. O roteiro opcional separa seleção natural e execução explícita, com controles de autonomia e autorização. A validação local continua offline.

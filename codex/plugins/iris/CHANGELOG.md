@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (2026-12-22)
+
+- Os cartões cobrem Claude Opus 5.6 e Sonnet 5.6 na API, GPT-6.2 Sol e GPT-6 Luna na API e a escolha de Sol e Luna em subagentes do Codex, a partir dos guias oficiais lidos em 2026-12-22 (issue 276).
+- Os cartões dizem onde não há guia específico: comportamento próprio do GPT-6 Luna e textos de prompt para Opus 5.6 e Sonnet 5.6 no Claude Code.
+
 ## 0.2.0
 
 - As duas skills conferem versão e produto antes de aplicar conselhos. Quando falta cobertura, consultam documentação oficial se a sessão permitir e mantêm uma saída portátil sem rede.

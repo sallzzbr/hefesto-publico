@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.18 (2026-12-22)
+
+- `dev-loop` e `entregar` foram reorganizadas para sobreviver à compactação da conversa (issue 274). O contrato em `shared/` acompanha a versão do Claude, e a skill nativa aponta para os arquivos novos. Agora o arquivo principal traz ativação, portões humanos, invocação do harness, proibições e um índice que diz qual arquivo de `references/` ler em cada fase, com a ordem de reler tudo isso depois de uma compactação. As regras são as mesmas; o detalhe mudou de arquivo.
+- `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).
+
 ## 2.0.17 (2026-12-22)
 
 - O relatório do harness mostra `não definido pelo harness (o runtime decide)` quando o step sai sem effort. Antes dizia `herdado da sessão`, o que o harness não tem como saber (issue 275).

@@ -3,10 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { skillCompleta } from './support/skill-completa.mjs';
 
 const ler = caminho => readFileSync(new URL('../skills/entregar/' + caminho, import.meta.url), 'utf8');
-const skill = ler('SKILL.md');
+const skill = skillCompleta(fileURLToPath(new URL('../skills', import.meta.url)), 'entregar');
 const protocolo = ler('references/steps-detalhados.md').split('## Branch local no planejamento /spec')[1];
 const criar = protocolo.match(/```bash\n([\s\S]*?)\n\s*```/)[1];
 const envio = skill.split('### Step 10')[1].split('### Step 11')[0];

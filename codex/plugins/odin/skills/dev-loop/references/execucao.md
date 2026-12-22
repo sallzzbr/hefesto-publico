@@ -277,7 +277,7 @@ Com orçamento adaptativo ou `rodadasExtras` positivo, preserve o papel solicita
 leitura o relato de escada ausente ou inválido antes de Validar, no máximo uma recoleta
 por unidade e iteração. Na correção de achados localizados, despache só as unidades
 solicitadas pelo bridge conforme a tabela da SPEC. Validação e revisão continuam globais. A partir da terceira rodada, o controlador aplica a
-[regra de progresso](../../../shared/skills/dev-loop/CONTRATO.md#quando-o-loop-pode-continuar)
+[regra de progresso](../../../shared/skills/dev-loop/references/principios-e-continuidade.md#quando-o-loop-pode-continuar)
 uma rodada por vez. No adaptativo, respeite `estrategia:i<N>` do arquiteto e
 `parecer:i<N>` do revisor em contexto independente. Para poda de código morto, só a unidade
 responsável corrige após confirmação independente. Confira `quality.iterations[].poda`,

@@ -121,7 +121,7 @@ A partir da quinta, avalia cada extensão. Se a primeira alternativa falhar, um 
 independente avalia a segunda antes de outra tentativa.
 A unidade responsável corrige falhas localizadas e remove código privado que a própria
 entrega comprovadamente deixou sem uso. Validação e revisão continuam globais.
-Veja [quando o Loop pode continuar](skills/dev-loop/SKILL.md#quando-o-loop-pode-continuar).
+Veja [quando o Loop pode continuar](skills/dev-loop/references/principios-e-continuidade.md#quando-o-loop-pode-continuar).
 
 Para chamadas antigas, omitir o orçamento mantém três iterações gerais, com até duas
 extensões se `rodadasExtras` já tiver sido autorizado. Os dois modos não se somam.
@@ -151,7 +151,7 @@ ao dono e registre a reconciliação. O `HEAD` inicial só vale quando foi aprov
 como origem da entrega nova. O preflight checa a branch ativa e o histórico Git
 antes do julgamento da SPEC.
 
-[Contrato de execução do Workflow](skills/dev-loop/SKILL.md)
+[Contrato de execução do Workflow](skills/dev-loop/references/invocar-harness.md)
 
 ## Aprendizados locais de revisão
 

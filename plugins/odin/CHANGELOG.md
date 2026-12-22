@@ -1,5 +1,10 @@
 # Changelog — odin
 
+## 4.0.18 (2026-12-22)
+
+- `dev-loop` e `entregar` foram reorganizadas para sobreviver à compactação da conversa (issue 274). O Claude Code devolve só os primeiros 5.000 tokens de cada skill, e regras críticas ficavam depois disso. Agora o arquivo principal traz ativação, portões humanos, invocação do harness, proibições e um índice que diz qual arquivo de `references/` ler em cada fase, com a ordem de reler tudo isso depois de uma compactação. As regras são as mesmas; o detalhe mudou de arquivo.
+- Um teste reprova se uma instrução crítica dessas skills sair do começo do arquivo.
+
 ## 4.0.17 (2026-12-22)
 
 - O relatório do harness mostra `não definido pelo harness (o runtime decide)` quando o step sai sem effort. Antes dizia `herdado da sessão`, o que o harness não tem como saber (issue 275).

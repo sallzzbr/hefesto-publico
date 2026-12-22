@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 (2026-12-22)
+
+- `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).
+
 ## 1.2.0 (2026-12-22)
 
 Confere cada linha do cupom antes de casar com o catálogo (`extracao.py`). A leitura fica numa etapa temporária com origem, trecho e situação de cada campo: lido, ausente, ilegível ou divergente.
