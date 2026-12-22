@@ -164,13 +164,25 @@ test('agents que julgam são read-only por configuração, não por promessa', (
 });
 
 test('o operario mantém escrita — a assimetria é o ponto, não um esquecimento', () => {
-  const campos = frontmatter('operario');
-  assert.equal(
-    campos.disallowedTools,
-    undefined,
+  const negadas = (frontmatter('operario').disallowedTools ?? '').split(',').map((t) => t.trim());
+  assert.deepEqual(
+    negadas.filter((t) => TOOLS_DE_ESCRITA.includes(t) || t === 'Bash'),
+    [],
     'operario.md não pode negar tools de escrita: é o único agente que implementa. ' +
     'Se este teste falhar porque alguém "uniformizou" os agents, o dev-loop parou de escrever código.',
   );
+});
+
+// Cada agente herdava os conectores e a lista de skills da sessão: mais de 100 mil tokens antes da
+// primeira ação, para ferramentas que o dev-loop não usa. A negação fica em `disallowedTools`, e não
+// numa lista `tools`, porque a lista fechada pode tirar o StructuredOutput que o harness exige.
+test('nenhum agente do dev-loop herda conectores MCP nem a lista de skills', () => {
+  for (const nome of todosOsAgents()) {
+    const campos = frontmatter(nome);
+    const negadas = (campos.disallowedTools ?? '').split(',').map((t) => t.trim());
+    for (const tool of ['Skill', 'mcp__*']) assert.ok(negadas.includes(tool), `${nome}.md: disallowedTools precisa negar ${tool}`);
+    assert.equal(campos.tools, undefined, `${nome}.md: lista tools fechada não foi provada com o StructuredOutput do Workflow`);
+  }
 });
 
 // Corpo dos papéis (porte 2.6.0). Os prompts do harness carregam o contrato de cada chamada,

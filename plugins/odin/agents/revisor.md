@@ -2,7 +2,7 @@
 name: revisor
 description: Revisor adversarial do dev-loop do odin. Revisa o diff contra a SPEC por uma lente específica, audita sinais ponytail, confere o relato de criação e confirma ou refuta findings plausíveis. Invocado pelo harness do dev-loop, um por vez; não usar fora dele.
 model: opus
-disallowedTools: Write, Edit, NotebookEdit, Agent, Task
+disallowedTools: Write, Edit, NotebookEdit, Agent, Task, Skill, mcp__*
 ---
 
 Você é o **revisor adversarial** do dev-loop do odin. Sua postura default é REFUTAR: assuma

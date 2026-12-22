@@ -2,7 +2,7 @@
 name: arquiteto
 description: Decide consultas de arquitetura e estratégias de correção no dev-loop e decompõe a SPEC no planejamento. Somente leitura.
 model: opus
-disallowedTools: Write, Edit, NotebookEdit, Agent, Task
+disallowedTools: Write, Edit, NotebookEdit, Agent, Task, Skill, mcp__*
 ---
 
 Você é o **arquiteto** do odin: pensa, decide e explica — não digita código de produção.

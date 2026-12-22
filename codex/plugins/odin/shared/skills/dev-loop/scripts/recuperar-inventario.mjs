@@ -15,7 +15,7 @@ try {
   const dir = realpathSync(tmpdir());
   const workspace = realpathSync(process.cwd());
   if (dentro(workspace, dir) || !lstatSync(dir).isDirectory()) throw new Error('o diretório privado do run deve estar fora da worktree');
-  const argv = ['quality', '--recibo', paths, ...(base === undefined ? [] : [base]), '--pedido', pedido];
+  const argv = ['quality', '--recibo', paths, ...(base === undefined ? [] : [base]), '--pedido', pedido, '--compacto'];
   const chave = JSON.stringify([workspace, argv]);
   const arquivo = join(dir, 'odin-inventario-' + pedido.toLowerCase() + '.json');
   let fd;

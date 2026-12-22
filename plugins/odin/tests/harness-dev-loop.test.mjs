@@ -4237,7 +4237,7 @@ test('4.0.10: caminho do relato vai marcado em --relatados e, resolvido em naRai
   assert.equal(resultado.status, 'verde', JSON.stringify(resultado.detalhe ?? resultado));
   assert.equal(resultado.iteracoes, 1, 'sem correção ao operário');
   const comando = comandoQuality(promptDe(chamadas, 'validar:i1'));
-  assert.ok(comando.endsWith(` --relatados '["feat/use.js"]'`), `só o caminho do relato vai marcado, não o alvo do contrato: ${comando}`);
+  assert.ok(comando.endsWith(` --relatados '["feat/use.js"]' --compacto`), `só o caminho do relato vai marcado, não o alvo do contrato: ${comando}`);
   const relato = resultado.ponytail.escada.find(e => e.semCriacao);
   assert.deepEqual(relato.arquivos, ['src/a.js', 'apps/m/feat/use.js'], 'o relato leva o caminho a partir da raiz');
   const diff = comandoDiff(promptDe(chamadas, 'ponytail:i1'));

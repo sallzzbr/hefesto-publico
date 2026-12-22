@@ -1,5 +1,10 @@
 # Changelog — odin
 
+## 4.0.16 (2026-12-21)
+
+- O inventário de qualidade cabe na saída do agente em árvore com centenas de arquivos alterados (issue 271). Acima do limite, o helper omite o que o harness não usa e guarda as impressões dos não rastreados fora da worktree; as medições seguintes listam só os novos e os alterados. A lista de alterações do portão TDD também é resumida. Se nem assim couber, o bloqueio diz o tamanho e o limite.
+- Os quatro agentes do dev-loop deixam de herdar os conectores MCP e a lista de skills da sessão, que só ocupavam contexto. Se uma entrega depende de um MCP do projeto, use `papeis` com um agente próprio.
+
 ## 4.0.15 (2026-12-19)
 
 - O portão TDD confere a regra de `paths` que vale para cada import em tsconfig e jsconfig. Recusa destinos absolutos, ambíguos ou divergentes e preserva os aliases válidos.

@@ -14,7 +14,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:ce4f3ebb58406c8be72ef94f280e62b0fcdc2dc0cd93b02df57408f269db30ac'
+const REVISAO_HARNESS = 'sha256:2a87b480b6a022a7eec4eaf47af6d34fa03207d7207204b0823b1aff2f7201e4'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -296,6 +296,7 @@ const execucoesSchema = (ids, comModulo = false) => ({ type: 'array', items: { t
 const ALTERACOES_SCHEMA = { type: 'object', required: ['alterados', 'adicionados'], properties: {
   comparadoCom: { type: 'string' }, sha: { type: 'string' },
   alterados: { type: 'array', items: { type: 'string' } }, adicionados: { type: 'array', items: { type: 'string' } },
+  omitidos: { type: 'object', properties: { alterados: { type: 'integer', minimum: 0 }, adicionados: { type: 'integer', minimum: 0 } } },
   erro: { type: 'string' },
 } }
 // Acréscimos em teste da base (4.0.9, inspecionar-git.mjs acrescimos): por arquivo de teste da SPEC,
@@ -403,6 +404,10 @@ const QUALITY_INVENTORY_SCHEMA = { type: 'object', additionalProperties: false, 
   untrackedHashes: { type: 'object', additionalProperties: qualityText },
   // 4.0.5: linhas na base dos arquivos de texto acima do limite que já existiam lá (o limite mede crescimento).
   baseLines: { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } },
+  // 4.0.16: só na saída compacta. `extrasIniciais` identifica o registro das impressões dos não
+  // rastreados da Spec; `preexistentes` são os que estavam nele e mudaram; `omitidos` só conta.
+  extrasIniciais: qualityText, preexistentes: { type: 'array', items: qualityText },
+  omitidos: { type: 'object', additionalProperties: false, properties: { files: { type: 'integer', minimum: 0 }, extras: { type: 'integer', minimum: 0 } } },
 } }
 const QUALITY_REVIEW_SCHEMA = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'status', 'evidence', 'finding'], properties: {
   id: qualityText, status: { enum: ['satisfied', 'issue', 'not-applicable'] },
@@ -919,7 +924,11 @@ const comandoImpressao = (excluidos = EXCLUIDOS_IMPRESSAO, novos = EXCLUIDOS_NAO
 // Comando do inventário de qualidade, o mesmo na validação e nas medições cedo (3.0.4). `pendencias` e
 // `relatados` (4.0.10: os pedidos que vêm só do relato dos operários) só vão na validação. A aspa simples sai do JSON
 // como \u0027 (JSON.parse devolve o mesmo caminho): o argumento não precisa de escape de shell por dentro.
-const comandoInventario = (paths, pendencias = null, comRecibo = false, relatados = []) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality${comRecibo ? ' --recibo' : ''} ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))} ${shellQuote(ARGS.baseRef)}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}${comRecibo ? ' --pedido ' + shellQuote(idEvidencia) : ''}${relatados.length ? ` --relatados ${shellQuote(JSON.stringify(relatados).replace(/'/g, '\\u0027'))}` : ''}`;
+// 4.0.16 (issue 271): `--compacto` mantém a saída abaixo do corte da ferramenta de shell. Quando a Spec
+// guardou as impressões dos extras num registro, os inventários seguintes recebem a impressão dele e o
+// script devolve só os extras novos ou alterados.
+let impressaoDosExtras = null
+const comandoInventario = (paths, pendencias = null, comRecibo = false, relatados = []) => `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} quality${comRecibo ? ' --recibo' : ''} ${shellQuote(JSON.stringify(paths).replace(/'/g, '\\u0027'))} ${shellQuote(ARGS.baseRef)}${pendencias !== null ? ' ' + shellQuote(pendencias) : ''}${comRecibo ? ' --pedido ' + shellQuote(idEvidencia) : ''}${relatados.length ? ` --relatados ${shellQuote(JSON.stringify(relatados).replace(/'/g, '\\u0027'))}` : ''}${!comRecibo && impressaoDosExtras !== null ? ` --extras-iniciais ${shellQuote(impressaoDosExtras)}` : ''} --compacto`;
 // Impressão da worktree: mesmo formato e mesma conferência dos hashes (CRC-32 de `worktree\n<sha>`).
 // null = ausente ou transcrição errada: nunca autoriza reuso de validação.
 function impressaoConferida(valor) {
@@ -1269,6 +1278,8 @@ function inventarioUtilizavel(inv, pedidos, { iniciais = new Map(), reciboInicia
   // Erro por caminho pedido sempre vem com o caminho em uninspected (o script põe os dois): só erros nessa
   // forma, sem o caminho, é transcrição incompleta, não recusa global, e cai na regra dos omitidos abaixo.
   if (!inv.files.length && !inv.uninspected.length && inv.errors.length && !inv.errors.some(e => pedidos.some(p => String(e).startsWith(`${p}: `)))) return inv
+  if (!reciboInicial && (inv.extrasIniciais ?? null) !== impressaoDosExtras) throw new Error(`qualityInventory.extrasIniciais: ${impressaoDosExtras === null ? 'o pedido não levou essa impressão' : 'copiar o valor literal que o script devolve; sem ele não há prova de que os não rastreados da Spec foram confrontados'}`)
+  if (inv.preexistentes !== undefined && (!Array.isArray(inv.preexistentes) || !inv.preexistentes.every(p => inv.uninspected.includes(p) || (inv.naRaiz || []).some(a => objetoPlano(a) && a.path === p)))) throw new Error('qualityInventory.preexistentes: transcrever a lista literal do script')
   const hashes = inv.untrackedHashes;
   if (hashes !== undefined && (!objetoPlano(hashes) || Object.entries(hashes).some(([p, h]) => !inv.uninspected.includes(p) || !conferido(p, h)))) throw new Error('qualityInventory.untrackedHashes: transcrever as impressões literais do script para os caminhos de uninspected');
   const semHashAtual = inv.uninspected.filter(p => iniciais.get(p) && (!hashes || !Object.hasOwn(hashes, p)) && !pedidos.includes(p) && !inv.errors.some(e => String(e).startsWith(p + ': ')));
@@ -1294,7 +1305,7 @@ function inventarioUtilizavel(inv, pedidos, { iniciais = new Map(), reciboInicia
 const pedidoDeInventario = (paths, pendencias, falha = null, comando = comandoInventario(paths, pendencias)) => `Execute somente este comando, sem editar nada, e cole em qualityInventory o JSON literal do stdout (inclusive quando sair 1: recusa e erro por caminho fazem parte do JSON). Só execute e copie, não edite nada: não reconcilie, não omita erro nem invente medida. Não execute filtros ou conversores Git.${falha ? `
     A resposta anterior não serviu: ${falha}
     Confira que todo caminho pedido aparece em files, em uninspected, em aliases[].requested ou em naRaiz[].requested, e que cada item de files tem path, lines, bytes e status.
-    Copie uninspected e errors como o script os emite, incluindo untrackedHashes quando presente, sem nota sua: checks \`review\` são do auditor e não entram em qualityInventory.` : ''}
+    Copie uninspected e errors como o script os emite, incluindo untrackedHashes, extrasIniciais, preexistentes e omitidos quando presentes, sem nota sua: checks \`review\` são do auditor e não entram em qualityInventory.` : ''}
     \`\`\`bash
     ${comando}
     \`\`\``
@@ -1334,6 +1345,8 @@ const REGRA_DO_LIMITE = `acima de ${LIMITE_DE_LINHAS} linhas (novo, cruzou o lim
 const SUFIXO_DA_FLAG = /: (?:entrada sem estágio zero|arquivo não regular|modo alterado|bytes alterados|ausência dentro das regras sparse|E[A-Z]+: .*)$/
 const recusaPorDoisPontos = erros => erros.some(e => typeof e === 'string' && e.startsWith('nome com dois-pontos não suportado pelo inventário: '))
 const recusaPorTimeout = erros => erros.some(e => typeof e === 'string' && /^(?:git .* excedeu o limite de \d+ ms; ajuste )?ODIN_GIT_TIMEOUT_MS\b/.test(e))
+const recusaPorTamanho = erros => /^saída (?:do inventário|de alteracoes) com \d+ caracteres passa do limite/.test(erros[0] ?? '')
+const recusaPorRegistro = erros => /^registro dos extras iniciais/.test(erros[0] ?? '')
 function acaoDaRecusa(erros) {
   const texto = erros.join('; ')
   const dicas = []
@@ -1342,6 +1355,8 @@ function acaoDaRecusa(erros) {
   const flags = [...new Set(erros.map(e => /^flag Git skip-worktree ou assume-unchanged no índice: (.+)$/.exec(e)?.[1].replace(SUFIXO_DA_FLAG, '')).filter(Boolean))]
   if (flags.length) dicas.push(`retirar a flag do índice: ${flags.map(p => `git update-index --no-skip-worktree -- ${shellQuote(p)} ou git update-index --no-assume-unchanged -- ${shellQuote(p)}`).join('; ')}`)
   if (recusaPorDoisPontos(erros)) dicas.push('renomear o arquivo sem dois-pontos ou, se for uma saída não rastreada e descartável, ignorá-la no Git')
+  if (recusaPorTamanho(erros)) dicas.push('dividir a entrega em SPECs com menos arquivos declarados ou seguir pelo modo padrão da entregar')
+  if (recusaPorRegistro(erros)) dicas.push('rodar todos os agentes na mesma máquina, com o mesmo usuário e diretório temporário, e não limpar esse diretório durante o run')
   if (recusaPorTimeout(erros)) dicas.push('ajustar ODIN_GIT_TIMEOUT_MS, em milissegundos, no ambiente que executa inspecionar-git.mjs')
   if (/índice unmerged/.test(texto)) dicas.push('resolver o merge pendente no índice (git status)')
   if (/arquivo ausente ou ignorado|arquivo não regular/.test(texto)) dicas.push('o arquivo citado precisa existir como arquivo regular e não estar ignorado pelo git')
@@ -1373,7 +1388,7 @@ async function medirInventarioCedo(paths, chamada, escopo, fase) {
     // O sandbox não observa as ferramentas. Um novo agente também não herda o stdout do primeiro.
     try {
       const inventario = conferir(m?.qualityInventory)
-      qualityReport.inventarioSpec = { causa: 'stdout-conferido', conferencia: inventario.conferencia }
+      qualityReport.inventarioSpec = { causa: 'stdout-conferido', conferencia: inventario.conferencia, ...(inventario.omitidos ? { omitidos: inventario.omitidos } : {}) }
       return { inventario }
     } catch (e) {
       const recuperacao = ARGS.recuperacaoInventarioSpec
@@ -1381,13 +1396,13 @@ async function medirInventarioCedo(paths, chamada, escopo, fase) {
         quality: qualityReport, status: 'bloqueado', fase, comando, idEvidencia,
         causa: 'historico-inacessivel', chamadasDoComando: null,
         detalhe: 'spec:inventario sem stdout conferido; histórico da ferramenta inacessível ao controlador: ' + e.message,
-        acao: 'Conferir o histórico integral deste pedido no executor. Sem chamada demonstrada, reservar a única tentativa; com stdout original, retransmitir no mesmo run. Com recusa ou histórico inacessível, manter a parada.',
+        acao: 'Conferir o histórico integral deste pedido no executor. Sem chamada demonstrada, reservar a única tentativa; com stdout original, retransmitir no mesmo run. Com recusa ou histórico inacessível, manter a parada. Se o histórico mostrar saída cortada, registrar o tamanho e o limite da ferramenta (BASH_MAX_OUTPUT_LENGTH) como causa.',
         fallbacks: fallbacksModelo, modelos: relatorioModelos(),
       } }
       try {
         if (recuperacao.idEvidencia !== idEvidencia || !textoCheio(recuperacao.origem) || !['sem-tentativa', 'stdout-original'].includes(recuperacao.causa)) throw new Error('origem da recuperação ausente ou de outro pedido')
         const inventario = conferir(recuperacao.qualityInventory)
-        qualityReport.inventarioSpec = { origem: recuperacao.origem, causa: recuperacao.causa, conferencia: inventario.conferencia }
+        qualityReport.inventarioSpec = { origem: recuperacao.origem, causa: recuperacao.causa, conferencia: inventario.conferencia, ...(inventario.omitidos ? { omitidos: inventario.omitidos } : {}) }
         return { inventario }
       } catch (falha) {
         return { erro: { status: 'bloqueado', fase, detalhe: falha.message, causa: 'recuperacao-invalida', quality: qualityReport, acao: 'Conservar a parada e o registro do executor.' } }
@@ -1411,6 +1426,7 @@ const naoRastreadosIniciais = new Map()
   // Alvo do contrato que ainda não existe é o estado normal antes da implementação (o operário o cria); a SPEC
   // ausente ou ignorada não. Qualquer outro erro do script (filtro, flag, índice, caminho não regular) bloqueia.
   const bloqueiam = m.inventario.errors.map(String).filter(e => { const x = /^([^:]+): arquivo ausente ou ignorado: (.+)$/.exec(e); return !(x && x[1] === x[2] && x[1] !== qualitySpecPath) })
+  impressaoDosExtras = m.inventario.extrasIniciais ?? null
   if (bloqueiam.length) return { quality: qualityReport, status: 'bloqueado', fase: 'Spec', ...(recusaPorDoisPontos(bloqueiam) ? { motivo: 'caminho-com-dois-pontos' } : {}), detalhe: `inventário de qualidade recusado pelo script na fase Spec: ${bloqueiam.join('; ')}`, acao: acaoDaRecusa(bloqueiam), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
   // O script também põe alvos ausentes em uninspected. Só os extras sem erro já existiam antes do TDD.
   for (const path of m.inventario.uninspected) {
@@ -2287,7 +2303,9 @@ let hashesBase = {}
 // que a suíte já protege. Só marca o relatório: controle em arquivo novo ou alterado segue como antes.
 let controlesLegados = []
 if (testesNumerados.length > 0) {
-  const comandoAlteracoes = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} alteracoes ${shellQuote(ARGS.baseRef)}`
+  // 4.0.16 (issue 271): em árvore grande o script devolve só estes caminhos e uma amostra dos demais.
+  const relevantesDoPortao = [...new Set([...testesDaSpec, ...apoioDoTdd, qualitySpecPath, PENDENCIAS, ...areasDasUnidades.map(a => a.path && (a.diretorio ? a.path + '/' : a.path))].filter(Boolean))]
+  const comandoAlteracoes = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} alteracoes ${shellQuote(ARGS.baseRef)} --relevantes ${shellQuote(JSON.stringify(relevantesDoPortao))}`
   const comandoAcrescimos = `cd ${shellQuote(ARGS.workspaceRoot)} && node ${shellQuote(ARGS.scriptsDir + '/inspecionar-git.mjs')} acrescimos ${shellQuote(JSON.stringify(testesDaSpec))} ${shellQuote(ARGS.baseRef)}`
   const pedidoDeAcrescimos = `Para conferir que os testes que já existiam na base só ganharam casos, execute exatamente, da raiz do workspace:
     \`\`\`bash
@@ -2326,7 +2344,7 @@ ${listaDeTestes}
     \`\`\`bash
     ${comandoAlteracoes}
     \`\`\`
-    Copie o JSON em alteracoes. Se o comando falhar, devolva alterados e adicionados vazios e a
+    Copie o JSON em alteracoes, com omitidos quando presente. Se o comando falhar, devolva alterados e adicionados vazios e a
     mensagem em erro; não invente nomes.
     ${pedidoDeAcrescimos}${naBase ? '' : `
     Após todos os testes, execute novamente ${imprimirPortao} e copie o campo impressao em impressaoWorktree.
@@ -2410,7 +2428,10 @@ Sem editar arquivos, execute ${comandoHashes(pathsComHash)} e copie hashesDosTes
   const naoImplementacao = new Set([...testesDaSpec, ...apoioDoTdd, qualitySpecPath, PENDENCIAS !== null && !pendenciasNaAreaDeTrabalho && adicionadosDesdeABase.has(PENDENCIAS) ? PENDENCIAS : null].filter(Boolean))
   const alteradosAntes = altOk ? listaDoGit(alt.alterados).filter(p => !naoImplementacao.has(p)) : []
   implementacaoPreexistente = { detectada: altOk ? alteradosAntes.length > 0 : null, comparadoCom: alt && typeof alt.comparadoCom === 'string' ? alt.comparadoCom : null, arquivos: alteradosAntes,
+    ...(altOk && alt.omitidos?.alterados > 0 ? { omitidos: alt.omitidos.alterados } : {}),
     ...(altOk ? {} : { erro: alt && textoCheio(alt.erro) ? alt.erro : 'alterações não reportadas pela execução independente' }) }
+  const erroDeAlteracoes = String(alt?.erro ?? '').replace(/^ERRO: /, '')
+  if (recusaPorTamanho([erroDeAlteracoes])) return bloqueioTdd({ detalhe: erroDeAlteracoes, acao: acaoDaRecusa([erroDeAlteracoes]) })
   // Controle legado: o arquivo não está entre os alterados nem entre os adicionados desde a baseRef,
   // pela mesma medida git (que segue a normalização de fim de linha do repositório). Sem a medida
   // contra a baseRef, nenhum controle é marcado. O arquivo continua na revisão: intacto, o diff é vazio.
@@ -2754,7 +2775,7 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
     // cortar, reescrever ou pedir autorização (o relato pode ser import quebrado que o mecânico não viu).
     const reconciliar = tdd.vermelhoConfirmado || naBase ? '' : 'o operário não confirmou o vermelho e a medição não mostra o que ele relatou: reconcilie primeiro, rodando de novo o comando de cada teste e comparando com o relato (tdd.declaracaoDoOperario); só depois disso vale o que segue. '
     if (!naBase && implementacaoPreexistente.detectada === true && reproducoesVerdes.some(v => descobertos.includes(v.criterio))) {
-      return bloqueioTdd({ motivo: 'implementacao-preexistente', detalhe: `${detalhe}; e há arquivos fora dos testes, do apoio, da SPEC e das pendências alterados antes da implementação (contra ${implementacaoPreexistente.comparadoCom}): ${implementacaoPreexistente.arquivos.join(', ')}`, acao: `${reconciliar}NÃO reverta a worktree nem faça stash. Se a implementação antecede o portão (retomada tardia), reinvoque em run novo com baseRef = SHA completo da origem aprovada e vermelhoNaBase=true: o vermelho é medido numa cópia descartável da base e a worktree fica intacta. Se a base não puder ser medida, reinvoque com rebaselineTdd explícito (critérios aprovados pelo dono). Se o critério já estava atendido antes desta entrega, cortá-lo da SPEC; se o teste não exercita o critério, reescrevê-lo`, tdd: relatorioTdd() })
+      return bloqueioTdd({ motivo: 'implementacao-preexistente', detalhe: `${detalhe}; e há arquivos fora dos testes, do apoio, da SPEC e das pendências alterados antes da implementação (contra ${implementacaoPreexistente.comparadoCom}): ${implementacaoPreexistente.arquivos.join(', ')}${implementacaoPreexistente.omitidos ? ` e mais ${implementacaoPreexistente.omitidos}` : ''}`, acao: `${reconciliar}NÃO reverta a worktree nem faça stash. Se a implementação antecede o portão (retomada tardia), reinvoque em run novo com baseRef = SHA completo da origem aprovada e vermelhoNaBase=true: o vermelho é medido numa cópia descartável da base e a worktree fica intacta. Se a base não puder ser medida, reinvoque com rebaselineTdd explícito (critérios aprovados pelo dono). Se o critério já estava atendido antes desta entrega, cortá-lo da SPEC; se o teste não exercita o critério, reescrevê-lo`, tdd: relatorioTdd() })
     }
     const acaoNaBase = `na base ${ARGS.baseRef} a reprodução passou: o teste não exercita o critério (reescrever), o critério já estava atendido na base (cortar) ou a cópia importou a implementação do workspace (dependência vinculada que aponta para ele: install editável ou pacote de workspace). Na base, rebaselineTdd não cobre reprodução verde; continuar sem vermelho só com autorização registrada do dono em autorizacoesTdd (escopo, evidência, citação literal, autor e data, em perfil maximo)`
     return bloqueioTdd({ motivo: 'sem-vermelho', detalhe, acao: `${reconciliar}${!reproducoesVerdes.length ? ACAO_PRESERVACAO : naBase ? acaoNaBase : ACAO_SEM_VERMELHO}`, tdd: relatorioTdd() })
@@ -2790,7 +2811,7 @@ ${alvosDoModulo.map(t => `  - ${t.id}:\n    \`\`\`bash\n    ${comandoDoModulo(t)
     const erroDosHashes = await conferirHashesDoPortao()
     if (erroDosHashes) return erroDosHashes
   } else if (!copiaDaBase || !copiaDaBase.removida) log('Cópia da base não foi removida pelo mecânico: ver tdd.copia no relatório')
-  if (implementacaoPreexistente.detectada) log(`Portão TDD: ${implementacaoPreexistente.arquivos.length} arquivo(s) fora dos testes alterado(s) antes da implementação: ver tdd.implementacaoPreexistente`)
+  if (implementacaoPreexistente.detectada) log(`Portão TDD: ${implementacaoPreexistente.arquivos.length + (implementacaoPreexistente.omitidos ?? 0)} arquivo(s) fora dos testes alterado(s) antes da implementação: ver tdd.implementacaoPreexistente`)
 
   // Medição cedo dos testes e do apoio (3.0.4), com a base de hashes já conferida e antes de qualquer
   // implementação: flag no índice, arquivo ignorado ou não regular e teste ou apoio acima de 400 linhas sem
@@ -3351,7 +3372,7 @@ ${listaDaValidacao}
     identifique alvo e resultado. Exit 0 sem alvo/relatório não prova qualidade.
     Falha de comando de qualidade também entra em falhas, com natureza e evidencia. Preserve
     a saída medida e use indeterminada quando ela não sustentar o diagnóstico.
-    Cole em qualityInventory o JSON literal deste inventário seguro; copie uninspected e errors como o script os emite, incluindo untrackedHashes, aliases e naRaiz quando presentes,
+    Cole em qualityInventory o JSON literal deste inventário seguro; copie uninspected e errors como o script os emite, incluindo untrackedHashes, aliases, naRaiz, extrasIniciais, preexistentes e omitidos quando presentes,
     sem nota sua, sem omitir erro nem inventar medida. A lista inclui arquivos autorizados, testes, apoio e SPEC;
     extras ficam em uninspected como o script os lista e o controlador os confronta com o escopo. Nunca inclua notas privadas automaticamente.
     Checks \`review\` são do auditor e não entram em qualityInventory nem em qualityExecutions.
@@ -3614,7 +3635,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
     return { ...erroDeEvidencia({ fase: 'Validar', campo: 'qualityInventory', chamada: `validar:i${iteracao}`, recoleta: rotuloRecoletaInventario, detalhe: qualityErrors }), iteracao, tdd: relatorioTdd(), consultas: consultasLog, ponytail: ponytailAteAgora() }
   }
   qualityIteration.inventory = inventory
-  if (!inventory.files.length && !inventory.uninspected.length && (recusaPorDoisPontos(inventory.errors) || recusaPorTimeout(inventory.errors))) {
+  if (!inventory.files.length && !inventory.uninspected.length && [recusaPorDoisPontos, recusaPorTimeout, recusaPorTamanho, recusaPorRegistro].some(f => f(inventory.errors))) {
     return { quality: qualityReport, status: 'bloqueado', fase: 'Validar', iteracao, ...(recusaPorDoisPontos(inventory.errors) ? { motivo: 'caminho-com-dois-pontos' } : {}), detalhe: inventory.errors.join('; '), acao: acaoDaRecusa(inventory.errors), historico: historicoFalhas, tdd: relatorioTdd(), fallbacks: fallbacksModelo, modelos: relatorioModelos() }
   }
   const correcoesDeRelato = []
@@ -3667,7 +3688,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
       if (motivo) { errosDeNaRaiz.push(`${nome} (${motivo})`); continue }
       // Não rastreado que já existia antes do run (nota, arquivo do dono) não é resolvido pelo sufixo:
       // o harness não prova que o operário o tocou. O relato volta como correção citando o nome.
-      if (naoRastreadosIniciais.has(a.path)) {
+      if (naoRastreadosIniciais.has(a.path) || inventory.preexistentes?.includes(a.path)) {
         correcoesDeRelato.push({ path: a.requested, tipo: 'ausente', candidatos: [a.path] }); arquivosParaRevisao.delete(a.requested); relatadosPeloOperario.delete(a.requested)
         continue
       }
@@ -3700,6 +3721,7 @@ ${expectedCommands.map(c => `        - ${c.id}: comando \`${c.command}\` sobre $
   const extrasAlterados = new Set()
   const semBase = []
   const aindaNaoInspecionados = inventory.uninspected.filter(p => {
+    if (inventory.preexistentes?.includes(p) && !pedidosCanonicos.includes(p) && !inventory.errors.some(e => e.startsWith(p + ': '))) { extrasAlterados.add(p); return true }
     if (!naoRastreadosIniciais.has(p) || pedidosCanonicos.includes(p) || inventory.errors.some(e => e.startsWith(p + ': '))) return true
     const inicial = naoRastreadosIniciais.get(p)
     if (!inicial) semBase.push(p)

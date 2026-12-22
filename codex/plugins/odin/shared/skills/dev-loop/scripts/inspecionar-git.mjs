@@ -11,8 +11,10 @@
 // Não prova autorização humana nem isola um shell malicioso. A sessão confere o escopo.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, posix, relative, resolve } from 'node:path';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
+import { dentro } from './copia-descartavel.mjs';
 import { crc32 } from './crc32.mjs';
 import { validateQualityPath } from './quality-contract.mjs';
 const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
@@ -50,7 +52,7 @@ function gitSparse(subcomando, args, input) {
   return resultado;
 }
 const list = text => text.split('\0').filter(Boolean);
-const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] [--relatados <array JSON dos pedidos que vêm do relato>] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> | staged <array JSON de paths relativos> | alteracoes [base] | acrescimos <array JSON de paths relativos> <base> | base-loop <registros JSON da origem> [branch]';
+const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] [--relatados <array JSON dos pedidos que vêm do relato>] [--extras-iniciais <impressão>] [--compacto] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> [--compacto] | staged <array JSON de paths relativos> | alteracoes [base] [--relevantes <array JSON de caminhos; pasta termina em />] | acrescimos <array JSON de paths relativos> <base> | base-loop <registros JSON da origem> [branch]';
 // Base opcional = commit anterior à implementação. Sem ela, compara com HEAD. A ref é validada
 // antes de chegar ao git: opção ('-x'), intervalo ('a..b') e texto com espaço não são commit.
 function resolverBase(ref) {
@@ -544,17 +546,128 @@ function linhasDeTexto(bytes) {
 const [mode, ...resto] = process.argv.slice(2);
 const comRecibo = mode === 'quality' && resto[0] === '--recibo';
 if (comRecibo) resto.shift();
+const relevantesArg = mode === 'alteracoes' && resto.at(-2) === '--relevantes' ? resto.splice(-2)[1] : null;
+const compacto = mode === 'quality' && resto.at(-1) === '--compacto';
+if (compacto) resto.pop();
+const extrasIniciais = mode === 'quality' && !comRecibo && resto.at(-2) === '--extras-iniciais' ? resto.splice(-2)[1] : null;
 const relatadosArg = mode === 'quality' && !comRecibo && resto.at(-2) === '--relatados' ? resto.splice(-2)[1] : null;
 const pedido = comRecibo && resto.at(-2) === '--pedido' ? resto.splice(-2)[1] : null;
 let pathsDoRecibo = resto[0];
-function emitirInventario(inventario) {
+// 4.0.16 (issue 271): quem chama lê esta saída pela ferramenta de shell do agente, que a corta em
+// silêncio. No Claude Code o corte vem em 30.000 caracteres quando o comando sai 0 e perto de 10.000
+// quando sai com erro. Com --compacto, o inventário que cabe com folga sai como sempre; acima disso,
+// caem os itens que o harness não usa, as impressões dos extras ficam num registro fora da worktree e
+// o código de saída é 0, porque os erros já estão no JSON. O que nem assim cabe vira recusa nomeada.
+const LIMITE_SEM_COMPACTAR = 9000;
+const LIMITE_DA_SAIDA = 28000;
+const ordenar = v => Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])])) : v;
+const arquivoDoRegistro = sha => join(realpathSync(tmpdir()), `odin-extras-${sha}.json`);
+// O nome e a conferência vêm do conteúdo: registro trocado ou adulterado não passa na leitura.
+function guardarExtras(extras) {
+  const texto = JSON.stringify(ordenar(extras));
+  // Temporário dentro da worktree faria do próprio registro um arquivo não rastreado.
+  // Os dois lados são físicos: o temporário pode chegar à worktree por um link.
+  try { if (dentro(realpathSync(process.cwd()), realpathSync(tmpdir()))) return null; } catch { return null; }
+  const sha = createHash('sha256').update(texto).digest('hex');
+  try { writeFileSync(arquivoDoRegistro(sha), texto, { flag: 'wx', mode: 0o600 }); }
+  catch (error) {
+    if (error.code !== 'EEXIST') return null;
+    try { lerExtras(sha); } catch { return null; }
+  }
+  return `${sha}-${crc32(`extras-iniciais\n${sha}`)}`;
+}
+function lerExtras(sha) {
+  let texto;
+  try {
+    const fd = openSync(arquivoDoRegistro(sha), constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
+    try { if (fstatSync(fd).isFile()) texto = readFileSync(fd, 'utf8'); } finally { closeSync(fd); }
+  } catch (error) { throw new Error(`registro dos extras iniciais indisponível (${error.code ?? error.message})`); }
+  if (texto === undefined || createHash('sha256').update(texto).digest('hex') !== sha) throw new Error('registro dos extras iniciais não confere com a impressão da Spec');
+  return new Map(Object.entries(JSON.parse(texto)));
+}
+// Extra que já existia na Spec: intacto sai da lista, alterado fica marcado em `preexistentes`.
+function confrontarExtras(inventario) {
+  const [, sha, conferencia] = /^([a-f0-9]{64})-([a-f0-9]{8})$/.exec(extrasIniciais) ?? [];
+  if (!sha || crc32(`extras-iniciais\n${sha}`) !== conferencia) throw new Error('--extras-iniciais fora do formato <sha256>-<conferência>');
+  const iniciais = lerExtras(sha);
+  const hashes = inventario.untrackedHashes ?? {};
+  const intactos = new Set(inventario.uninspected.filter(p => Object.hasOwn(hashes, p) && iniciais.get(p) === hashes[p]));
+  const preexistentes = [...inventario.uninspected, ...(inventario.naRaiz ?? []).map(a => a.path)].filter(p => iniciais.has(p) && !intactos.has(p));
+  retirarExtras(inventario, intactos);
+  inventario.extrasIniciais = extrasIniciais;
+  if (preexistentes.length) inventario.preexistentes = preexistentes;
+}
+function retirarExtras(inventario, paths) {
+  if (!paths.size) return;
+  inventario.uninspected = inventario.uninspected.filter(p => !paths.has(p));
+  for (const p of paths) delete inventario.untrackedHashes[p];
+  if (!Object.keys(inventario.untrackedHashes).length) delete inventario.untrackedHashes;
+  inventario.omitidos = { ...inventario.omitidos, extras: paths.size };
+}
+function compactar(inventario, pedidos) {
+  const nomeados = new Set([...pedidos, ...[...(inventario.aliases ?? []), ...(inventario.naRaiz ?? [])].map(a => a.path)]);
+  const nomes = new Set(inventario.files.map(f => f.path));
+  const semArquivo = pedidos.filter(p => !nomes.has(p));
+  // Além dos pedidos, o harness lê os textos acima do limite de linhas e os candidatos a um relato sem arquivo.
+  const files = inventario.files.filter(f => nomeados.has(f.path) || (f.status === 'text' && f.lines > LIMIAR_LINHAS_NA_BASE) || semArquivo.some(p => f.path.endsWith('/' + p)));
+  if (files.length < inventario.files.length) inventario.omitidos = { ...inventario.omitidos, files: inventario.files.length - files.length };
+  inventario.files = files;
+  if (comRecibo && inventario.untrackedHashes) {
+    const extras = { ...inventario.untrackedHashes };
+    const impressao = Object.keys(extras).length ? guardarExtras(extras) : null;
+    // Sem onde gravar, os extras seguem por extenso: o harness ainda consegue compará-los.
+    if (impressao) {
+      retirarExtras(inventario, new Set(Object.keys(extras)));
+      inventario.extrasIniciais = impressao;
+    }
+  }
+}
+// `alteracoes` sofre o mesmo corte. Com --relevantes, a lista longa vira os caminhos que o portão TDD
+// consulta (testes, apoio, SPEC, pendências e áreas das unidades) e uma amostra dos demais alterados,
+// que basta para detectar implementação anterior. `omitidos` conta o que saiu de cada lista.
+const AMOSTRA_DE_ALTERADOS = 40;
+function resumirAlteracoes(medida) {
+  const inteira = JSON.stringify(medida);
+  if (relevantesArg === null || inteira.length <= LIMITE_SEM_COMPACTAR) return inteira;
+  const relevantes = JSON.parse(relevantesArg);
+  if (!Array.isArray(relevantes) || !relevantes.every(p => typeof p === 'string' && p)) throw new Error('--relevantes exige array JSON de caminhos');
+  const exatos = new Set(relevantes), pastas = relevantes.filter(p => p.endsWith('/'));
+  const naArea = p => pastas.some(d => p.startsWith(d));
+  const demais = medida.alterados.filter(p => !exatos.has(p));
+  const amostra = new Set([...demais.filter(naArea), ...demais.filter(p => !naArea(p))].slice(0, AMOSTRA_DE_ALTERADOS));
+  const alterados = medida.alterados.filter(p => exatos.has(p) || amostra.has(p));
+  const montar = adicionados => JSON.stringify({ ...medida, alterados, adicionados, omitidos: { alterados: medida.alterados.length - alterados.length, adicionados: medida.adicionados.length - adicionados.length } });
+  // Os caminhos exatos ficam sempre; os novos das áreas entram enquanto couberem.
+  const escolhidos = new Set(medida.adicionados.filter(p => exatos.has(p)));
+  let livre = LIMITE_DA_SAIDA - montar([...escolhidos]).length;
+  for (const p of medida.adicionados) {
+    if (escolhidos.has(p) || !naArea(p)) continue;
+    livre -= JSON.stringify(p).length + 1;
+    if (livre < 0) break;
+    escolhidos.add(p);
+  }
+  const texto = montar(medida.adicionados.filter(p => escolhidos.has(p)));
+  if (texto.length > LIMITE_DA_SAIDA) throw new Error(`saída de alteracoes com ${texto.length} caracteres passa do limite de ${LIMITE_DA_SAIDA} que o agente consegue ler, mesmo resumida`);
+  return texto;
+}
+// Devolve se o chamador ainda deve sair com erro: saída compactada sai 0.
+function emitirInventario(inventario, pedidos = null) {
+  if (extrasIniciais !== null && pedidos) confrontarExtras(inventario);
+  const ruido = inventario.errors.join('; ').length;
+  let compactado = false;
+  if (compacto && JSON.stringify(inventario).length + ruido > LIMITE_SEM_COMPACTAR) {
+    compactado = true;
+    compactar(inventario, pedidos ?? []);
+    const tamanho = JSON.stringify(inventario).length;
+    if (tamanho > LIMITE_DA_SAIDA) inventario = { files: [], uninspected: [], errors: [`saída do inventário com ${tamanho} caracteres passa do limite de ${LIMITE_DA_SAIDA} que o agente consegue ler, mesmo compactada (${pedidos?.length ?? 0} caminhos pedidos)`] };
+  }
   if (comRecibo) {
-    const ordenar = v => Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])])) : v;
     const fisica = realpathSync(process.cwd());
     const raizDoPedido = (process.platform === 'win32' ? fisica.replace(/\\/g, '/') : fisica).replace(/\/+$/, '');
     inventario.conferencia = crc32(JSON.stringify([pedido, raizDoPedido, [pathsDoRecibo, ...resto.slice(1)], ordenar(inventario)]));
   }
   console.log(JSON.stringify(inventario));
+  return inventario.errors.length > 0 && !compactado;
 }
 try {
   const aridade = { diff: [1, 2], quality: [1, 3], staged: [1, 1], alteracoes: [0, 1], acrescimos: [2, 2], 'base-loop': [1, 2] }[mode];
@@ -588,8 +701,7 @@ function inspecionar(root) {
   } else paths = mode === 'alteracoes' ? null : escopo(resto[0]);
   if (mode === 'quality') {
     const inventory = qualityInventory(paths, root, resolverBase(resto[1]), resto[2], relatados);
-    emitirInventario(inventory);
-    if (inventory.errors.length) {
+    if (emitirInventario(inventory, [...paths])) {
       console.error(`ERRO: ${inventory.errors.join('; ')}`);
       process.exitCode = 1;
     }
@@ -609,7 +721,7 @@ function inspecionar(root) {
     const noDiff = new Set(doDiff);
     const alterados = [...new Set([...doDiff, ...naoRastreados])].sort();
     const adicionados = [...new Set([...novosNoDiff, ...naoRastreados.filter(p => !noDiff.has(p))])].sort();
-    console.log(JSON.stringify({ comparadoCom: base.ref, sha: base.sha, alterados, adicionados }));
+    console.log(resumirAlteracoes({ comparadoCom: base.ref, sha: base.sha, alterados, adicionados }));
   } else if (mode === 'staged') {
     // Sem detecção de rename: tanto a remoção da origem quanto a adição exigem escopo.
     const staged = list(git('diff', '--cached', '--name-only', '--no-renames', '-z', '--'));
