@@ -118,20 +118,27 @@ Detergente Ypê 500ml;detergente;Ypê;Limpeza;un;DET YPE CLEAR 500ML
 
 1. Receba a nota: **foto do cupom**, **PDF/print do app do mercado**, ou **ditado** em linguagem
    natural ("comprei no atacadão: 2kg de arroz Camil 18,90, 6 leites Itambé…").
-2. Extraia mercado, data e itens (nome cru, quantidade, unidade, valor unitário, valor total).
-   - Ilegível/ambíguo → pergunte os campos que faltam. Nunca estime.
-   - Se o total da nota estiver visível, confira contra a soma dos itens; divergência → mostre e
-     pergunte antes de seguir.
-   - Item sem quantidade legível → registre com `quantidade` e `valor_unitario` vazios e só o
-     `valor_total`; avise que ele fica fora das comparações de preço unitário.
+2. **Extraia antes de casar com o catálogo**, seguindo "Extração conferida" abaixo: monte o JSON
+   temporário, rode o `extracao.py` e trate as dúvidas.
+   - Sem acesso à imagem ou ao PDF nesta sessão → diga isso e peça a transcrição das linhas de
+     item, do mercado, da data e do total. Nunca afirme que leu a imagem.
+   - Dúvida em `duvidas` → pergunte todas numa mensagem só, com origem e trecho de cada linha, e
+     mostre junto os itens que já estão prontos. Nunca estime.
+   - Item sem quantidade confiável e com total claro → não pergunte: ele segue com `quantidade` e
+     `valor_unitario` vazios e só o `valor_total`; avise que ele fica fora das comparações de
+     preço unitário.
 3. **Case cada item com o catálogo** (`produtos.csv`):
    - primeiro por produto canônico e depois por `apelidos` (nomes inteiros, ignorando maiúsculas). Se houver canônico duplicado ou apelido ambíguo, interrompa e proponha corrigir o catálogo;
    - depois por semelhança de nome/tipo/marca;
    - sem match → proponha entrada nova (produto canônico, tipo, marca, categoria, unidade_base
      sugeridos, todos editáveis pelo usuário).
    - Nome cru novo de produto já conhecido → proponha acrescentar ao `apelidos`.
-4. Mostre a **tabela final completa** (itens com nomes canônicos, quantidades, valores, soma
-   conferida, o identificador `nota` da compra + o que muda no catálogo) e grave TUDO com **uma
+   - Acrescente o canônico escolhido em `produto` na linha do JSON e rode o `extracao.py` de novo
+     com `--nota <AAAA-MM-DD-N>` (`--sem-nota` no formato antigo). Grave as linhas de `linhas_csv`
+     como saíram, com o escape do CSV; não redigite valores.
+4. Mostre a **tabela final completa** (itens com o nome cru e a origem ao lado do nome canônico,
+   quantidades, valores, soma conferida, o identificador `nota` da compra + o que muda no
+   catálogo), peça que o usuário **compare nome e valor de cada linha com o cupom** e grave TUDO com **uma
    única confirmação**: linhas novas em `AAAA-MM-itens.csv` + entradas/apelidos novos em
    `produtos.csv`. Arquivo ausente → crie com o cabeçalho atual (com `nota`), avisando. Arquivo
    sem a coluna `nota` → siga "Arquivo sem a coluna `nota`" acima antes de gravar. Releia o
@@ -140,6 +147,69 @@ Detergente Ypê 500ml;detergente;Ypê;Limpeza;un;DET YPE CLEAR 500ML
    mesmo total, aponte e peça uma confirmação extra ("parece a mesma nota de 12/07 — registrar
    mesmo assim?").
 6. Depois de gravar, siga para o Fluxo 2 (oferta de lançamento no livro).
+
+### Extração conferida
+
+O total certo não prova que cada preço está no produto certo: duas linhas trocadas mantêm a soma.
+Por isso cada linha leva a origem e o trecho de onde saiu, e o script confere um contra o outro.
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/scripts/extracao.py --extracao - [--nota <AAAA-MM-DD-N> | --sem-nota]
+```
+
+O JSON entra por stdin e nada é gravado. Se a sessão exigir arquivo, use um temporário fora do
+workspace e do Drive e apague ao terminar. Anexo, transcrição e JSON nunca vão para o Drive.
+
+```json
+{
+  "tipo": "foto",
+  "mercado": "Pão de Açúcar", "data": "2026-07-12",
+  "total_da_nota": "48,24", "desconto_da_nota": {"situacao": "ausente"},
+  "linhas": [
+    {"fonte": "foto 1", "posicao": "linha 3", "item": "001",
+     "trecho": "001 ARROZ AGULH CAMIL T1 5KG 1 UN X 18,90 18,90",
+     "nome": "ARROZ AGULH CAMIL T1 5KG", "quantidade": "1", "unidade": "un",
+     "valor_unitario": "18,90", "valor_total": "18,90"},
+    {"fonte": "foto 1", "posicao": "linha 4", "item": "002",
+     "trecho": "002 LEITE INT ITAMBE 1L ? UN X 4,89 29,34",
+     "nome": "LEITE INT ITAMBE 1L", "quantidade": {"situacao": "ilegivel"}, "unidade": "un",
+     "valor_unitario": "4,89", "valor_total": "29,34"}
+  ]
+}
+```
+
+- `tipo`: `foto`, `print`, `pdf`, `ditado` ou `transcricao` (texto digitado pelo usuário).
+- `trecho`: transcreva **primeiro**, direto da origem, só a linha do item (e a linha de desconto
+  dela), com `?` no que não dá para ler e com o sinal de menos, se impresso. Preencha os campos a partir do trecho, nunca o contrário:
+  trecho montado a partir dos campos anula a conferência. No ditado, escreva os números em
+  algarismos. Não transcreva CPF, cartão nem outros dados do comprador.
+- `item`: número impresso da linha, se houver. É o que une a mesma linha em duas fotos.
+- Situação de cada campo: texto simples quer dizer lido. Fora isso, use `{"situacao": ...}`:
+  `ausente` (a origem não traz), `ilegivel` (traz, mas não dá para ler) ou `divergente` com
+  `leituras` (`["6", "8"]`). Esses três não aceitam valor. `confirmado` com `valor` só vale para o
+  que **o usuário respondeu** nesta conversa.
+- `desconto`: desconto impresso para o item, separado do `valor_total` impresso.
+  `desconto_da_nota`: desconto geral. `total_da_nota`: o valor efetivamente cobrado.
+
+O que o script devolve:
+
+- `itens_prontos` segue para o catálogo; `itens_pendentes` espera a resposta. `duvidas` já vem
+  agrupada por pergunta. A conta que aparece no detalhe é referência para o usuário, não resposta.
+- `avisos` não bloqueiam; narre os que mudam a leitura da compra.
+- Depois da resposta, atualize o JSON e rode de novo: valor respondido entra como `confirmado`
+  (para desconto, o valor pago no item); linhas distintas ganham `"distinta": true`; linha lida
+  duas vezes sai da lista; item cancelado sai junto com a linha do cancelamento; diferença de total que o usuário mandou manter vira
+  `"total_divergente_aceito": true`.
+- Desconto geral não é rateado sozinho. Pergunte se o usuário quer distribuí-lo e como, ou manter
+  os itens cheios.
+- Item com desconto conserva o unitário impresso e leva o total pago. O `nota.py` vai relatar essa
+  diferença em `divergencias_de_extracao`: se ela for igual a `desconto_aplicado`, explique e não
+  pergunte de novo.
+
+**O que o script não vê.** Ele lê a transcrição, não a imagem. Se o trecho já nasceu com o preço
+da linha vizinha, tudo fecha e nada acusa. O mesmo vale para nome ou unidade mal lidos e, sem o
+total impresso, para linha que faltou. Diga isso ao pedir a conferência da tabela final e nunca
+apresente a compra como verificada só porque o script não apontou dúvida.
 
 ## Fluxo 2 — Lançar no livro do orçamento (agrupado por categoria)
 

@@ -578,14 +578,14 @@ const TIERING = {}
 log(`Tiering por step: ${Object.entries(TIERING).map(([s, t]) => `${s}=${t.modelo}${t.effort ? `(${t.effort})` : ''}`).join(' · ')}`)
 if (tieringRecusado.length > 0) log(`Tiering: ${tieringRecusado.length} pedido(s) recusado(s) pela whitelist — ver modelos.recusados no relatório`)
 
-// Modelos/efforts EFETIVOS por step — do registro de execução real (execucoesPorStep), não de
+// Modelos EFETIVOS e efforts PEDIDOS por step — do registro de execução real (execucoesPorStep), não de
 // flags globais: um fallback tardio não re-rotula step que já rodou no tier certo. Step nunca
 // despachado neste run aparece com o configurado + a marca "(não despachado)". Em TODO desfecho.
 const relatorioModelos = () => ({
   porStep: Object.fromEntries(Object.keys(MODELOS_STEP).map(s => {
     const t = TIERING[s]
     const efetivo = execucoesPorStep[s] || `${t.modelo} (não despachado no run)`
-    return [s, { modelo: efetivo, effort: t.effort || 'herdado da sessão' }]
+    return [s, { modelo: efetivo, effort: t.effort || 'não definido pelo harness (o runtime decide)' }]
   })),
   recusados: tieringRecusado,
 })

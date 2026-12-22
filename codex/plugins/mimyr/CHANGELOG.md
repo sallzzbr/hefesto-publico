@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-12-22)
+
+- O relatório do harness mostra `não definido pelo harness (o runtime decide)` quando o step sai sem effort. Antes dizia `herdado da sessão`, o que o harness não tem como saber (issue 275).
+
 ## 0.2.0 (2026-12-12)
 
 Usa o perfil resolvido na escrita e revisão, corrige pontuação e torna falhas de extração e acessibilidade mais claras.

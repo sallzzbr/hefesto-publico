@@ -244,8 +244,8 @@ tempo e critérios declarados anteriores no histórico, sem inventar declaraçõ
 4. Validation — run tests and local link checks; rode também
    `${CLAUDE_PLUGIN_ROOT}/scripts/checar_svg_overflow.py ./courses/<curso>` se houver diagramas SVG.
 5. **Persista o relatório** em `./courses/<curso>/relatorio-geracao.md`: por capítulo
-   (critérios, findings confirmados × refutados com veredito, iterações), modelos/efforts
-   efetivos por step, fallbacks, recusas de tiering, e a lista do que o humano revisa antes de
+   (critérios, findings confirmados × refutados com veredito, iterações), modelos
+   e efforts por step como vieram no relatório do harness, fallbacks, recusas de tiering, e a lista do que o humano revisa antes de
    publicar (findings não-bloqueantes + build/deploy do workspace). Relatório sem casa é
    rastro perdido.
 6. Commit/push e build/deploy do site são do workspace e do humano — **o harness nunca

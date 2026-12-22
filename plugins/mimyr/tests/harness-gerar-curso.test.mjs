@@ -135,6 +135,15 @@ test('caminho verde: checks no haiku, relatório por capítulo e modelo efetivo 
   assert.equal(chamadas.find((c) => c.label === 'checks:i1').opts.agentType, 'mimyr:mecanico-de-curso');
 });
 
+test('relatório não atribui effort a step que o harness despachou sem effort', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, tiering: { efforts: { estrutura: 'high' } } } });
+  const { porStep } = resultado.modelos;
+  assert.equal(chamadas.find((c) => c.label.startsWith('escrever:')).opts.effort, undefined);
+  assert.equal(porStep.escrever.effort, 'não definido pelo harness (o runtime decide)');
+  assert.equal(chamadas.find((c) => c.label.startsWith('estrutura')).opts.effort, 'high');
+  assert.equal(porStep.estrutura.effort, 'high');
+});
+
 test('escritor promovido a opus que não retorna cai pro sonnet e o relatório registra a execução real', async () => {
   const { resultado } = await rodar({ args: { ...ARGS, tiering: { modelos: { escrever: 'opus' } } }, overrides: {
     'escrever:': (opts) => (opts.model === 'opus' ? null : DEFAULTS['escrever:'](opts)),

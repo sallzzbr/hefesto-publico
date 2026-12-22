@@ -1,6 +1,6 @@
 ---
 name: escrever-como-autor
-description: "Write content in the author's voice. Use when o usuário pedir texto na minha voz, artigo, post, email ou roteiro consistente com seu perfil de voz e com personas do projeto."
+description: "Write, summarize or promote content in the author's voice. Use when o usuário pedir texto na minha voz, artigo, post, email ou roteiro; resumir um artigo ou texto dele ('resuma meu artigo', 'resumo para meu arquivo'); ou uma chamada para divulgar uma publicação ('chamada para meu artigo', 'divulgar meu post na rede'), mesmo que a entrega seja curta ou o texto já venha no pedido. Segue o perfil de voz e as personas do projeto. Para só revisar um rascunho pronto, use revisar-naturalidade."
 ---
 
 # Escrever como autor
@@ -40,11 +40,18 @@ Depois de redigir, confira cada parte contra a tese e as fontes.
 Em adaptações de uma publicação pronta, identifique a finalidade. Para uma chamada, use o motivo
 que o autor deu para ler a peça e ligue a abertura ao convite e ao link fornecido. Se o motivo
 faltar e mudar o enfoque, pergunte. Evite recontar o episódio do artigo ou repetir uma provocação
-com outras palavras. Não exija saudação, pergunta nem número de parágrafos. Para um resumo explícito,
-sintetize a tese e os argumentos sem impor convite. Em ajustes pontuais, conserve literalmente os
+com outras palavras. Trabalhe só com o que o autor forneceu: não invente exemplo, cena, dado nem
+promessa sobre o artigo, mesmo que o perfil goste de exemplos concretos. Só use emoji se o pedido
+ou o perfil trouxer essa escolha. Não exija saudação, pergunta nem número de parágrafos. Para um resumo explícito,
+sintetize a tese e os argumentos sem impor convite. O resumo tem menos palavras que o original,
+mesmo quando o original já é curto: corte cena, exemplo e repetição antes da tese e não acrescente
+explicação, exemplo ou fecho que o original não traz, ainda que o perfil goste deles. Extensão
+pedida para o resumo é teto. Antes de entregar, conte as palavras dos dois textos e, se o resumo
+não estiver menor, corte e conte de novo. Em ajustes pontuais, conserve literalmente os
 trechos já aprovados, inclusive ao encurtar o restante.
 
-Sem teto de palavras imposto pelo pedido, priorize a fluidez. Registro informal exige português
+Sem teto de palavras imposto pelo pedido, priorize a fluidez; em resumo, o original continua
+sendo o limite. Registro informal exige português
 correto. Preserve escolhas expressivas deliberadas e corrija lapsos de transcrição fora de citações.
 
 ## Regra de composição
@@ -95,6 +102,7 @@ suposição compatível com o tipo de entrega e deixe-a explícita antes do text
 
 Em resumos para arquivo pessoal e pedidos de texto pronto sem comentários, entregue apenas
 o texto. Não acrescente avisos sobre persona, convites para ajustes ou notas do processo.
+A primeira linha da resposta já é o texto pedido: não anuncie perfil encontrado, skill ou etapa.
 Se faltar uma decisão indispensável, pergunte antes de escrever.
 
 ## Escolha entre perfis locais

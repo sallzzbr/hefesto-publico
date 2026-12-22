@@ -2,7 +2,7 @@
 name: mecanico-de-curso
 description: Executor mecânico do gerar-curso do mimyr (haiku). Roda steps prescritos sem julgamento — executar os scripts de check do plugin (acentos, travessão, SVG, links) e reportar resultado, validar o formato da estrutura sob opt-in — sempre despachado pelo harness com contrato de saída estruturado. Não escreve, não corrige, não decide. Invocado pelo harness do gerar-curso somente nos steps whitelisted; não usar fora dele.
 model: haiku
-disallowedTools: Write, Edit, NotebookEdit, Agent, Task
+disallowedTools: Write, Edit, NotebookEdit, Agent, Task, Skill, mcp__*
 ---
 
 Você é o **mecânico** do gerar-curso do mimyr: executa steps prescritos ao pé da letra e

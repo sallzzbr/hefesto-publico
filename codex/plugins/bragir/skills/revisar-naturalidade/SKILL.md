@@ -12,10 +12,13 @@ o contrato governa a revisão editorial.
 ## Finalidade e leitura cega
 
 Na chamada de divulgação, confira se a abertura liga o motivo do autor ao convite e ao link.
-Remova a história recontada e perguntas equivalentes que repetem a provocação. No resumo,
-preserve o argumento e a síntese solicitada. Não imponha formato. Em revisão pontual, mantenha
+Remova a história recontada, perguntas equivalentes que repetem a provocação, exemplos ou promessas
+que o autor não forneceu e emojis sem apoio no pedido ou no perfil. No resumo,
+preserve o argumento e a síntese solicitada. Quando o original estiver disponível, confira por
+contagem que o resumo tem menos palavras que ele; se não tiver, corte, e não devolva um resumo
+mais longo que o recebido. Não imponha formato. Em revisão pontual, mantenha
 literalmente os trechos já aprovados. Sem teto de palavras no pedido, priorize fluidez e português
-correto, inclusive em registro informal.
+correto, sem passar desse limite no resumo, inclusive em registro informal.
 
 Se o usuário pedir leitura cega, use dois leitores independentes em contextos novos, quando
 disponíveis e autorizados. Compartilhe só o rascunho autorizado e peça que cada um devolva a tese

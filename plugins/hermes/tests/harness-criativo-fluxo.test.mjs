@@ -182,6 +182,15 @@ test('produzir (IA): candidatos → seleção pelo validador → a base escolhid
   assert.equal(resultado.pacote, 'pacotes/slug1');
 });
 
+test('relatório não atribui effort a step que o harness despachou sem effort', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, tiering: { efforts: { producao: 'high' } } } });
+  const { porStep } = resultado.modelos;
+  assert.equal(labels(chamadas, 'portao:')[0].opts.effort, undefined);
+  assert.equal(porStep.portao.effort, 'não definido pelo harness (o runtime decide)');
+  assert.equal(labels(chamadas, 'producao:')[0].opts.effort, 'high');
+  assert.equal(porStep.producao.effort, 'high');
+});
+
 test('produzir (IA): seleção que aponta path fora dos candidatos é erro', async () => {
   const { resultado } = await rodar({ args: PRODUZIR, overrides: { 'selecao:': () => ({ escolhido: 'inventado.png', ranking: [] }) } });
   assert.equal(resultado.status, 'erro');

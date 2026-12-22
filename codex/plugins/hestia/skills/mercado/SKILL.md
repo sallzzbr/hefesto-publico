@@ -11,10 +11,19 @@ e autorização.
 
 ## Fluxo nativo
 
-1. Resolva `mercado/`, leia o catálogo e extraia da nota apenas campos observáveis. Mostre itens
-   incertos, divergências e produtos sem casamento; nunca adivinhe silenciosamente.
+1. Resolva `mercado/` e leia o catálogo. Antes de casar produtos, siga "Extração conferida" do
+   contrato: transcreva o trecho de cada linha com a origem, marque campo ausente, ilegível ou
+   divergente e passe o JSON por stdin para
+   `python3 -B ../../shared/scripts/extracao.py --extracao -`. Nada disso é gravado.
+   Pergunte as `duvidas` de uma vez e mostre junto os itens prontos; nunca preencha campo incerto
+   pela conta. Quantidade incerta com total claro não pede pergunta. Sem visão ou sem acesso ao
+   anexo, diga isso e peça a transcrição indispensável.
    Resolva pelo nome canônico, depois por apelido exato sem distinguir caixa. Preserve nomes anteriores em apelidos e pare diante de ambiguidade.
-2. Gere o preview completo de itens e mudanças no catálogo, com o identificador da nota na
+2. Acrescente `produto` às linhas do JSON e rode de novo com `--nota <AAAA-MM-DD-N>` (ou
+   `--sem-nota` no formato antigo); use `linhas_csv` sem redigitar valores. Gere o preview completo
+   de itens, com nome cru e origem, e mudanças no catálogo. Peça a comparação de nome e valor com
+   o cupom: o script confere a transcrição, não a imagem, e não vê troca feita na própria leitura.
+   Inclua o identificador da nota na
    coluna `nota` (`AAAA-MM-DD-N`, regra do contrato). Arquivo do mês sem a coluna segue a
    compatibilidade do contrato: migrar só com confirmação, sem inventar identificador para linha
    antiga. Detecte possível nota repetida pelos critérios do contrato.

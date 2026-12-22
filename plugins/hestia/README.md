@@ -10,7 +10,7 @@ Filosofia da fase atual: **entender antes de controlar**. O plugin registra bem 
 |---|---|
 | `orcamento` | O livro: lançar despesa/receita, abrir o mês (recorrências em lote), gerenciar recorrências, status com saldo, fechar o mês. Toda escrita é confirmada antes. |
 | `analisar-gastos` | O entendimento do orçamento: evolução por categoria, médias e variações fora do padrão, recorrências × realidade. 100% leitura; descreve, não prescreve. |
-| `mercado` | A ingestão do supermercado: registra notas (foto do cupom, PDF/print ou ditado), casa itens com o catálogo vivo de produtos e oferece lançar no orçamento agrupado por categoria. |
+| `mercado` | A ingestão do supermercado: registra notas (foto do cupom, PDF/print ou ditado), confere cada linha contra o trecho de onde ela saiu, casa itens com o catálogo vivo de produtos e oferece lançar no orçamento agrupado por categoria. |
 | `analisar-mercado` | O entendimento item a item: evolução de preço unitário por produto/marca, quantidades fora do teu padrão semanal, e pesquisa de preço online sob demanda. 100% leitura. |
 | `investimentos` | A carteira: movimentos (aporte/resgate/provento), posições atualizadas por print da corretora (com snapshots históricos), ativos e metas declaradas por você. |
 | `analisar-investimentos` | O pensamento: visão da carteira, extrato de proventos & rendimento, evolução, acompanhamento de metas e simulações em 3 cenários com premissas explícitas. Leitura + matemática. |

@@ -220,3 +220,21 @@ def test_reconciliar_escrita_parcial_ou_incerta_antes_de_repetir(nome):
         assert "releia imediatamente antes" in regra and "releia depois" in regra
         assert "resultado incerto" in regra and "nunca repita" in regra and "arquivo" in regra
         assert "pendente" in regra and "interrompa" in regra
+
+
+def test_mercado_confere_a_extracao_antes_do_catalogo_e_declara_o_limite():
+    for texto in (_colapsado(PLUGIN / "skills" / "mercado" / "SKILL.md"),
+                  _colapsado(CODEX_SKILLS / "mercado" / "SKILL.md")):
+        assert "extracao.py" in texto and "Extração conferida" in texto
+        assert "a transcrição, não a imagem" in texto
+        assert "`linhas_csv`" in texto and "transcrição" in texto
+
+
+def test_exemplo_de_extracao_da_skill_roda_no_script(monkeypatch):
+    import io
+    from executar import rodar
+    exemplo = re.search(r"```json\n(.*?)```", skill("mercado"), re.S).group(1)
+    monkeypatch.setattr("sys.stdin", io.StringIO(exemplo))
+    r = rodar("extracao.py", "--extracao", "-")
+    assert r["estado"] == "pronto_para_revisao" and r["conferencia_do_total"]["estado"] == "confere"
+    assert r["itens_prontos"][1]["quantidade"] is None

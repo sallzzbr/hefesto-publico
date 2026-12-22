@@ -50,6 +50,16 @@ PISO_DE_MODELO = {
 # validador despacha um `produtor-de-criativo` e edita o que esta julgando.
 TOOLS_DE_ESCRITA = ["Write", "Edit", "NotebookEdit", "Task", "Agent"]
 
+# Dependencias que justificam herdar da sessao. Os outros agentes trabalham com arquivos do
+# workspace e shell. O produtor tambem: o harness monta o comando de `gerar_imagem.py` em codigo e
+# manda executa-lo sem alteracao, entao a geracao nao passa por MCP.
+HERDA = {
+    "pesquisador": {
+        "mcp__*": "usa navegador, insights e biblioteca de anuncios; so a escrita em anuncios e negada",
+        "Skill": "o navegador da sessao pode ter skill de uso propria",
+    },
+}
+
 
 def frontmatter(caminho: Path) -> dict:
     """Le o frontmatter YAML sem depender de pyyaml (o CI nao instala a dep para isto).
@@ -179,6 +189,32 @@ def test_todo_agent_nega_escrita_em_plataforma_de_anuncios_e_web_quando_nao_pesq
     if caminho.stem not in PESQUISAM_NA_WEB:
         for tool in ("WebFetch", "WebSearch"):
             assert tool in negadas, f"{caminho.name}: nao pesquisa na web, entao disallowedTools nega {tool} (declarado: {declarado!r})"
+
+
+@pytest.mark.parametrize("caminho", sorted(AGENTS_DIR.glob("*.md")), ids=lambda c: c.stem)
+def test_agente_so_herda_skills_e_mcp_com_dependencia_registrada(caminho: Path):
+    """Conectores e lista de skills da sessao entram no contexto a cada despacho (issue 273).
+
+    Agente novo nega os dois ou entra em HERDA com o motivo. A lista `tools` fechada fica
+    proibida: nao foi provado que o StructuredOutput do Workflow sobrevive a ela.
+    """
+    campos = frontmatter(caminho)
+    negadas = [t.strip() for t in (campos.get("disallowedTools") or "").split(",")]
+    herda = HERDA.get(caminho.stem, {})
+    for tool in ("Skill", "mcp__*"):
+        if tool in herda:
+            assert tool not in negadas, f"{caminho.name}: nao negue {tool} ({herda[tool]})"
+        else:
+            assert tool in negadas, f"{caminho.name}: disallowedTools precisa negar {tool}"
+    assert "tools" not in campos, f"{caminho.name}: use disallowedTools, nunca lista tools fechada"
+
+
+@pytest.mark.parametrize("nome", sorted(PISO_DE_MODELO.keys() - HERDA.keys()))
+def test_corte_amplo_preserva_as_negacoes_de_anuncios(nome: str):
+    """`mcp__*` ja cobre os dois; eles ficam para o corte poder ser revisto sem abrir anuncios."""
+    negadas = _lista(frontmatter(AGENTS_DIR / f"{nome}.md").get("disallowedTools"))
+    for tool in ("mcp__*ads*", "mcp__*anuncios*"):
+        assert tool in negadas, f"{nome}.md: disallowedTools precisa manter {tool}"
 
 
 @pytest.mark.parametrize("nome", sorted(PODE_ESCREVER))

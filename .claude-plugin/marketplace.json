@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "8.7.2"
+    "version": "8.7.3"
   },
   "plugins": [
     {
@@ -25,7 +25,7 @@
       "name": "bragir",
       "source": "./plugins/bragir",
       "description": "Bragir — voz, escrita e carreira: comunicação na voz do autor, perfil profissional, vagas, LinkedIn, portfólio, candidaturas e direção visual.",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "category": "writing",
       "tags": [
         "writing",
@@ -38,7 +38,7 @@
       "name": "mimyr",
       "source": "./plugins/mimyr",
       "description": "Cursos e didática: gerar mini-cursos HTML, módulos e capítulos na voz do autor, com revisão pedagógica, análise de aulas e scripts de transcrição e checagens.",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "category": "education",
       "tags": [
         "cursos",
@@ -51,7 +51,7 @@
       "name": "hestia",
       "source": "./plugins/hestia",
       "description": "Héstia — economia doméstica: despesas e receitas com saldo, recorrências, análise de gastos, notas de supermercado com comparação de preços, e carteira de investimentos com metas e simulações. Dados em CSVs no Google Drive, em BRL.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "category": "finance",
       "tags": [
         "financas",
@@ -65,7 +65,7 @@
       "name": "hermes",
       "source": "./plugins/hermes",
       "description": "Marketing de performance e criativos: fluxo de estúdio multi-agente (rotas em rough, produção com seleção, crítica adversarial), direção de arte ancorada em referência, e as metodologias de unit economics, fadiga criativa, verba e auditoria de conta/CRO.",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "category": "marketing",
       "tags": [
         "marketing",
@@ -79,7 +79,7 @@
       "name": "odin",
       "source": "./plugins/odin",
       "description": "Double diamond como sistema operacional de desafios: descobrir, definir, desenvolver, entregar — com dev-loop multi-agente TDD, tier expresso para desafios pequenos e acompanhamento por placar.",
-      "version": "4.0.16",
+      "version": "4.0.17",
       "category": "productivity",
       "tags": [
         "desafios",

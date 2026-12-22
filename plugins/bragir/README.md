@@ -13,11 +13,11 @@ Até a v2.x do marketplace, as skills de voz viviam no plugin `hefesto`. Migrara
 
 | Skill | O que faz |
 |---|---|
-| `escrever-como-autor` | Escreve na voz do autor. Resolva `local_voz` do workspace e depois dos defaults. Procure `./perfil-de-voz.md`, `./voz/perfil-de-voz.md` e `./voice-profile.md` em conjunto. Com mais de um preenchido, pergunte qual usar. Sem candidato, use `~/.claude/bragir/perfil-de-voz.md`. Confere a tese do autor e distingue chamada de resumo. Descobre personas em `./personas/`. |
+| `escrever-como-autor` | Escreve na voz do autor. Resolva `local_voz` do workspace e depois dos defaults. Procure `./perfil-de-voz.md`, `./voz/perfil-de-voz.md` e `./voice-profile.md` em conjunto. Com mais de um preenchido, pergunte qual usar. Sem candidato, use `~/.claude/bragir/perfil-de-voz.md`. Confere a tese do autor e distingue chamada de resumo, que sai sempre mais curto que o original. Descobre personas em `./personas/`. |
 | `analisar-voz` | Analisa documentos e publicações acessíveis, registra procedência e diferenças entre canais e grava o perfil no `local_voz` resolvido pela mesma cadeia, até o perfil pessoal `~/.claude/bragir/perfil-de-voz.md`, nunca no plugin. Antes de sobrescrever um perfil existente, anuncia destino e nível e pede ok. Para DOCX, requer leitor compatível com o runtime. |
 | `revisar-naturalidade` | Revisa um rascunho quanto a ritmo, clareza e fidelidade à voz, preservando fatos e incertezas. Pode ser chamada isoladamente e integra a escrita de artigos e posts. Sem perfil do autor, anuncia o limite da calibração. |
 | `gerenciar-personas` | Cria, lista e edita personas de audiência em `./personas/` do projeto atual. |
-| `planejar-agenda` | Planeja o ciclo do calendário editorial (12 slots, 3 posts/semana, 4 semanas) a partir de ideias e rascunhos. Opera sobre `./agenda/calendario.md` do workspace; sem a estrutura, PARA. |
+| `planejar-agenda` | Planeja o ciclo do calendário editorial na cadência do projeto (padrão seg/qua/sex por 4 semanas), a partir de ideias e rascunhos. O replanejamento preserva o que já foi publicado, agendado ou aprovado e mostra o que mudou antes de gravar. Opera sobre `./agenda/calendario.md` do workspace; sem a estrutura, PARA. |
 | `analisar-metricas` | Analisa o CSV de métricas do workspace, ranqueia posts, aponta padrões e gera relatório datado; propõe aprendizados para o perfil de voz. Só leitura no CSV; sem a estrutura, PARA. |
 | `mapear-perfil-profissional` | Organiza experiências, realizações e evidências em um perfil profissional reutilizável. |
 | `avaliar-vagas` | Compara requisitos das vagas com o perfil, identifica lacunas e recomenda quais candidaturas priorizar. |

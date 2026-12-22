@@ -21,14 +21,14 @@
     "test": "npm run test:node && npm run test:py",
     "test:node": "node scripts/testes-node.mjs",
     "test:py": "npm run test:py:hermes && npm run test:py:mimyr && npm run test:py:hestia",
-    "test:py:hermes": "node scripts/manutencao.mjs pytest hermes 201",
-    "test:py:mimyr": "node scripts/manutencao.mjs pytest mimyr 151",
+    "test:py:hermes": "node scripts/manutencao.mjs pytest hermes 210",
+    "test:py:mimyr": "node scripts/manutencao.mjs pytest mimyr 154",
     "validar": "node plugins/hefesto/skills/validar-plugin/scripts/validar.mjs .",
     "premutation": "node scripts/manutencao.mjs premutation",
     "mutation": "stryker run stryker.conf.json && stryker run stryker.regua.conf.json",
     "postmutation": "node scripts/verificar-mutantes.mjs && node scripts/verificar-mutantes.mjs regua",
-    "test:py:hestia": "node scripts/manutencao.mjs pytest hestia 365",
-    "cobertura:hestia": "node scripts/manutencao.mjs cobertura hestia 365"
+    "test:py:hestia": "node scripts/manutencao.mjs pytest hestia 463",
+    "cobertura:hestia": "node scripts/manutencao.mjs cobertura hestia 463"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^9.2.0"

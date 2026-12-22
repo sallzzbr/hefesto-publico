@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2 (2026-12-22)
+
+- `planejar-agenda` resolve cadência, duração e início pelo pedido, pelas regras do projeto e pelo calendário. Seg/qua/sex por quatro semanas passa a ser só o padrão na falta de regra. O início só é perguntado quando nada o define.
+- O replanejamento mexe apenas em vagas disponíveis e preserva o que foi publicado, agendado ou aprovado. Mostra o que mudou antes de gravar e, sem mudança, encerra sem escrever. Data comprometida fora da nova cadência vira pergunta, sem mover o post.
+- Aprovar a agenda não autoriza alterar rascunhos, e a skill não cria agendamento externo.
+- `escrever-como-autor` e `revisar-naturalidade` conferem por contagem que o resumo pedido tem menos palavras que o original, mesmo sem teto no pedido.
+- `escrever-como-autor` passa a ser acionada por pedidos de resumo e de chamada de divulgação. A chamada não inventa exemplo nem promessa sobre o artigo e só usa emoji com apoio no pedido ou no perfil. Pedido de texto pronto começa direto no texto.
+- `planejar-agenda` mantém a numeração das linhas preservadas, mostra na proposta todas as colunas do arquivo, incluindo `ref`, e relata as mudanças por número e data.
+
 ## 1.0.1 (2026-12-12)
 
 Unifica a escolha de perfis locais concorrentes e explica os resultados das skills de carreira.

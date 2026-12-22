@@ -277,6 +277,10 @@
       "target": "plugins/hestia/shared/scripts/estatistica.py"
     },
     {
+      "source": "plugins/hestia/scripts/extracao.py",
+      "target": "plugins/hestia/shared/scripts/extracao.py"
+    },
+    {
       "source": "plugins/hestia/scripts/gastos.py",
       "target": "plugins/hestia/shared/scripts/gastos.py"
     },

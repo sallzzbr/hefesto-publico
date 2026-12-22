@@ -1,6 +1,6 @@
 ---
 name: escrever-como-autor
-description: Use quando o usuário pedir conteúdo na própria voz, consistente com um perfil-de-voz.md, com possível calibração para personas locais.
+description: "Use quando o usuário pedir conteúdo na própria voz, consistente com um perfil-de-voz.md e com personas locais: artigo, post, email, roteiro, resumo de um texto dele ou chamada para divulgar uma publicação. Para só revisar um rascunho pronto, use revisar-naturalidade."
 ---
 
 # Escrever como autor
@@ -23,9 +23,12 @@ para paths, ferramentas e autorização.
 4. Para artigos ou opinião, extraia a tese do material do autor. Se faltar, peça a fonte.
    Sem material, proponha a tese em 3 a 5 linhas e o esqueleto e aguarde aprovação antes do
    rascunho. Use diretamente uma tese já aprovada. Para chamada de divulgação, ligue o motivo
-   à abertura, ao convite e ao link, sem repetir a história ou a provocação. Pedido explícito de
-   resumo pede síntese. Preserve literalmente os trechos já aprovados em ajustes pontuais.
-   Sem teto dado pelo autor, privilegie fluidez e português correto, mesmo em registro informal.
+   à abertura, ao convite e ao link, sem repetir a história ou a provocação. Não invente
+   exemplo, cena, dado nem promessa sobre o artigo, e só use emoji se o pedido ou o perfil trouxer essa escolha. Pedido explícito de
+   resumo pede síntese com menos palavras que o original, mesmo que ele já seja curto; não acrescente
+   exemplo, explicação ou fecho, conte as palavras dos dois antes de entregar e corte se preciso.
+   Preserve literalmente os trechos já aprovados em ajustes pontuais.
+   Sem teto dado pelo autor, e fora do limite do resumo, privilegie fluidez e português correto, mesmo em registro informal.
    Aplique a voz ao texto inteiro. Exceção explícita do usuário prevalece nesta entrega;
    declare o ajuste e preserve o restante do perfil.
 5. Antes de entregar artigos e posts, aplique `bragir:revisar-naturalidade` com o perfil e
@@ -33,7 +36,7 @@ para paths, ferramentas e autorização.
    texto nem alegue revisão independente. A revisão não chama este escritor de volta.
 6. Entregue no formato, idioma, canal e extensão pedidos. Em resumos para arquivo pessoal e
    pedidos de texto pronto sem comentários, entregue só o texto, sem avisos sobre persona
-   nem perguntas de revisão. Resolva dúvidas indispensáveis antes de escrever.
+   nem perguntas de revisão, e sem anunciar perfil, skill ou etapa antes dele. Resolva dúvidas indispensáveis antes de escrever.
 
 Personas e perfis ficam no workspace ou path pessoal configurado, nunca no cache. Para criar uma
 persona, use `gerenciar-personas`.

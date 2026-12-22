@@ -1,0 +1,2 @@
+- Como escolher a linha
+- Erros comuns no corte

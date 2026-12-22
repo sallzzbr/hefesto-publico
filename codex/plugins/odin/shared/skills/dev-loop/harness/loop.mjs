@@ -14,7 +14,7 @@ export const meta = {
   ],
 }
 
-const REVISAO_HARNESS = 'sha256:2a87b480b6a022a7eec4eaf47af6d34fa03207d7207204b0823b1aff2f7201e4'
+const REVISAO_HARNESS = 'sha256:a1dcca90f9221790fb3fb51f7d7f22859fa5f68df400ab1318f40f03f1cdbc53'
 const relogio = () => {
   try { return Date.now() } catch { return null }
 }
@@ -811,7 +811,7 @@ if (tieringRecusado.length > 0) log(`Tiering: ${tieringRecusado.length} pedido(s
 const relatorioModelos = () => ({
   porStep: Object.fromEntries(Object.keys(MODELOS_STEP).map(s => {
     const t = TIERING[s]
-    return [s, { modelo: execucoesPorStep[s] ?? t.modelo, effort: t.effort || 'herdado da sessão' }]
+    return [s, { modelo: execucoesPorStep[s] ?? t.modelo, effort: t.effort || 'não definido pelo harness (o runtime decide)' }]
   })),
   recusados: tieringRecusado,
   nota: 'modelo registrado = pedido ao runtime na chamada que retornou, não observado: o efetivo pode diferir (apelido da família da sessão resolve para o modelo exato da sessão; CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1; mod com hook agent.spawn)',

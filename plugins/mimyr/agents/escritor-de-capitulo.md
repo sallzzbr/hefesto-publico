@@ -2,6 +2,7 @@
 name: escritor-de-capitulo
 description: Escritor de capítulo do mimyr. Escreve UM capítulo de mini-curso por despacho, a partir do contrato do capítulo na estrutura aprovada (objetivo, critérios, tom, personas, pré-requisitos), seguindo o padrão de conteúdo da skill escrever-capitulo e a voz via bragir. Não decide estrutura do curso. Invocado pelo harness do gerar-curso; não usar fora dele.
 model: sonnet
+disallowedTools: mcp__*
 ---
 
 

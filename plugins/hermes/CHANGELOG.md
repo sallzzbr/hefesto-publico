@@ -1,5 +1,10 @@
 # Changelog — hermes
 
+## 2.5.1 (2026-12-22)
+
+- Diretor de arte, produtor, validador e mecânico deixam de herdar os conectores MCP e a lista de skills da sessão, que só ocupavam contexto (issue 273). O pesquisador continua com os dois. A geração de imagem segue pelo `gerar_imagem.py` do workspace, chamado pelo shell.
+- O relatório do harness mostra `não definido pelo harness (o runtime decide)` quando o step sai sem effort. Antes dizia `herdado da sessão`, o que o harness não tem como saber (issue 275).
+
 ## 2.5.0 (2026-12-19)
 
 A análise diária fixa o dia no fuso da conta, separa coberturas e retoma gravações de relatório, Histórico e índice local. Preserva revisões e decisões humanas. A otimização de verba consulta a análise vigente antes de sugerir aumento. A trava coordena processos na mesma base local. O ritual confere versões ordenadas da fonte, dependências transitivas e a cadeia de revisões antes de concluir uma retomada. Preserva leituras independentes quando falta um recibo.

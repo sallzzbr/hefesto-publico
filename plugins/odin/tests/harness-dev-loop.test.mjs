@@ -314,6 +314,15 @@ test('caminho verde: uma iteração, relatório com modelo pedido por step e tes
   assert.match(resultado.modelos.nota, /pedido ao runtime/, 'o modelo registrado é o pedido, não o observado');
 });
 
+test('relatório não atribui effort a step que o harness despachou sem effort', async () => {
+  const { resultado, chamadas } = await rodar({ args: { ...ARGS, tiering: { efforts: { tdd: 'high' } } } });
+  const { porStep } = resultado.modelos;
+  assert.equal(chamadaUnica(chamadas, 'impl:U1').opts.effort, undefined);
+  assert.equal(porStep.impl.effort, 'não definido pelo harness (o runtime decide)');
+  assert.equal(chamadaUnica(chamadas, 'tdd:portao').opts.effort, 'high');
+  assert.equal(porStep.tdd.effort, 'high');
+});
+
 test('o perfil escolhe o modelo do mecânico e aceita um override explícito de validar', async () => {
   const casos = [
     ['econômico', undefined, 'haiku'],

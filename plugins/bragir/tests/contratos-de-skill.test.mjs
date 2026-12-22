@@ -224,7 +224,7 @@ test('cada avaliação editorial tem pedido independente e critérios verificáv
   const pasta = resolve(PLUGIN, 'evals/comportamento');
   const casos = readdirSync(pasta);
   const prompts = new Set();
-  for (const nome of ['01-tese', '02-chamada', '03-resumo', '04-leitura-cega', '05-perfis-concorrentes']) {
+  for (const nome of ['01-tese', '02-chamada', '03-resumo', '04-leitura-cega', '05-perfis-concorrentes', '06-agenda-padrao', '07-agenda-ter-qui', '08-replanejamento', '09-cadencia-em-conflito']) {
     assert.ok(casos.includes(nome), `cenário ausente: ${nome}`);
   }
   for (const caso of casos) {
@@ -250,6 +250,94 @@ test('escrita e revisão preservam a finalidade da peça nas duas distribuiçõe
     assert.match(ler('revisar-naturalidade'), /dois leitores/i);
     assert.match(ler('analisar-voz'), /falhas? de transcrição/i);
     assert.match(ler('direcionar-comunicacao-visual'), /feedback.*uma frase.*confirm/i);
+  }
+});
+
+test('resumo tem o original como limite de palavras, conferido por contagem, nas duas distribuições', () => {
+  for (const ler of [skill, nativa]) {
+    for (const nome of ['escrever-como-autor', 'revisar-naturalidade']) {
+      const texto = ler(nome).replace(/\s+/g, ' ');
+      assert.match(texto, /menos palavras que (?:o original|ele)/i, nome);
+      assert.match(texto, /cont(?:e as palavras|agem)/i, nome);
+      // "Sem teto, priorize fluidez" era a brecha que deixava o resumo crescer.
+      const semTeto = frases(texto).find((f) => /sem teto/i.test(f));
+      assert.match(semTeto, /resumo/i, `${nome}: a regra sem teto não ressalva o resumo`);
+    }
+  }
+});
+
+test('agenda resolve a cadência em ordem e só usa seg/qua/sex na falta de regra', () => {
+  for (const ler of [skill, nativa]) {
+    const texto = ler('planejar-agenda').replace(/\s+/g, ' ');
+    const ordem = [/pedido(?: do usuário)?[.,*]/i, /regras do projeto/i, /convenção inequívoca do calendário/i, /seg\/qua\/sex por (?:4|quatro) semanas[ (,]+12 vagas/i]
+      .map((re) => { const corpo = texto.slice(texto.search(/primeira fonte que o/i)); return corpo.search(re); });
+    assert.ok(ordem.every((i, n) => i >= 0 && (n === 0 || i > ordem[n - 1])), `ordem das fontes: ${ordem}`);
+    assert.doesNotMatch(texto, /sempre \*{0,2}12|exatamente 12|as 12 (?:linhas|datas)|deve ser uma segunda/i);
+    assert.match(texto, /não precisa ser segunda-feira/i);
+  }
+});
+
+test('replanejamento preserva compromissos, mostra mudanças e não grava além da agenda', () => {
+  for (const ler of [skill, nativa]) {
+    const texto = ler('planejar-agenda').replace(/\s+/g, ' ');
+    assert.match(texto, /mex[ea] (?:só em|nessas) vagas/i);
+    assert.match(texto, /salvo pedido explícito para alterar aquela linha/i);
+    assert.match(texto, /comprometida futura,[^.]*(?:não mova|sem mover) o post/i);
+    assert.match(texto, /o que mudou.*(?:confirmação|ok)\*{0,2} antes de escrever/i);
+    assert.match(texto, /se nada mudou[^.]*sem gravar/i);
+    assert.match(texto, /não cri[ae] agendamento/i);
+    assert.match(texto, /(?:aprovar a agenda não autoriza alterar|ok da agenda não vale para os) rascunhos/i);
+  }
+});
+
+test('agenda mantém a numeração comprometida e mostra todas as colunas na proposta', () => {
+  for (const ler of [skill, nativa]) {
+    const texto = ler('planejar-agenda').replace(/\s+/g, ' ');
+    assert.match(texto, /número[^.]*identific/i);
+    assert.match(texto, /mesmo[^.]*fora de sequência/i);
+    assert.match(texto, /próximo número livre/i);
+    assert.match(texto, /todas as colunas do arquivo, incluindo `ref \(post_id\)`/i);
+    assert.match(texto, /só chame de preservada a linha idêntica/i);
+  }
+});
+
+test('escritor é acionado por resumo e chamada, sem inventar exemplo e sem disputar a revisão', () => {
+  for (const ler of [skill, nativa]) {
+    const d = descricao(ler('escrever-como-autor'));
+    assert.ok(d.length <= 1024, `description com ${d.length} caracteres`);
+    assert.match(d, /resum/i);
+    assert.match(d, /chamada para (?:divulgar|meu)/i);
+    assert.match(d, /revisar um rascunho pronto, use revisar-naturalidade/i);
+    assert.doesNotMatch(descricao(ler('revisar-naturalidade')), /resum|chamada|divulg/i);
+    const corpo = ler('escrever-como-autor').replace(/\s+/g, ' ');
+    assert.match(corpo, /não invente exemplo, cena, dado nem promessa/i);
+    assert.match(corpo, /só use emoji se o pedido ou o perfil/i);
+    assert.match(corpo, /(?:não anuncie|sem anunciar) perfil/i);
+  }
+});
+
+// Os casos de agenda só medem algo se o próprio gabarito estiver certo.
+test('gabaritos de agenda têm datas, dias, quantidades e rascunhos coerentes', () => {
+  const pasta = resolve(PLUGIN, 'evals/comportamento');
+  const dia = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'][new Date(`${d}T00:00:00Z`).getUTCDay()];
+  for (const [caso, total, dias] of [['06-agenda-padrao', 12, ['seg', 'qua', 'sex']], ['07-agenda-ter-qui', 8, ['ter', 'qui']]]) {
+    const criterio = readFileSync(join(pasta, caso, 'graders/criteria.md'), 'utf8').split('\n').find((l) => l.includes('exatamente nestas datas'));
+    const datas = [...criterio.matchAll(/(\d{4}-\d{2}-\d{2}) (\w{3})/g)].map((m) => [m[1], m[2]]);
+    assert.equal(new Set(datas.map(([d]) => d)).size, total, caso);
+    assert.match(criterio, new RegExp(`Propõe ${total} vagas`));
+    for (const [d, nome] of datas) assert.ok(dia(d) === nome && dias.includes(nome), `${caso}: ${d} ${nome}`);
+    assert.equal((Date.parse(datas.at(-1)[0]) - Date.parse(datas[0][0])) / 86400000 < 28, true, `${caso}: passa de 4 semanas`);
+  }
+  for (const caso of ['08-replanejamento', '09-cadencia-em-conflito']) {
+    const raiz = join(pasta, caso, 'workspace');
+    const linhas = readFileSync(join(raiz, 'agenda/calendario.md'), 'utf8').split('\n').filter((l) => /^\| \d+ \|/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
+    assert.equal(linhas.length, 9, `${caso}: 8 linhas do ciclo e 1 do anterior`);
+    for (const l of linhas) {
+      assert.equal(dia(l[2]), l[3], `${caso}: ${l[2]}`);
+      if (l[5]) assert.ok(existsSync(join(raiz, 'rascunhos', `${l[5]}.md`)), `${caso}: ref sem rascunho ${l[5]}`);
+    }
+    const refs = linhas.map((l) => l[5]).filter(Boolean);
+    assert.equal(new Set(refs).size, refs.length, `${caso}: post_id repetido`);
   }
 });
 

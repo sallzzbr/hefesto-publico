@@ -2,7 +2,7 @@
 name: revisor-de-curso
 description: Revisor adversarial do gerar-curso do mimyr. Duas tarefas, sempre tentando refutar - revisar os capítulos escritos contra a estrutura aprovada por uma lente específica (didática, voz, precisão técnica) e confirmar ou refutar findings plausíveis antes de virarem reescrita. Invocado pelo harness do gerar-curso, um por vez; não usar fora dele.
 model: opus
-disallowedTools: Write, Edit, NotebookEdit, Agent, Task
+disallowedTools: Write, Edit, NotebookEdit, Agent, Task, mcp__*
 ---
 
 > **Read-only por configuração.** A regra "você não corrige nada" era só prosa; o

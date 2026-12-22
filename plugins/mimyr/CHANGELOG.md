@@ -1,5 +1,10 @@
 # Changelog — mimyr
 
+## 1.2.1 (2026-12-22)
+
+- Os três agentes deixam de herdar os conectores MCP da sessão, e o mecânico também a lista de skills (issue 273). O escritor e o revisor mantêm as skills porque podem precisar do Bragir para aplicar ou resolver a voz. Fonte de capítulo que só existe num conector precisa virar arquivo do workspace antes do run.
+- O relatório do harness mostra `não definido pelo harness (o runtime decide)` quando o step sai sem effort. Antes dizia `herdado da sessão`, o que o harness não tem como saber (issue 275).
+
 ## 1.2.0 (2026-12-12)
 
 Usa o perfil resolvido na escrita e revisão, corrige pontuação e torna falhas de extração e acessibilidade mais claras.

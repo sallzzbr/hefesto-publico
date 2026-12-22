@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-22)
+
+Confere cada linha do cupom antes de casar com o catálogo (`extracao.py`). A leitura fica numa etapa temporária com origem, trecho e situação de cada campo: lido, ausente, ilegível ou divergente.
+
+Aponta preço ou nome que está no trecho de outra linha, mesmo com a soma certa. Trata desconto por item, linha repetida e fotos sobrepostas. Campo incerto fica vazio ou vira pergunta, e as perguntas saem agrupadas. Valor com dígito ilegível ou cortado não conta como lido, e o sinal de menos impresso distingue cancelamento de compra. As linhas do CSV de itens saem do script, com as mesmas colunas. Preços já trocados na transcrição continuam dependendo da conferência humana.
+
 ## 1.1.0 (2026-12-12)
 
 Interpreta pesos decimais, protege cálculos de parcelas e oferece sugestões opcionais de orçamento e lista de compras.

@@ -8,7 +8,7 @@ O repo é um **marketplace** que publica plugins e descreve aqui o catálogo pú
 
 > **Migração v3**: as skills de voz (`escrever-como-autor`, `analisar-voz`, `gerenciar-personas`) saíram do plugin `hefesto` e agora vivem no plugin `bragir`. Se você as usava, rode `/plugin install bragir@hefesto`. O artefato de perfil de voz agora se chama `perfil-de-voz.md` (projetos com `voice-profile.md` legado continuam funcionando; a skill oferece renomear).
 
-> Snapshot 8.7.2: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.0. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
+> Snapshot 8.7.3: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.0. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
 
 ## Como instalar no Codex
 
@@ -24,7 +24,7 @@ Para atualizar depois, siga [Atualizar](#atualizar). O Codex lê o manifesto `.a
 Para fixar uma versão, escolha uma tag nas [releases publicadas](https://github.com/sallzzbr/hefesto-publico/releases). O exemplo usa a versão deste snapshot. Se ela ainda não constar na lista, substitua a tag após `--branch` pela que você escolheu antes de executar os comandos.
 
 ```sh
-git clone --branch v8.7.2 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
+git clone --branch v8.7.3 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
 cd hefesto-publico &&
 codex plugin marketplace add . &&
 codex plugin add hefesto@hefesto
@@ -70,7 +70,7 @@ A partir da 4.1.0, a forja exige o plugin **iris**, declarado em `dependencies` 
 | `analisar-voz` | Analisa documentos de um autor e grava o perfil no `local_voz` resolvido pela mesma cadeia, até o perfil pessoal `~/.claude/bragir/perfil-de-voz.md`, nunca no plugin. Antes de sobrescrever, anuncia destino e nível e pede ok. |
 | `revisar-naturalidade` | Revisa ritmo, clareza e fidelidade à voz em rascunhos, preservando fatos e incertezas. Integra a escrita de artigos e posts e pode ser chamada isoladamente. |
 | `gerenciar-personas` | Cria, lista e edita personas de audiência em `./personas/` do projeto atual. |
-| `planejar-agenda` | Planeja o ciclo do calendário editorial (12 slots, 3 posts/semana) a partir de ideias e rascunhos do workspace. Sem a estrutura no cwd, PARA. |
+| `planejar-agenda` | Planeja o ciclo do calendário editorial na cadência do projeto (padrão seg/qua/sex por 4 semanas), a partir de ideias e rascunhos do workspace. O replanejamento preserva o que já foi publicado, agendado ou aprovado. Sem a estrutura no cwd, PARA. |
 | `analisar-metricas` | Analisa o CSV de métricas do workspace, ranqueia posts e gera relatório datado; propõe aprendizados para o perfil de voz. Só leitura no CSV. |
 | `mapear-perfil-profissional` | Organiza experiências, realizações e evidências em um perfil profissional reutilizável. |
 | `avaliar-vagas` | Compara requisitos das vagas com o perfil, identifica lacunas e recomenda quais candidaturas priorizar. |
@@ -135,7 +135,7 @@ Até a v3.1 do marketplace, essas skills eram locais do repo mimyr; foram promov
 | `/hestia:status` | Receitas, despesas, saldo do mês, quebra por categoria e comprometido restante. |
 | `/hestia:analisar` | Análise histórica dos gastos — só leitura. |
 | `/hestia:fechar-mes` | Fechamento do mês com saldo e taxa de poupança — só leitura. |
-| `mercado` (skill) | Registra notas de supermercado (foto/PDF/ditado) em `Financas/hestia/mercado/`, com catálogo vivo de produtos (`produtos.csv`) e lançamento no orçamento agrupado por categoria — agrupamento, conferência de extração e total da nota por script determinístico (`nota.py`), sob golden test. |
+| `mercado` (skill) | Registra notas de supermercado (foto/PDF/ditado) em `Financas/hestia/mercado/`, com catálogo vivo de produtos (`produtos.csv`) e lançamento no orçamento agrupado por categoria — agrupamento, conferência de extração e total da nota por scripts determinísticos (`extracao.py` e `nota.py`), sob teste. |
 | `analisar-mercado` (skill) | Preço unitário por produto/marca ao longo do tempo, quantidades fora do padrão semanal, pesquisa de preço online sob demanda. 100% leitura. |
 | `/hestia:nota` | Registra uma nota de mercado e oferece o lançamento agrupado. |
 | `/hestia:catalogo` | Gerencia o catálogo de produtos. |

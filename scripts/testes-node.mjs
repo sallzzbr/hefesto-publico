@@ -52,7 +52,8 @@ const PISO_ARQUIVOS_HEFESTO = 8;
 // Ao adicionar teste, o piso continua satisfeito; ao remover de propósito, baixe aqui no
 // mesmo commit e diga por quê.
 // Iris 0.2.0 acrescenta oito casos de cobertura, vigência, integridade e CLI.
-const PISO_TESTES = 1820;
+// Bragir 2.0.2 acrescenta seis casos: limite do resumo, cadência, replanejamento, numeração e colunas, acionamento do escritor e gabaritos de agenda.
+const PISO_TESTES = 1829;
 // Publicador e suíte são privados. O package privado solicita a flag; o scrub a
 // remove do package público. Path literal ausente falha, sem skip por existência.
 const PISO_TESTES_PUBLICACAO = 143;

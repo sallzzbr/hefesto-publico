@@ -8,12 +8,13 @@ Registrar uma nota de mercado usando a skill `mercado`.
 Nota (anexo ou ditado; pode vir vazio — aí peça): $ARGUMENTS
 
 1. Use a skill `mercado`, fluxo "Registrar nota".
-2. Extraia mercado, data e itens (quantidade, unidade, unitário, total) sem inventar nada —
-   campo ilegível se pergunta. Confira a soma contra o total da nota.
+2. Extraia mercado, data e itens em etapa temporária, com origem, trecho e situação de cada
+   campo, e confira com o `extracao.py` ("Extração conferida" da skill). Pergunte de uma vez só as
+   dúvidas que mudam o lançamento; o resto segue pronto.
 3. Case cada item com o catálogo (`produtos.csv`) por apelido e semelhança; item novo vira
    proposta de entrada; nome cru novo vira apelido.
-4. Mostre a tabela final (itens com o identificador `nota` da compra + mudanças de catálogo) e
-   grave tudo com UMA confirmação em `AAAA-MM-itens.csv` + `produtos.csv`, na pasta de mercado
+4. Mostre a tabela final (itens com o identificador `nota` da compra + mudanças de catálogo),
+   peça a comparação de nome e valor com o cupom e grave tudo com UMA confirmação em `AAAA-MM-itens.csv` + `produtos.csv`, na pasta de mercado
    resolvida pela skill. Arquivo do mês sem a coluna `nota`: siga a compatibilidade da skill
    (migrar só com confirmação; mesmo mercado e dia sem identificador, pare e pergunte).
 5. Siga para o fluxo "Lançar no livro": ofereça o lançamento no orçamento agrupado por categoria
