@@ -1,5 +1,10 @@
 # Changelog — iris
 
+## 0.2.3 (2026-12-22)
+
+- Os cartões cobrem Gemini Helium, Gemini 4 Neon, Gemini 4 Carbon e GPT-6.1 Terra na API, a partir das páginas oficiais lidas em 2026-12-22 (issue 288).
+- Só o Carbon tem guia de prompt próprio. Os cartões dizem isso para Helium, Neon e Terra, em vez de estender a eles conselhos de outro modelo.
+
 ## 0.2.2 (2026-12-22)
 
 - O cartão Claude cobre o Haiku 5.5 na API, a partir do guia oficial lido em 2026-12-22: busca com data, parada antes do fim, checagem de código, chatbot, JSON com ferramentas e escolha de effort. A linha antiga da tabela por modelo saiu, porque a seção nova a substitui.

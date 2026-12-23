@@ -3,7 +3,7 @@ destino: fontes
 aplicaA: "Fontes primárias dos cartões, datas de consulta e procedimento de atualização"
 consultadoEm: 2026-12-22
 revisarAte: 2027-01-22
-fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13, O14, O15, G1, G2, G3]
+fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13, O14, O15, O16, G1, G2, G3, G4, G5, G6, G7]
 ---
 
 # Fontes e atualização
@@ -37,15 +37,20 @@ usado apenas como pista, nunca como base de orientação).
 | O8 | Código do Codex em [openai/codex@4b4a5cf](https://github.com/openai/codex/tree/4b4a5cf25aa5b064c866218b405c848745fd280f/codex-rs): `core/src/tools/handlers/multi_agents_spec.rs` (herança de modelo no spawn), `core/src/agent/child_config.rs` (`model` por chamada e `default_subagent_model`), `core/src/tools/handlers/multi_agents_v2/spawn.rs` e `multi_agents/spawn.rs` (herança da conversa: `fork_turns`, `fork_context`), `features/src/lib.rs` (`multi_agent_v2` desligado por padrão) e `ext/skills/src/catalog_prompt.rs` (leitura de skill pelo agente principal) | Codex (produto): subagentes e skills; lido, não executado | espelho oficial | alta |
 | O5 | [Model migration and prompting](https://github.com/openai/codex/blob/4b4a5cf25aa5b064c866218b405c848745fd280f/codex-rs/skills/src/assets/samples/openai-docs/references/model-migration.md) | Escolha de guia por modelo-alvo | espelho oficial | média |
 | O9 | [Using GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model) | GPT-6.3 Astra, API, 2026-12-22. URL móvel, conferir o título | direto | alta |
-| O10 | [Using GPT-6](https://developers.openai.com/api/docs/guides/latest-model/gpt-6-astra) | Família GPT-6 na API, com parâmetros do GPT-6 Luna, 2026-12-22. Comportamentos descritos são do Astra | direto | alta |
+| O10 | [Using GPT-6](https://developers.openai.com/api/docs/guides/latest-model/gpt-6-astra) | Família GPT-6 na API, com parâmetros do GPT-6.1 Terra e do GPT-6 Luna, 2026-12-22. Comportamentos descritos são do Astra | direto | alta |
 | O11 | [Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra) | GPT-6.2 Astra e Sol, API, 2026-12-22 | direto | alta |
 | O12 | [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) | GPT-6.2 Sol, API: uso indicado e limites, 2026-12-22 | direto | alta |
 | O13 | [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) | GPT-6 Luna, API: uso indicado e limites, 2026-12-22 | direto | alta |
 | O14 | [Subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) | Codex (produto): escolha de modelo e esforço em subagentes, 2026-12-22 | direto | alta |
 | O15 | [Models](https://learn.chatgpt.com/docs/models) | Codex e ChatGPT (produto): modelos disponíveis, esforço e retiradas, 2026-12-22 | direto | alta |
+| O16 | [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | GPT-6.1 Terra, API: uso indicado e limites, 2026-12-22 | direto | alta |
 | G1 | [Prompting techniques — google-gemini/cookbook](https://github.com/google-gemini/cookbook/blob/b06b824cf2ea29f9543ffa14adcee68b5f934a9b/examples/prompting/README.md) | Técnicas genéricas para a API Gemini | espelho oficial | média |
 | G2 | [README do google-gemini/cookbook](https://github.com/google-gemini/cookbook/blob/b06b824cf2ea29f9543ffa14adcee68b5f934a9b/README.md) | Modelos em destaque na data | espelho oficial | alta |
-| G3 | [Prompting strategies](https://ai.google.dev/gemini-api/docs/prompting-strategies) | Gemini API, 3.8 Flash e amostragem em Gemini 4, 2026-12-18 | direto | alta |
+| G3 | [Prompting strategies](https://aistudio.google.com/docs/prompting-strategies) | Gemini API, 3.8 Flash, raciocínio e amostragem em Gemini 4, 2026-12-22 | direto | alta |
+| G4 | [What's new in Gemini Helium](https://aistudio.google.com/docs/whats-new-gemini-helium) | Gemini Helium, API: escolha, níveis e migração, 2026-12-22 | direto | alta |
+| G5 | [What's new in Gemini Neon](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | Gemini 4 Neon, API: escolha, níveis e migração, 2026-12-22 | direto | alta |
+| G6 | [What's new in Gemini Carbon](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | Gemini 4 Carbon, API: escolha, níveis e migração, 2026-12-22 | direto | alta |
+| G7 | [Gemini Carbon: Developer Guide](https://aistudio.google.com/learn/gemini-4-carbon-developer-guide) | Gemini 4 Carbon: orientação de prompt e trabalho longo, 2026-12-22 | direto | alta |
 
 Limitação da consulta de 2026-11-01: `developers.openai.com`, `platform.openai.com`,
 `cookbook.openai.com` e `ai.google.dev` estavam bloqueados na rede do ambiente; as fontes O*

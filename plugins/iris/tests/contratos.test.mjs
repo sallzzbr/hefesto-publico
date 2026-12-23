@@ -169,7 +169,8 @@ test('manutenção compara produto e versão exatos, agrupa duplicatas e não co
     'openai/api/gpt-6.3-astra', 'claude/api/claude-fable-5-2', 'gemini/api/gemini-3.8-flash',
     'openai/app/gpt-6.3-astra', 'openai/api/gpt-6.3-astra-novo', 'openai/app/gpt-6.3-astra',
     'claude/api/claude-opus-5-6', 'claude/api/claude-sonnet-5-6', 'claude/api/claude-haiku-5-5', 'claude/claude-code/claude-opus-5-6',
-    'openai/api/gpt-6.2-sol', 'openai/api/gpt-6-luna', 'openai/codex/gpt-6.2-sol', 'openai/codex/gpt-6-luna',
+    'gemini/api/gemini-helium', 'gemini/api/gemini-4-neon', 'gemini/api/gemini-4-carbon',
+    'openai/api/gpt-6.2-sol', 'openai/api/gpt-6.1-terra', 'openai/api/gpt-6-luna', 'openai/codex/gpt-6.2-sol', 'openai/codex/gpt-6-luna',
   ]);
   assert.deepEqual(relatorio.erros, []);
   assert.deepEqual(relatorio.semCobertura, ['claude/claude-code/claude-opus-5-6',

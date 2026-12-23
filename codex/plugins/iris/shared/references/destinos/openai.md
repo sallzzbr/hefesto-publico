@@ -1,10 +1,10 @@
 ---
 destino: openai
-aplicaA: "GPT-6.3 Astra, GPT-6.2 Sol e GPT-6 Luna na API, escolha de Sol e Luna no Codex e histórico OpenAI e Codex"
-cobertura: [api/gpt-6.3-astra, api/gpt-6.2-sol, api/gpt-6-luna, codex/gpt-6.2-sol, codex/gpt-6-luna]
+aplicaA: "GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra e GPT-6 Luna na API, escolha de Sol e Luna no Codex e histórico OpenAI e Codex"
+cobertura: [api/gpt-6.3-astra, api/gpt-6.2-sol, api/gpt-6.1-terra, api/gpt-6-luna, codex/gpt-6.2-sol, codex/gpt-6-luna]
 consultadoEm: 2026-12-22
 revisarAte: 2027-01-22
-fontes: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13, O14, O15]
+fontes: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13, O14, O15, O16]
 ---
 
 # Destino OpenAI
@@ -34,6 +34,19 @@ confira nas suas tarefas.
 
 Configuração: comece em esforço `medium` numa integração nova. `none` não é aceito. Uso de
 ferramentas exige a Responses API. Omita `temperature`, `top_p` e `top_logprobs`.
+
+## GPT-6.1 Terra na API [O10, O16]
+
+Indicado para raciocínio visual, uso preciso de computador e escrita clara e natural. Exemplos
+oficiais: associar foto a item de catálogo, interpretar desenho técnico, agir em telas e redigir ou
+revisar texto.
+
+Não há comportamento descrito só para o Terra. Os textos do guia GPT-6 são ponto de partida para a
+família, mas tratam do Astra: avalie-os no Terra antes de adotar. Na migração do GPT-5.6 Terra,
+compare os dois com imagens e fluxos representativos no mesmo esforço.
+
+Configuração: esforço de `none` a `max`, com `medium` de padrão. Chamada de ferramenta exige a
+Responses API. Com esforço diferente de `none`, retire `temperature`, `top_p` e `top_logprobs`.
 
 ## GPT-6 Luna na API [O10, O13]
 
