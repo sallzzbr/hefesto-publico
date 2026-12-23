@@ -5,7 +5,7 @@ description: "Configure or show Odin user defaults: mostra defaults, muda meu pe
 
 # defaults
 
-Leia [RUNTIME.md](../../RUNTIME.md), [MODELOS.md](../../MODELOS.md), o [contrato do comando](../../shared/commands/defaults.md) e a [referência de defaults](../../shared/skills/entregar/references/defaults.md). O entrypoint nativo substitui `/defaults`; não execute SlashCommand nem presuma `$ARGUMENTS`. As adaptações abaixo substituem paths, tiering e protocolo históricos.
+Leia [RUNTIME.md](../../RUNTIME.md), [MODELOS.md](../../MODELOS.md), o [contrato do comando](../../shared/commands/defaults.md) e a [referência de defaults](../../shared/skills/entregar/references/defaults.md). O entrypoint nativo substitui `/odin:defaults`; não execute SlashCommand nem presuma `$ARGUMENTS`. As adaptações abaixo substituem paths, tiering e protocolo históricos.
 
 ## Consulta e escrita
 

@@ -8,7 +8,7 @@ O repo é um **marketplace** que publica plugins e descreve aqui o catálogo pú
 
 > **Migração v3**: as skills de voz (`escrever-como-autor`, `analisar-voz`, `gerenciar-personas`) saíram do plugin `hefesto` e agora vivem no plugin `bragir`. Se você as usava, rode `/plugin install bragir@hefesto`. O artefato de perfil de voz agora se chama `perfil-de-voz.md` (projetos com `voice-profile.md` legado continuam funcionando; a skill oferece renomear).
 
-> Snapshot 8.7.7: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.3. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
+> Snapshot 9.0.0: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.4. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
 
 ## Como instalar no Codex
 
@@ -24,7 +24,7 @@ Para atualizar depois, siga [Atualizar](#atualizar). O Codex lê o manifesto `.a
 Para fixar uma versão, escolha uma tag nas [releases publicadas](https://github.com/sallzzbr/hefesto-publico/releases). O exemplo usa a versão deste snapshot. Se ela ainda não constar na lista, substitua a tag após `--branch` pela que você escolheu antes de executar os comandos.
 
 ```sh
-git clone --branch v8.7.7 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
+git clone --branch v9.0.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
 cd hefesto-publico &&
 codex plugin marketplace add . &&
 codex plugin add hefesto@hefesto
@@ -49,16 +49,20 @@ Dentro do Claude Code:
 
 A primeira linha registra o marketplace; as demais instalam os plugins que você quiser (sintaxe `<plugin>@<marketplace>`). Verifique com `/plugin`.
 
+O Claude Code reserva um espaço fixo, dividido por todos os plugins ligados, para a lista de skills que o modelo recebe. Quando ele estoura, as skills menos usadas ficam só com o nome, sem a descrição que as aciona. Se você usa muitos plugins, deixe ligados em cada projeto só os do assunto. No terminal, na pasta do projeto, `claude plugin disable <plugin>@hefesto --scope local` desliga um plugin só ali e só para você, e `claude plugin install <plugin>@hefesto --scope local` instala um novo do mesmo jeito.
+
 ## Plugin hefesto — forja de plugins
 
 | Skill | O que faz |
 |---|---|
 | `criar-plugin` | Scaffolda um plugin novo num repo-marketplace (manifesto, README, registro no `marketplace.json`). Oferece scaffoldar o próprio marketplace se não existir. |
 | `criar-skill` | Scaffolda um SKILL.md com frontmatter válido, gatilhos concretos e corpo no padrão da casa. |
-| `validar-plugin` | Valida marketplace e plugins via script determinístico (`validar.mjs`): manifestos, versões em sincronia, frontmatter, portabilidade de paths. |
+| `validar-plugin` | Valida marketplace e plugins via script determinístico (`validar.mjs`): manifestos, versões em sincronia, frontmatter, tamanho das descrições, comando com nome de skill, portabilidade de paths. |
 | `versionar-plugin` | Bump semver dos pacotes Claude e Codex afetados, changelogs e checklist pós-merge. |
 
-Cada skill tem um command atalho homônimo: `/criar-plugin`, `/criar-skill`, `/validar-plugin`, `/versionar-plugin`.
+Para chamar uma skill, digite `/hefesto:criar-plugin`, `/hefesto:criar-skill`, `/hefesto:validar-plugin` ou `/hefesto:versionar-plugin`.
+
+Mudou na 5.0.0: `validar-plugin` reprova comando com o nome de uma skill do mesmo plugin, também em plugins de fora. Leve para o `SKILL.md` o que só existe no comando e apague-o; se ele abre outro fluxo, troque o nome.
 
 A partir da 4.1.0, a forja exige o plugin **iris**, declarado em `dependencies` no `plugin.json`: no Claude Code, instalar `hefesto` instala também a `iris`, e desativar a `iris` desativa a forja. `criar-plugin` usa `iris:delegar-agente` ao escrever agentes e `criar-skill` usa `iris:escrever-prompt` para calibrar corpo e `description`. No Codex, [a forja verifica a skill Iris na sessão](codex/plugins/hefesto/DEPENDENCIAS.md) antes de cada etapa dependente. A ausência bloqueia a etapa e não há instalação automática.
 
@@ -139,14 +143,14 @@ Até a v3.1 do marketplace, essas skills eram locais do repo mimyr; foram promov
 | `analisar-mercado` (skill) | Preço unitário por produto/marca ao longo do tempo, quantidades fora do padrão semanal, pesquisa de preço online sob demanda. 100% leitura. |
 | `/hestia:nota` | Registra uma nota de mercado e oferece o lançamento agrupado. |
 | `/hestia:catalogo` | Gerencia o catálogo de produtos. |
-| `/hestia:mercado` | Análise das compras de mercado — só leitura. |
 | `/hestia:preco` | Pesquisa preço online e compara com o que você pagou. |
 | `investimentos` (skill) | Carteira em `Financas/hestia/investimentos/`: movimentos, posições por print da corretora (com snapshots), ativos e metas. Antes/depois das posições por script determinístico (`posicoes.py`), sob golden test. Guardrail explícito: educa/calcula/simula, opina só sob pedido e só entre classes — nunca recomenda ativo. |
 | `analisar-investimentos` (skill) | Visão da carteira, proventos & rendimento, evolução, acompanhamento de metas e simulações em 3 cenários com premissas explícitas. |
 | `/hestia:carteira` | Registra movimentos e atualiza posições. |
 | `/hestia:meta` | Metas de investimento com planejamento de aporte. |
-| `/hestia:investimentos` | Análise dos investimentos — só leitura. |
 | `/hestia:simular` | Projeções e objetivos com juros compostos. |
+
+As skills também podem ser digitadas, como `/hestia:<skill>`. Num `CLAUDE.md` ou num agente, cite a skill (`hestia:orcamento`): só você aciona os atalhos. Mudou na 2.0.0: `/hestia:mercado` e `/hestia:investimentos` agora registram; a análise está em `/hestia:analisar-mercado` e `/hestia:analisar-investimentos`.
 
 Requer um conector do Google Drive ativo. Era o plugin `economia-domestica` (skill `budget`); quem tem dados no caminho antigo (`Financas/economia-domestica/budget/`) é lido por fallback com oferta de migração. Filosofia da fase atual: entender antes de controlar — sem metas/limites impostos; sugestões virão do histórico. Detalhes em [plugins/hestia/README.md](plugins/hestia/README.md).
 
@@ -184,9 +188,9 @@ dependência do bragir (voz da marca ≠ voz pessoal — deliberado). Detalhes e
 
 ## Plugin odin
 
-**O plugin É o double diamond** — cada fase é uma skill; desafios (design challenges) documentados em `docs/desafios/` do projeto. Pro usuário, tudo é apresentado como uma jornada de 5 etapas (Descobrir · Definir · Explorar e especificar · Entregar · Acompanhar e aprender) roteada pelo `/desafio`.
+**O plugin É o double diamond** — cada fase é uma skill; desafios (design challenges) documentados em `docs/desafios/` do projeto. Pro usuário, tudo é apresentado como uma jornada de 5 etapas (Descobrir · Definir · Explorar e especificar · Entregar · Acompanhar e aprender) roteada pelo `/odin:desafio`.
 
-Até a v1.x o vocabulário era 'missão' (`/missao`, `docs/missoes/`). O `/desafio` detecta `docs/missoes/` legado e oferece migrar.
+Até a v1.x o vocabulário era 'missão' (`/missao`, `docs/missoes/`). O `/odin:desafio` detecta `docs/missoes/` legado e oferece migrar.
 
 Desde a v2.1, desafio novo passa por uma **régua de proporcionalidade**: a IA classifica o tamanho (risco, reversibilidade, urgência, pessoas afetadas, evidência disponível) e oferece o tier — `expresso` (uma conversa fecha problema, placar e hipóteses) ou `completo` (as 4 fases com gate em cada uma). O dono escolhe; o expresso não corta os invariantes (régua fixada, critério de sucesso e abandono, evidência antes de "validado").
 

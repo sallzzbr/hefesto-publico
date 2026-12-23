@@ -173,13 +173,64 @@ def test_investimentos_nunca_recomenda_ativo() -> None:
         )
 
 
-def test_todo_command_aponta_para_skill_existente() -> None:
-    assert len(COMMANDS) == 14, COMMANDS
+def comando(nome: str) -> str:
+    return (PLUGIN / "commands" / f"{nome}.md").read_text(encoding="utf-8")
+
+
+def destino(nome: str) -> str:
+    """Skill em que a pessoa cai ao digitar /hestia:<nome>."""
+    if nome in COMMANDS:
+        m = re.search(r"skills? `([a-z-]+)`", comando(nome))
+        assert m, f"/hestia:{nome}: nao diz qual skill usa"
+        nome = m.group(1)
+    assert nome in SKILLS, f"/hestia:{nome}: nao existe"
+    return nome
+
+
+def test_atalho_leva_a_uma_skill_sem_ocupar_o_lugar_dela() -> None:
+    """No Claude Code o comando vence a skill de mesmo nome: pedir para registrar a nota chegava
+    ao comando de analise. Os atalhos que ficam sao para digitar; o modelo escolhe pela skill."""
+    assert len(COMMANDS) == 12, COMMANDS
     for cmd in COMMANDS:
-        texto = (PLUGIN / "commands" / f"{cmd}.md").read_text(encoding="utf-8")
-        m = re.search(r"skill `([a-z-]+)`", texto)
-        assert m, f"/{cmd}: nao diz qual skill invoca"
-        assert m.group(1) in SKILLS, f"/{cmd}: aponta para skill inexistente {m.group(1)}"
+        assert cmd not in SKILLS, f"/hestia:{cmd}: esconde a skill de mesmo nome"
+        destino(cmd)
+        cabecalho = comando(cmd).split("\n---\n", 1)[0]
+        assert "\ndisable-model-invocation: true" in cabecalho, f"/hestia:{cmd}: aparece na lista do modelo"
+
+
+@pytest.mark.parametrize("nome", ["mercado", "investimentos"])
+def test_registro_encaminha_quem_pede_analise(nome: str) -> None:
+    # Ate a 1.x, `/hestia:<nome>` abria a analise; quem digita por habito nao pode cair num pedido de nota.
+    abertura = skill(nome).split("\n## ", 1)[0].split("\n---\n", 1)[1]
+    assert re.search(rf"[Pp]edido de análise[^.]*`analisar-{nome}`: siga com ela", " ".join(abertura.split())), nome
+    assert re.search(r"Sem pedido nenhum, pergunte se é para registrar[^.]* ou ver a análise\.", " ".join(abertura.split())), nome
+
+
+def test_analise_respeita_o_recorte_do_pedido() -> None:
+    assert re.search(r"Com produto ou tipo no pedido \(.café.\), analise só ele", " ".join(skill("analisar-mercado").split()))
+    assert re.search(r"Sem foco no pedido, entregue as seções 1 a 4; com foco[^.]*, só a pedida",
+                     " ".join(skill("analisar-investimentos").split()))
+
+
+def test_atalho_citado_leva_para_onde_o_texto_diz() -> None:
+    """Titulo com atalho promete chegar naquela skill. No corpo, so nome de skill, e outra que nao a atual:
+    o atalho esta fora da lista do modelo, e a ferramenta Skill devolve erro se o agente o chamar."""
+    textos = [(f"skill {nome}", nome, skill(nome)) for nome in SKILLS]
+    textos += [(f"comando {cmd}", destino(cmd), comando(cmd)) for cmd in COMMANDS]
+    textos += [(str(p.relative_to(PLUGIN)), p.relative_to(PLUGIN).parts[1], p.read_text(encoding="utf-8"))
+               for p in (PLUGIN / "skills").glob("*/references/**/*.md")]
+    titulos, citados = 0, 0
+    for onde, aqui, texto in textos:
+        for linha in texto.splitlines():
+            for nome in re.findall(r"/?hestia:([a-z-]+)", linha):  # a ferramenta Skill recebe o nome sem a barra
+                if linha.startswith("#"):
+                    assert destino(nome) == aqui, f"{onde}: '{linha}' anuncia /hestia:{nome}"
+                    titulos += 1
+                else:
+                    assert nome in SKILLS and nome != aqui, f"{onde}: manda o agente para /hestia:{nome}"
+                    assert "aponte" not in linha, f"{onde}: manda a pessoa digitar o que o agente pode seguir"
+                    citados += 1
+    assert titulos >= 4 and citados >= 2, (titulos, citados)  # menos que isso, a busca deixou de achar
 
 
 def test_scripts_citados_nas_skills_existem() -> None:

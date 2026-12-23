@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "8.7.7"
+    "version": "9.0.0"
   },
   "plugins": [
     {
       "name": "hefesto",
       "source": "./plugins/hefesto",
       "description": "A forja de plugins: criar, validar e versionar plugins e skills de Claude Code.",
-      "version": "4.2.7",
+      "version": "5.0.0",
       "category": "productivity",
       "tags": [
         "plugin-development",
@@ -51,7 +51,7 @@
       "name": "hestia",
       "source": "./plugins/hestia",
       "description": "Héstia — economia doméstica: despesas e receitas com saldo, recorrências, análise de gastos, notas de supermercado com comparação de preços, e carteira de investimentos com metas e simulações. Dados em CSVs no Google Drive, em BRL.",
-      "version": "1.2.0",
+      "version": "2.0.0",
       "category": "finance",
       "tags": [
         "financas",
@@ -79,7 +79,7 @@
       "name": "odin",
       "source": "./plugins/odin",
       "description": "Double diamond como sistema operacional de desafios: descobrir, definir, desenvolver, entregar — com dev-loop multi-agente TDD, tier expresso para desafios pequenos e acompanhamento por placar.",
-      "version": "4.0.18",
+      "version": "4.0.19",
       "category": "productivity",
       "tags": [
         "desafios",
@@ -106,7 +106,7 @@
       "name": "iris",
       "source": "./plugins/iris",
       "description": "Íris — prompts e briefs de delegação no tamanho certo para o modelo de destino (Claude, GPT/Codex, Gemini ou desconhecido), com orientações oficiais datadas e fontes citadas.",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "category": "productivity",
       "tags": [
         "prompts",

@@ -29,7 +29,11 @@ Substitua o corpo mínimo pelo fluxo específico da capacidade. Mova apenas mate
 
 ## Convenção de atalhos
 
-Siga a convenção de comandos do plugin de destino, respeitando primeiro a instrução explícita do usuário. Confira o README, as instruções do plugin e os comandos de operações comparáveis: uma pasta vazia de comandos não prova que o plugin adota atalhos. Se a convenção é usar comandos explícitos, crie o atalho fino em `commands/<nome>.md` delegando para a skill, no mesmo formato dos existentes. Se a convenção é invocar skills pelo contexto, mantenha apenas a skill. Pergunte somente quando o padrão não estiver claro, inclusive quando as evidências forem conflitantes; a pergunta encerra o turno e a resposta deve ser reaproveitada.
+Não crie comando com o nome de uma skill do mesmo plugin: no Claude Code ele toma o lugar dela, e o modelo recebe o texto do comando em vez do `SKILL.md`. Digitar `/<plugin>:<skill>` já chama a skill.
+
+Atalho com outro nome serve para abrir um fluxo dentro de uma skill (ex.: `/hestia:status` abre o status em `orcamento`). Ele delega para a skill e leva `disable-model-invocation: true`, para servir a quem digita sem disputar a lista do modelo.
+
+Siga a convenção do plugin de destino, respeitando primeiro a instrução explícita do usuário. Confira o README, as instruções do plugin e os comandos de operações comparáveis: uma pasta vazia de comandos não prova que o plugin adota atalhos. Se a convenção é invocar skills pelo contexto, mantenha apenas a skill. Pergunte somente quando o padrão não estiver claro, inclusive quando as evidências forem conflitantes; a pergunta encerra o turno e a resposta deve ser reaproveitada.
 
 Em pacote somente Codex, não crie `commands/`: a skill nativa já é o ponto de entrada. Em marketplace dual, aplique a convenção de comandos à distribuição Claude e mantenha a entrada nativa Codex, sem duplicá-la para simular um atalho.
 

@@ -1,6 +1,7 @@
 ---
 description: Gerencia o cadastro de recorrências do orçamento — listar, adicionar, editar ou remover contas fixas, assinaturas, parcelamentos e receitas recorrentes.
 argument-hint: "[ação + detalhes] ex.: \"adiciona aluguel 2800 todo dia 5\", \"a Netflix subiu pra 55,90\", \"listar\""
+disable-model-invocation: true
 ---
 
 Gerenciar as recorrências do orçamento doméstico usando a skill `orcamento`.

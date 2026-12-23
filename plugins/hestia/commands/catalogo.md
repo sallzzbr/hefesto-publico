@@ -1,6 +1,7 @@
 ---
 description: Gerencia o catálogo de produtos do mercado — listar, renomear, fundir duplicatas, ajustar tipo/marca/categoria e apelidos.
 argument-hint: "[ação + detalhes] ex.: \"listar\", \"funde 'Arroz Camil' com 'Arroz Camil 5kg'\", \"muda a categoria do sabão pra Limpeza\""
+disable-model-invocation: true
 ---
 
 Gerenciar o catálogo de produtos usando a skill `mercado`.

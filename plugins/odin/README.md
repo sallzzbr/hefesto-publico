@@ -5,16 +5,16 @@
 > default, não hardcode.
 
 **O plugin É o double diamond.** Cada fase é uma skill; o desafio (design challenge) vive documentado e acompanhado no próprio repo (`docs/desafios/`).
-Não existe um "modo desafio" escondido dentro de uma skill genérica: `descobrir`, `definir`, `desenvolver`, `entregar`, `dev-loop` e `acompanhar` SÃO as fases, uma a uma — você invoca a skill (ou o slash command) certo pra onde o desafio está.
+Não existe um "modo desafio" escondido dentro de uma skill genérica: `descobrir`, `definir`, `desenvolver`, `entregar`, `dev-loop` e `acompanhar` SÃO as fases, uma a uma — você invoca a skill certa pra onde o desafio está.
 
-> Até a v1.x o vocabulário era 'missão' (`/missao`, `docs/missoes/`). O `/desafio` detecta `docs/missoes/` legado e oferece migrar.
+> Até a v1.x o vocabulário era 'missão' (`/missao`, `docs/missoes/`). O `/odin:desafio` detecta `docs/missoes/` legado e oferece migrar.
 
 ```
         DIAMANTE 1 — O PROBLEMA CERTO           DIAMANTE 2 — A SOLUÇÃO CERTA
-      ◇ /descobrir ──────► /definir ◇          ◇ /desenvolver ─────► /entregar ◇
+      ◇ descobrir ───────► definir ◇           ◇ desenvolver ──────► entregar ◇
         divergir            convergir             divergir             convergir
                                                                           │
-              cadência ──► /acompanhar            harness de execução ──► /dev-loop
+              cadência ──► acompanhar             harness de execução ──► dev-loop
 ```
 
 ## A jornada de 5 etapas
@@ -25,11 +25,11 @@ Pro dono do desafio, o diamond é apresentado como uma jornada de 5 etapas — u
 |---|---|---|
 | 1 | Descobrir | `descobrir` (DISCOVER) |
 | 2 | Definir | `definir` (DEFINE) |
-| 3 | Explorar e especificar | `desenvolver` (DEVELOP) + `/spec` (SPEC da entrega) |
+| 3 | Explorar e especificar | `desenvolver` (DEVELOP) + `/odin:spec` (SPEC da entrega) |
 | 4 | Entregar | `entregar` + `dev-loop` (DELIVER) |
 | 5 | Acompanhar e aprender | `acompanhar` (cadência) |
 
-O `/desafio` apresenta essa jornada com posição, confiança da etapa e pendências abertas, e roteia. A jornada não é linear por obrigação: dá pra entrar com materiais prontos, pular gate (com decisão registrada) e voltar de etapa — quando uma decisão anterior muda, a cascata de invalidação marca os artefatos posteriores como `⚠️ desatualizado` na capa.
+O `/odin:desafio` apresenta essa jornada com posição, confiança da etapa e pendências abertas, e roteia. A jornada não é linear por obrigação: dá pra entrar com materiais prontos, pular gate (com decisão registrada) e voltar de etapa — quando uma decisão anterior muda, a cascata de invalidação marca os artefatos posteriores como `⚠️ desatualizado` na capa.
 
 **Proporcionalidade (tier):** nem todo desafio precisa do processo completo. Ao abrir um desafio novo, a `descobrir` classifica em 1 pergunta (risco, reversibilidade, urgência, pessoas afetadas, evidência disponível) e oferece o tier — `expresso` (capa enxuta, dossiê mínimo, gates 1-3 colapsados num GATE E, sem `alavancas.md`) ou `completo`. A IA recomenda com o porquê; o dono escolhe; a escolha fica na capa e o expresso pode ser promovido a completo depois. O expresso **não** corta os invariantes: régua fixada, critério de sucesso e de abandono por entrega, evidência antes de `validado`, cascata de invalidação.
 
@@ -44,14 +44,16 @@ E a conversa é progressiva, não um questionário: todas as skills seguem o con
 
 ## As 6 skills
 
-| Skill | Fase | Quando dispara | Artefato |
-|---|---|---|---|
-| `descobrir` | Diamante 1 · DISCOVER | Desafio novo, problema aberto sem dossiê, sintoma sem causa conhecida | `descobertas.md` |
-| `definir` | Diamante 1 · DEFINE | Descobertas em mãos: fecha problema + placar + hipóteses; também solução técnica pronta sem placar ("implementar BFF") | `dossie.md` |
-| `desenvolver` | Diamante 2 · DEVELOP | Dossiê fechado (GATE 2): ranqueia alavancas e fecha o plano da rodada | `alavancas.md` + `plano.md` |
-| `entregar` | Diamante 2 · DELIVER | Pedido de código, entrega do plano (software ou não: dashboard, prompt, documento, processo, experimento…), SPEC sem implementar, ou retomada de entrega interrompida | `entregas/<slug>.md` + PR/artefato |
-| `dev-loop` | Diamante 2 · DELIVER (execução) | Spec/plano já aprovado: roda o harness multi-agente até ficar verde | código + testes verdes |
-| `acompanhar` | Cadência (transversal) | Desafio em andamento: o placar andou? Em que fase estamos? Post-mortem | capa + diário do placar atualizados |
+| Skill | Fase | Quando dispara | Portão de entrada | Artefato |
+|---|---|---|---|---|
+| `descobrir` | Diamante 1 · DISCOVER | Desafio novo, problema aberto sem dossiê, sintoma sem causa conhecida | Diagnóstico de entrada (detector de tarefa disfarçada) | `descobertas.md` |
+| `definir` | Diamante 1 · DEFINE | Descobertas em mãos: fecha problema + placar + hipóteses; também solução técnica pronta sem placar ("implementar BFF") | GATE 1 (mapa com evidência, não opinião) | `dossie.md` |
+| `desenvolver` | Diamante 2 · DEVELOP | Dossiê fechado (GATE 2): ranqueia alavancas e fecha o plano da rodada | GATE 2 (problema + placar + hipóteses) | `alavancas.md` + `plano.md` |
+| `entregar` | Diamante 2 · DELIVER | Pedido de código, entrega do plano (software ou não: dashboard, prompt, documento, processo, experimento…), SPEC sem implementar, ou retomada de entrega interrompida | Portão de desafio (Step 0.5) antes de planejar qualquer entrega | `entregas/<slug>.md` + PR/artefato |
+| `dev-loop` | Diamante 2 · DELIVER (execução) | Spec/plano já aprovado: roda o harness operário × arquiteto até a spec ficar verde | SPEC ou plano aprovado, perfil de custo/rigor e opt-in multi-agente | código + testes verdes |
+| `acompanhar` | Cadência (transversal) | Desafio em andamento: o placar andou? Em que fase estamos? Post-mortem | Sem desafio estruturado, indica `/odin:desafio` em vez de inventar checkpoint | capa + diário do placar atualizados |
+
+Para chamar uma skill pelo nome, digite `/odin:<skill>`, por exemplo `/odin:entregar`.
 
 ## Onde o desafio vive
 
@@ -71,17 +73,13 @@ Não existe um dashboard à parte — o acompanhamento é o próprio repositóri
 
 ## Comandos
 
+Digite com o prefixo do plugin. Sem ele, o Claude Code não reconhece o comando.
+
 | Comando | Faz | Bloqueio |
 |---|---|---|
-| `/desafio` | Roteia para a fase certa do double diamond, lendo a capa do desafio | — |
-| `/descobrir` | Entra direto no DISCOVER: levanta evidência antes de opinião | Diagnóstico de entrada (detector de tarefa disfarçada) |
-| `/definir` | Entra direto no DEFINE: fecha problema, placar e hipóteses | GATE 1 (mapa com evidência, não opinião) |
-| `/desenvolver` | Entra direto no DEVELOP: ranqueia alavancas e fecha o plano da rodada | GATE 2 (problema + placar + hipóteses) |
-| `/entregar` | Entra direto no DELIVER: entrega → SPEC → branch → implementação → PR | Portão de desafio (Step 0.5) antes de planejar qualquer entrega |
-| `/acompanhar` | Entra direto na cadência: re-mede o placar e força perseverar/pivotar/encerrar | Sem capa/dossiê, roteia pra `/desafio` em vez de inventar checkpoint |
-| `/spec` | Formaliza ou valida a SPEC de uma entrega | Não implementa sem OK explícito numa chamada posterior |
-| `/dev-loop` | Roda o harness operário × arquiteto até a spec ficar verde | Bloqueia sem spec/plano aprovado + perfil de custo/rigor + opt-in multi-agente |
-| `/defaults` | Consulta ou atualiza `~/.claude/odin/defaults.md` | Nunca salva credenciais/PII |
+| `/odin:desafio` | Roteia para a fase certa do double diamond, lendo a capa do desafio | Não cria capa para tarefa avulsa |
+| `/odin:spec` | Formaliza ou valida a SPEC de uma entrega | Não implementa sem OK explícito numa chamada posterior |
+| `/odin:defaults` | Consulta ou atualiza `~/.claude/odin/defaults.md` | Nunca salva credenciais/PII |
 
 ## Agents (papéis fixos do harness)
 
@@ -211,14 +209,8 @@ plugins/odin/
 │   ├── operario.md
 │   └── revisor.md
 ├── commands/
-│   ├── acompanhar.md
 │   ├── defaults.md
-│   ├── definir.md
 │   ├── desafio.md
-│   ├── descobrir.md
-│   ├── desenvolver.md
-│   ├── dev-loop.md
-│   ├── entregar.md
 │   └── spec.md
 ├── docs/
 │   ├── inventario-skills.md

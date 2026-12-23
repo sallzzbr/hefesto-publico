@@ -1,6 +1,7 @@
 ---
 name: analisar-investimentos
-description: Use quando o usuário quiser entender ou projetar os investimentos — "como estão meus investimentos", "meus proventos/dividendos", "quanto rendeu", evolução do patrimônio, "estou no ritmo da meta?", "simula quanto preciso aportar", projeções de juros compostos por objetivo. Análise e simulação 100% de leitura sobre a pasta de investimentos do hestia no Google Drive (configurável por workspace/defaults); para registrar movimentos, posições e metas, use a skill investimentos.
+description: "Analyze and simulate investments, read-only. Use when o usuário perguntar 'como estão meus investimentos?', 'quanto rendeu?' ou 'estou no ritmo da meta?', quiser ver proventos ou simular juros e aportes para um objetivo. Para registrar movimento, posição ou meta, use investimentos."
+argument-hint: "[foco opcional] ex.: 'proventos do semestre', 'evolução', 'metas'"
 ---
 
 # Analisar Investimentos
@@ -129,7 +130,7 @@ Degradação com aviso (padrão da casa):
 - evolução/rendimento de um ativo pede **2+ snapshots** dele;
 - ritmo de meta pede **3+ meses** de histórico (primeiro aporte ou resgate até o primeiro mês da janela) — antes disso, mostre só o progresso simples e
   diga que o ritmo ainda não é confiável;
-- carteira vazia → explique e aponte `/hestia:carteira` para começar.
+- carteira vazia → explique e ofereça cadastrar pela skill `investimentos`.
 
 Rendimento de um período = (saldo final − saldo inicial, via snapshots) − aportes + resgates do
 intervalo efetivo dos snapshots de cada ativo. Diga sempre as datas efetivamente usadas;
@@ -141,9 +142,11 @@ para `fora_do_calculo`. Não presuma fechamento do dia nem recalcule por fora.
 
 ## Saídas
 
+Sem foco no pedido, entregue as seções 1 a 4; com foco ("proventos do semestre", "evolução", "metas"), só a pedida.
+
 Quando houver projeção, use `atraso_dias` para informar a diferença exata entre chegada e alvo. Valor positivo indica atraso, negativo indica antecipação e zero indica a data exata. Em `atraso_meses`, frações contam como um mês no sentido da diferença. Para intervalos curtos, prefira dias. Uma última parcela disponível em `meses_ate_alvo` pode vencer hoje.
 
-### 1. Visão da carteira (`/hestia:investimentos`)
+### 1. Visão da carteira (`/hestia:analisar-investimentos`)
 
 Leia `carteira_atual` de `rendimento.py --carteira ... --hoje ...`. O recorte de datas vale apenas para movimentos e snapshots. Sem `--ativo`, use todos os ativos para a distribuição da carteira.
 

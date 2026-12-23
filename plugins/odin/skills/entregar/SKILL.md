@@ -1,18 +1,7 @@
 ---
 name: entregar
-description: >-
-  Write a delivery SPEC ("/spec", "não implementa") ou execute uma entrega.
-  Use para "revise e corrija", "continue desta SPEC", "retoma esse código que já comecei",
-  "refatora o legado", implementar/corrigir código, implementar issue #N, promover pendências em issues, criar branch/PR
-  ou produzir entrega do plano ou artefato encomendado ("me pediram uma tela", dashboard,
-  prompt, skill, agente, script, automação, documento, processo, experimento).
-  Inclui /entregar, "continua a entrega X", "onde paramos na entrega", "resume work on the delivery"
-  e propor, confirmar, editar ou consultar aprendizados locais do Odin em revisão ou SPEC
-  ("há algum aprendizado aplicável?").
-  Não use para fechar issue isolada, resumo/status/análise da entrega, desafio sem placar
-  (descobrir/definir), priorizar alavancas (desenvolver), loop com spec aprovada (dev-loop),
-  re-medir desafio (acompanhar), hotfix urgente em produção ou material SOBRE o desafio
-  (reunião, workshop, apresentação).
+description: "Write a SPEC or carry out a delivery. Use when pedirem para implementar, corrigir ou refatorar código ou issue, 'revise e corrija', só a SPEC, continuar entrega ou código começado, promover pendências a issues, guardar ou ver aprendizados de revisão, ou produzir artefato encomendado ou do plano: tela ('me pediram uma tela'), dashboard, skill, prompt, automação, documento, processo, experimento. SPEC aprovada em loop é dev-loop. Não use para mudança trivial (typo), resumo, status ou fechamento de issue, nem hotfix."
+argument-hint: "<entrega, pedido de código, issue ou aprendizado de revisão>"
 ---
 
 # Entregar — DELIVER: da entrega ao PR (Diamante 2, convergir)
@@ -44,11 +33,11 @@ Em consulta direta, responda sem iniciar a retomada. Ao retomar uma entrega ou r
 - Ao comparar o resumo com o Log, procure uma recuperação anterior da mesma restrição. Se ela voltou a faltar ou foi invertida de novo, inclua na resposta o bloco opcional de retomada, mesmo que tenha corrigido a ação. Ofereça também se o conflito persistir. Uma omissão isolada corrigida segue sem oferta.
 - No mesmo chat, uma paráfrase equivalente à regra do Log basta. Na sessão receptora, confira a fonte original, a revisão vigente e o histórico indispensável. Se faltar alguma dessas provas ou persistir conflito, suspenda a ação dependente mesmo com OK. Com as provas e a autorização válidas, prossiga só com o que faltar.
 
-Confira o pedido e as instruções do projeto em uma etapa separada. Se precisar ler o arquivo de instruções, aguarde o resultado antes de planejar outras consultas. Identifique o adaptador permitido antes do preflight. Respeite as exclusões também nas leituras, comandos compostos e retomadas. Se defaults pessoais ou serviços estiverem fora do escopo, não tente consultá-los.
+Confira o pedido e as instruções do projeto em uma etapa separada. Se o `CLAUDE.md` local ainda não estiver no contexto, leia-o sozinho com Read, se existir, e aguarde o resultado antes de montar comandos. Não agrupe essa leitura com defaults pessoais, autenticação ou consultas remotas. Identifique o adaptador permitido antes do preflight. Respeite as exclusões também nas leituras, comandos compostos e retomadas. Se defaults pessoais ou serviços estiverem fora do escopo, não tente consultá-los.
 
 - Escolher a base não autoriza criar ou trocar de branch. Pergunte só pela decisão que falta. Não atribua duas autorizações a uma resposta curta.
 - Se o dono mandar parar ao confirmar o PR, confira o destino e a URL, informe o resultado e encerre sem alterar o Log ou outros arquivos. Essa parada prevalece sobre os registros automáticos, inclusive de pendências e retomada. Reconcilie o evento na próxima escrita autorizada.
-- Com permissão explícita para várias ações, cumpra a sequência autorizada sem repetir perguntas. Em consulta ou proposta no chat, mantenha o disco intacto.
+- Com permissão explícita para várias ações, cumpra a sequência autorizada sem repetir perguntas. Pare onde o pedido mandar, mesmo antes de gravar o Log. Em consulta ou proposta no chat, mantenha o disco intacto.
 
 ## Portões humanos
 
@@ -56,7 +45,7 @@ Confira o pedido e as instruções do projeto em uma etapa separada. Se precisar
 "Exceções" do Step 7 e o que já está autorizado no Log para a mesma ação e escopo.
 
 - **Step 0.5:** pedido que nasce de objetivo de resultado, sem problema, placar e hipótese, passa pelo portão de desafio.
-- **Step 4:** SPEC aprovada pelo dono. `/spec` ou "não implementa" para aqui: sem opt-in, Step 7, commit, push ou PR.
+- **Step 4:** SPEC aprovada pelo dono. `/odin:spec` ou "não implementa" para aqui: sem opt-in, Step 7, commit, push ou PR.
 - **Loop:** perfil e opt-in de custo multi-agente explícitos, registrados no Log.
 - **Step 7, portão TDD:** implementação só com reprodução vermelha pelo motivo certo e controle de
   preservação verde. Código que já existe não se reverte: vermelho medido na cópia da base ou
@@ -100,7 +89,7 @@ pedido de revisão, siga primeiro a [entrada pelo meio](references/steps-detalha
 |---|---|
 | Início, retomada ou mudança de fase | `references/continuidade-e-retomada.md` |
 | Pedido recebido: entrada, aprendizados, defaults, Steps 0 e 0.5, demais references | `references/entrada-da-entrega.md` |
-| Consultar, guardar ou confirmar aprendizado | `references/aprendizados.md` |
+| Consultar, guardar, confirmar, editar ou retirar aprendizado | `references/aprendizados.md` |
 | Steps 1 a 6: arquivo, SPEC, plano, branch | `references/planejamento-da-spec.md` |
 | Steps 7 e 8: Loop, Solo, verificação humana, validações | `references/implementacao-e-validacao.md` |
 | Steps 9 a 11: commit, revisão cruzada, push, PR, fechamento | `references/commit-e-pr.md` |

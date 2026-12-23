@@ -1,6 +1,7 @@
 ---
 name: criar-skill
 description: "Write or review a plugin skill (SKILL.md). Use when o usuário pedir para criar uma skill, adicionar uma capacidade a um plugin, revisar a description, ajustar gatilhos ou testar quando uma skill deve entrar, agir ou pedir autorização."
+argument-hint: "[plugin] [nome da skill] [o que ela faz]"
 ---
 
 # Criar Skill
@@ -55,11 +56,15 @@ Antes de concluir no repositório dual:
    - Dependências externas declaradas no corpo (ex.: precisa da skill oficial `docx`; consome `bragir:escrever-como-autor`).
 2. Se a skill tiver material de apoio longo, mova para `references/<tema>.md` no diretório da skill e referencie via `${CLAUDE_PLUGIN_ROOT}`. O corpo da skill é prompt carregado a cada uso: corte o que o modelo já faz sozinho. Use `iris:escrever-prompt` para calibrar corpo e `description` ao modelo de destino; a `iris` é dependência declarada da forja no Claude Code.
 3. Se a skill precisar de script, coloque em `scripts/` no diretório da skill — sem dependências externas, sem build step.
-4. Atalho conforme a convenção do plugin, seguindo a seção abaixo.
+4. Atalho só quando a seção abaixo pedir.
 
 ## Convenção de atalhos
 
-Siga a convenção de comandos do plugin de destino, respeitando primeiro a instrução explícita do usuário. Confira o README, as instruções do plugin e os comandos de operações comparáveis: uma pasta vazia de comandos não prova que o plugin adota atalhos. Se a convenção é usar comandos explícitos, crie o atalho fino em `commands/<nome>.md` delegando para a skill, no mesmo formato dos existentes. Se a convenção é invocar skills pelo contexto, mantenha apenas a skill. Pergunte somente quando o padrão não estiver claro, inclusive quando as evidências forem conflitantes; a pergunta encerra o turno e a resposta deve ser reaproveitada.
+Não crie comando com o nome de uma skill do mesmo plugin: no Claude Code ele toma o lugar dela, e o modelo recebe o texto do comando em vez do `SKILL.md`. Digitar `/<plugin>:<skill>` já chama a skill.
+
+Atalho com outro nome serve para abrir um fluxo dentro de uma skill (ex.: `/hestia:status` abre o status em `orcamento`). Ele delega para a skill e leva `disable-model-invocation: true`, para servir a quem digita sem disputar a lista do modelo.
+
+Siga a convenção do plugin de destino, respeitando primeiro a instrução explícita do usuário. Confira o README, as instruções do plugin e os comandos de operações comparáveis: uma pasta vazia de comandos não prova que o plugin adota atalhos. Se a convenção é invocar skills pelo contexto, mantenha apenas a skill. Pergunte somente quando o padrão não estiver claro, inclusive quando as evidências forem conflitantes; a pergunta encerra o turno e a resposta deve ser reaproveitada.
 
 Em pacote somente Codex, não crie `commands/`: a skill nativa já é o ponto de entrada. Em marketplace dual, aplique a convenção de comandos à distribuição Claude e mantenha a entrada nativa Codex, sem duplicá-la para simular um atalho.
 

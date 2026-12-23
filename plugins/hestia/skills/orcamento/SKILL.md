@@ -1,6 +1,6 @@
 ---
 name: orcamento
-description: Use quando o usuário quiser registrar (lançar) uma despesa ou receita, abrir o mês (lançar recorrências em lote), gerenciar recorrências/parcelamentos, ver o status/saldo do mês, ou fechar o mês do orçamento doméstico em BRL. Os dados ficam em CSVs mensais (AAAA-MM.csv) na pasta de orçamento do hestia no Google Drive (pasta configurável por workspace/defaults), acessada pelo conector. Sempre confirma antes de escrever e nunca dá conselho de investimento. Para análise histórica e comparações, use a skill irmã analisar-gastos.
+description: "Record and check the household budget in BRL. Use when o usuário quiser lançar despesa ou receita ('gastei 50 no mercado', 'recebi o salário'), ver o status ou o saldo do mês ('quanto gastei este mês?'), abrir o mês, fechar o mês com o resumo final, ou cuidar de recorrências, assinaturas e parcelas. Para comparar meses ou categorias, use analisar-gastos."
 ---
 
 # Orçamento Doméstico

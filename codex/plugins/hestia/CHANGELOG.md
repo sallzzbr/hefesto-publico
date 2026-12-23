@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2 (2026-12-23)
+
+- Os contratos de `mercado` e `investimentos` levam quem pede análise para a skill de análise, em vez de pedir uma nota ou um lançamento. Chamadas sem pedido, perguntam se é para registrar ou ver a análise. No Codex os nomes digitados não mudam.
+- A análise de mercado restringe a um produto ou tipo citado no pedido. A de investimentos diz o que entregar quando o pedido não traz foco.
+- Os contratos deixaram de mandar usar atalhos que só existem no Claude Code.
+
 ## 1.2.1 (2026-12-22)
 
 - `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).

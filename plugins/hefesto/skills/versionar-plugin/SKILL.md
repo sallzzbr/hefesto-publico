@@ -1,6 +1,7 @@
 ---
 name: versionar-plugin
 description: "Bump plugin and marketplace versions in sync across Claude and Codex packages, and prepare a post-merge distribution checklist. Use when the user asks to versionar um plugin, subir versão, fazer bump minor/patch/major, ou depois de adicionar/alterar/remover skills."
+argument-hint: "[plugin] [patch|minor|major (opcional)]"
 ---
 
 # Versionar Plugin
@@ -15,7 +16,7 @@ Sincroniza o bump semver e prepara a entrega até a sessão do consumidor. Os pa
    - `minor` — skill, command, agent ou script novo.
    - `major` — quebra de contrato: renomear/remover skill que outros consomem, mudar onde dados do usuário ficam, mudar formato de artefato gerado.
 
-Se o usuário não souber classificar, olhe o `git diff` do plugin e proponha o bump com justificativa.
+Se o pedido não trouxer o grau, derive do `git diff` do plugin e proponha com justificativa antes de editar.
 
 Os paths de distribuição abaixo são ilustrativos do layout do Hefesto e relativos à raiz
 confirmada do marketplace. Para descobrir uma raiz de domínio no workspace, use `local_*`

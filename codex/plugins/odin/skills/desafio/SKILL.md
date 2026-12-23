@@ -5,7 +5,7 @@ description: "Route explicit Odin challenge navigation: roteia este desafio, abr
 
 # desafio
 
-Leia [RUNTIME.md](../../RUNTIME.md), o [contrato de roteamento](../../shared/commands/desafio.md) e a [capa canônica](../../shared/skills/descobrir/references/capa-template.md). Este entrypoint é uma skill nativa Codex: referências históricas a `/desafio` significam esta skill, não um comando de terminal ou SlashCommand. O pedido vem da conversa, nunca de `$ARGUMENTS` presumido.
+Leia [RUNTIME.md](../../RUNTIME.md), o [contrato de roteamento](../../shared/commands/desafio.md) e a [capa canônica](../../shared/skills/descobrir/references/capa-template.md). Este entrypoint é uma skill nativa Codex: referências a `/odin:desafio` significam esta skill, não um comando de terminal ou SlashCommand. O pedido vem da conversa, nunca de `$ARGUMENTS` presumido.
 
 ## Fluxo Codex
 

@@ -1,14 +1,7 @@
 ---
 name: acompanhar
-description: >-
-  Use para revisar desafio em andamento: "como está o desafio" (ou "como está a missão"),
-  "o placar andou?", "did the metric move?", "em que fase estamos", re-medir o KPI com a mesma
-  régua, ler/analisar resultados de experimento ou A/B que rodou ("analisa os resultados do
-  experimento"), checar fase do double diamond, detectar desafio virando lista de tarefas,
-  decidir perseverar/pivotar/encerrar, ou post-mortem/encerramento. Inclui /acompanhar. Não use
-  para estruturar desafio novo (descobrir/definir), executar entrega ou CONSTRUIR o mecanismo de
-  acompanhamento — dashboard, alerta, automação são entregas (entregar) —, nem revisar
-  documento/apresentação sobre o desafio (isso não é checkpoint de placar).
+description: "Review an ongoing challenge against its scoreboard. Use when perguntarem 'como está a missão?', 'o placar andou?', 'em que fase estamos?', 'did the metric move?', ou pedirem post-mortem, leitura de experimento que já rodou ou decidir perseverar, pivotar ou encerrar. Para construir dashboard ou experimento, use entregar. Não use para status de entrega nem apresentação sobre o desafio."
+argument-hint: "<slug ou nome do desafio (missão)>"
 ---
 
 # Acompanhar — o placar andou?
@@ -47,9 +40,10 @@ Listar `<dirDesafios>/*/desafio.md` no projeto. Se o pedido cita o desafio (ou s
 → ler a capa e os arquivos `dossie.md` e `plano.md` que existirem; ambíguo → perguntar qual.
 Para consulta de posição, a capa basta: informe fase, confiança, gates pendentes e próxima
 decisão com os dados disponíveis. No expresso, os dois gates definem a posição efetiva.
-Sem capa, ofereça `descobrir`. Sem dossiê/régua, informe a limitação da medição e, se o dono
+Sem desafio estruturado, não invente checkpoint: indique `/odin:desafio`, pergunte se o dono quer
+estruturar o desafio e pare até ele confirmar. Com capa e sem dossiê/régua, informe a limitação da medição e, se o dono
 quiser avançar, encaminhe para a etapa pendente. Termine a consulta de posição aqui, salvo
-se o pedido incluir medição ou revisão.
+se o pedido incluir medição ou revisão. Pedido vazio ou só com o nome do desafio é revisão completa.
 
 Reportar a posição com o bloco 📍 (formato na reference). Se o trabalho real não bate com a fase registrada (ex.: capa diz DELIVER mas as entregas não testam hipótese), isso é achado do checkpoint — reportar.
 

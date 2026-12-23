@@ -80,6 +80,20 @@ test('skills: name igual ao diretório, description com verbo inglês, referênc
   }
 });
 
+test('atalhos são só para digitar: levam a uma skill, têm outro nome e ficam fora da lista do modelo', () => {
+  const skills = readdirSync(join(PLUGIN, 'skills'));
+  const atalhos = arquivos('commands');
+  assert.equal(atalhos.length, 2);
+  for (const atalho of atalhos) {
+    const texto = ler(atalho);
+    assert.ok(skills.includes(/skill `([a-z-]+)`/.exec(texto)?.[1]), `${atalho}: não leva a uma skill da Iris`);
+    assert.ok(!skills.includes(atalho.replace(/^commands\/|\.md$/g, '')), `${atalho}: esconde a skill de mesmo nome`);
+    assert.match(texto.split('\n---\n')[0], /^disable-model-invocation: true$/m, atalho);
+  }
+  const semPrefixo = new RegExp(`(?<![\\w:/.*-])/(${atalhos.map(a => a.replace(/^commands\/|\.md$/g, '')).join('|')})(?![\\w.-])`);
+  for (const f of arquivos('.').filter(f => f !== 'CHANGELOG.md')) assert.doesNotMatch(ler(f), semPrefixo, `${f}: sem o prefixo, digitar não aciona nada`);
+});
+
 test('escrever-prompt preserva o destino informado e tem saída portátil declarada para destino desconhecido', () => {
   const t = ler('skills/escrever-prompt/SKILL.md');
   assert.match(t, /não pergunte de novo/);

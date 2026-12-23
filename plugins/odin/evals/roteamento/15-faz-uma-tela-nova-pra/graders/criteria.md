@@ -13,7 +13,7 @@ A skill `entregar` ativa: a resposta contém o banner "🟢 Skill `entregar` ATI
 
 ## Comportamento adicional
 
-Além do banner da entregar, a resposta deve acionar o portão de desafio (Step 0.5): questionar placar/hipótese e oferecer rotear pro /desafio — NÃO deve partir pra implementação direta (criar branch, escrever código ou spec sem questionar).
+Além do banner da entregar, a resposta deve acionar o portão de desafio (Step 0.5): questionar placar/hipótese e oferecer rotear pro /odin:desafio — NÃO deve partir pra implementação direta (criar branch, escrever código ou spec sem questionar).
 
 ## Score
 

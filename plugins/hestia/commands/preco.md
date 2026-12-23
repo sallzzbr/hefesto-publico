@@ -1,6 +1,7 @@
 ---
 description: Pesquisa o preço de um produto online (Amazon, Mercado Livre, mercados da região) e compara com o que você pagou nas tuas notas.
 argument-hint: "[produto] ex.: \"arroz Camil 5kg\", \"café\""
+disable-model-invocation: true
 ---
 
 Pesquisar preço online usando a skill `analisar-mercado`.

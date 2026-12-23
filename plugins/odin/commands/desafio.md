@@ -3,7 +3,7 @@ description: Rotear para a fase certa do double diamond do desafio (missão)
 argument-hint: <desafio novo, problema, ou slug de desafio existente>
 ---
 
-# /desafio
+# /odin:desafio
 
 Pedido inicial: $ARGUMENTS
 

@@ -30,8 +30,6 @@ hefesto/                                    # raiz = marketplace
 │   ├── hefesto/                              # forja de plugins
 │   │   ├── .claude-plugin/
 │   │   │   └── plugin.json                   # manifesto do plugin
-│   │   ├── commands/
-│   │   │   └── <comando>.md                  # atalhos das skills da forja
 │   │   └── skills/
 │   │       └── <skill>/
 │   │           ├── SKILL.md
@@ -54,7 +52,7 @@ hefesto/                                    # raiz = marketplace
 │   │   ├── .claude-plugin/
 │   │   │   └── plugin.json
 │   │   ├── README.md
-│   │   ├── commands/                         # comandos hestia
+│   │   ├── commands/                         # atalhos para um fluxo dentro de uma skill
 │   │   └── skills/                           # orçamento, análise de gastos, mercado, investimentos
 │   ├── hermes/                               # plugin de marketing e criativos (harness de estúdio)
 │   ├── higeia/                               # diagnóstico local de ambientes de IA e worktrees
@@ -64,7 +62,7 @@ hefesto/                                    # raiz = marketplace
 │       ├── .claude-plugin/
 │       │   └── plugin.json                   # manifesto do plugin
 │       ├── commands/
-│       │   └── <comando>.md
+│       │   └── <comando>.md                  # desafio, spec e defaults
 │       ├── docs/
 │       │   └── roteamento-matrix.md
 │       └── skills/
@@ -125,7 +123,7 @@ Regras de `description`:
 
 - Comece com verbo em inglês (`Write`, `Analyze`, `Create`, `Generate`) — o matcher favorece isso.
 - Inclua **gatilhos concretos**: termos que o usuário provavelmente usará quando precisar da skill ("na minha voz", "analisa esses docx", "cria uma persona").
-- Máx 1024 chars, mas apunte pra 200–400 úteis. Descrições vagas não disparam auto-invocação.
+- Máx 1024 chars, mas apunte pra 200–400 úteis; plugin com média acima de 400 recebe aviso do `validar`. A lista de skills do Claude Code tem espaço fixo e, quando estoura, a skill menos usada fica sem descrição. Descrições vagas não disparam auto-invocação.
 - Misture PT e EN quando a base de usuários é bilíngue — os dois disparam.
 
 **Campos opcionais úteis**: `allowed-tools`, `argument-hint`, `paths` (glob pra auto-load condicional), `disable-model-invocation`.
@@ -165,5 +163,6 @@ Tipos comuns: `feat`, `fix`, `docs`, `restructure`, `chore`, `refactor`. Mensage
 7. **Comentar código/seções "por enquanto"**. Delete ou implemente — não deixe texto morto.
 8. **Adicionar emojis** a qualquer SKILL.md ou perfil de voz sem pedido explícito. O perfil de voz do autor proíbe emojis; skills devem respeitar o tom. Exceção registrada: o plugin `odin` herda emojis **funcionais** (📍 🆘 🔴 etc.) do seu design de origem — não adicione novos, mas não os remova.
 9. **Adicionar build step ou install automático**. Scripts standalone são permitidos por plugin quando a skill precisa de determinismo (precedentes: `plugins/odin/skills/dev-loop/harness/loop.mjs`, `plugins/hefesto/skills/validar-plugin/scripts/validar.mjs`). Dependências pip são permitidas **desde que** o script tenha `requirements.txt` no plugin e a skill documente o bootstrap de venv no primeiro uso, degradando com mensagem clara sem o venv (precedente: `plugins/mimyr/scripts/`). O plugin nunca instala nada sozinho e nunca tem build step.
+10. **Criar comando com o nome de uma skill do mesmo plugin.** O comando esconde a skill: a `description` dela não chega ao modelo e `/plugin:nome` abre o comando. Skill já pode ser digitada pelo nome. Crie comando só para abrir um fluxo dentro de uma skill ou algo que nenhuma skill faz, sempre com outro nome; atalho de uma skill leva `disable-model-invocation: true`, e nenhum texto manda o agente chamá-lo. Fica visível o comando que muda o resultado, e não só o caminho: `/odin:desafio` escolhe entre skills e `/odin:spec` para antes de implementar. Ao citar comando, escreva o prefixo (`/odin:desafio`): sem ele o Claude Code só resolve nome de skill. O `validar` reprova o homônimo.
 
 ## Verificação local\n\nUse `npm run validar`, `npm test` e `npm --prefix codex test`. Use Python 3.10 ou superior para Hermes e Mimyr. O processo de publicação fica no repositório de desenvolvimento.\n

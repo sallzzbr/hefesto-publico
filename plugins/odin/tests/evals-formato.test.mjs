@@ -57,8 +57,9 @@ test('os banners que os graders esperam existem literalmente nos SKILL.md', () =
     for (const m of criteria.matchAll(/Skill `([a-z-]+)` ATIVADA/g)) bannersEsperados.add(m[1]);
   }
   assert.ok(bannersEsperados.size >= 5, `poucos banners citados: ${[...bannersEsperados].join(', ')}`);
-  const acompanhar = readFileSync(resolve(PLUGIN, 'commands', 'acompanhar.md'), 'utf8');
-  assert.match(acompanhar, /indique `\/desafio`.*Pare até ele confirmar/);
+  const acompanhar = readFileSync(resolve(PLUGIN, 'skills', 'acompanhar', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(acompanhar, /Sem desafio estruturado, não invente checkpoint: indique `\/odin:desafio`[^.]*pare até ele confirmar/);
+  assert.match(acompanhar, /Pedido vazio ou só com o nome do desafio é revisão completa/);
   assert.ok(bannersEsperados.has('dev-loop'));
   for (const skill of bannersEsperados) {
     assert.ok(existsSync(resolve(PLUGIN, 'skills', skill)), `banner cita skill inexistente: ${skill}`);

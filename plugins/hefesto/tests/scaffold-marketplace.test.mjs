@@ -139,13 +139,16 @@ test('falha no rollback mantém erro primário e informa restauração incomplet
   assert.equal(existsSync(join(root, 'plugins')), false);
 });
 
-test('forja decide atalhos pela convenção do plugin nas duas distribuições', () => {
+test('forja não ensina comando com nome de skill e decide os demais atalhos pela convenção do plugin, nas duas distribuições', () => {
   for (const arquivo of ['plugins/hefesto/skills/criar-skill/SKILL.md', 'codex/plugins/hefesto/skills/criar-skill/SKILL.md', 'plugins/hefesto/skills/criar-skill/references/convencoes-skill.md']) {
     const texto=readFileSync(join(repoRoot,arquivo),'utf8');
     assert.match(texto,/convenção.*plugin/i);
     assert.match(texto,/pergunt.*somente.*padrão.*claro/i);
     assert.match(texto,/pasta vazia.*não prova/i);
     assert.match(texto,/somente Codex.*não.*commands\//i);
+    assert.match(texto,/não crie comando com o nome de uma skill.*toma o lugar dela/i);
+    assert.match(texto,/outro nome.*`disable-model-invocation: true`/i);
+    assert.doesNotMatch(texto,/commands\/<nome>\.md/);
     assert.doesNotMatch(texto,/padrão da casa é ter/);
   }
 });

@@ -3,7 +3,7 @@ description: Consultar ou atualizar os defaults locais do Odin
 argument-hint: "[show|set campo=valor]"
 ---
 
-# /defaults
+# /odin:defaults
 
 Carregue `${CLAUDE_PLUGIN_ROOT}/skills/entregar/references/defaults.md`.
 

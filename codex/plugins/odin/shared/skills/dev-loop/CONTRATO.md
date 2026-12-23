@@ -1,13 +1,7 @@
 ---
 name: dev-loop
-description: >-
-  Use quando já existe SPEC/plano aprovado e o usuário pede "roda o dev-loop", "implementa em
-  loop", "continue o loop desta SPEC", "implementação multi-agente", "spec driven", "loop até passar", perfil
-  Econômico/Balanceado/Máximo de execução ou /dev-loop. Também é usado pela skill `entregar`
-  (gate de implementação, modo Loop). SOMENTE software/código: entrega não-software (dashboard,
-  documento, processo, experimento, prompt) roda no modo Solo da `entregar`, nunca aqui. Não use
-  para trabalho novo sem spec/plano, mudança trivial, ou pedido de multi-agente ainda sem SPEC;
-  nesses casos roteie para `entregar`.
+description: "Run the multi-agent loop on software with approved SPEC or plan. Use when pedirem 'roda o dev-loop', 'implementa em loop', 'continue o loop desta SPEC', 'loop até passar' ou loop em perfil econômico, balanceado ou máximo. Só software: dashboard, documento, skill ou experimento vão para entregar, mesmo com SPEC. Sem SPEC ou plano aprovado, use entregar."
+argument-hint: "<spec ou plano aprovado>"
 ---
 
 # Dev-Loop — harness spec-driven, multi-agente
@@ -83,6 +77,9 @@ as exceções que pedem run novo. Nunca reinicie para renovar o saldo.
 - ❌ Relatório sem casa: todo run persiste no log da entrega ou no arquivo da spec avulsa
 
 ## Portas de entrada
+
+Na entrada direta com SPEC indicada, trabalho em curso ou pedido de revisão, siga antes a
+[entrada pelo meio](../entregar/references/steps-detalhados.md#entrada-pelo-meio). Só revisão termina em leitura, sem iniciar o Loop.
 
 | Situação | O que fazer |
 |---|---|

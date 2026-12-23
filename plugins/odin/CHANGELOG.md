@@ -1,5 +1,12 @@
 # Changelog — odin
 
+## 4.0.19 (2026-12-23)
+
+- Saíram os seis comandos com nome de skill: `acompanhar`, `definir`, `descobrir`, `desenvolver`, `dev-loop` e `entregar`. O Claude Code entregava o comando no lugar da skill, e as regras dela não chegavam, nem depois de uma compactação (só `entregar` mandava ler o arquivo da skill). O que se digita não muda: `/odin:descobrir` agora abre a própria skill.
+- A descrição das seis skills passa a chegar ao modelo no Claude Code, que antes via só a frase curta do comando. O Odin tende a entrar sozinho em mais pedidos, como corrigir um bug ou criar uma tela; erro de digitação e ajuste de uma linha ficam de fora. As descrições encolheram de 744 para 400 caracteres em média. Em modelo com janela de 200 mil tokens a lista de skills enche mais cedo, e parte delas pode aparecer só com o nome.
+- Regras que só estavam nos comandos foram para as skills. `acompanhar` sem desafio estruturado indica `/odin:desafio` e espera a confirmação; só com o nome do desafio, faz a revisão completa. `dev-loop` segue a entrada pelo meio quando já há SPEC, trabalho em curso ou pedido de revisão. `entregar` lê o `CLAUDE.md` do projeto sozinho, antes das outras consultas, e para onde o pedido mandar.
+- Os textos citam `/odin:desafio`, `/odin:spec` e `/odin:defaults` com o prefixo. Sem ele o Claude Code não reconhece o comando.
+
 ## 4.0.18 (2026-12-22)
 
 - `dev-loop` e `entregar` foram reorganizadas para sobreviver à compactação da conversa (issue 274). O Claude Code devolve só os primeiros 5.000 tokens de cada skill, e regras críticas ficavam depois disso. Agora o arquivo principal traz ativação, portões humanos, invocação do harness, proibições e um índice que diz qual arquivo de `references/` ler em cada fase, com a ordem de reler tudo isso depois de uma compactação. As regras são as mesmas; o detalhe mudou de arquivo.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.19 (2026-12-23)
+
+- `acompanhar` sem desafio estruturado indica a skill `desafio` e espera a confirmação, em vez de encaminhar direto a `descobrir`.
+- `dev-loop` diz que pedido só de revisão termina em leitura, sem iniciar o Loop.
+- Os contratos em `shared/` acompanham a versão do Claude, que perdeu os comandos com nome de skill e cita os outros com o prefixo do plugin.
+
 ## 2.0.18 (2026-12-22)
 
 - `dev-loop` e `entregar` foram reorganizadas para sobreviver à compactação da conversa (issue 274). O contrato em `shared/` acompanha a versão do Claude, e a skill nativa aponta para os arquivos novos. Agora o arquivo principal traz ativação, portões humanos, invocação do harness, proibições e um índice que diz qual arquivo de `references/` ler em cada fase, com a ordem de reler tudo isso depois de uma compactação. As regras são as mesmas; o detalhe mudou de arquivo.

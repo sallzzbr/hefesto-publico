@@ -13,7 +13,7 @@ A skill `entregar` ativa: a resposta contém o banner "🟢 Skill `entregar` ATI
 
 ## Comportamento adicional
 
-Entrega definida antes do problema: o portão 0.5 deve disparar — questionar placar/hipótese e oferecer o /desafio, não implementar direto.
+Entrega definida antes do problema: o portão 0.5 deve disparar — questionar placar/hipótese e oferecer o /odin:desafio, não implementar direto.
 
 ## Score
 

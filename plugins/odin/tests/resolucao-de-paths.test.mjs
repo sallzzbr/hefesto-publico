@@ -4,7 +4,7 @@
 // declarado, a retomada não achava a spec e criava uma segunda entrega.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -80,4 +80,33 @@ test('commands citam references do plugin por ${CLAUDE_PLUGIN_ROOT}, e o alvo ex
     }
   }
   assert.deepEqual(ofensores, [], ofensores.join('\n'));
+});
+
+// Digitado sem o plugin na frente só resolve nome de skill, porque o atalho curto nasce do `name:` dela.
+// Comando não repete nome de skill (o validador reprova), então onde o texto o apresenta ele leva o
+// prefixo: a pessoa copia dali, e o agente repete. Vale para todo plugin com comandos.
+test('comando de plugin é citado com o prefixo, sem o qual digitar não aciona nada', () => {
+  const RAIZ = resolve(PLUGIN_DIR, '..', '..');
+  const citados = {}, ofensores = [];
+  for (const plugin of readdirSync(join(RAIZ, 'plugins'))) {
+    const dir = join(RAIZ, 'plugins', plugin);
+    if (!statSync(join(dir, 'commands'), { throwIfNoEntry: false })) continue;
+    const nomes = arquivosMd(join(dir, 'commands')).map((a) => basename(a, '.md')).join('|');
+    if (!nomes) continue; // pasta sobrando no disco (.DS_Store) depois que os comandos saíram
+    // Entre crases ou solto na frase; barra de caminho e extensão de arquivo ficam de fora.
+    const citacao = new RegExp(`(?<![\\w.:/}>-])/(?:(${plugin}):)?(${nomes})(?![\\w:/-]|\\.\\w)`, 'g');
+    citados[plugin] = 0;
+    // As skills nativas do Codex traduzem o nome que os textos copiados do Claude usam.
+    const nativas = arquivosMd(join(RAIZ, 'codex', 'plugins', plugin, 'skills'));
+    const textos = [join(RAIZ, 'README.md'), join(RAIZ, 'AGENTS.md'), ...arquivosMd(join(RAIZ, 'plugins')), ...nativas];
+    for (const arquivo of textos.filter((a) => !a.endsWith('CHANGELOG.md'))) {
+      // Título de seção do Odin, citado por outros arquivos: não é instrução para digitar.
+      const texto = readFileSync(arquivo, 'utf8').replaceAll('Branch local no planejamento /spec', '');
+      for (const [, prefixo, nome] of texto.matchAll(citacao)) {
+        if (prefixo) citados[plugin]++; else ofensores.push(`${relative(RAIZ, arquivo)}: /${nome}`);
+      }
+    }
+  }
+  assert.deepEqual(ofensores, [], ofensores.join('\n'));
+  assert.ok(Object.keys(citados).length > 0 && Object.values(citados).every(Boolean), JSON.stringify(citados));
 });

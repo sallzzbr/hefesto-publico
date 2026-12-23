@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4 (2026-12-23)
+
+- O README compartilhado cita os atalhos do Claude Code com o prefixo do plugin. No Codex nada muda.
+
 ## 0.2.3 (2026-12-22)
 
 - Os cartões cobrem Gemini Helium, Gemini 4 Neon, Gemini 4 Carbon e GPT-6.1 Terra na API, a partir das páginas oficiais lidas em 2026-12-22 (issue 288).

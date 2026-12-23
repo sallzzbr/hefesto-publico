@@ -1,6 +1,7 @@
 ---
 description: Registra uma nota de supermercado (foto do cupom, PDF/print do app ou ditado) — extrai itens, casa com o catálogo e oferece lançar no orçamento agrupado por categoria.
 argument-hint: "[anexe a foto/PDF da nota ou dite] ex.: \"atacadão hoje: 2kg arroz Camil 18,90, 6 leites Itambé 4,89…\""
+disable-model-invocation: true
 ---
 
 Registrar uma nota de mercado usando a skill `mercado`.

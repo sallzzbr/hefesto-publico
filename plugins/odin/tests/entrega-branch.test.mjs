@@ -44,7 +44,7 @@ test('SPEC e entrega direta criam do SHA aprovado com a base ocupada e preservam
   assert.match(origem, /(?:múltiplos|vários) candidatos.*pergunt[ae]/i);
   assert.match(origem, /escolher a base não autoriza criar ou trocar de branch/i);
   assert.match(protocolo, /obter OK.*antes de gravar a SPEC/);
-  assert.match(skill, /apenas `\/spec`.*parar aqui/);
+  assert.match(skill, /apenas `\/odin:spec`.*parar aqui/);
   const outra = git(trabalho, 'rev-parse', 'HEAD');
   assert.notEqual(outra, sha);
   for (const branchTrabalho of ['feat/teste', 'equipe/correcao-42']) {

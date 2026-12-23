@@ -9,7 +9,7 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
-1. Localize o desafio, leia a capa e os arquivos dossie.md e plano.md disponíveis. Mostre 📍 com fase e próxima decisão, inclusive se só houver capa. No expresso, use os dois gates da capa. Em consulta de posição, informe a evidência disponível e pare aqui; se o pedido incluir medição, continue somente quando houver régua. Sem capa, encaminhe descobrir; ambiguidade pede identificação.
+1. Localize o desafio, leia a capa e os arquivos dossie.md e plano.md disponíveis. Mostre 📍 com fase e próxima decisão, inclusive se só houver capa. No expresso, use os dois gates da capa. Em consulta de posição, informe a evidência disponível e pare aqui; se o pedido incluir medição, continue somente quando houver régua. Sem desafio estruturado, não invente checkpoint: indique `desafio`, pergunte se o dono quer estruturar o desafio e pare até ele confirmar. Ambiguidade pede identificação.
 2. Refaça medição com a MESMA fonte, janela, filtro e grão, incluindo guardrails. Fonte inacessível exige export especificado; mudança de régua é achado grave. Baseline AUSENTE exige verificar plano de obtenção antes de validar alvo.
 3. Registre Diário do placar (§8); classifique hipóteses validada/refutada/pendente com evidência. Duas revisões sem teste sinalizam hipótese parada.
 4. Aplique teste anti-tarefa completo do contrato: dois ou mais sinais exigem alerta e caminho de volta. Construir dashboard ou alerta é entregar, não este checkpoint.

@@ -592,7 +592,7 @@ test('decisão 12: nenhuma doc condiciona a exceção ao perfil máximo fora do 
     ['skills/dev-loop/references/escada-ponytail.md', ler], ['skills/entregar/SKILL.md', ler],
     ['skills/entregar/references/steps-detalhados.md', ler], ['skills/dev-loop/SKILL.md', ler],
     ['skills/dev-loop/references/spec-template.md', ler], ['skills/descobrir/references/contrato-de-conversa.md', ler],
-    ['README.md', ler], ['commands/entregar.md', ler],
+    ['README.md', ler],
     ['skills/entregar/SKILL.md', lerCodex], ['skills/dev-loop/SKILL.md', lerCodex], ['skills/dev-loop/references/execucao.md', lerCodex],
     ...referenciasPorFase(),
   ];
@@ -728,9 +728,8 @@ test('entrada pelo meio distingue revisão, SPEC indicada e retomada com evidên
     const skill = lerSkill('skills/entregar/SKILL.md');
     assert.match(skill, /steps-detalhados\.md#entrada-pelo-meio/);
     assert.match(recorte(skill, 'description:', '\n---'), /revise e corrija/);
-  }
-  for (const comando of ['entregar', 'dev-loop']) {
-    assert.match(ler(`commands/${comando}.md`), /entrada pelo meio/i);
+    assert.match(lerSkill('skills/dev-loop/SKILL.md').replace(/\s+/g, ' '),
+      /\[entrada pelo meio\]\([^)]*steps-detalhados\.md#entrada-pelo-meio\)[^.]*\. Só revisão termina em leitura, sem iniciar o Loop/);
   }
   const entrada = recorte(ler('skills/entregar/references/steps-detalhados.md'),
     '## Entrada pelo meio', '## Trabalho iniciado fora do Odin').replace(/\s+/g, ' ');

@@ -1,6 +1,7 @@
 ---
 name: criar-plugin
 description: "Scaffold a new Claude Code plugin inside a marketplace repo. Use when the user asks to criar um plugin, scaffoldar um plugin novo, adicionar um plugin ao marketplace, ou transformar skills soltas em plugin distribuível."
+argument-hint: "[nome do plugin] [descrição curta]"
 ---
 
 # Criar Plugin

@@ -1,6 +1,7 @@
 ---
 description: Analisa o histórico de gastos — evolução por categoria, médias, variações fora do padrão, recorrências × realidade. Só leitura; descreve padrões, não prescreve cortes.
 argument-hint: "[período opcional] ex.: 2026-05, \"últimos 3 meses\" (padrão: últimos 6 meses)"
+disable-model-invocation: true
 ---
 
 Analisar os gastos do orçamento doméstico usando a skill `analisar-gastos`.

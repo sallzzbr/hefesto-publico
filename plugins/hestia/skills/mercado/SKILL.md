@@ -1,6 +1,7 @@
 ---
 name: mercado
-description: Use quando o usuário quiser registrar uma nota/cupom de supermercado (foto, PDF/print do app ou ditado), catalogar os produtos comprados por tipo/marca/quantidade, lançar a compra no orçamento agrupada por categoria, ou gerenciar o catálogo de produtos. Os dados ficam na pasta de mercado do hestia no Google Drive (configurável por workspace/defaults). Para análise de preços e quantidades, use a skill analisar-mercado.
+description: "Record supermarket receipts and the product catalog. Use when o usuário mandar nota ou cupom de mercado (foto, PDF, print ou ditado), quiser lançar a compra no orçamento por categoria, ou listar, renomear e fundir produtos. Para anotar só o valor total da compra, use orcamento; para preços e quantidades, analisar-mercado."
+argument-hint: "[nota em foto, PDF ou ditado, ou mudança no catálogo]"
 ---
 
 # Mercado — Registro de Notas e Catálogo
@@ -9,6 +10,10 @@ Esta skill ensina como transformar notas de supermercado em dados estruturados: 
 quantidade e preço em CSVs mensais, e um catálogo vivo que dá identidade estável aos produtos
 ("ARROZ AGULH CAMIL T1 5KG" na nota é sempre "Arroz Camil 5kg" nos dados). Esta skill é só
 INSTRUÇÃO: quem acessa o Drive é o conector do Google Drive.
+
+Aqui só se registra. Pedido de análise (preços, quantidades, visão do mês) é da `analisar-mercado`:
+siga com ela, com o período ou produto pedido, em vez de pedir uma nota. Sem pedido nenhum, pergunte
+se é para registrar uma nota, mexer no catálogo ou ver a análise.
 
 ## Regras invioláveis
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+- O validador compartilhado reprova comando com o nome de uma skill do mesmo plugin Claude. Migração: leve para o `SKILL.md` o que só existe no comando e apague-o; se ele abre outro fluxo, troque o nome. Também avisa quando a média das descrições passa de 400 caracteres por skill, sem contar as que têm `disable-model-invocation: true`.
+- `criar-skill` deixou de mandar criar atalho com o nome da skill no pacote Claude.
+
 ## 0.2.9 (2026-12-22)
 
 - `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).

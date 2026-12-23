@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, existsSync, statSync, lstatSync } from 'node
 import { join, resolve, dirname, relative } from 'node:path';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
+const MEDIA_DESCRIPTION = 400; // teto da faixa que a criar-skill recomenda por skill
 const WIN_PATH = /(^|[^A-Za-z0-9+.-])[A-Za-z]:[\\/]/;
 const UNIX_HOME = /(^|[\s"'(=`:])\/(Users|home|root)\//;
 
@@ -152,7 +153,7 @@ function frontmatter(caminho) {
   if (!desc) return { ok: false, motivo: 'description vazia (valor ausente, só comentário ou scalar multilinha sem conteúdo)' };
   const nome = bloco.match(/^name:(?:[ \t]+(.*))?$/m);
   const name = nome ? (nome[1] ?? '').replace(/[ \t]+#.*$/, '').trim().replace(/^["']|["']$/g, '') : undefined;
-  return { ok: true, description: desc, name };
+  return { ok: true, description: desc, name, foraDaLista: /^disable-model-invocation:[ \t]+true\b/m.test(bloco) };
 }
 
 function arquivosTextoRecursivos(dir) {
@@ -623,6 +624,7 @@ for (const entrada of entradas) {
   // skills/
   const dirSkills = join(dirPlugin, 'skills');
   if (existsSync(dirSkills)) {
+    const tamanhos = [];
     for (const nome of readdirSync(dirSkills)) {
       const dirSkill = join(dirSkills, nome);
       if (!statSync(dirSkill).isDirectory()) { aviso(rel(dirSkill), 'arquivo solto em skills/ — skills são diretórios com SKILL.md'); continue; }
@@ -633,10 +635,21 @@ for (const entrada of entradas) {
       if (fm.ok && fm.name !== undefined && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(fm.name) || fm.name !== nome || fm.name.length > 64)) {
         erro(rel(skillMd), 'name deve ser kebab-case, ter até 64 caracteres e coincidir com o diretório da skill');
       }
+      if (fm.ok && !fm.foraDaLista) tamanhos.push(fm.description.length);
       if (!fm.ok) erro(rel(skillMd), fm.motivo);
       else if (fm.description.length > 1024) erro(rel(skillMd), `description com ${fm.description.length} chars (máx 1024)`);
       else if (fm.description.length < 60) aviso(rel(skillMd), `description curta (${fm.description.length} chars) — provavelmente sem gatilhos suficientes`);
     }
+    // A lista de skills do Claude Code tem espaço fixo para todos os plugins; ao estourar, ele apaga descrições.
+    const soma = tamanhos.reduce((total, n) => total + n, 0);
+    if (soma > MEDIA_DESCRIPTION * tamanhos.length) {
+      aviso(rel(dirSkills), `descriptions com média de ${Math.ceil(soma / tamanhos.length)} chars por skill (recomendado até ${MEDIA_DESCRIPTION}) — encurte, senão o Claude Code apaga descrições da lista`);
+    }
+  }
+
+  // No Claude Code o comando vence a skill de mesmo nome: o modelo recebe o texto dele, nunca o SKILL.md.
+  for (const nome of inventarioEsperado.commands.filter((n) => inventarioEsperado.skills.includes(n))) {
+    erro(rel(join(dirPlugin, 'commands', `${nome}.md`)), `esconde a skill "${nome}" no Claude Code — leve para o SKILL.md o que só existe no comando e apague-o; se ele abre outro fluxo, troque o nome`);
   }
 
   // commands/ e agents/

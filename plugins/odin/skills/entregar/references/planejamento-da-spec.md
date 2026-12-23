@@ -16,7 +16,7 @@ Identificar a forma de entrada (tabela de `references/entrada-da-entrega.md`) e 
 
 ### Step 2 — Arquivo da entrega
 
-Em `/spec` ou planejamento sem implementação, executar antes da escrita o protocolo "Branch local no planejamento /spec" de `references/steps-detalhados.md`: base detectada, nome legível aprovado, branch local criada/reutilizada e associação registrada.
+Em `/odin:spec` ou planejamento sem implementação, executar antes da escrita o protocolo "Branch local no planejamento /spec" de `references/steps-detalhados.md`: base detectada, nome legível aprovado, branch local criada/reutilizada e associação registrada.
 
 Reutilize o arquivo indicado na entrada pelo meio. Para localizar ou criar os demais,
 siga a convenção da entrega.
@@ -61,7 +61,7 @@ A arquitetura segue as **regras ponytail P1–P18** (fonte única: `../dev-loop/
 - **4c — SPEC-lite:** para não-software, indique Solo mesmo em planejamento sem execução e use a [variante SPEC-lite](../../dev-loop/references/spec-template.md#variante-não-software-spec-lite), com forma de verificação e evidência observável por critério; fatie só quando útil.
 - **Quem autora (Step 4c nas duas variantes):** spec é trabalho de arquiteto, e o planner titular é **Fable** (Opus é revisor e piso de fallback). Sessão rodando Fable → você mesmo autora. Qualquer outra sessão (**Opus incluso**) → despache o agente `odin:arquiteto` promovido via `model: "fable"` pra desenhar/decompor a SPEC (o frontmatter garante Opus como piso se a promoção não vingar) e **você consolida** o retorno no template; monte o brief do `odin:arquiteto` com `iris:delegar-agente`, que ajusta o texto ao modelo de destino. Envie o [brief do Step 4c por tipo](tipos-de-entrega.md#brief-do-arquiteto-no-step-4c) completo, incluindo o tipo do Step 1 e o link da variante; aplique o mesmo contrato se você for o autor. O default `dev_loop_arquiteto` governa planner e advisor: se estiver `opus`, a sessão Opus autora direto. Racional: erro de spec multiplica em TODAS as unidades da implementação — é o ponto de maior alavancagem do modelo caro.
 
-Iterar até a **spec ser aprovada**. Se o pedido for apenas `/spec` ou "não implementa", parar aqui: entregar a SPEC e, no máximo, registrar um perfil de execução sugerido — sem opt-in de execução, sem Step 7, sem commit automático, push ou PR. A branch local já foi preparada pelo protocolo de `/spec`; registrar aprovação da SPEC e preservar a associação no Log. Para não-software, siga em Solo com o portão de verificação. Para software que o usuário quer implementar agora, apresentar junto o **Plano de custo/rigor** do `dev-loop` (a sugestão inicial honra o `perfil_custo_padrao` e o tiering `dev_loop_*` dos defaults quando existirem) e perguntar o **modo do Step 7** (Solo × Loop) e, se Loop, confirmar o perfil escolhido + opt-in multi-agente. A IA recomenda; o usuário decide.
+Iterar até a **spec ser aprovada**. Se o pedido for apenas `/odin:spec` ou "não implementa", parar aqui: entregar a SPEC e, no máximo, registrar um perfil de execução sugerido — sem opt-in de execução, sem Step 7, sem commit automático, push ou PR. A branch local já foi preparada pelo protocolo de `/odin:spec`; registrar aprovação da SPEC e preservar a associação no Log. Para não-software, siga em Solo com o portão de verificação. Para software que o usuário quer implementar agora, apresentar junto o **Plano de custo/rigor** do `dev-loop` (a sugestão inicial honra o `perfil_custo_padrao` e o tiering `dev_loop_*` dos defaults quando existirem) e perguntar o **modo do Step 7** (Solo × Loop) e, se Loop, confirmar o perfil escolhido + opt-in multi-agente. A IA recomenda; o usuário decide.
 
 ### Step 5 — Plano aprovado → log
 
@@ -69,4 +69,4 @@ Registrar no `## Log de execução` do arquivo da entrega, como entrada `[Step 5
 
 ### Step 6 — Criar a branch
 
-Na entrega direta, executar o mesmo protocolo de [preparação da branch](steps-detalhados.md#branch-local-no-planejamento-spec) usado por `/spec`. Usar `branchTrabalho` e `shaBaseAprovado` do contrato. Conferir o nome e o SHA inicial antes de registrar sucesso ou iniciar o Step 7. Se `[branch-spec]` já associa a branch à entrega, seguir o caminho de retomada do protocolo, preservando os commits posteriores. Falha de preparação interrompe a entrega neste passo.
+Na entrega direta, executar o mesmo protocolo de [preparação da branch](steps-detalhados.md#branch-local-no-planejamento-spec) usado por `/odin:spec`. Usar `branchTrabalho` e `shaBaseAprovado` do contrato. Conferir o nome e o SHA inicial antes de registrar sucesso ou iniciar o Step 7. Se `[branch-spec]` já associa a branch à entrega, seguir o caminho de retomada do protocolo, preservando os commits posteriores. Falha de preparação interrompe a entrega neste passo.

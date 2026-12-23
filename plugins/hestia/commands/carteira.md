@@ -1,6 +1,7 @@
 ---
 description: Registra movimentos de investimento (aporte/resgate/provento), atualiza posições com print da corretora e gerencia os ativos da carteira.
 argument-hint: "[movimento ou print] ex.: \"aportei 2000 no CDB do Banco X\", \"caiu 87,50 de dividendo do IVVB11\" — ou anexe o print"
+disable-model-invocation: true
 ---
 
 Gerenciar a carteira de investimentos usando a skill `investimentos`.

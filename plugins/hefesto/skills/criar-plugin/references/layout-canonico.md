@@ -20,8 +20,8 @@ Referência da forja. Vale para qualquer repo-marketplace de Claude Code, não s
 │       ├── scripts/                        # scripts compartilhados por várias skills do plugin
 │       │   └── requirements.txt            # se houver deps pip (regra 6)
 │       ├── tests/                          # opcional: contratos de skill / testes dos scripts / harness
-│       ├── commands/
-│       │   └── <comando>.md
+│       ├── commands/                       # opcional: atalhos para digitar
+│       │   └── <comando>.md                # nunca com o nome de uma skill: no Claude Code ele a esconde
 │       └── agents/
 │           └── <agente>.md                  # agentes fixos do harness quando houver
 ├── README.md

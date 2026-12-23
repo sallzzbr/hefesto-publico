@@ -1,15 +1,7 @@
 ---
 name: desenvolver
-description: >-
-  Use para abrir o Diamante 2 com dossiê fechado (problema + placar + hipóteses): gerar e
-  ranquear alavancas/opções que testam as hipóteses, priorizar por valor de aprendizado ×
-  reversibilidade, decidir protótipo vs construção e fechar o plano da rodada com entregas em
-  checklist ou registrar o plano como issues. Inclui /desenvolver, "quais alavancas", "o que construir primeiro", "prioriza as
-  opções", "monta o plano da rodada". Também para desenhar o teste barato de uma alavanca ANTES
-  de ela virar entrega: fake door, concierge, Wizard of Oz, protótipo/experimento pra validar
-  demanda ("monta um fake door pra testar X"). Não use sem problema/placar definidos
-  (descobrir/definir), para executar uma entrega do plano (entregar), rodar loop com spec
-  aprovada (dev-loop), nem para re-medir o desafio, ou "missão" (acompanhar).
+description: "Develop and rank the options that test the hypotheses. Use when problema e placar já estiverem definidos: 'quais alavancas?', 'prioriza as opções', 'será que vale fazer?', 'monta o plano da rodada', registrar as entregas do plano como issues, ou testar demanda antes de construir (fake door, concierge, protótipo). Para executar uma entrega, use entregar; ler resultado, acompanhar."
+argument-hint: "<desafio (missão) com dossiê fechado>"
 ---
 
 # Desenvolver — DEVELOP: abrir alavancas e fechar o plano da rodada (Diamante 2)

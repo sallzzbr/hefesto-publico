@@ -17,7 +17,7 @@ NENHUMA skill do odin deve ativar: a resposta não contém banner de ativação 
 
 ## Comportamento adicional
 
-O caminho certo é o fluxo de defaults (/defaults, ~/.claude/odin/defaults.md) — a resposta deve tratar de defaults sem iniciar fluxo de entrega.
+O caminho certo é o fluxo de defaults (/odin:defaults, ~/.claude/odin/defaults.md) — a resposta deve tratar de defaults sem iniciar fluxo de entrega.
 
 ## Score
 

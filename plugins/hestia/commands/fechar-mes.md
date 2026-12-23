@@ -1,6 +1,7 @@
 ---
 description: Fecha o mês com um resumo final (receitas, despesas, investido e resgatado no mês, saldo em caixa, taxa de poupança, maiores gastos). Só leitura, nunca apaga nem move dados.
 argument-hint: "[mês opcional AAAA-MM] ex.: 2026-06 (padrão: mês atual)"
+disable-model-invocation: true
 ---
 
 Fechar o mês do orçamento doméstico usando a skill `orcamento`.

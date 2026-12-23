@@ -18,7 +18,7 @@ evals/roteamento/<NN>-<slug>/
 
 O sinal observável é o **banner de ativação** que toda skill imprime como primeira linha
 (ex.: `🧭 Skill \`descobrir\` ATIVADA`). Casos "nenhum/fluxo direto" verificam a ausência de
-qualquer banner. Casos com comportamento extra (portão 0.5, /spec parando no gate, falta de
+qualquer banner. Casos com comportamento extra (portão 0.5, /odin:spec parando no gate, falta de
 spec bloqueando o dev-loop) declaram isso em "Comportamento adicional".
 
 ## Como rodar

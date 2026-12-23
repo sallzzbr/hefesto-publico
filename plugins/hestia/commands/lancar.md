@@ -1,6 +1,7 @@
 ---
 description: Lança uma despesa ou receita do mês no CSV do Google Drive (confirma antes de gravar e evita categorias duplicadas).
 argument-hint: "[valor categoria descrição método] ex.: 352,90 mercado \"compra do mês\" crédito — ou \"receita 5000 salário\""
+disable-model-invocation: true
 ---
 
 Lançar uma despesa ou receita do orçamento doméstico usando a skill `orcamento`.

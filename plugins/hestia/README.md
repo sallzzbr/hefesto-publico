@@ -17,6 +17,10 @@ Filosofia da fase atual: **entender antes de controlar**. O plugin registra bem 
 
 ## Commands
 
+Atalhos que abrem um fluxo dentro de uma skill. As seis skills também podem ser digitadas, como
+`/hestia:<skill>`. Só você aciona os atalhos: se um `CLAUDE.md` ou um agente manda o Claude usar um
+deles, troque pelo nome da skill, como `hestia:orcamento`.
+
 - `/hestia:lancar` — registra despesa ou receita ("352,90 mercado crédito", "receita 5000 salário").
 - `/hestia:abrir-mes` — lança as recorrências em lote com confirmação única do efeito completo,
   journal e reconciliação após falhas.
@@ -26,12 +30,13 @@ Filosofia da fase atual: **entender antes de controlar**. O plugin registra bem 
 - `/hestia:fechar-mes` — fechamento do mês com saldo e taxa de poupança. Só leitura.
 - `/hestia:nota` — registra uma nota de supermercado (foto/PDF/ditado) e oferece o lançamento agrupado no orçamento.
 - `/hestia:catalogo` — gerencia o catálogo de produtos (renomear, fundir, ajustar categoria/apelidos).
-- `/hestia:mercado` — análise das compras: preços, quantidades vs padrão, visão do mês. Só leitura.
 - `/hestia:preco` — pesquisa preço online (Amazon, Mercado Livre, mercados da região) e compara com o que você pagou.
 - `/hestia:carteira` — registra movimentos, atualiza posições com print da corretora e gerencia ativos.
 - `/hestia:meta` — cria/edita/conclui metas de investimento e planeja o aporte com simulação.
-- `/hestia:investimentos` — análise: carteira, proventos & rendimento, evolução, metas. Só leitura.
 - `/hestia:simular` — projeções e objetivos com juros compostos, 3 cenários, premissas explícitas.
+
+Mudou na 2.0.0: `/hestia:mercado` e `/hestia:investimentos` agora registram. A análise que eles abriam
+está em `/hestia:analisar-mercado` e `/hestia:analisar-investimentos`.
 
 ## Pré-requisito
 

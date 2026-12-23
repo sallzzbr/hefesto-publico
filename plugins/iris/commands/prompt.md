@@ -1,9 +1,10 @@
 ---
 description: Escrever ou melhorar um prompt para um modelo de destino
 argument-hint: "[modelo de destino] [objetivo ou prompt atual]"
+disable-model-invocation: true
 ---
 
-# /prompt
+# /iris:prompt
 
 Invoque a skill `escrever-prompt`.
 

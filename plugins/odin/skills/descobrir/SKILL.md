@@ -1,13 +1,7 @@
 ---
 name: descobrir
-description: >-
-  Use para abrir o Diamante 1 de um desafio: "recebi o desafio/missão de...", "quero investigar
-  por que [métrica] caiu/subiu", "why did [metric] get worse", problema aberto sem dossiê,
-  desafio novo, sintoma sem causa conhecida, ou /descobrir e /desafio sem desafio existente.
-  Levanta evidência divergindo (dados, funil, código, VOC, mercado, histórico próprio) — a IA
-  levanta, o humano decide. Não use para fechar problema/placar com descobertas em mãos
-  (definir), priorizar alavancas (desenvolver), implementar código (entregar), re-medir desafio
-  em andamento (acompanhar), nem conversa SOBRE desafios (workshop, reunião, revisar documento).
+description: "Investigate the problem behind a challenge. Use when chegar desafio ou missão nova, métrica que caiu sem causa conhecida ('quero investigar por que...', 'why did churn get worse?') ou objetivo vago sem entrega definida ('quero melhorar o engajamento'). Com descobertas em mãos, use definir; desafio em andamento, acompanhar. Não use para workshop ou texto sobre desafios."
+argument-hint: "<desafio (missão) ou problema a investigar>"
 ---
 
 # Descobrir — DISCOVER: abrir o problema (Diamante 1, divergir)

@@ -42,6 +42,7 @@ const SKILLS = {
     ['portão TDD', '4. **Portão TDD**'],
     ['portão escalada', '5. **Desfecho `escalado`'],
     ['portão commit', '6. **Commit, push e PR**'],
+    ['portas: entrada pelo meio', 'Na entrada direta com SPEC indicada'],
     ['invocar: preflight', 'preflight-loop.mjs" instalacao claude'],
     ['invocar: ensaio', '2. SPEC nova ou alterada: rode antes o ensaio'],
     ['invocar: Workflow', '3. Chame a tool **Workflow**'],
@@ -62,9 +63,11 @@ const SKILLS = {
   'odin/skills/entregar': [
     ['ativação', '🟢 Skill `entregar` ATIVADA'], RELER,
     ['limites: consulta e retomada', 'Em consulta direta, responda sem iniciar a retomada'],
+    ['limites: instruções do projeto sozinhas', 'leia-o sozinho com Read'],
     ['limites: adaptador permitido', 'Identifique o adaptador permitido antes do preflight'],
     ['limites: branch', '- Escolher a base não autoriza criar ou trocar de branch'],
     ['limites: parar no PR', '- Se o dono mandar parar ao confirmar o PR'],
+    ['limites: ponto de parada', 'Pare onde o pedido mandar'],
     ['OK por step', '**Regra geral: pergunte antes de executar cada step/fase**'],
     ['portão de desafio', '- **Step 0.5:**'],
     ['portão SPEC', '- **Step 4:**'],
@@ -146,6 +149,12 @@ function moverParaOFim(texto, trecho) {
 }
 
 for (const [skill, criticas] of Object.entries(SKILLS)) {
+  // Comando homônimo toma o lugar da skill: o host devolveria o texto dele, sem nenhuma instrução daqui.
+  test(`${skill}: nenhum comando do plugin tem o nome da skill`, () => {
+    const [plugin, , nome] = skill.split('/');
+    assert.ok(!existsSync(resolve(PLUGINS, plugin, 'commands', `${nome}.md`)));
+  });
+
   test(`${skill}: as instruções críticas e o índice sobrevivem à compactação`, () => {
     const texto = ler(skill);
     assert.deepEqual(perdidas(texto, criticas), []);

@@ -1,6 +1,7 @@
 ---
 name: investimentos
-description: Use quando o usuário quiser registrar um aporte/resgate/provento, atualizar a carteira de investimentos com um print da corretora, cadastrar/encerrar ativos, ou criar/editar metas de investimento ("quero juntar 30 mil até 2027"). Os dados ficam na pasta de investimentos do hestia no Google Drive (configurável por workspace/defaults). Para análise, proventos, evolução e simulações, use a skill analisar-investimentos.
+description: "Record investment movements, positions and goals. Use when o usuário registrar aporte, resgate ou provento, mandar print da corretora, cadastrar ou encerrar ativo, ou criar e mudar meta ('juntar 30 mil até 2027'). Para rendimento, evolução ou simulação, use analisar-investimentos."
+argument-hint: "[movimento, print da corretora, ativo ou meta]"
 ---
 
 # Investimentos — Carteira, Movimentos e Metas
@@ -8,6 +9,10 @@ description: Use quando o usuário quiser registrar um aporte/resgate/provento, 
 Esta skill ensina como registrar a vida de investidor em CSVs no Google Drive: a carteira (estado
 atual), os movimentos (aportes, resgates, proventos), a série histórica de saldos (snapshots) e
 as metas declaradas pelo usuário. Esta skill é só INSTRUÇÃO: quem acessa o Drive é o conector.
+
+Aqui só se registra. Pedido de análise (carteira, proventos, rendimento, evolução, ritmo das metas) ou de
+simulação é da `analisar-investimentos`: siga com ela, em vez de pedir um lançamento. Sem pedido nenhum,
+pergunte se é para registrar (movimento, posição, ativo ou meta) ou ver a análise.
 
 ## Guardrail de investimentos (leia primeiro)
 
@@ -173,8 +178,8 @@ Reserva de emergência;30000,00;2027-06-30;800,00;2026-07-23;6 meses de despesas
 2. Editar (alvo, prazo, aporte planejado) e concluir/abandonar meta (remover linha, confirmado —
    ofereça registrar a conclusão na `observacao` de um relatório antes, se o usuário quiser).
 3. Toda escrita mostra a linha final (ou antes/depois) e confirma.
-4. O acompanhamento (progresso, ritmo, projeção de chegada) é da skill `analisar-investimentos` —
-   aponte `/hestia:investimentos`.
+4. Pedido de acompanhamento (progresso, ritmo, projeção de chegada) é da skill
+   `analisar-investimentos`: siga com ela (`/hestia:analisar-investimentos`).
 
 ## Formatação BRL ↔ cru (referência)
 

@@ -1,6 +1,6 @@
 # Defaults do usuário (Odin)
 
-Contrato compartilhado entre as skills do Odin e o comando `/defaults`.
+Contrato compartilhado entre as skills do Odin e o comando `/odin:defaults`.
 
 ## Arquivo
 
@@ -73,9 +73,9 @@ embutidos do script; não perguntar nada.
    default documentado; não perguntar apenas porque os defaults do usuário não existem.
 3. Override mencionado na conversa vale só para a rodada; regravar default só quando o usuário
    disser que virou padrão.
-4. `/defaults` consulta ou atualiza esse arquivo sem iniciar fluxo de entrega.
+4. `/odin:defaults` consulta ou atualiza esse arquivo sem iniciar fluxo de entrega.
 
-## `/defaults`
+## `/odin:defaults`
 
 Ao atualizar: mostrar valores atuais → perguntar qual campo → confirmar o novo valor → salvar
 só campos permitidos → reportar o caminho do arquivo.

@@ -1,6 +1,7 @@
 ---
 name: analisar-mercado
-description: Use quando o usuário quiser entender as compras de mercado — "analisar meu mercado", "o preço do café subiu?", "estou comprando demais?", evolução de preço por produto/marca, desvio de quantidade por semana, ou "onde está mais barato" (pesquisa de preço online na Amazon, Mercado Livre e mercados da região). Análise 100% de leitura sobre a pasta de mercado do hestia no Google Drive (configurável por workspace/defaults); para registrar notas e catálogo, use a skill mercado.
+description: "Analyze supermarket purchases and search prices online, read-only. Use when o usuário perguntar 'o café subiu?', 'estou comprando demais?' ou 'onde está mais barato?', comparar marcas e quantidades por semana, ou pedir a visão do mês no mercado (maiores gastos, por categoria e tipo). Para registrar nota ou mexer no catálogo, use mercado."
+argument-hint: "[período ou produto opcional] ex.: 'julho', 'últimos 2 meses', 'café'"
 ---
 
 # Analisar Mercado
@@ -28,14 +29,15 @@ preço se compara ao online. Descreve com números; não prescreve cortes.
 
 - `AAAA-MM-itens.csv` (itens por mês) e `produtos.csv` (catálogo) — contratos definidos na skill
   `mercado`.
-- Janela default: **últimos 3 meses** (ou o período pedido). Degradação com aviso:
+- Janela default: **últimos 3 meses** (ou o período pedido). Com produto ou tipo no pedido ("café"),
+  analise só ele. Degradação com aviso:
   - comparação de preço de um item pede **2+ compras** dele;
   - média/desvio de quantidade pede **3+ semanas** com o item;
   - item registrado sem quantidade (só total) fica fora das comparações de unitário — diga
     quantos itens estão nessa situação.
 - Preço unitário comparável = valor na `unidade_base` do catálogo (R$/kg, R$/l, R$/un),
   convertendo `g→kg` e `ml→l` quando preciso.
-- Arquivos ausentes → explique que ainda não há notas registradas e aponte `/hestia:nota`.
+- Arquivos ausentes → explique que ainda não há notas e ofereça registrar uma pela skill `mercado`.
 
 ## O preço comparável sai de SCRIPT
 
@@ -53,7 +55,7 @@ vez de contornar: item **fora do catálogo** não é comparado (sem `unidade_bas
 comparável), item com **menos de 3 semanas com compras** não ganha desvio, e **unidade sem conversão
 conhecida** para o script com erro.
 
-## Análise (`/hestia:mercado`)
+## Análise (`/hestia:analisar-mercado`)
 
 Monte nesta ordem (pule seção sem base, dizendo o porquê):
 

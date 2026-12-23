@@ -37,6 +37,7 @@ test('roteador resolve ambiguidade, fases, expresso e status sem depender de sla
   for (const name of ['acompanhar', 'definir', 'descobrir', 'desenvolver', 'entregar']) {
     assert.ok(text.includes(`../${name}/SKILL.md`), name);
   }
+  assert.match(skill('acompanhar'), /Sem desafio estruturado, não invente checkpoint: indique `desafio`[^.]*pare até ele confirmar/);
 });
 
 test('defaults nativos preservam ausência sem escrita, pedido explícito e herança de modelos', () => {
@@ -50,10 +51,10 @@ test('defaults nativos preservam ausência sem escrita, pedido explícito e hera
   assert.doesNotMatch(text, /~\/\.claude\//);
 });
 
-test('matriz registra auditoria manual Codex para todas as 46 frases sem alegar matcher real', () => {
+test('matriz registra auditoria manual Codex para todas as 47 frases sem alegar matcher real', () => {
   const matrix = read('../../plugins/odin/docs/roteamento-matrix.md');
   const rows = matrix.split('\n').filter((line) => /^\| \d+ \|/.test(line));
-  assert.equal(rows.length, 46);
+  assert.equal(rows.length, 47);
   for (const row of rows) assert.equal(row.split('|').length, 8, row);
   assert.match(matrix, /auditoria manual das descriptions nativas/);
   assert.match(matrix, /não prova seleção automática pelo host/);

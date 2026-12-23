@@ -58,9 +58,9 @@ Pergunte só se a intenção for ambígua.
 
 Contrato completo: `references/defaults.md`. Consulte `~/.claude/odin/defaults.md` somente se o escopo permitir acesso pessoal e ainda faltar configuração aplicável. Em escopo local, pule até a sondagem de existência desse arquivo.
 
-1. Dentro do escopo permitido, arquivo existente → usar os valores sem re-perguntar; arquivo ou campo ausente → seguir para a convenção do cwd e o default documentado, sem perguntar só por isso (protocolo de `references/defaults.md`). Gravar defaults só quando o usuário pedir (ou via `/defaults`).
+1. Dentro do escopo permitido, arquivo existente → usar os valores sem re-perguntar; arquivo ou campo ausente → seguir para a convenção do cwd e o default documentado, sem perguntar só por isso (protocolo de `references/defaults.md`). Gravar defaults só quando o usuário pedir (ou via `/odin:defaults`).
 2. Override mencionado na conversa vale só para a rodada; regravar default só quando o usuário disser que virou padrão.
-3. `/defaults` consulta ou atualiza esses valores sem iniciar fluxo de entrega.
+3. `/odin:defaults` consulta ou atualiza esses valores sem iniciar fluxo de entrega.
 
 ## Pré-requisitos (Step 0)
 
@@ -78,13 +78,13 @@ Antes de planejar QUALQUER entrega, classifique o pedido:
 
 **B) Desafio disfarçado de tarefa** — nasce de um objetivo de resultado ("melhorar retenção") ou objetivo técnico habilitador ("acelerar releases") mas chega como entrega pronta ("faz a tela de X", "implementa BFF"), SEM problema/placar/hipótese registrados. **Condição necessária: a entrega/solução foi definida ANTES do problema** — sem ela, não é B. Agravantes (reforçam, não disparam sozinhos): nenhum número, nenhuma hipótese, ninguém olhou dado, justificativa é "me pediram".
 
-**C) Problema vago sem entrega definida** ("quero melhorar o engajamento") — não é tarefa nem tarefa disfarçada: ainda não existe entrega pra especificar. Ofereça rotear pra `/desafio` (abertura decisão-first da `descobrir`), **sem** o script de solução pronta de B.
+**C) Problema vago sem entrega definida** ("quero melhorar o engajamento") — não é tarefa nem tarefa disfarçada: ainda não existe entrega pra especificar. Ofereça rotear pra `/odin:desafio` (abertura decisão-first da `descobrir`), **sem** o script de solução pronta de B.
 
 Se **B**, NÃO comece a implementar. Diga algo como:
 
-> "Isso parece parte de um desafio, não uma tarefa avulsa. Antes de eu codar: qual placar essa entrega move, e qual hipótese ela testa? Se ainda não temos isso, o `/desafio` estrutura o problema — e aí essa entrega entra no plano testando uma hipótese de verdade."
+> "Isso parece parte de um desafio, não uma tarefa avulsa. Antes de eu codar: qual placar essa entrega move, e qual hipótese ela testa? Se ainda não temos isso, o `/odin:desafio` estrutura o problema — e aí essa entrega entra no plano testando uma hipótese de verdade."
 
-Usuário topa estruturar → **roteie para `/desafio`** (skills `descobrir`/`definir`) e retome no Step 1 com a entrega ligada a uma hipótese. Usuário decide seguir direto → registrar no `## Log de execução` da entrega: "entrega executada sem desafio estruturado, por decisão do dono" — e seguir. **Você desafia uma vez, com respeito; não sequestra o fluxo.**
+Usuário topa estruturar → **roteie para `/odin:desafio`** (skills `descobrir`/`definir`) e retome no Step 1 com a entrega ligada a uma hipótese. Usuário decide seguir direto → registrar no `## Log de execução` da entrega: "entrega executada sem desafio estruturado, por decisão do dono" — e seguir. **Você desafia uma vez, com respeito; não sequestra o fluxo.**
 
 ## Detecção de defaults do projeto
 
@@ -109,7 +109,7 @@ Sempre que houver ambiguidade, preferir perguntar a chutar: entrega de desafio �
 
 Esta skill **invoca** (sem duplicar lógica):
 
-- `descobrir`/`definir` (este plugin) — portão de desafio (Step 0.5) via `/desafio`; no sentido inverso, o plano da rodada do `desenvolver` gera as entregas que entram aqui pelo Step 2
+- `descobrir`/`definir` (este plugin) — portão de desafio (Step 0.5) via `/odin:desafio`; no sentido inverso, o plano da rodada do `desenvolver` gera as entregas que entram aqui pelo Step 2
 - `dev-loop` (este plugin) — Step 7 modo Loop; fonte única de Plano de custo/rigor e roteamento de modelos (a escada ponytail + portão TDD vivem na reference compartilhada `escada-ponytail.md`, e o formato de spec em `spec-template.md`, ambas nas references dela)
 - `superpowers:brainstorming` — Step 4b, se disponível
 

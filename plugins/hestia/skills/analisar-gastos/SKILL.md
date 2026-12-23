@@ -1,6 +1,6 @@
 ---
 name: analisar-gastos
-description: Use quando o usuário quiser entender os próprios gastos ao longo do tempo — "analisar meus gastos", "como estão meus gastos", "onde estou gastando mais", evolução por categoria, comparação entre meses, variações fora do padrão, ou conferir se as recorrências bateram com a realidade. Análise 100% de leitura sobre os CSVs de orçamento do hestia no Google Drive (pasta configurável por workspace/defaults); para lançar/abrir/fechar o mês, use a skill orcamento.
+description: "Analyze household spending over time, read-only. Use when o usuário perguntar 'onde estou gastando mais?' ou 'como estão meus gastos?', comparar meses ou categorias, procurar gasto fora do padrão ou conferir se as recorrências bateram. Para lançar, ver o status ou fechar o mês, use orcamento."
 ---
 
 # Analisar Gastos

@@ -3,7 +3,7 @@ description: Formalizar ou validar SPEC sem iniciar implementação
 argument-hint: <entrega, plano ou descrição>
 ---
 
-# /spec
+# /odin:spec
 
 Leia primeiro as instruções do projeto. Se o `CLAUDE.md` local ainda não estiver no contexto,
 leia-o sozinho com Read, se existir. Aguarde o resultado antes de montar comandos.

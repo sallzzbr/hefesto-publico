@@ -123,7 +123,7 @@ Entregar**. O Step 5 (log do plano aprovado) fecha a etapa 3.
 
 Calibragem legítima de proporcionalidade, não desvio: desafio de risco baixo, reversível,
 urgente, com poucas pessoas afetadas ou evidência já em mãos não precisa do processo completo.
-A skill `descobrir` (e o `/desafio`) classifica a proporcionalidade em 1 pergunta ao abrir
+A skill `descobrir` (e o `/odin:desafio`) classifica a proporcionalidade em 1 pergunta ao abrir
 desafio novo, recomenda um tier com o porquê e **o dono escolhe**.
 
 **O que o expresso corta:** gates 1-3 colapsam no **GATE E** (uma conversa fecha problema +

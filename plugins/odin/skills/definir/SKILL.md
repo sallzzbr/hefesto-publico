@@ -1,14 +1,7 @@
 ---
 name: definir
-description: >-
-  Use para fechar o Diamante 1: reformular o problema como fenômeno observável, fixar o placar
-  (métrica, baseline, alvo, régua) e escrever hipóteses a partir de descobertas existentes.
-  Também quando chegar solução técnica pronta sem placar ("implementar BFF", "refazer a
-  arquitetura", "criar design system", refactor, plataforma, observabilidade) — desafio técnico
-  (o usuário pode dizer "missão técnica") entra aqui para virar problema com placar técnico e
-  métrica ponte. Inclui /definir, "fecha o problema", "fixa o placar", "escreve as hipóteses".
-  Não use para levantar evidência do zero (descobrir), ranquear alavancas (desenvolver),
-  implementar código (entregar), nem re-medir desafio em andamento (acompanhar).
+description: "Define the problem, scoreboard and hypotheses of a challenge. Use when houver descobertas em mãos ('fecha o problema', 'fixa o placar', 'escreve as hipóteses') ou pedirem solução técnica sem placar: BFF, refatorar a arquitetura, design system, plataforma, observabilidade. Para investigar do zero, use descobrir; escolher alavancas, desenvolver; implementar entrega já definida, entregar."
+argument-hint: "<desafio (missão) com descobertas, ou solução técnica sem placar>"
 ---
 
 # Definir — DEFINE: fechar problema, placar e hipóteses (Diamante 1, convergir)

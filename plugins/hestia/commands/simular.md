@@ -1,6 +1,7 @@
 ---
 description: Simula investimentos com juros compostos em 3 cenários — projeção ("aportando X chego onde?") ou objetivo ("para chegar em W, aporto quanto?"), inclusive ancorado numa meta.
 argument-hint: "[simulação] ex.: \"aportando 1000/mês por 10 anos\", \"quanto preciso aportar pra 100 mil em 5 anos?\", \"simula a meta da reserva\""
+disable-model-invocation: true
 ---
 
 Simular investimentos usando a skill `analisar-investimentos`.

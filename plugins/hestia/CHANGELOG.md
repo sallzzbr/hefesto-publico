@@ -1,5 +1,14 @@
 # Changelog — hestia
 
+## 2.0.0 (2026-12-23)
+
+**Dois comandos mudaram de função.** `/hestia:mercado` e `/hestia:investimentos` agora abrem as skills de registro. A análise que eles abriam está em `/hestia:analisar-mercado` e `/hestia:analisar-investimentos`. Os dois tinham o nome de uma skill, e o Claude Code entregava o comando no lugar dela: ao chamar `mercado` para registrar uma nota, o modelo recebia as instruções de análise.
+
+- `mercado` e `investimentos` levam quem pede análise para a skill de análise, em vez de pedir uma nota ou um lançamento. Digitadas sem mais nada, perguntam se é para registrar ou ver a análise.
+- `analisar-mercado` analisa só o produto ou tipo citado no pedido, e `analisar-investimentos` diz o que entrega quando o pedido não traz foco. As duas regras estavam só nos comandos que saíram.
+- Os outros 12 comandos continuam valendo para digitar. Eles saíram da lista que o modelo recebe, onde repetiam as skills, e agora só você os aciona. Se um `CLAUDE.md` ou um agente manda o Claude usar um deles, troque pelo nome da skill, como `hestia:orcamento`.
+- As descrições das seis skills encolheram de 464 para 312 caracteres em média. Ficaram as frases de quem usa e o nome da skill vizinha; saiu o lugar onde os dados ficam.
+
 ## 1.2.0 (2026-12-22)
 
 Confere cada linha do cupom antes de casar com o catálogo (`extracao.py`). A leitura fica numa etapa temporária com origem, trecho e situação de cada campo: lido, ausente, ilegível ou divergente.

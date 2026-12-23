@@ -17,15 +17,15 @@ description: "<verbo EN> <o que>. Use when <gatilho 1>, <gatilho 2>, <gatilho 3>
 
 Regras de `description` — separadas entre o que o `validar.mjs` **cobra** e o que é **recomendação**:
 
-- **Cobrado:** presente, não vazia, 60–1024 chars (abaixo de 60 é aviso, acima de 1024 é erro).
-- **Cobrado nos plugins com teste de contrato:** contém um gatilho de uso explícito — `Use when …` (EN) ou `Use quando/para …` (PT). Os dois dialetos disparam; o repo tem os dois de propósito: hefesto, bragir e mimyr abrem com verbo em inglês (`Write`, `Analyze`, `Scaffold`); hestia e odin abrem com `Use quando …` porque o público é 100% PT-BR e as frases de gatilho são as que o usuário fala.
+- **Cobrado:** presente, não vazia, 60–1024 chars (abaixo de 60 é aviso, acima de 1024 é erro). Plugin com média acima de 400 chars por skill recebe aviso.
+- **Cobrado nos plugins com teste de contrato:** contém um gatilho de uso explícito — `Use when …` (EN) ou `Use quando/para …` (PT). Os dois dialetos disparam. No Hefesto a description abre com verbo em inglês (`Write`, `Analyze`, `Scaffold`) e traz os gatilhos nas palavras que o usuário fala.
 - Recomendação: gatilhos concretos — os termos que o usuário provavelmente usará quando precisar da skill ("na minha voz", "analisa esses docx", "cria uma persona"). Descrição vaga = skill que nunca dispara.
-- Recomendação: mire 200–500 chars úteis. Skills com muitos gatilhos (hestia) passam de 500 e tudo bem — o limite duro é 1024.
+- Recomendação: mire 200–400 chars úteis. A lista de skills do Claude Code tem espaço fixo, dividido por todos os plugins ligados. Quando estoura, ele apaga descrições inteiras e a skill fica só com o nome. Corte onde os dados ficam, o nome digitado e o que o modelo descobre ao abrir a skill; mantenha as frases do usuário e a skill vizinha que mais confunde.
 - Misture PT e EN quando a base de usuários é bilíngue.
 
 Use aspas em valores textuais com colchetes ou dois-pontos, inclusive `argument-hint: "[nome] [opções]"`. Valide também com `claude plugin validate <diretório-do-plugin>` quando o CLI estiver disponível: o validador standalone não substitui o parser YAML do runtime.
 
-Campos opcionais úteis: `allowed-tools`, `argument-hint`, `paths` (glob para auto-load condicional), `disable-model-invocation` (para skills que só fazem sentido via comando explícito).
+Campos opcionais úteis: `allowed-tools`, `argument-hint`, `paths` (glob para auto-load condicional), `disable-model-invocation` (para skill ou atalho que só a pessoa aciona).
 
 ## Corpo
 
@@ -45,13 +45,17 @@ Campos opcionais úteis: `allowed-tools`, `argument-hint`, `paths` (glob para au
 ## O que separa skill de command e de agent
 
 - **Skill** = capacidade com instruções (dispara por contexto ou comando; carrega conhecimento).
-- **Command** = atalho fino `/nome` que delega para a skill. A decisão segue a convenção do plugin conforme a seção abaixo.
+- **Command** = entrada que a pessoa digita, com nome diferente do das skills. Como atalho, abre um fluxo dentro de uma skill e fica fora da lista do modelo (seção abaixo). Quando muda o resultado, e não só o caminho, fica visível: `/odin:desafio` escolhe entre skills e `/odin:spec` para antes de implementar.
 - **Agent** = papel com system prompt próprio para trabalho delegado (revisor, validador); só quando há delegação real.
 - **Harness/script** = quando existe loop com fases fixas, agentes por fase e critério de parada (ex.: dev-loop do odin). Script sem deps e sem build.
 
 ## Convenção de atalhos
 
-Siga a convenção de comandos do plugin de destino, respeitando primeiro a instrução explícita do usuário. Confira o README, as instruções do plugin e os comandos de operações comparáveis: uma pasta vazia de comandos não prova que o plugin adota atalhos. Se a convenção é usar comandos explícitos, crie o atalho fino em `commands/<nome>.md` delegando para a skill, no mesmo formato dos existentes. Se a convenção é invocar skills pelo contexto, mantenha apenas a skill. Pergunte somente quando o padrão não estiver claro, inclusive quando as evidências forem conflitantes; a pergunta encerra o turno e a resposta deve ser reaproveitada.
+Não crie comando com o nome de uma skill do mesmo plugin: no Claude Code ele toma o lugar dela, e o modelo recebe o texto do comando em vez do `SKILL.md`. Digitar `/<plugin>:<skill>` já chama a skill.
+
+Atalho com outro nome serve para abrir um fluxo dentro de uma skill (ex.: `/hestia:status` abre o status em `orcamento`). Ele delega para a skill e leva `disable-model-invocation: true`, para servir a quem digita sem disputar a lista do modelo.
+
+Siga a convenção do plugin de destino, respeitando primeiro a instrução explícita do usuário. Confira o README, as instruções do plugin e os comandos de operações comparáveis: uma pasta vazia de comandos não prova que o plugin adota atalhos. Se a convenção é invocar skills pelo contexto, mantenha apenas a skill. Pergunte somente quando o padrão não estiver claro, inclusive quando as evidências forem conflitantes; a pergunta encerra o turno e a resposta deve ser reaproveitada.
 
 Em pacote somente Codex, não crie `commands/`: a skill nativa já é o ponto de entrada. Em marketplace dual, aplique a convenção de comandos à distribuição Claude e mantenha a entrada nativa Codex, sem duplicá-la para simular um atalho.
 

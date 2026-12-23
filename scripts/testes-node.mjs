@@ -53,7 +53,8 @@ const PISO_ARQUIVOS_HEFESTO = 8;
 // mesmo commit e diga por quê.
 // Iris 0.2.0 acrescenta oito casos de cobertura, vigência, integridade e CLI.
 // Bragir 2.0.2 acrescenta seis casos: limite do resumo, cadência, replanejamento, numeração e colunas, acionamento do escritor e gabaritos de agenda.
-const PISO_TESTES = 1842;
+// Forja 5.0.0, Odin 4.0.19 e Iris 0.2.4 acrescentam sete casos: comando com nome de skill e média das descrições no validador, três skills longas sem comando homônimo, prefixo nos comandos citados e atalhos da Iris fora da lista do modelo.
+const PISO_TESTES = 1849;
 // Publicador e suíte são privados. O package privado solicita a flag; o scrub a
 // remove do package público. Path literal ausente falha, sem skip por existência.
 const PISO_TESTES_PUBLICACAO = 157;

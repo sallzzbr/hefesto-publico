@@ -222,6 +222,54 @@ test('command e agent sem frontmatter válido são erros', () => {
   assert.match(r.out, /agents\/revisor\.md: frontmatter sem campo description/);
 });
 
+// No Claude Code o comando vence a skill de mesmo nome: a lista mostra a frase do comando e a
+// ferramenta Skill devolve o texto dele, então o SKILL.md nunca chega ao modelo.
+test('comando com o nome de uma skill do mesmo plugin é erro; nome diferente ou skill de outro plugin passam', () => {
+  const comando = '---\ndescription: Atalho de teste.\n---\n\nUse a skill.\n';
+  const r1 = fixture({ ...BASE, 'plugins/demo/commands/observe.md': comando });
+  assert.equal(r1.status, 1, r1.out);
+  assert.match(r1.out, /ERRO +plugins\/demo\/commands\/observe\.md: esconde a skill "observe"/);
+  // O texto do comando some junto com ele: quem segue a mensagem precisa saber o que guardar antes.
+  assert.match(r1.out, /leve para o SKILL\.md o que só existe no comando e apague-o; se ele abre outro fluxo, troque o nome/);
+  assert.match(r1.out, /1 erro\(s\), 0 aviso\(s\)/);
+  const r2 = fixture({ ...BASE, 'plugins/demo/commands/observar.md': comando });
+  assert.match(r2.out, /0 erro\(s\), 0 aviso\(s\)/);
+  const outro = { ...comDependencias(['base']), 'plugins/base/commands/observe.md': comando };
+  assert.match(fixture(outro).out, /0 erro\(s\), 0 aviso\(s\)/);
+});
+
+// A lista de skills do Claude Code tem espaço fixo, dividido por todos os plugins ligados; quando
+// estoura, ele apaga descrições inteiras. O teto por arquivo (1024) não enxerga a soma.
+test('média das descriptions das skills: 400 passa, acima disso é aviso com a média', () => {
+  const skill = (nome, tamanho, extra = '') => ({
+    [`plugins/demo/skills/${nome}/SKILL.md`]: `---\nname: ${nome}\ndescription: "${'x'.repeat(tamanho)}"\n${extra}---\n`,
+  });
+  // Skill que só a pessoa aciona não ocupa a lista: nem baixa a média das visíveis, nem gera aviso.
+  const manual = (nome, tamanho, espaco = ' ') => skill(nome, tamanho, `disable-model-invocation:${espaco}true\n`);
+  const casos = [
+    [skill('observe', 400), null],
+    [skill('observe', 401), 401],
+    [{ ...skill('observe', 500), ...skill('medir', 300) }, null],
+    [{ ...skill('observe', 500), ...skill('medir', 301) }, 401],
+    [{ ...skill('observe', 401), ...manual('medir', 100) }, 401],
+    [{ ...skill('observe', 400), ...manual('medir', 900, '  ') }, null],
+    // Só `true` esconde: com `false` a skill ocupa a lista e entra na conta.
+    [{ ...skill('observe', 400), ...skill('medir', 402, 'disable-model-invocation: false\n') }, 401],
+    // Citar o campo dentro de outro não esconde a skill.
+    [{ ...skill('observe', 400), ...skill('medir', 402, 'argument-hint: "disable-model-invocation: true"\n') }, 401],
+  ];
+  for (const [skills, media] of casos) {
+    const r = fixture({ ...BASE, ...skills });
+    assert.equal(r.status, 0, r.out);
+    if (media === null) assert.match(r.out, /0 erro\(s\), 0 aviso\(s\)/);
+    else assert.match(r.out, new RegExp(`AVISO plugins/demo/skills: descriptions com média de ${media} chars`));
+  }
+  // Skill sem description válida já é erro e não entra na conta para baixar a média.
+  const r = fixture({ ...BASE, ...skill('observe', 401), 'plugins/demo/skills/medir/SKILL.md': '# sem frontmatter\n' });
+  assert.equal(r.status, 1);
+  assert.match(r.out, /descriptions com média de 401 chars/);
+});
+
 test('plugin em disco fora do marketplace.json é aviso — e some com --plugin', () => {
   const files = { ...BASE, 'plugins/orfao/.claude-plugin/plugin.json': pluginJson().replace('"name": "demo"', '"name": "orfao"') };
   const r1 = fixture(files);

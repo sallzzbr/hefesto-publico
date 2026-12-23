@@ -1,6 +1,7 @@
 ---
 description: Mostra o status do mês em BRL com receitas, despesas, investido e resgatado no mês, saldo em caixa, quebra por categoria e o comprometido restante das recorrências.
 argument-hint: "[mês opcional AAAA-MM] ex.: 2026-06 (padrão: mês atual)"
+disable-model-invocation: true
 ---
 
 Mostrar o status do mês do orçamento doméstico usando a skill `orcamento`.
@@ -18,4 +19,4 @@ Mês (opcional, padrão = mês atual): $ARGUMENTS
 4. Se houver `recorrencias.csv`, mostre o **comprometido restante** (recorrências ainda não
    lançadas) e o saldo projetado.
 5. Se houver categorias redundantes, sugira consolidação — sem alterar nada sozinho. Para análise
-   histórica, aponte o `/hestia:analisar`.
+   histórica, ofereça a skill `analisar-gastos`.

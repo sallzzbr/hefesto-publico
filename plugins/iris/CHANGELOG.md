@@ -1,5 +1,10 @@
 # Changelog — iris
 
+## 0.2.4 (2026-12-23)
+
+- `/iris:prompt` e `/iris:delegar` continuam valendo para digitar. Eles saíram da lista que o modelo recebe, onde repetiam as duas skills, e agora só você os aciona. Se um `CLAUDE.md` ou um agente manda o Claude usar um deles, troque por `iris:escrever-prompt` ou `iris:delegar-agente`.
+- O README cita os dois com o prefixo do plugin. Sem ele o Claude Code não reconhece o comando.
+
 ## 0.2.3 (2026-12-22)
 
 - Os cartões cobrem Gemini Helium, Gemini 4 Neon, Gemini 4 Carbon e GPT-6.1 Terra na API, a partir das páginas oficiais lidas em 2026-12-22 (issue 288).

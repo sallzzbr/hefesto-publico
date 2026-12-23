@@ -27,9 +27,8 @@ test('A9 — pacote Codex leva o mesmo protocolo local de Claude e aciona a refe
     new URL('../../plugins/odin/skills/entregar/references/aprendizados.md', import.meta.url), 'utf8'));
   assert.match(contract, /argumentos do bridge/);
   assert.match(contract, /propor-exclusao/);
-  const command = readFileSync(new URL('../../plugins/odin/commands/entregar.md', import.meta.url), 'utf8');
-  assert.match(command, /\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/entregar\/SKILL\.md/);
-  assert.match(command, /\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/entregar\/references\/aprendizados\.md[\s\S]*Step 0\.5/);
+  const claude = readFileSync(new URL('../../plugins/odin/skills/entregar/SKILL.md', import.meta.url), 'utf8');
+  assert.match(claude, /^\| Consultar, guardar, confirmar, editar ou retirar aprendizado \| `references\/aprendizados\.md` \|$/m);
 });
 
 test('A9 — helper do pacote Codex grava e recupera com os arquivos instalados', (t) => {

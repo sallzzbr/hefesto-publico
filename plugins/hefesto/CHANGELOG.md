@@ -1,5 +1,14 @@
 # Changelog — hefesto
 
+## 5.0.0 (2026-12-23)
+
+**Quebra de contrato do validador, inclusive para plugins externos.** Comando com o nome de uma skill do mesmo plugin agora reprova. No Claude Code ele esconde a skill: a descrição dela não chega ao modelo e o nome digitado abre o comando. Migração: leve para o `SKILL.md` o que só existe no comando e apague-o; o nome digitado passa a abrir a skill. Se o comando abre outro fluxo, troque o nome dele.
+
+- `validar-plugin` avisa quando a média das descrições de um plugin passa de 400 caracteres por skill. A lista de skills tem espaço fixo e, quando estoura, as menos usadas ficam sem descrição. Skill com `disable-model-invocation: true` não ocupa a lista e não entra na conta.
+- `criar-skill` deixou de mandar criar atalho com o nome da skill. Atalho agora abre um fluxo dentro da skill, tem outro nome e fica fora da lista do modelo.
+- Saíram os quatro comandos da forja, todos com nome de skill. O que se digita não muda.
+- `versionar-plugin` deriva o grau do `git diff` e o propõe antes de editar, quando o pedido não diz qual é.
+
 ## 4.2.7 (2026-12-18)
 
 A forja distingue rascunho, revisão e criação no disco. O roteiro opcional separa seleção natural e execução explícita, com controles de autonomia e autorização. A validação local continua offline.

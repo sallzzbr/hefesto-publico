@@ -15,8 +15,11 @@ perder o contexto necessário e sem carregar o que o modelo já faz sozinho.
 
 | Command | Atalho para |
 |---|---|
-| `/prompt` | `escrever-prompt` |
-| `/delegar` | `delegar-agente` |
+| `/iris:prompt` | `escrever-prompt` |
+| `/iris:delegar` | `delegar-agente` |
+
+Só você aciona os atalhos. Num `CLAUDE.md` ou num agente, cite a skill: `iris:escrever-prompt` ou
+`iris:delegar-agente`.
 
 ## Como funciona
 
@@ -39,12 +42,12 @@ perder o contexto necessário e sem carregar o que o modelo já faz sozinho.
   forja. No Codex, a forja verifica na sessão a skill Iris exigida pela etapa.
 - **Odin:** `entregar` e `dev-loop` usam `iris:delegar-agente` ao despachar o arquiteto planner.
   No Claude Code, o Odin declara a Iris em `dependencies`. No Codex, a ausência da skill
-  na sessão bloqueia essa etapa. Não há instalação transitiva automática no Codex. Passagem para outra sessão não está integrada: chame `/delegar`.
+  na sessão bloqueia essa etapa. Não há instalação transitiva automática no Codex. Passagem para outra sessão não está integrada: chame `/iris:delegar`.
 - Os harnesses (dev-loop, gerar-curso, criativo-fluxo) têm prompts em código e não consultam
   skill em execução; eles são revisados contra os cartões na manutenção.
 
 Nenhum ambiente garante que uma skill será acionada sozinha: a escolha automática depende da
-`description`. Para garantir, chame pelo nome (`/prompt`, `/delegar`, `iris:escrever-prompt`;
+`description`. Para garantir, chame pelo nome (`/iris:prompt`, `/iris:delegar`, `iris:escrever-prompt`;
 no Codex, `$escrever-prompt`).
 
 ## Limites
