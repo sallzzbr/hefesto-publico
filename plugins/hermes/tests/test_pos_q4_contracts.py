@@ -288,19 +288,14 @@ def test_ag_hermes_1_5_0_no_plugin_no_marketplace_e_no_changelog() -> None:
     _sem_faltas(faltas)
 
 
-def test_ag_preserva_skills_sem_plataforma_de_referencia_nem_regua_da_conta() -> None:
-    # O nome real do fornecedor não pode estar neste arquivo público; \bINK\b só guarda a sigla. A
-    # defesa contra o nome escrito junto, com separador ou em variante é o guard do espelho.
-    # controle: hoje nenhuma skill nomeia a plataforma do fornecedor (o perfil vem do workspace)
-    # nem carrega régua da conta; as três skills novas entram na mesma varredura
+def test_ag_preserva_skills_sem_regua_da_conta() -> None:
+    # controle: nenhuma skill carrega régua da conta; as três skills novas entram na mesma varredura
     arquivos = sorted((PLUGIN_DIR / "skills").glob("*/SKILL.md"))
     assert len(arquivos) >= 17, f"varredura viu só {len(arquivos)} SKILL.md; escopo quebrou"
     faltas: list[str] = []
     for caminho in arquivos:
         relativo = caminho.relative_to(PLUGIN_DIR).as_posix()
         texto = caminho.read_text(encoding="utf-8")
-        if re.search(r"\bINK\b", texto):
-            faltas.append(f"{relativo}: nomeia a plataforma de referência")
         faltas.extend(
             f"{relativo}:{numero}: régua com centavos no texto da skill: {linha.strip()[:120]}"
             for numero, linha in enumerate(texto.splitlines(), 1)
@@ -349,16 +344,18 @@ def test_it2_otimizar_verba_subordina_score_e_rampa_a_regua() -> None:
     _sem_faltas(faltas)
 
 
-def test_it2_changelog_sem_volume_de_vendas_da_conta() -> None:
+def test_it2_changelog_sem_volume_de_compras_por_semana() -> None:
+    padrao = r"\b\d+\s*a\s*\d+\s*compras\s*por\s*semana"
+    # controle positivo: sem ele, um padrão que não casa nada aprovaria qualquer CHANGELOG
+    assert re.search(padrao, "conta com 1 a 2 compras por semana")
     faltas: list[str] = []
-    _proibe("CHANGELOG.md", (r"\b\d+\s*a\s*\d+\s*compras\s*por\s*semana",), faltas)
-    _proibe("tests/test_pos_q4_contracts.py", (r"\b6\s*a\s*8\s*compras",), faltas)
+    _proibe("CHANGELOG.md", (padrao,), faltas)
     _sem_faltas(faltas)
 
 
 # ── Iteração 3 (adendo do material oficial da plataforma de referência) ─────────────────
 # Prosa das skills que o adendo muda: a skill tem de dizer o que fazer, sem número de régua de
-# CAC/ROAS e sem nomear a plataforma (os controles de AG continuam valendo).
+# CAC/ROAS (o controle de AG continua valendo) e sem nomear a plataforma.
 
 def test_it3_regua_mostra_lucro_do_periodo_e_lucro_por_real() -> None:
     faltas: list[str] = []

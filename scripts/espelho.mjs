@@ -97,12 +97,12 @@ function nomesInternos(p, origem) {
   return [...nomes];
 }
 const palavrasDoNome = n => n.split(/[-_\s.]+/).filter(Boolean);
-// Separador tolerante (hífen, sublinhado, espaço, ponto, hífen Unicode e quebra de linha, até 3): cobre
-// kebab, snake, camelCase (sem separador, a regra é sem caixa) e o nome partido em duas linhas.
+// Separador tolerante (hífen, sublinhado, espaço, ponto, hífen Unicode e quebra de linha com recuo ou marca de
+// comentário, até 16): cobre kebab, snake, camelCase (sem separador, a regra é sem caixa) e o nome partido em duas linhas.
 function regexDosNomesInternos(nomes) {
   return nomes.map(n => {
     const palavras = palavrasDoNome(n).map(escaparRe);
-    return palavras.length === 1 ? `\\b${palavras[0]}\\b` : palavras.join('[\\W_]{0,3}');
+    return palavras.length === 1 ? `\\b${palavras[0]}\\b` : palavras.join('[\\W_]{0,16}');
   });
 }
 function git(repo, ...args) {
@@ -176,6 +176,20 @@ const entidades = t => t.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}))
 const escapes = t => t.replace(/\\u\{([0-9a-f]{1,6})\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (m, a, b, c) => {
   try { return String.fromCodePoint(parseInt(a ?? b ?? c, 16)); } catch { return m; }
 });
+// Escape de expressão regular ou de string esconde o termo: a letra do escape cola nele (`\bTERMO\b`, `\nTERMO`) ou o
+// parte (`TER\s*MO`). Classe só de separadores, âncora e quebra viram espaço, com o quantificador; pontuação escapada
+// (`\.`, `\.?`) e classe só de ponto e vírgula (`[.,]`, separador decimal) viram a pontuação; e classe com variantes da
+// mesma letra (`[cç]`, `[Aa]`) vira a letra. Barra dobrada (`\\b` em string) conta igual.
+const QUANTIFICADOR = '(?:[*+?]|\\{\\d*,?\\d*\\})?\\??';
+const CLASSE_DE_PONTO = new RegExp(`\\[(?:\\\\*[.,]){1,2}\\]${QUANTIFICADOR}`, 'g');
+const CLASSE_DE_SEPARADOR = new RegExp(`\\[(?:\\\\*[ \\t_.,:;/|–—-]|\\\\+[sSwWtrnfv])+\\]${QUANTIFICADOR}`, 'g');
+const ESCAPE_DE_CLASSE = new RegExp(`\\\\+[bBAZzdDsSwWnrtfv]${QUANTIFICADOR}`, 'g');
+const PONTUACAO_ESCAPADA = new RegExp(`\\\\+([^\\w\\s\\\\])${QUANTIFICADOR}`, 'g');
+const semRegex = t => t
+  .replace(CLASSE_DE_PONTO, '.').replace(CLASSE_DE_SEPARADOR, ' ').replace(ESCAPE_DE_CLASSE, ' ').replace(PONTUACAO_ESCAPADA, '$1')
+  .replace(/\[(\p{L}{2,6})\]/gu, (m, letras) => new Set(norm(letras).toLowerCase()).size === 1 ? letras[0] : m);
+// Barra dobrada de JSON e de string comum: `C:\\pasta` é o caminho `C:\pasta`.
+const barras = t => t.replace(/\\\\/g, '\\');
 // Tokens base64 (e base64url): contíguos, quebrados em linhas de qualquer largura (quebra real ou \n
 // escapado em JSON) e colados a prefixo (4 alinhamentos). Decodifica recursivamente.
 function decodificados(t, prof = PROFUNDIDADE_BASE64) {
@@ -205,7 +219,8 @@ const canonicas = t => {
 };
 function formas(texto) {
   const conj = new Set(canonicas(texto));
-  for (const f of [percentual, entidades, escapes]) { const r = f(texto); if (r !== texto) for (const c of canonicas(r)) conj.add(c); }
+  // `escapes` antes de `semRegex`: em JSON só com ASCII, a letra acentuada e a quebra de linha vêm escapadas juntas.
+  for (const f of [percentual, entidades, escapes, barras, t => semRegex(escapes(t))]) { const r = f(texto); if (r !== texto) for (const c of canonicas(r)) conj.add(c); }
   const dec = decodificados(texto).join('\0\0\0\0\0');
   if (dec) for (const c of canonicas(dec)) conj.add(c);
   for (const origem of dec ? [texto, dec] : [texto]) for (const l of leet(homoglifos(norm(origem)))) conj.add(l);
@@ -227,15 +242,26 @@ function dvCnpj(d) {
   return dv([5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) === Number(d[12]) && dv([6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) === Number(d[13]);
 }
 // Sequência de dígitos sem contexto (ID, timestamp) não reprova: exige dígito verificador válido
-// ou a palavra CPF/CNPJ logo antes. Os separadores aceitam ponto, hífen, en/em-dash, espaço e quebra de linha.
+// ou a palavra CPF/CNPJ logo antes. Com a palavra mais longe (frase, JSON, tabela, CSV) o dígito verificador é exigido:
+// CPF vale em qualquer ponto do arquivo, e "documento" até 60 caracteres antes, na mesma linha.
+// Os separadores aceitam ponto, hífen, en/em-dash, espaço e quebra de linha.
 const CPF = new RegExp(`(?<!\\d)\\d{3}${SEP}{0,2}\\d{3}${SEP}{0,2}\\d{3}${SEP}{0,2}\\d{2}(?!\\d)`, 'g');
 const CNPJ = new RegExp(`(?<!\\d)\\d{2}${SEP}{0,2}\\d{3}${SEP}{0,2}\\d{3}${SEP}{0,2}/?${SEP}{0,2}\\d{4}${SEP}{0,2}\\d{2}(?!\\d)`, 'g');
 const casar = (f, re, ok) => { for (const m of f.matchAll(re)) if (ok(m[0], m.index)) return true; return false; };
 const CTX_DOC = /(?:cpf|cnpj|documento)\W{0,12}$/i;
+const CITA_CPF = /cpf/i;
+const CTX_DOC_LONGE = /(?<![a-z])documentos?(?![a-z])[^\n]{0,60}$/i;
 const CTX_FONE = /(?:tel(?:efone)?|fone|fixo|cel(?:ular)?|whats\s?app|zap|contato|ligar|ligue|chamar|phone|mobile)\W{0,25}$/i;
+// Com outras palavras entre o rótulo e o número só vale rótulo de palavra inteira, na mesma linha. Tabela e CSV trazem o
+// rótulo no cabeçalho: aí conta o celular de 11 dígitos em qualquer ponto do arquivo. Nome de aparelho (`mobile`, iPhone)
+// não é rótulo; parte decimal e pedaço de hash (dígitos colados a letra) não são telefone.
+const ROTULO_FONE = '(?<![a-z])(?:telefones?|tel|fones?|celular(?:es)?|cel|whats(?:\\s?app)?|zap|contatos?|(?<!i )phones?)(?![a-z])';
+const CTX_FONE_LONGE = new RegExp(`${ROTULO_FONE}[^\\n]{0,60}(?<!\\d\\.)$`, 'i');
+const CITA_FONE = new RegExp(ROTULO_FONE, 'i');
+const CELULAR_11 = /(?<![\da-z])(?<!\d\.)[1-9][1-9]9\d{8}(?![\da-z])/gi;
 const FONE_FORTE = [
-  new RegExp(`(?<!\\d)\\(\\s*\\d{2}\\s*\\)${SEPT}*9?\\d{4}${SEPT}?\\d{4}(?!\\d)`, 'g'),
-  new RegExp(`(?<!\\d)\\+\\s*55${SEPT}*\\(?\\s*\\d{2}\\s*\\)?${SEPT}*9?\\d{4}${SEPT}*\\d{4}(?!\\d)`, 'g'),
+  new RegExp(`(?<!\\d)\\(\\s*\\d{2}\\s*\\)${SEPT}*(?:9${SEPT}?)?\\d{4}${SEPT}?\\d{4}(?!\\d)`, 'g'),
+  new RegExp(`(?<!\\d)\\+\\s*55${SEPT}*\\(?\\s*\\d{2}\\s*\\)?${SEPT}*(?:9${SEPT}?)?\\d{4}${SEPT}*\\d{4}(?!\\d)`, 'g'),
   /(?:wa\.me\/|api\.whatsapp\.com\/send\?phone=|tel:)\+?[\d ()-]{10,}/gi,
   new RegExp(`(?<![\\d-])[1-9][1-9]${SEPT}9\\d{4}${SEPT}\\d{4}(?!\\d)`, 'g'),
   /(?<!\d)55[1-9][1-9]9\d{8}(?!\d)/g,
@@ -245,14 +271,15 @@ const FONE_FORTE = [
 const FONE_FIXO_HIFEN = new RegExp(`(?<![\\d-])[1-9][1-9]${SEPT}[2-5]\\d{3}-\\d{4}(?!\\d)`, 'g');
 const intervalo = s => { const [a, b] = s.match(/\d{4}-\d{4}$/)[0].split('-'); return (/^(?:19|20)/.test(a) && /^(?:19|20)/.test(b)) || (/00$/.test(a) && /00$/.test(b)); };
 const FONE_CONTEXTO = [
-  /(?<!\d)[1-9][1-9]9\d{8}(?!\d)/g,
+  CELULAR_11,
   new RegExp(`(?<!\\d)(?:\\+?55${SEPT}*)?\\(?[1-9][1-9]\\)?${SEPT}*[2-5]\\d{3}${SEPT}*\\d{4}(?!\\d)`, 'g'),
-  new RegExp(`(?<!\\d)\\(?[1-9][1-9]\\)?${SEPT}*9\\d{4}${SEPT}*\\d{4}(?!\\d)`, 'g'),
+  new RegExp(`(?<!\\d)\\(?[1-9][1-9]\\)?${SEPT}*9${SEPT}?\\d{4}${SEPT}*\\d{4}(?!\\d)`, 'g'),
 ];
 const HOSTS_GIT = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'ssh.dev.azure.com']);
 // Usuários de serviço (não pessoa): só com eles a forma de destino remoto isenta o e-mail.
 const USUARIOS_SERVICO = new Set(['deploy', 'user', 'usuario', 'root', 'admin', 'ubuntu', 'ec2-user', 'ftp', 'backup', 'www-data', 'ci', 'runner']);
-const EMAIL = /(?<![\w.+-])([\w.+-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?![\w-])/gi;
+// Parte local sem letra nem número é resto de expressão regular (`[^@]+@`); `_` depois do domínio é itálico do Markdown.
+const EMAIL = /(?<![\w.+-])(?=[\w.+-]*[a-z0-9])([\w.+-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?![a-z0-9-])/gi;
 function emailIsento(f, m) {
   const [, local, dominio] = m, d = dominio.toLowerCase(), depois = f.slice(m.index + m[0].length), linha = f.slice(f.lastIndexOf('\n', m.index) + 1, m.index);
   // Isenções ancoradas no fim do domínio: example.com.br é isento, example.empresareal.com.br não.
@@ -267,10 +294,12 @@ function emailIsento(f, m) {
 }
 const DETECTORES = {
   // Só dígitos (11 seguidos) é indistinguível de ID sequencial mesmo com dígito verificador válido: exige a palavra CPF.
-  cpf: f => casar(f, CPF, (s, i) => CTX_DOC.test(antes(f, i, 25)) || (!/^\d+$/.test(s) && dvCpf(digitos(s)))),
+  cpf: f => casar(f, CPF, (s, i) => CTX_DOC.test(antes(f, i, 25)) ||
+    (dvCpf(digitos(s)) && (!/^\d+$/.test(s) || CITA_CPF.test(f) || CTX_DOC_LONGE.test(antes(f, i, 75))))),
   cnpj: f => casar(f, CNPJ, (s, i) => dvCnpj(digitos(s)) || CTX_DOC.test(antes(f, i, 25))),
   telefone: f => FONE_FORTE.some(re => casar(f, re, () => true)) || casar(f, FONE_FIXO_HIFEN, s => !intervalo(s)) ||
-    FONE_CONTEXTO.some(re => casar(f, re, (s, i) => CTX_FONE.test(antes(f, i, 40)))),
+    FONE_CONTEXTO.some(re => casar(f, re, (s, i) => CTX_FONE.test(antes(f, i, 40)) || CTX_FONE_LONGE.test(antes(f, i, 75)))) ||
+    (CITA_FONE.test(f) && casar(f, CELULAR_11, () => true)),
   email: f => { for (const m of f.matchAll(EMAIL)) if (!emailIsento(f, m)) return true; return false; },
 };
 
@@ -302,11 +331,16 @@ function examinar(texto, p, caminho, tipo) {
 // Só com ESPELHO_DIAGNOSTICO_LOCAL=1 e sem CI: localiza a linha de cada regra violada. Nunca no log de CI.
 const diagnosticoLocal = () => process.env.ESPELHO_DIAGNOSTICO_LOCAL === '1' && !process.env.CI;
 function localizar(texto, p, rel, regras) {
-  const linhas = texto.split(/\r?\n/);
+  const linhas = texto.split(/\r?\n/).map((l, i) => [i + 1, l]);
+  // CPF e celular também reprovam pelo rótulo em outra linha (cabeçalho de tabela): sem linha única, repete com o rótulo citado.
+  const citados = formas(texto);
+  const rotulos = [[CITA_CPF, 'cpf'], [CITA_FONE, 'telefone']].filter(([re]) => citados.some(f => re.test(f))).map(([, rotulo]) => rotulo).join(' ');
   for (const r of regras) {
     const regra = p.regras[r - 1];
-    const achou = linhas.map((l, i) => [i + 1, l]).filter(([, l]) => !regra.retencoes.some(e => e.caminho === rel && e.linha === l) &&
-      (regra.soOriginal ? regra.testar(l) : formas(l).some(f => regra.testar(f))));
+    const acusadas = extra => linhas.filter(([, l]) => !regra.retencoes.some(e => e.caminho === rel && e.linha === l) &&
+      (regra.soOriginal ? regra.testar(l) : formas(l + extra).some(f => regra.testar(f))));
+    let achou = acusadas('');
+    if (!achou.length) achou = acusadas(`\n${rotulos}`);
     for (const [n, l] of achou.slice(0, 5)) console.error(`LOCAL regra ${r}: ${rel}:${n}: ${l.trim().slice(0, 120)}`);
     if (!achou.length) console.error(`LOCAL regra ${r}: ${rel}: sem linha única (padrão atravessa linhas ou vem de forma decodificada)`);
   }

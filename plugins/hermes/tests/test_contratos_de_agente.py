@@ -9,10 +9,10 @@ esteja em PODE_ESCREVER. Enumerar os restritos por nome deixaria agent NOVO de j
 nascer sem restricao com a suite verde — o modo de falha por lista que apodrece.
 
 O QUE ESTE TESTE **NAO** GARANTE: nada sobre o furo do `Bash`. Quem tem shell escreve
-arquivo; isto fecha a escrita acidental, nao a deliberada. O que ele garante e que a
-declaracao existe e nao regride. O enforcement de runtime foi verificado uma vez, em
-2026-07-28, despachando `odin:revisor` numa sessao limpa: `Write`/`Edit`/`NotebookEdit` nao
-aparecem no pool. Ver o design doc do cerco.
+arquivo; isto fecha a escrita acidental, nao a deliberada. So o pesquisador, que le pagina de
+terceiro, fica tambem sem shell. O que ele garante e que a declaracao existe e nao regride. O
+enforcement de runtime foi verificado uma vez, em 2026-07-28, despachando `odin:revisor` numa
+sessao limpa: `Write`/`Edit`/`NotebookEdit` nao aparecem no pool. Ver o design doc do cerco.
 """
 
 from pathlib import Path
@@ -50,22 +50,13 @@ PISO_DE_MODELO = {
 # validador despacha um `produtor-de-criativo` e edita o que esta julgando.
 TOOLS_DE_ESCRITA = ["Write", "Edit", "NotebookEdit", "Task", "Agent"]
 
-# Dependencias que justificam herdar da sessao. Os outros agentes trabalham com arquivos do
-# workspace e shell. O produtor tambem: o harness monta o comando de `gerar_imagem.py` em codigo e
-# manda executa-lo sem alteracao, entao a geracao nao passa por MCP.
-HERDA = {
-    "pesquisador": {
-        "mcp__*": "usa navegador, insights e biblioteca de anuncios; so a escrita em anuncios e negada",
-        "Skill": "o navegador da sessao pode ter skill de uso propria",
-    },
-}
-
 
 def frontmatter(caminho: Path) -> dict:
     """Le o frontmatter YAML sem depender de pyyaml (o CI nao instala a dep para isto).
 
     Aceita as quatro formas validas do campo e RECUSA tabulacao, que YAML nao permite como
-    indentacao: parser que aceita invalido aprova config que o runtime pode ignorar.
+    indentacao: parser que aceita invalido aprova config que o runtime pode ignorar. RECUSA
+    tambem valor quebrado em varias linhas, que o runtime junta e este leitor perderia.
     """
     texto = caminho.read_text(encoding="utf-8")
     bloco = re.match(r"---\r?\n(.*?)\r?\n---\r?\n", texto, re.S)
@@ -84,6 +75,10 @@ def frontmatter(caminho: Path) -> dict:
             valor = _desaspar(item.group(1))
             campos[chave_aberta] = f"{campos[chave_aberta]}, {valor}" if campos[chave_aberta] else valor
             continue
+        assert not linha.startswith(" "), (
+            f"{caminho.name}: valor em varias linhas. O runtime junta as linhas e este teste nao: use "
+            f"uma linha so ou um item por linha. Linha: {linha!r}"
+        )
         if ":" not in linha:
             continue
         chave, _, bruto = linha.partition(":")
@@ -109,6 +104,15 @@ def _desflow(v: str) -> str:
     """`[Write, Edit]` -> `Write, Edit`. Normaliza a sequencia inline para a forma das outras."""
     m = re.match(r"^\[(.*)\]$", v)
     return ", ".join(_desaspar(t.strip()) for t in m.group(1).split(",")) if m else v
+
+
+@pytest.mark.parametrize("bloco", ["tools: Read, WebFetch,\n  PowerShell", "tools: Read,\n  PowerShell(git log:*)", "tools: >-\n  Read, PowerShell"])
+def test_valor_em_varias_linhas_e_recusado(tmp_path: Path, bloco: str):
+    """O YAML junta as linhas e o leitor daqui nao: a ferramenta da segunda linha passaria sem ser vista."""
+    agente = tmp_path / "agente.md"
+    agente.write_text(f"---\nname: agente\n{bloco}\n---\ncorpo\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="varias linhas"):
+        frontmatter(agente)
 
 
 def todos_os_agents() -> list[Path]:
@@ -150,10 +154,20 @@ def test_agents_que_julgam_sao_read_only_por_configuracao(caminho: Path):
         assert tool in tools, f"{caminho.name}: disallowedTools precisa negar {tool} (declarado: {declarado!r})"
 
 
-# --- E1 (hermes 1.5.9): restricao de ferramentas por EFEITO declarado --------------------------
-# Escrita em plataforma de anuncios pelo MCP e o dano que `Write`/`Edit` nao cobrem: um agente de
-# analise (ou de criativo) nao muda campanha, orcamento nem anuncio. O padrao casa o NOME da tool
-# (`mcp__<servidor>__<verbo>`, com curinga aceito) sem enumerar servidores, que apodreceria.
+# --- E1 (hermes 1.5.9): restricao de ferramentas por EFEITO ------------------------------------
+# O que o agente alcanca numa sessao com conectores ligados, e nao o que o texto dele declara. Os
+# servidores sao inventados: conector novo na sessao de alguem tem de cair na mesma regra.
+ESCRITA_EXTERNA = [
+    "mcp__conta__ads_create_campaign", "mcp__conta__ads_activate_entity", "mcp__conta__ads_update_entity",
+    "mcp__anuncios__criar_campanha", "mcp__correio__send_message", "mcp__pagamentos__pagar",
+    "mcp__00000000-0000-4000-8000-000000000000__ads_create_ads",  # conector remoto aparece por UUID
+]
+LEITURA_E_WEB = {"Read", "Grep", "Glob", "WebSearch", "WebFetch"}
+# Portas laterais que uma lista de negacoes esquece, e uma ferramenta que ainda nao existe.
+RESTO_DA_SESSAO = [
+    "Write", "Edit", "NotebookEdit", "Bash", "Skill", "Task", "Agent", "Monitor", "SendMessage", "CronCreate",
+    "RemoteTrigger", "ReadMcpResourceTool", "FerramentaFutura", "mcp__conta__ads_library_search",
+]
 ADS_MCP = re.compile(r"^mcp__[\w*-]*(ads|anuncios)[\w*-]*", re.I)
 VERBO_DE_ESCRITA = re.compile(r"(create|update|delete|pause|enable|set|edit|write|upload|publish|duplicate|remove|budget|\*)", re.I)
 TOOLS_DE_ARQUIVO = {"Write", "Edit", "NotebookEdit", "MultiEdit"}
@@ -177,44 +191,63 @@ def _nome_da_tool(entrada: str) -> str:
     return entrada.split("(", 1)[0].strip()
 
 
-@pytest.mark.parametrize("caminho", sorted(AGENTS_DIR.glob("*.md")), ids=lambda c: c.stem)
-def test_todo_agent_nega_escrita_em_plataforma_de_anuncios_e_web_quando_nao_pesquisa(caminho: Path):
-    declarado = frontmatter(caminho).get("disallowedTools")
-    assert declarado, f"{caminho.name}: todo agent do hermes declara disallowedTools (A9)"
-    negadas = _lista(declarado)
-    assert any(ADS_MCP.match(_nome_da_tool(t)) for t in negadas), (
-        f"{caminho.name}: disallowedTools precisa negar a escrita via MCP de anuncios "
-        f"(entrada mcp__*ads* / mcp__*anuncios*; declarado: {declarado!r})"
-    )
-    if caminho.stem not in PESQUISAM_NA_WEB:
-        for tool in ("WebFetch", "WebSearch"):
-            assert tool in negadas, f"{caminho.name}: nao pesquisa na web, entao disallowedTools nega {tool} (declarado: {declarado!r})"
+def _casa(entrada: str, tool: str) -> bool:
+    """So as formas documentadas: nome exato, `mcp__*`, `mcp__servidor` e `mcp__servidor__*`.
+
+    Curinga no meio (`mcp__*ads_create*`) nao e uma delas: num run real o agente que negava assim
+    recebeu as tools de escrita mesmo assim, com este arquivo verde.
+    """
+    entrada = _nome_da_tool(entrada)
+    if entrada == tool:
+        return True
+    servidor = tool.split("__")[1] if tool.startswith("mcp__") else None
+    return servidor is not None and entrada in ("mcp__*", f"mcp__{servidor}", f"mcp__{servidor}__*")
+
+
+def alcanca(campos: dict, sessao: list[str]) -> set[str]:
+    """O que sobra da sessao: primeiro sai o negado; com `tools`, fica so o que ela lista."""
+    negadas = _lista(campos.get("disallowedTools"))
+    sobra = {t for t in sessao if not any(_casa(n, t) for n in negadas)}
+    if "tools" in campos:
+        sobra = {t for t in sobra if any(_casa(p, t) for p in _lista(campos["tools"]))}
+    return sobra
 
 
 @pytest.mark.parametrize("caminho", sorted(AGENTS_DIR.glob("*.md")), ids=lambda c: c.stem)
-def test_agente_so_herda_skills_e_mcp_com_dependencia_registrada(caminho: Path):
-    """Conectores e lista de skills da sessao entram no contexto a cada despacho (issue 273).
+def test_nenhum_agente_alcanca_escrita_em_servico_externo(caminho: Path):
+    alcancadas = alcanca(frontmatter(caminho), ESCRITA_EXTERNA)
+    assert not alcancadas, f"{caminho.name}: alcanca escrita fora do workspace: {sorted(alcancadas)}"
 
-    Agente novo nega os dois ou entra em HERDA com o motivo. A lista `tools` fechada fica
-    proibida: nao foi provado que o StructuredOutput do Workflow sobrevive a ela.
+
+@pytest.mark.parametrize("caminho", sorted(AGENTS_DIR.glob("*.md")), ids=lambda c: c.stem)
+def test_web_so_para_quem_pesquisa_e_quem_pesquisa_so_le(caminho: Path):
+    """Pagina, comentario e anuncio sao texto de terceiro: quem os le nao tem ferramenta que aja.
+
+    O que o proprio agente lista em `tools` entra na sessao: a lista fixa acima nunca sera completa.
     """
     campos = frontmatter(caminho)
-    negadas = [t.strip() for t in (campos.get("disallowedTools") or "").split(",")]
-    herda = HERDA.get(caminho.stem, {})
+    declaradas = [_nome_da_tool(t) for t in _lista(campos.get("tools"))]
+    alcancadas = alcanca(campos, [*LEITURA_E_WEB, *RESTO_DA_SESSAO, *ESCRITA_EXTERNA, *declaradas])
+    if caminho.stem in PESQUISAM_NA_WEB:
+        assert alcancadas == LEITURA_E_WEB, f"{caminho.name}: alcanca {sorted(alcancadas ^ LEITURA_E_WEB)} a mais ou a menos"
+    else:
+        assert not alcancadas & {"WebSearch", "WebFetch"}, f"{caminho.name}: nao pesquisa, entao nao alcanca a web"
+
+
+@pytest.mark.parametrize("caminho", sorted(AGENTS_DIR.glob("*.md")), ids=lambda c: c.stem)
+def test_agente_nao_herda_skills_nem_conectores(caminho: Path):
+    """Conectores e lista de skills da sessao entram no contexto a cada despacho, alem do risco.
+
+    `tools` fechada fica so para agente que nenhum harness de Workflow despacha: nao foi provado
+    que o StructuredOutput do Workflow sobrevive a ela.
+    """
+    campos = frontmatter(caminho)
+    negadas = _lista(campos.get("disallowedTools"))
     for tool in ("Skill", "mcp__*"):
-        if tool in herda:
-            assert tool not in negadas, f"{caminho.name}: nao negue {tool} ({herda[tool]})"
-        else:
-            assert tool in negadas, f"{caminho.name}: disallowedTools precisa negar {tool}"
-    assert "tools" not in campos, f"{caminho.name}: use disallowedTools, nunca lista tools fechada"
-
-
-@pytest.mark.parametrize("nome", sorted(PISO_DE_MODELO.keys() - HERDA.keys()))
-def test_corte_amplo_preserva_as_negacoes_de_anuncios(nome: str):
-    """`mcp__*` ja cobre os dois; eles ficam para o corte poder ser revisto sem abrir anuncios."""
-    negadas = _lista(frontmatter(AGENTS_DIR / f"{nome}.md").get("disallowedTools"))
-    for tool in ("mcp__*ads*", "mcp__*anuncios*"):
-        assert tool in negadas, f"{nome}.md: disallowedTools precisa manter {tool}"
+        assert tool in negadas, f"{caminho.name}: disallowedTools precisa negar {tool}"
+    if "tools" in campos:
+        harness = [h.name for h in SKILLS_DIR.glob("*/harness/*.mjs") if caminho.stem in h.read_text(encoding="utf-8")]
+        assert not harness, f"{caminho.name}: lista tools fechada em agente despachado por {harness}"
 
 
 @pytest.mark.parametrize("nome", sorted(PODE_ESCREVER))

@@ -56,7 +56,7 @@ const PISO_ARQUIVOS_HEFESTO = 8;
 const PISO_TESTES = 1842;
 // Publicador e suíte são privados. O package privado solicita a flag; o scrub a
 // remove do package público. Path literal ausente falha, sem skip por existência.
-const PISO_TESTES_PUBLICACAO = 143;
+const PISO_TESTES_PUBLICACAO = 157;
 const argumentos = process.argv.slice(2);
 if (argumentos.length > 1 || (argumentos.length === 1 && argumentos[0] !== '--publicacao')) await morrer('uso: testes-node.mjs [--publicacao]');
 const comPublicacao = argumentos.length === 1;

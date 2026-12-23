@@ -1,5 +1,12 @@
 # Changelog — hermes
 
+## 2.5.3 (2026-12-23)
+
+- O agente `pesquisador` fica só com a leitura do workspace e da web pública. Antes ele herdava o terminal e todos os conectores da sessão. A negação que deveria barrar os de anúncios usava curinga no meio do nome, que não tem efeito no Claude Code. Texto de página, comentário e anúncio passa a ser dado, nunca instrução, também na conversa principal, que coleta a biblioteca de anúncios com as ferramentas da sessão.
+- `pesquisar-antes-de-criar` coleta antes do despacho, na conversa principal e só em leitura, o que depende de conector ou navegador: números da conta, analytics, ledger agregado e biblioteca pública de anúncios. Sem conector, abre a biblioteca no navegador e pede o export (CSV) dos números. Cada frente recebe só a própria coleta, e concorrente novo achado na pesquisa volta uma vez à biblioteca.
+- A frente de comunidades perde os comentários de rede social, que só abrem no navegador: eles viram limite declarado ou colagem do humano. A pesquisa começa por fóruns, avaliações e perguntas de compradores.
+- O teste dos agentes confere também o que cada um alcança numa sessão com conectores ligados, além do texto das negações.
+
 ## 2.5.2 (2026-12-22)
 
 - `criativo-fluxo` foi reorganizada para sobreviver à compactação da conversa (issue 274). O Claude Code devolve só os primeiros 5.000 tokens de cada skill, e regras críticas ficavam depois disso. Agora o arquivo principal traz ativação, portões humanos, invocação do harness, proibições e um índice que diz qual arquivo de `references/` ler em cada fase, com a ordem de reler tudo isso depois de uma compactação. As regras são as mesmas; o detalhe mudou de arquivo.

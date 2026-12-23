@@ -232,7 +232,7 @@ test('plugin em disco fora do marketplace.json é aviso — e some com --plugin'
 });
 
 test('path absoluto de Windows é erro; home Unix é aviso', () => {
-  const r1 = fixture({ ...BASE, 'plugins/demo/skills/observe/notas.md': 'veja C:\\Users\\x\\y.md' });
+  const r1 = fixture({ ...BASE, 'plugins/demo/skills/observe/notas.md': 'veja C:\\Users\\demo\\y.md' });
   assert.equal(r1.status, 1);
   assert.match(r1.out, /path absoluto de Windows/);
   const r2 = fixture({ ...BASE, 'plugins/demo/skills/observe/notas.md': 'veja /Users/alguem/y.md' });
