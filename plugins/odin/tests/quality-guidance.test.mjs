@@ -5,9 +5,15 @@ import { baseIds, specialtyIds, contract, runHarness } from './support/quality-f
 const read = path => { const url = new URL('../' + path, import.meta.url); assert.ok(existsSync(url), `Missing quality guidance: ${path}`); return readFileSync(url, 'utf8'); };
 test('A4 concrete single-source guidance reaches planning Solo workers and reviewers', async () => {
   const source = read('skills/dev-loop/references/quality-contract.md');
-  for (const id of baseIds) assert.ok(source.includes(id), id);
-  for (const term of [/JSDoc/i, /400/, /decompos/i, /conven|projeto/i]) assert.match(source, term);
-  for (const path of ['skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md', 'agents/operario.md', 'agents/revisor.md']) {
+  const authoring = read('skills/dev-loop/references/autoria-de-codigo.md');
+  for (const id of baseIds) assert.ok(authoring.includes(`| ${id} |`), id);
+  assert.match(authoring, /JSDoc/i);
+  for (const term of [/400/, /decompos/i, /conven|projeto/i, /\(autoria-de-codigo\.md\)/]) assert.match(source, term);
+  // The worker reads the authoring rules only: the contract is for whoever plans, measures or audits.
+  assert.ok(Buffer.byteLength(authoring) < 9000, 'the authoring file is what every worker reads');
+  assert.match(read('agents/operario.md'), /autoria-de-codigo\.md/);
+  assert.doesNotMatch(read('agents/operario.md'), /quality-contract\.md/);
+  for (const path of ['skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md', 'agents/revisor.md']) {
     assert.match(read(path), /quality-contract\.md/, `${path} must resolve the same quality source`);
   }
   for (const path of ['skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md']) {

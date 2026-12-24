@@ -420,6 +420,46 @@ test('render e pacote do Hermes aguardam revisão no escalado e contam uma só v
   }
 });
 
+test('capítulo do Mimyr só é entrega no run verde: sem verde, o escrito aguarda revisão e o não escrito fica fora', async t => {
+  const root = temp(t), runId = 'wf_curso', registro = join(root, runId + '.json');
+  const bridge = await import(pathToFileURL(join(pacoteMimyr, 'runtime', 'bridge.mjs')));
+  const caps = ['c1', 'c2'].map(id => ({ id, titulo: id, arquivo: id + '.html', objetivo: 'ensinar', criterios: ['explica'], reescrever: true }));
+  const [c1, c2] = caps.map(c => join(root, 'curso', c.arquivo));
+  for (const caminho of [c1, c2]) put(caminho, 'já estava no disco');
+  const escrita = arquivo => ({ status: 'concluido', resumo: 'capítulo escrito', arquivosTocados: [arquivo], baseArquivosTocados: 'curso' });
+  // O relato sai do controlador: ele lista os dois capítulos em todo desfecho.
+  async function rodarCurso(dir, segundo) {
+    const respostas = { 'estrutura:validar': { ok: true, aprovada: true, capitulos: caps, capitulosComArquivoExistente: [] },
+      'escrever:c1': escrita('c1.html'), 'escrever:c2': segundo,
+      'checks:i1': { verde: true, arquivosAnalisados: 2, falhas: [] }, 'rev:didatica:i1': { findings: [] } };
+    let saida = await bridge.iniciar(pacoteMimyr, dir, { workspaceRoot: root, cursoDir: './curso', estruturaPath: './estrutura.md',
+      perfil: 'economico', scriptsDir: './scripts', python: 'python3' });
+    while (saida.status === 'aguardando') {
+      const { id, label } = saida.solicitacoes[0];
+      saida = await bridge.responder(pacoteMimyr, dir, id, { resultado: respostas[label] });
+    }
+    return saida.resultado;
+  }
+  const claude = result => {
+    put(registro, JSON.stringify({ runId, taskId: 'tarefa', script: 'exemplo', cwd: root, status: 'completed', result }));
+    return inspecionarExecucao(registro, root);
+  };
+  const listas = run => [run.desfecho, ...[run.entregas, run.paraRevisao].map(l => l.map(a => a.caminhoVerificado))];
+
+  const parado = join(root, 'parado'), relato = await rodarCurso(parado, { status: 'bloqueado', resumo: 'fonte ausente', arquivosTocados: [] });
+  assert.deepEqual(relato.capitulos.map(c => [c.escrito, c.revisado]), [[true, false], [false, false]]);
+  const escalado = inspecionarExecucao(parado, root, pacoteMimyr);
+  assert.deepEqual(listas(escalado), ['escalado', [], [c1]]);
+  assert.ok(!JSON.stringify(escalado.intermediarios).includes('c2.html'));
+  for (const status of ['escalado', 'bloqueado', 'erro']) assert.deepEqual(listas(claude({ ...relato, status })), [status, [], [c1]]);
+
+  const fechado = join(root, 'fechado'), verde = await rodarCurso(fechado, escrita('c2.html'));
+  for (const run of [inspecionarExecucao(fechado, root, pacoteMimyr), claude(verde),
+    claude({ ...verde, capitulos: verde.capitulos.map(({ arquivo }) => ({ arquivo })) })]) { // registro anterior ao campo escrito
+    assert.deepEqual(listas(run), ['verde', [c1, c2], []]);
+  }
+});
+
 test('troca atômica do checkpoint entre leitura e consulta invalida as atribuições da leitura anterior', async t => {
   const root = temp(t), dir = join(root, 'run'), estado = join(dir, 'state.json');
   const bridge = await import(pathToFileURL(join(pacoteMimyr, 'runtime', 'bridge.mjs')));
@@ -522,7 +562,7 @@ test('auditoria compara duas raízes e repete exemplos de gatilho nos dois pacot
   assert.equal(a.skills.find(s => s.caminho === plugin).configuracao.caminho, global);
   assert.equal(b.skills.find(s => s.caminho === plugin).configuracao.caminho, override);
   assert.equal(b.skills.find(s => s.caminho === plugin).configuracao.valorDeclarado, false);
-  assert.match(b.skills.find(s => s.caminho === plugin).configuracao.reversao, /valor anterior/);
+  assert.match(b.reversao.skill, /valor anterior/); assert.match(b.reversao.plugin, /valor anterior/);
   assert.equal(a.skills.find(s => s.caminho === claudeLocal).configuracao.caminho, claudeConfig);
   assert.deepEqual(a.pedidos[0].sobreposicoes.map(g => g.nomes), [['edicao', 'revisao@catalogo:pauta', 'roteiro']]);
   assert.deepEqual(b.pedidos[0].sobreposicoes, []);
@@ -635,7 +675,7 @@ test('auditoria Claude identifica skills com o mesmo nome e respeita precedênci
   assert.equal(ambiente(repo, { CLAUDE_CONFIG_DIR: a }, home).plugins[0].configuracao.valorDeclarado, false);
   put(join(root, '.claude/settings.json'), '{"enabledPlugins":{"kit@cat":true}}');
   assert.equal(ler().plugins[0].configuracao.valorDeclarado, true);
-  assert.match(res.plugins[0].configuracao.reversao, /pacote inteiro/);
+  assert.match(res.reversao.plugin, /pacote inteiro/);
   assert.deepEqual(res.plugins[0].componentes, ['skills', 'hooks', 'MCP']);
   put(config, '{"skillOverrides":{"pauta":"off","desligada":"off"}}');
   const candidatoPlugin = ler().skills.find(s => s.plugin === 'kit@cat');
@@ -998,6 +1038,27 @@ test('resposta parcial, pasta divergente e versão incompatível nunca afirmam a
   assert.deepEqual(f.consulta([]).hooks.map(h => h.descoberta), ['não listado', 'não listado']);
 });
 
+test('consulta barrada por permissão diz a causa, sem repetir a saída de erro do Codex', t => {
+  const f = cliHooks(t); f.simular();
+  const encerrar = saida => put(join(f.root, 'app-server'),
+    `process.stderr.write(${JSON.stringify(saida)}, () => process.exit(1));`);
+  // As duas primeiras mensagens são do Codex 0.177.4 em sandbox e com a pasta sem permissão de escrita.
+  for (const saida of [
+    'WARNING: proceeding, even though we could not create PATH aliases: Operation not permitted (os error 1)\nError: failed to initialize sqlite state runtime under /pasta/privada',
+    'WARNING: proceeding, even though we could not create PATH aliases: Permission denied (os error 13)\nError: unable to open database file',
+    'Error: Read-only file system (os error 30)',
+    'x'.repeat(200_000) + '\nError: Operation not permitted (os error 1)',
+  ]) {
+    encerrar(saida);
+    const { hooksCodex } = f.rodar('--hooks-codex');
+    assert.equal(hooksCodex.estado, 'indisponível'); assert.deepEqual(hooksCodex.hooks, []);
+    assert.match(hooksCodex.motivo, /^Permissão negada/); assert.match(hooksCodex.motivo, /\/hooks/);
+    assert.ok(!JSON.stringify(hooksCodex).includes('privada'));
+  }
+  encerrar('Error: No such file or directory (os error 2)');
+  assert.equal(f.rodar('--hooks-codex').hooksCodex.motivo, 'Codex encerrou antes de responder.');
+});
+
 test('sem CLI, a auditoria conserva o inventário; o modo básico dispensa app-server', t => {
   const f = cliHooks(t);
   const dados = f.rodar('--hooks-codex');
@@ -1139,6 +1200,7 @@ for app in apps:
 def plano(selecao): return m['previa'](root, selecao)[0]['plano']
 class Controle:
     def __init__(self, nome): self.nome, self.ativo = nome, True
+    def hospeda_sessao(self): return False
     def estado(self): return {'ativo': self.ativo}
     def parado(self): return not self.ativo
     def fechar(self): self.ativo = False
@@ -1320,4 +1382,19 @@ test('diagnóstico mostra bytes de instaladores em quarentena como ocupação pr
   assert.ok(grupo.preservarBytes > 0);
   assert.equal(volume.preservarBytes, grupo.preservarBytes);
   assert.equal(volume.totalComRevisaoBytes, 0);
+});
+
+test('Codex que sai antes de o pedido ser escrito ainda diz a causa', t => {
+  const f = cliHooks(t); f.simular();
+  put(join(f.root, 'app-server'), `process.stderr.write('Error: Operation not permitted (os error 1)', () => process.exit(1));`);
+  // A pausa imita a máquina carregada: o Codex já saiu quando o pedido é escrito.
+  put(join(f.root, 'prova.mjs'), `
+    import { consultarHooksCodex } from ${JSON.stringify(new URL('../scripts/hooks-codex.mjs', import.meta.url).href)};
+    const consulta = consultarHooksCodex(process.cwd());
+    for (const ate = Date.now() + 400; Date.now() < ate;);
+    console.log((await consulta).motivo);
+  `);
+  const motivo = execFileSync(process.execPath, ['prova.mjs'],
+    { cwd: f.root, env: { ...process.env, PATH: join(f.root, 'bin') }, encoding: 'utf8', timeout: 15000 });
+  assert.match(motivo, /^Permissão negada/);
 });

@@ -9,15 +9,14 @@ aqui se propaga para todas as demais contas do plugin.
 
 Faz as tres contas que a skill `mercado` define, e nao so o agrupamento:
 
-- **Agrupa por `categoria` do catalogo e soma cada grupo** (Fluxo 2, passo 1), produzindo uma
-  linha de despesa por categoria no formato do livro.
+- **Agrupa por `categoria` do catalogo e soma cada grupo**, produzindo uma linha de despesa por
+  categoria no formato do livro.
 - **Confere `quantidade` x `valor_unitario` ~ `valor_total`** por item. Isso nao e zelo extra:
   e o motivo declarado de o contrato guardar os dois campos ("guardar os dois valida a
   extracao", secao "Itens do mes"). Tolerancia de **1 centavo**, que e o quanto o mercado
   truncar em vez de arredondar pode custar (0,850 kg x 24,90 = 21,165: a nota escreve 21,16 ou
   21,17, e os dois distam 0,005 do exato). Acima disso a linha foi extraida errado.
-- **Confere a soma dos itens contra o total da nota**, quando o total vem em `--total-da-nota`
-  (Fluxo 1, passo 2).
+- **Confere a soma dos itens contra o total da nota**, quando o total vem em `--total-da-nota`.
 
 **Cada nota tem identidade propria** (achado HES-04, decisao do dono): a coluna `nota` do
 `AAAA-MM-itens.csv` guarda `AAAA-MM-DD-N`, a data da nota e um sequencial entre as notas daquela
@@ -57,10 +56,11 @@ import json
 import re
 import sys
 from collections import defaultdict
+from datetime import date, timedelta
 from decimal import Decimal
 
 from brl import quantidade, ErroDeEntrada, arredondar, brl, centavos_exatos, dinheiro, pct
-from dados import indexar_produtos, ler_csv
+from dados import chave_de_ativo, indexar_produtos, ler_csv, ler_por_mes, mesmo_dinheiro
 
 # 1 centavo: ver a justificativa no cabecalho. Constante para o golden nao congelar um numero
 # solto e para a mensagem de divergencia poder cita-la.
@@ -213,10 +213,26 @@ def agrupar(itens: list[dict], catalogo: dict[str, dict]) -> dict:
     }
 
 
+def ja_no_livro(proposto: dict, totais: set[Decimal], livros: list[dict]) -> list[dict]:
+    """Lancamentos que podem ser esta nota. A mesma compra costuma ser ditada antes de a nota chegar, com
+    outra descricao: procurar so a descricao igual deixava R$ 69,41 entrar duas vezes."""
+    dia = date.fromisoformat(proposto["data"])
+    fora = {l["data"][:7] for l in livros} - {(dia + timedelta(d)).isoformat()[:7] for d in (-1, 0, 1)}
+    if fora:
+        raise ErroDeEntrada(f"--livros: ha lancamentos de {', '.join(sorted(fora))}, e a nota e de {dia}. Passe o livro do "
+                            f"mes da nota: com outro, a lista vazia nao quer dizer que ela nao foi lancada")
+    nome = chave_de_ativo(proposto["descricao"])
+    mesma = [l for l in livros if chave_de_ativo(l.get("descricao", "")) == nome]
+    iguais = [l for l in mesmo_dinheiro(livros, "despesa", proposto["data"], totais) if l not in mesma]
+    return [{"motivo": motivo, "linhas": [{k: v for k, v in l.items() if v} for l in linhas]} for motivo, linhas in (
+        ("esta nota ja esta no livro: mesma descricao", mesma),
+        ("mesmo valor em dia proximo: pode ser esta compra, ditada antes", iguais)) if linhas]
+
+
 def propor_lancamento(
-    notas: list[tuple[str | None, str, str]], grupos: dict, nota_unica_confirmada: bool
+    notas: list[tuple[str | None, str, str]], grupos: dict, nota_unica_confirmada: bool, metodo: str | None = None
 ) -> tuple[dict | None, str | None]:
-    """Uma linha de despesa por categoria, no formato do livro (Fluxo 2, passo 2).
+    """Uma linha de despesa por categoria, no formato do livro (Fluxo 2).
 
     Exige UMA nota: a descricao identifica a nota, e duas notas no mesmo lote nao tem descricao
     unica que seja verdade. Em vez de inventar um rotulo guarda-chuva, devolve as notas achadas
@@ -264,12 +280,13 @@ def propor_lancamento(
         "descricao": descricao,
         # `metodo` fica nulo de proposito: a skill manda usar o da nota se visivel e PERGUNTAR
         # se nao. O script nao ve a nota, so o CSV — preencher aqui seria adivinhar.
-        "metodo": None,
-        "metodo_motivo": "use o metodo da nota se visivel; senao pergunte ao usuario (Fluxo 2)",
+        "metodo": metodo,
+        **({} if metodo else {
+            "metodo_motivo": "use o metodo da nota se visivel; senao pergunte ao usuario, e rode com --metodo"}),
         "linhas": [
             {
                 "data": data, "tipo": "despesa", "categoria": g["categoria"],
-                "descricao": descricao, "valor": g["valor"],
+                "descricao": descricao, "valor": g["valor"], **({"metodo": metodo} if metodo else {}),
             }
             for g in grupos["por_categoria"]
         ],
@@ -292,6 +309,10 @@ def main(argv=None) -> int:
                    help="linhas sem `nota` (arquivo antigo ou --sem-nota): o usuario "
                         "confirmou que a selecao e UMA nota")
     p.add_argument("--total-da-nota", help="total impresso na nota, para conferir a soma")
+    p.add_argument("--livros", nargs="+", action="extend", default=[],
+                   help="AAAA-MM.csv do mes da nota (e o do mes vizinho, se ela e do primeiro ou do ultimo dia), "
+                        "para achar a compra que ja foi lancada")
+    p.add_argument("--metodo", help="forma de pagamento, repetida em cada linha do lancamento")
     args = p.parse_args(argv)
 
     try:
@@ -332,13 +353,20 @@ def main(argv=None) -> int:
 
         notas = notas_da_selecao(itens)
         grupos = agrupar(itens, catalogo)
-        proposto, motivo = propor_lancamento(notas, grupos, args.nota_unica_confirmada)
+        proposto, motivo = propor_lancamento(notas, grupos, args.nota_unica_confirmada, args.metodo)
+        livros = [l for livro in ler_por_mes(args.livros, ["data", "categoria", "valor"], "livro", "--livros",
+                                             lancamentos=True, permitir_vazio=True) for l in livro]
 
         resultado = {
             "notas_na_selecao": [{"nota": n, "data": d, "mercado": m} for n, d, m in notas],
             **grupos,
             "lancamento_proposto": proposto,
         }
+        if proposto and args.livros:
+            totais = {brl(grupos["total_dos_itens"]), brl(grupos["total_agrupado"])}
+            if args.total_da_nota:
+                totais.add(brl(args.total_da_nota, "--total-da-nota"))
+            resultado["possiveis_ja_lancadas"] = ja_no_livro(proposto, totais, livros)
         if motivo:
             resultado["lancamento_motivo"] = motivo
         if legado:
@@ -368,9 +396,9 @@ def main(argv=None) -> int:
                     f"em vez de arredondar); item sem quantidade fica fora da conferencia",
         "divergencia": "relatada, nunca recusada — a skill manda mostrar e perguntar antes de "
                        "seguir, e a decisao de gravar assim mesmo e do usuario",
-        "formato": "os valores saem com PONTO decimal, que e o padrao do JSON no hestia. Ao "
-                   "GRAVAR no livro converta para virgula (tabela BRL <-> cru da skill): planilha "
-                   "em pt-BR le '312.40' como 31240",
+        "formato": "os valores saem com PONTO decimal, que e o padrao do JSON no hestia. Esta saida "
+                   "entra direto no gravacao.py, que grava com virgula: planilha em pt-BR le "
+                   "'312.40' como 31240",
         "item_orfao": "segregado em `sem_categoria` e somado em `nao_coberto` dentro do proprio "
                       "lancamento proposto, para que lancar menos do que se gastou nao passe "
                       "por omissao na narrativa",

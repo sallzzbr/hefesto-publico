@@ -1,5 +1,13 @@
 # Changelog — iris
 
+## 0.2.5 (2026-12-24)
+
+- O cartão Claude registra os pares já consultados que não têm guia de prompt: Opus 5.6, Sonnet 5.6 e Haiku 5.5 no Claude Code. Para eles, as duas skills entregam a versão portátil sem nova consulta e sem abrir o corpo do cartão (issue 302).
+- O cartão é lido primeiro só pelo cabeçalho. Do corpo, entra só o que a decisão de cobertura manda usar: com destino só pela família, como "Codex", são as seções gerais ou do produto.
+- As skills dizem o nome dos cartões e mandam decidir a cobertura antes de abrir o corpo ou consultar a documentação.
+- `verificar-referencias.mjs` aceita o registro `semGuia`, reprova o par que estiver nas duas listas e não o conta mais como pendência.
+- `verificar-referencias.mjs` roda também quando chamado por um link simbólico. Antes saía sem conferir nada (issue 304).
+
 ## 0.2.4 (2026-12-23)
 
 - `/iris:prompt` e `/iris:delegar` continuam valendo para digitar. Eles saíram da lista que o modelo recebe, onde repetiam as duas skills, e agora só você os aciona. Se um `CLAUDE.md` ou um agente manda o Claude usar um deles, troque por `iris:escrever-prompt` ou `iris:delegar-agente`.

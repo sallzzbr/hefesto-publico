@@ -177,6 +177,16 @@ def test_arredondamento_de_balanca_nao_e_divergencia():
     assert r["divergencias_de_extracao"] == []
 
 
+@pytest.mark.parametrize("total,diferenca", [
+    ("10,00", None), ("10,01", None), ("9,99", None), ("10,02", "0.02"), ("9,98", "-0.02")])
+def test_um_centavo_e_tolerado_e_dois_sao_apontados(tmp_path, total, diferenca):
+    itens = tmp_path / "itens.csv"
+    itens.write_text("data;mercado;produto;quantidade;unidade;valor_unitario;valor_total;nota\n"
+                     f"2026-07-12;X;Arroz;2;un;5,00;{total};2026-07-12-1\n", encoding="utf-8")
+    r = rodar("nota.py", "--itens", str(itens), "--catalogo", CATALOGO, "--nota", "2026-07-12-1")
+    assert [d["diferenca"] for d in r["divergencias_de_extracao"]] == ([diferenca] if diferenca else [])
+
+
 def test_divergencia_acima_da_tolerancia_e_apontada_mas_nao_recusada():
     """Cafe no Atacadao: 1 x 22,50 = 22,50 e a nota diz 22,55. Sao 5 centavos, cinco vezes a
     tolerancia — extracao errada. A skill manda "mostre e pergunte antes de seguir", entao o
@@ -211,7 +221,7 @@ def test_total_da_nota_que_confere():
 
 
 def test_total_da_nota_que_nao_confere_e_relatado_com_a_diferenca():
-    """Divergencia contra o total impresso e informacao, nao recusa (Fluxo 1, passo 2)."""
+    """Divergencia contra o total impresso e informacao, nao recusa (Fluxo 2)."""
     c = nota("--data", "2026-07-12", "--mercado", "Pão de Açúcar",
              "--total-da-nota", "600,00")["conferencia_do_total_da_nota"]
     assert c["confere"] is False
@@ -521,6 +531,87 @@ def test_catalogo_sem_coluna_categoria_recusa(tmp_path):
                    encoding="utf-8")
     erro = falhar("nota.py", "--itens", ITENS, "--catalogo", str(cat))
     assert "faltam as colunas categoria" in erro
+
+
+# --- nota que ja esta no livro ----------------------------------------------------------------
+
+LIVRO = "data;tipo;categoria;descricao;valor;metodo\n"
+
+
+def com_livro(tmp_path, *linhas, extra=("--nota", "2026-07-12-1")) -> list[tuple]:
+    """Roda a nota de R$ 578,50 do dia 12 contra o livro e devolve [(motivo, descricoes)]."""
+    livro = tmp_path / "2026-07.csv"
+    livro.write_text(LIVRO + "".join(f"{l}\n" for l in linhas), encoding="utf-8")
+    r = nota(*extra, "--livros", str(livro))
+    assert r["lancamento_proposto"], "avisa, e nao esconde a proposta"
+    return [(p["motivo"].split(":")[0], [l["descricao"] for l in p["linhas"]]) for p in r["possiveis_ja_lancadas"]]
+
+
+@pytest.mark.parametrize("dia, acha", [("10", 0), ("11", 1), ("12", 1), ("13", 1), ("14", 0)])
+def test_gasto_ditado_com_o_total_da_nota_vira_pergunta(tmp_path, dia, acha):
+    """R$ 578,50 ditado no mesmo dia ou no seguinte: o mes somava o dobro, porque a unica checagem era a
+    descricao igual, e a do ditado e outra."""
+    achadas = com_livro(tmp_path, f"2026-07-{dia};despesa;Alimentação;mercado;578,50;pix", "2026-07-12;despesa;Lazer;Cinema;40,00;pix")
+    assert achadas == [("mesmo valor em dia proximo", ["mercado"])] * acha
+
+
+def test_total_impresso_e_soma_por_categoria_tambem_contam(tmp_path):
+    pago = "2026-07-12;despesa;Alimentação;mercado;570,00;pix"
+    assert com_livro(tmp_path, pago) == []
+    assert com_livro(tmp_path, pago, extra=("--nota", "2026-07-12-1", "--total-da-nota", "570,00")) == [
+        ("mesmo valor em dia proximo", ["mercado"])]
+    partes = [f"2026-07-12;despesa;{c};compras;{v};pix" for c, v in (("Alimentação", "500,00"), ("Limpeza", "78,50"))]
+    assert com_livro(tmp_path, *partes) == [("mesmo valor em dia proximo", ["compras", "compras"])]
+
+
+def test_so_as_categorias_do_catalogo_cobertas_pelo_lancamento_tambem_contam(tmp_path):
+    """Item fora do catalogo nao entra no lancamento: o que ja esta no livro pode ter so a parte coberta."""
+    assert nota("--nota", "2026-07-12-1")["total_agrupado"] == "388.60"
+    achadas = com_livro(tmp_path, "2026-07-12;despesa;Alimentação;mercado;388,60;pix")
+    assert achadas == [("mesmo valor em dia proximo", ["mercado"])]
+
+
+def test_mesma_descricao_e_nota_ja_lancada_mesmo_com_outro_valor(tmp_path):
+    linha = "2026-07-12;despesa;Alimentação;mercado Pao de  Açúcar (NOTA 2026-07-12-1);300,00;pix"
+    assert com_livro(tmp_path, linha) == [("esta nota ja esta no livro", ["mercado Pao de  Açúcar (NOTA 2026-07-12-1)"])]
+    assert com_livro(tmp_path, linha.replace("300,00", "578,50"))[0][0] == "esta nota ja esta no livro"
+    assert len(com_livro(tmp_path, linha.replace("300,00", "578,50"))) == 1
+
+
+def test_receita_de_mesmo_valor_nao_e_a_compra(tmp_path):
+    assert com_livro(tmp_path, "2026-07-12;receita;Freela;Projeto;578,50;pix") == []
+
+
+def test_compra_na_virada_do_mes_procura_nos_dois_livros(tmp_path):
+    itens = tmp_path / "itens.csv"
+    itens.write_text("data;mercado;produto;quantidade;unidade;valor_unitario;valor_total;nota\n"
+                     "2026-07-31;M;Arroz Camil 5kg;1;un;18,90;18,90;2026-07-31-1\n", encoding="utf-8")
+    livros = []
+    for mes, linha in (("07", "2026-07-02;despesa;Casa;Vaso;18,90;pix"), ("08", "2026-08-01;despesa;Alimentação;mercado;18,90;pix")):
+        livros.append(tmp_path / f"2026-{mes}.csv")
+        livros[-1].write_text(LIVRO + linha + "\n", encoding="utf-8")
+    comum = ["nota.py", "--itens", str(itens), "--catalogo", CATALOGO, "--livros"]
+    # Com a opcao repetida so valia a ultima, e a compra ja lancada em agosto passava sem pergunta.
+    for passados in (map(str, livros), (str(livros[1]), "--livros", str(livros[0]))):
+        r = rodar(*comum, *passados)
+        assert [l["data"] for p in r["possiveis_ja_lancadas"] for l in p["linhas"]] == ["2026-08-01"]
+    assert "2026-07" in falhar(*comum, str(livros[0]), str(livros[0]))
+
+
+def test_livro_de_outro_mes_nao_vale_como_conferencia(tmp_path):
+    """Com o livro errado a lista sai vazia, e vazia quer dizer "nao esta no livro"."""
+    (tmp_path / "x.csv").write_text(LIVRO + "2026-05-12;despesa;Alimentação;mercado;578,50;pix\n", encoding="utf-8")
+    erro = falhar("nota.py", "--itens", ITENS, "--catalogo", CATALOGO, "--nota", "2026-07-12-1", "--livros", str(tmp_path / "x.csv"))
+    assert "2026-05" in erro and "2026-07-12" in erro
+    (tmp_path / "x.csv").write_text(LIVRO, encoding="utf-8")
+    assert nota("--nota", "2026-07-12-1", "--livros", str(tmp_path / "x.csv"))["possiveis_ja_lancadas"] == []
+
+
+def test_metodo_informado_vai_em_cada_linha(tmp_path):
+    proposto = nota("--nota", "2026-07-12-1", "--metodo", "crédito")["lancamento_proposto"]
+    assert proposto["metodo"] == "crédito" and "metodo_motivo" not in proposto
+    assert {l["metodo"] for l in proposto["linhas"]} == {"crédito"}
+    assert all("metodo" not in l for l in nota("--nota", "2026-07-12-1")["lancamento_proposto"]["linhas"])
 
 
 # --- recorrencias: totais do cadastro ----------------------------------------------------------

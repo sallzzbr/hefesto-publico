@@ -6,7 +6,7 @@ import { argsComOrigemFixture, completarAcrescimos, preflightDaFixture } from '.
 //   - serialização canônica = JSON com as chaves de todo objeto em ordem alfabética, sem espaços;
 //   - `conferencia` = CRC-32 (o de `scripts/crc32.mjs`, igual à cópia do harness: unidade UTF-16 abaixo
 //     de 256 vale um byte, as demais dois) dessa serialização do objeto SEM o campo `conferencia`, em 8 dígitos hexadecimais minúsculos;
-//   - `mutantes[].resultado`: 'morto' ou 'sobrevivente';
+//   - `mutantes[].resultado`: 'morto', 'sobrevivente' ou 'nao-medido' (com `motivo`);
 //   - o mecânico devolve ao harness o JSON do script nos campos de topo da resposta.
 // O teste do script real (`mutantes.test.mjs`) confere a mesma definição contra a saída do script, então
 // o harness e o script não podem divergir sem um dos dois reprovar.
@@ -32,7 +32,9 @@ export const mutante = (n, resultado = 'morto', extras = {}) => ({
 });
 
 // Evidência completa e coerente; `comandos` são os que o pedido mandou rodar (todos com exit 0 no controle).
-export function evidenciaDeMutacao({ base = 'HEAD', comandos = [], mutantes = [mutante(1), mutante(2)], candidatos, amostrados, linhasAcrescentadas = { 'src/a.js': 6 }, controleOk = true, execucoes, removida = true, worktreeIntacta = true } = {}) {
+export function evidenciaDeMutacao({ base = 'HEAD', comandos = [], mutantes = [mutante(1), mutante(2)], candidatos, amostrados, linhasAcrescentadas = { 'src/a.js': 6 }, controleOk = true, execucoes, removida = true, worktreeIntacta = true, vinculosAlterados = [], projeto = [], testesDoProjeto } = {}) {
+  // Como no script: os comandos de `--projeto` só rodam quando sobrou alguém, e aqui seguem verdes com a troca.
+  const usouProjeto = mutantes.some(m => m.resultado === 'sobrevivente' || projeto.includes(m.mortoPor));
   const evidencia = {
     base,
     candidatos: candidatos ?? mutantes.length,
@@ -40,9 +42,11 @@ export function evidenciaDeMutacao({ base = 'HEAD', comandos = [], mutantes = [m
     linhasAcrescentadas,
     controle: { ok: controleOk, execucoes: execucoes ?? comandos.map(comando => ({ comando, exitCode: controleOk ? 0 : 1 })) },
     // `mortoPor` do script: o primeiro comando que derrubou o mutante (null se sobreviveu).
-    mutantes: mutantes.map(m => (Object.hasOwn(m, 'mortoPor') ? m : { ...m, mortoPor: m.resultado === 'morto' ? (comandos[0] ?? null) : null })),
+    mutantes: mutantes.map(m => ({ mortoPor: m.resultado === 'morto' ? (comandos[0] ?? null) : null, ...(m.resultado === 'sobrevivente' ? { vivoEm: projeto } : {}), ...m })),
+    testesDoProjeto: testesDoProjeto ?? (usouProjeto ? projeto.map(comando => ({ comando, exitCode: 0 })) : []),
     removida,
     worktreeIntacta,
+    vinculosAlterados,
   };
   return { ...evidencia, conferencia: conferenciaDe(evidencia) };
 }
@@ -55,8 +59,8 @@ export function argumentosDoComandoMutar(prompt) {
   const trecho = texto.slice(i, i + 6000);
   const base = /medir\s+'?([0-9a-fA-F]{40,64}|HEAD)'?/.exec(trecho)?.[1] ?? null;
   const arrays = [...trecho.matchAll(/'(\[[^'\n]*\])'/g)].map(m => JSON.parse(m[1]));
-  const prioridade = /--prioridade\s+'(\[[^'\n]*\])'/.exec(trecho)?.[1];
-  return { base, excluidos: arrays[0] ?? [], comandos: arrays[1] ?? [], prioridade: prioridade ? JSON.parse(prioridade) : [] };
+  const opcao = nome => JSON.parse(new RegExp(`--${nome}\\s+'(\\[[^'\\n]*\\])'`).exec(trecho)?.[1] ?? '[]');
+  return { base, excluidos: arrays[0] ?? [], comandos: arrays[1] ?? [], prioridade: opcao('prioridade'), projeto: opcao('projeto') };
 }
 
 // Chamadas que medem mutação, na primeira tentativa ou na recoleta (o nome da recoleta é do harness).
@@ -103,8 +107,8 @@ export async function rodarMutar({ args = ARGS, overrides = {}, mutar, confirmar
       const iteracao = Number(/:i(\d+)$/.exec(opts.label)[1]);
       const tentativa = (tentativas.get(iteracao) ?? 0) + 1;
       tentativas.set(iteracao, tentativa);
-      const a = argumentosDoComandoMutar(prompt) ?? { base: null, excluidos: [], comandos: [] };
-      const ctx = { iteracao, tentativa, ...a, prompt, evidencia: parcial => evidenciaDeMutacao({ base: a.base ?? 'HEAD', comandos: a.comandos, ...parcial }) };
+      const a = argumentosDoComandoMutar(prompt) ?? { base: null, excluidos: [], comandos: [], projeto: [] };
+      const ctx = { iteracao, tentativa, ...a, prompt, evidencia: parcial => evidenciaDeMutacao({ base: a.base ?? 'HEAD', comandos: a.comandos, projeto: a.projeto, ...parcial }) };
       return (mutar ?? (c => c.evidencia({})))(ctx);
     }
     const chave = chaveDaResposta(opts.label, tabela, overrides);

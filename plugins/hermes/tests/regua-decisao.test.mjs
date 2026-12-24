@@ -7,7 +7,7 @@
 //   node regua-decisao.mjs --entrada <entrada.json>
 //   - stdout: JSON { decisao, gatilho, motivo, rotulo, metricas {gasto, conversoes, cpa, roas},
 //     pisos_atingidos {diagnostico, opiniao_fadiga, veredito_pausa}, piso_veredito_pausa_efetivo,
-//     reguas (eco), config (efetiva), entidade }; exit 0
+//     reguas (eco), config (efetiva), entidade, janela_dias (eco) }; exit 0
 //   - entrada inválida: exit 1, mensagem em stderr com o campo, stdout vazio
 // Ordem (a primeira que casa decide): aprendizado-edicao, aprendizado-eventos, janela-minima,
 //   janela-mista, piso-diagnostico, desempenho ruim (com degrau em avaliação: degrau-recente | piso-reversao |
@@ -69,14 +69,15 @@ function executar(ent, { bruto } = {}) {
   }
 }
 
-// Entrada válida mínima: janela de 7 dias, última edição há 10 dias, sem degrau, sem eventos,
-// sem receita e sem config. Cada teste sobrescreve só o que importa ao caso.
+// Entrada válida mínima: janela de 7 dias, última edição há 10 dias, sem degrau (null: confirmado),
+// sem eventos, sem receita e sem config. Cada teste sobrescreve só o que importa ao caso.
 const entrada = (extra = {}) => ({
   entidade: 'conjunto SEG-A (teste)',
   janela_dias: 7,
   gasto: 210,
   conversoes: 0,
   dias_desde_ultima_edicao: 10,
+  dias_desde_ultimo_degrau: null,
   reguas: { ...REGUAS },
   ...extra,
 });
@@ -131,8 +132,7 @@ test('janela-minima: janela_minima_veredito_dias abaixo de 7 é recusada (exit 1
 
 // ── A2/A3: pausa e pisos ─────────────────────────────────────────────────────
 test('pausa: gasto 210 em 7 dias, sem conversão, receita 0 e sem degrau — pausar', () => {
-  esperar({ gasto: 210, janela_dias: 7, conversoes: 0, receita: 0, dias_desde_ultima_edicao: 10 }, 'pausar', 'pausa', 'sem degrau (campo ausente)');
-  esperar({ gasto: 210, conversoes: 0, receita: 0, dias_desde_ultimo_degrau: null }, 'pausar', 'pausa', 'dias_desde_ultimo_degrau null = sem degrau');
+  esperar({ gasto: 210, janela_dias: 7, conversoes: 0, receita: 0, dias_desde_ultima_edicao: 10, dias_desde_ultimo_degrau: null }, 'pausar', 'pausa', 'dias_desde_ultimo_degrau null = sem degrau');
 });
 
 test('piso-pausa: gasto 150 abaixo do piso de 200 mantém; com piso_veredito_pausa 120 no config, pausa', () => {
@@ -663,7 +663,6 @@ test('lucro de plataforma por padrão; com números de ledger, lucro operacional
   const plataforma = comLucro({ gasto: 100, conversoes: 3, receita: 440 });
   assert.equal(plataforma.lucro.numeros, 'plataforma');
   assert.match(plataforma.lucro.texto, /lucro de plataforma/);
-  assert.match(plataforma.lucro.texto, /ledger ÷ plataforma/);
   const ledger = comLucro({ gasto: 100, conversoes: 3, receita: 440, numeros: 'ledger' });
   assert.equal(ledger.lucro.numeros, 'ledger');
   assert.match(ledger.lucro.texto, /^lucro operacional do período BRL 120,00/);
@@ -922,4 +921,75 @@ test('rejeita janela de reversão vazia ou fracionada e piso inválido', () => {
     recusada(entrada({ config: { dias_adicionais_degrau: v } }), 'dias_adicionais_degrau', String(v));
   for (const v of [-1, null, '10', 1e100])
     recusada(entrada({ config: { piso_reversao_sem_venda: v } }), 'piso_reversao_sem_venda', String(v));
+});
+
+// ── Issue 294 (hermes 3.0.0): o que faltava informar mudava a decisão ou a leitura dela ──────────────
+
+test('degrau não informado é recusado: null diz que não houve aumento, a falta do campo não diz nada', () => {
+  const escala = { gasto: 500, conversoes: 10, receita: 1500 };
+  const ruim = { gasto: 360, conversoes: 3, receita: 540 };
+  // os mesmos números mudam de decisão conforme a data do último aumento
+  esperar({ ...escala, dias_desde_ultimo_degrau: 2 }, 'manter', 'intervalo-degrau', 'aumento há 2 dias');
+  esperar({ ...escala, dias_desde_ultimo_degrau: null }, 'escalar', 'escala', 'confirmado sem aumento');
+  esperar({ ...ruim, dias_desde_ultimo_degrau: 8 }, 'reverter-degrau', 'reverter-degrau', 'aumento há 8 dias');
+  esperar({ ...ruim, dias_desde_ultimo_degrau: null }, 'pausar', 'pausa', 'confirmado sem aumento');
+  for (const numeros of [escala, ruim]) {
+    recusada(sem(entrada(numeros), 'dias_desde_ultimo_degrau'), 'dias_desde_ultimo_degrau', 'aumento não informado');
+  }
+  const { stderr } = executar(comPerfil(sem(entrada(), 'dias_desde_ultimo_degrau')));
+  assert.match(stderr, /null/, 'a recusa ensina a dizer que não houve aumento');
+});
+
+test('pausa com poucas vendas: a decisão não muda e o motivo diz a evidência fraca', () => {
+  // Poisson, com CAC breakeven 100: gasto 200 espera 2 vendas, e 0 ou 1 aparece em 41% das vezes
+  for (const [extra, vendas, chance] of [
+    [{ gasto: 200, conversoes: 1 }, '1 venda', 41],
+    [{ gasto: 200, conversoes: 0 }, '0 vendas', 14],
+    [{ gasto: 360, conversoes: 3, receita: 540 }, '3 vendas', 52],
+    [{ gasto: 299, conversoes: 0 }, '0 vendas', 5],
+    [{ gasto: 1000, conversoes: 5 }, '5 vendas', 7],
+    [{ gasto: 2000, conversoes: 19 }, '19 vendas', 47],
+  ]) {
+    const j = esperar(extra, 'pausar', 'pausa', vendas);
+    assert.ok(j.motivo.endsWith(`; evidência fraca: ${vendas} (um anúncio no CAC breakeven de BRL 100,00 fica com isso ou menos em ${chance}% das vezes, por acaso)`), j.motivo);
+  }
+  // gasto alto sem venda não cabe no acaso; 300 é o primeiro gasto inteiro em que zero venda passa do corte
+  for (const extra of [{ gasto: 300, conversoes: 0 }, { gasto: 5000, conversoes: 0 }, { gasto: 1000, conversoes: 4 }, { gasto: 100000, conversoes: 900 }]) {
+    assert.doesNotMatch(esperar(extra, 'pausar', 'pausa', JSON.stringify(extra)).motivo, /evidência fraca|NaN/);
+  }
+  // breakeven que arredonda para zero centavo não vira porcentagem inventada
+  const reguaMinima = { ...REGUAS, cac_alvo: 0.004, cac_breakeven: 0.004 };
+  for (const conversoes of [0, 1]) {
+    assert.doesNotMatch(esperar({ gasto: 200, conversoes, reguas: reguaMinima }, 'pausar', 'pausa', 'breakeven quase zero').motivo, /evidência fraca|NaN/);
+  }
+});
+
+test('evidência fraca não depende da folga entre o CAC alvo e o breakeven', () => {
+  // breakeven 90 e alvo 30 (meta de lucro de 30% num ticket de 200): anúncio de 60 por venda dá lucro e
+  // cai em 2 vendas ou menos em 35% das vezes. Medido pelo alvo, o aviso sumia aqui.
+  for (const cac_alvo of [30, 60, 90]) {
+    const { motivo } = esperar({ gasto: 200, conversoes: 2, reguas: { ...REGUAS, cac_breakeven: 90, cac_alvo } }, 'pausar', 'pausa', `alvo ${cac_alvo}`);
+    assert.match(motivo, /; evidência fraca: 2 vendas \(um anúncio no CAC breakeven de BRL 90,00 fica com isso ou menos em 62% das vezes, por acaso\)$/);
+  }
+});
+
+test('lucro de plataforma: o texto manda refazer com o ledger, sem fator para multiplicar o lucro', () => {
+  // 10 compras na plataforma e 6 pedidos pagos no ledger, mesmo gasto: o lucro vira prejuízo
+  const conta = { gasto: 500, reguas: { ...REGUAS, cac_breakeven: 80, cac_alvo: 60 } };
+  const plataforma = comLucro({ ...conta, conversoes: 10 }).lucro.texto;
+  assert.match(plataforma, /^lucro de plataforma do período BRL 300,00 \(/);
+  assert.match(plataforma, /para o lucro real, rode de novo com os pedidos do ledger e "numeros": "ledger", se o ledger disser quais pedidos vieram desta entidade; sem isso, o lucro real só existe para a conta\)/);
+  assert.doesNotMatch(plataforma, /fator|÷ plataforma/);
+  const ledger = comLucro({ ...conta, conversoes: 6, numeros: 'ledger' }).lucro.texto;
+  assert.match(ledger, /^prejuízo operacional do período BRL 20,00,/);
+  assert.doesNotMatch(ledger, /rode de novo/);
+});
+
+test('saída ecoa a janela avaliada: o mesmo anúncio muda de decisão com ela, e o relatório precisa citá-la', () => {
+  const decisoes = [[7, 280, 1], [14, 560, 6], [21, 840, 11]].map(([janela_dias, gasto, conversoes]) => {
+    const j = decidir({ janela_dias, gasto, conversoes, dias_desde_ultima_edicao: 30 });
+    assert.equal(j.janela_dias, janela_dias);
+    return j.decisao;
+  });
+  assert.deepEqual(decisoes, ['pausar', 'manter', 'escalar']);
 });

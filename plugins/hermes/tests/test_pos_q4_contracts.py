@@ -22,6 +22,8 @@ import json
 import re
 from pathlib import Path
 
+from skill_completa import skill_completa
+
 
 PLUGIN_DIR = Path(__file__).parent.parent
 REPO_ROOT = PLUGIN_DIR.parent.parent
@@ -63,7 +65,7 @@ def _ler(relativo: str, faltas: list[str]) -> str | None:
     if not caminho.is_file():
         faltas.append(f"{relativo}: arquivo ausente")
         return None
-    return caminho.read_text(encoding="utf-8")
+    return skill_completa(caminho.parent.name) if caminho.name == "SKILL.md" else caminho.read_text(encoding="utf-8")
 
 
 def _exige(relativo: str, marcadores: tuple[str, ...], faltas: list[str]) -> None:
@@ -289,9 +291,9 @@ def test_ag_hermes_1_5_0_no_plugin_no_marketplace_e_no_changelog() -> None:
 
 
 def test_ag_preserva_skills_sem_regua_da_conta() -> None:
-    # controle: nenhuma skill carrega régua da conta; as três skills novas entram na mesma varredura
-    arquivos = sorted((PLUGIN_DIR / "skills").glob("*/SKILL.md"))
-    assert len(arquivos) >= 17, f"varredura viu só {len(arquivos)} SKILL.md; escopo quebrou"
+    # controle: nenhuma skill carrega régua da conta, nem no núcleo nem nas references
+    arquivos = sorted((PLUGIN_DIR / "skills").glob("*/**/*.md"))
+    assert sum(a.name == "SKILL.md" for a in arquivos) >= 17 and len(arquivos) >= 34, f"varredura viu só {len(arquivos)} arquivos"
     faltas: list[str] = []
     for caminho in arquivos:
         relativo = caminho.relative_to(PLUGIN_DIR).as_posix()
@@ -447,7 +449,8 @@ def test_oferta_vigente_calcula_margem_apos_descontos_e_cac_e_sinaliza_empilhame
 def _conta_exemplo():
     recorte = dict(conta="A", inicio="2026-05-01", fim="2026-05-10", moeda="BRL", fuso="UTC")
     anuncio = dict(id="a", gasto_centavos=1000, ficha=True, objetivo_venda=True,
-                   ultima_edicao="2026-05-03", fonte_edicao="historico")
+                   ultima_edicao="2026-05-03", fonte_edicao="historico",
+                   ultimo_aumento=None, fonte_aumento="historico")
     return dict(
         plataforma=dict(**recorte, fonte="extrato", atribuicao="clique em sete dias",
                         compras=3, gasto_centavos=2001),

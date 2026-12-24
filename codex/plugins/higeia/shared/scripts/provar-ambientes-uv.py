@@ -57,9 +57,8 @@ def classificar(item, arquivo):
     if falha and r.returncode == 1 and (sites[0] / "mcp-1.6.0.dist-info").is_dir() and list(sites[0].glob("pydantic-2.14.*.dist-info")):
         if not arquivos_conhecidos(caminho, sites[0]):
             return dict(resultado, motivo="arquivo fora dos recibos de instalação")
-        st = caminho.stat()
         return dict(resultado, decisao="candidato", motivo="incompatibilidade confirmada", indices=item["indices"],
-                    dispositivo=st.st_dev, inode=st.st_ino, composicao=item["composicao"])
+                    composicao=item["composicao"])
     return dict(resultado, motivo="outra falha exige investigação")
 
 

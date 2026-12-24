@@ -35,6 +35,47 @@ Workflow({
 })
 ```
 
+### Rotas já escritas por `hermes:direcao-de-arte`
+
+Com o artefato `<slug>__rotas.md` pronto, invoque o mesmo estágio com `rotasPath` no lugar de `briefPath` e os
+outros args iguais. Ficha aprovada e opt-in continuam obrigatórios. O diretor só lê e confere: não propõe, não
+completa e não regrava. As recusas são as mesmas, antes de gastar. O harness gera um rough para cada rota com
+`gerar` que ainda não tem o PNG no disco e para no Portão 2. Rough que já existia não é pago de novo e volta com
+`roughAnterior: true`: diga isso ao humano e confira que ele é do prompt atual. `rota_aprovada` vai nesse mesmo
+arquivo. O formato está em `${CLAUDE_PLUGIN_ROOT}/skills/direcao-de-arte/references/artefato-de-rotas.md`.
+
+### Variação controlada de um vencedor
+
+Brief de `hermes:evoluir-vencedor` traz `baseado_em` (o slug do pai) e `variavel` no frontmatter. Sem o arg abaixo
+o diretor devolve esse brief, porque o caminho normal pede rotas bem diferentes entre si. Acrescente aos args do
+estágio `rotas`:
+
+```
+variacao: {
+  rotasPathPai: "marketing/registry/criativos/<slug do pai>__rotas.md",   // com rota_aprovada gravada
+  variavel: "paleta",       // a mesma do brief: copy, oferta, imagem, paleta ou formato
+  imagemBase: "<candidato que o pai usou, marcado no grid.md do pacote dele>"
+}
+```
+
+- `rotasPathPai` precisa trazer a peça que foi ao ar: `acoes`, `textoEsperado`, `rota_aprovada` e o render no
+  caminho canônico. Pai feito fora deste fluxo: registre isso antes, com o humano.
+- Pai corrigido num run antigo: o pacote dele, em `<data>-<slug>/`, não guarda a composição final, e o run para antes
+  de gastar. Grave na rota aprovada do artefato a ação `compor` que foi ao ar (o log do render e o que o pacote diz
+  que mudou mostram qual é) e `composicao_final: true` no frontmatter.
+- `imagemBase` só é preciso quando o pai tem imagem gerada e a variável não é `imagem`. A variação usa essa mesma
+  foto e não paga nada: gerar a mesma cena de novo já seria uma segunda mudança. Só `imagem` paga rough e candidatos.
+- Sai **uma** rota. O harness compara a arte com a do pai campo a campo e recusa, antes de gastar, a que muda outra coisa,
+  a que não muda nada e a que gravaria por cima do pai. A baseline é sempre o render do pai.
+- No Portão 2, mostre o render do pai ao lado da variação e a lista `variacao.mudancas` (campo, antes e depois). O
+  harness não sabe qual opção é cor nem qual texto é a oferta, e não compara a copy do anúncio (headline, body,
+  descrição): ponha a do pai ao lado e confirme com o humano que só a variável mudou.
+- Em `produzir` os args não mudam, porque a variável vem do artefato. A crítica compara com o pai, a headline fica
+  travada quando não é ela em teste, e correção que mexe em outro campo escala para o humano. Com `imagem` em teste,
+  foto que contradiz a frase continua bloqueando e é refeita; defeito da copy ou da composição escala sem pagar.
+- O validador do kit de início não aprova sozinho peça com baseline. Nele a variação termina em `escalado`, com o
+  pacote pronto para a decisão do humano.
+
 ### 🚦 Portão 2 — visual (rota)
 
 > **Nomes no runtime:** o harness só conhece este segundo portão — é a fase `Portão` dos logs e

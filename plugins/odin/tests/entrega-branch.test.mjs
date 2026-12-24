@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,9 +11,10 @@ import { skillCompleta } from './support/skill-completa.mjs';
 
 const ler = caminho => readFileSync(new URL('../skills/entregar/' + caminho, import.meta.url), 'utf8');
 const skill = skillCompleta(fileURLToPath(new URL('../skills', import.meta.url)), 'entregar');
-const protocolo = ler('references/steps-detalhados.md').split('## Branch local no planejamento /spec')[1];
+const protocolo = ler('references/planejamento-da-spec.md').split('\n## Branch local no planejamento /spec\n')[1].split('\n## ')[0];
 const criar = protocolo.match(/```bash\n([\s\S]*?)\n\s*```/)[1];
 const envio = skill.split('### Step 10')[1].split('### Step 11')[0];
+const consultaDaBase = skill.split('### Step 3')[1].split('### Step 4')[0].match(/`([^`]*\bls-remote --exit-code [^`]+)`/)?.[1];
 const comandosEnvio = [...envio.matchAll(/`(git push [^`]+|gh pr create [^`]+|headDaEntrega=[^`]+)`/g)].map(m => m[1]);
 
 function repositorio(t) {
@@ -39,7 +42,7 @@ function repositorio(t) {
 
 test('SPEC e entrega direta criam do SHA aprovado com a base ocupada e preservam a retomada', t => {
   const { base, trabalho, git, shell, sha } = repositorio(t);
-  assert.match(skill.split('### Step 6')[1].split('### Step 7')[0], /steps-detalhados.md#branch-local-no-planejamento-spec/);
+  assert.match(skill.split('### Step 6')[1].split('### Step 7')[0], /\]\(#branch-local-no-planejamento-spec\)/);
   const origem = protocolo.split('2. Na retomada ou adoção')[1].split('3. Para branch nova')[0].replace(/\s+/g, ' ');
   assert.match(origem, /(?:múltiplos|vários) candidatos.*pergunt[ae]/i);
   assert.match(origem, /escolher a base não autoriza criar ou trocar de branch/i);
@@ -71,6 +74,107 @@ test('SPEC e entrega direta criam do SHA aprovado com a base ocupada e preservam
     assert.notEqual(git(trabalho, 'rev-parse', 'HEAD'), sha);
     assert.equal(git(trabalho, 'ls-files'), 'spec.md');
   }
+});
+
+// Issue 298, odin-31: a SPEC era planejada e medida sobre uma base local atrasada e ninguém avisava. Os comandos
+// são os que o Step 3 documenta; o aviso é o que o dono lê na mensagem que pede o OK da branch (item 3).
+test('base local diferente da remota é avisada no pedido de OK da branch, sem baixar nem mover nada', t => {
+  const { dir, base, trabalho, git, shell, sha } = repositorio(t);
+  const step3 = skill.split('### Step 3')[1].split('### Step 4')[0];
+  const comparar = consultaDaBase;
+  assert.ok(comparar, 'o Step 3 não documenta a comparação da base local com a remota');
+  git(dir, 'init', '-q', '--bare', 'origem.git');
+  git(base, 'remote', 'add', 'origem', join(dir, 'origem.git'));
+  git(base, 'push', '-q', 'origem', 'principal');
+  const vars = { remotoBase: 'origem', branchBase: 'principal' };
+  const pontaRemota = r => r.stdout.trim().split('\t')[0];
+
+  const igual = shell(comparar, vars);
+  assert.equal(igual.status, 0, igual.stderr);
+  assert.equal(pontaRemota(igual), sha);
+
+  // Um colega avança a base no remoto. A consulta vê o SHA novo e o repositório local continua como estava.
+  git(dir, 'clone', '-q', '-b', 'principal', 'origem.git', 'colega');
+  git(join(dir, 'colega'), 'commit', '--allow-empty', '-qm', 'trabalho do colega');
+  git(join(dir, 'colega'), 'push', '-q', 'origin', 'principal');
+  const novo = git(join(dir, 'colega'), 'rev-parse', 'HEAD');
+  const antes = [git(trabalho, 'for-each-ref'), git(trabalho, 'rev-parse', 'HEAD'), git(trabalho, 'status', '--short')];
+  const atrasada = shell(comparar, vars);
+  assert.equal(atrasada.status, 0, atrasada.stderr);
+  assert.equal(pontaRemota(atrasada), novo);
+  assert.notEqual(novo, sha);
+  assert.deepEqual([git(trabalho, 'for-each-ref'), git(trabalho, 'rev-parse', 'HEAD'), git(trabalho, 'status', '--short')], antes);
+  assert.notEqual(shell('git cat-file -e "$novo"', { novo }).status, 0, 'a consulta baixou o commit remoto');
+
+  // Base que só existe no remoto responde exit 0 com um SHA, mas não há ponta local com que comparar.
+  git(join(dir, 'colega'), 'push', '-q', 'origin', 'principal:so-remota');
+  const soRemota = shell(comparar, { ...vars, branchBase: 'so-remota' });
+  assert.equal(soRemota.status, 0, soRemota.stderr);
+  assert.equal(pontaRemota(soRemota), novo);
+  assert.notEqual(shell('git rev-parse --verify -q "refs/heads/so-remota^{commit}"', {}).status, 0);
+
+  // Base que só existe localmente (exit 2) e remoto fora do ar (outro erro) não se confundem com base igual.
+  assert.equal(shell(comparar, { ...vars, branchBase: 'outra' }).status, 2);
+  git(base, 'remote', 'set-url', 'origem', join(dir, 'fora-do-ar.git'));
+  const semRede = shell(comparar, vars);
+  assert.ok(![0, 2].includes(semRede.status), `exit ${semRede.status}`);
+  assert.equal(semRede.stdout, '');
+
+  // O aviso vale pelo que cada resultado manda fazer: com trechos soltos, passava até a ordem de não avisar.
+  const plano = texto => texto.replace(/\s+/g, ' ').trim();
+  const [abertura, lista] = (step3.split('**Base local e remota (entrega nova com remoto):** ')[1] ?? '\n\n').split('\n\n');
+  assert.match(plano(abertura), /^compare a ponta local .*Diga o resultado no anúncio .* e de novo na mensagem que pede o OK da branch:$/);
+  const itens = lista.split(/\n(?=- )/).map(plano);
+  const resultados = [
+    [/^- Exit 0 com o SHA local/, /: siga sem aviso\.$/],
+    [/^- Exit 0 com outro SHA/, /: avise .*difere da remota.*SHA/],
+    [/^- Exit 0 sem a branch local/, /: avise .*só existe no remoto.*SHA.*pergunte.*não continua\.$/],
+    [/^- Exit 2/, /: avise .*não existe no remoto/],
+    [/^- Outro erro .*consulta sem resposta ou cortada/, /: avise .*não foi conferida.*Nunca trate como igual/],
+  ];
+  assert.equal(itens.length, resultados.length, 'resultado a mais ou a menos na comparação');
+  for (const [quando, manda] of resultados) assert.equal(itens.filter(i => quando.test(i) && manda.test(i)).length, 1, String(manda));
+
+  const item3 = plano(protocolo.split('3. Para branch nova')[1].split('4. Branch inexistente')[0]);
+  const codex = readFileSync(new URL('../../../codex/plugins/odin/skills/entregar/SKILL.md', import.meta.url), 'utf8');
+  const nativa = plano(codex.split('## SPEC com branch local')[1].split('\n## ')[0]);
+  for (const [texto, abre] of [[item3, /^A mesma mensagem (?:traz|diz) /], [nativa, /^(?:A mensagem que pede o OK diz|Na mensagem que pede o OK, diga) se /]]) {
+    const aviso = texto.split(/(?<=\.) /).find(f => abre.test(f)) ?? '';
+    for (const termo of ['difere da remota', 'dois SHAs', 'não existe no remoto', 'não foi conferida']) assert.ok(aviso.includes(termo), `"${termo}" fora da mensagem que pede o OK`);
+  }
+  assert.match(item3, /obter OK [^.]*\. A mesma mensagem .*Refaça a consulta se ela não for desta sessão\./);
+  assert.match(nativa, /compare a ponta local com a do remoto pelo Step 3/);
+
+  for (const texto of [plano(step3), nativa]) assert.match(texto, /Nada é baixado nem atualizado|não baixa nem atualiza/);
+  const move = /git (?:-C \S+ )?(?:pull|fetch|merge|rebase|reset|remote update)\b(?!-)/;
+  const ordens = plano([step3, protocolo, nativa].join(' ')).split(/(?<=[.;:])\s/).filter(f => move.test(f) && !/\b(?:não|nem|nunca|sem)\b/i.test(f));
+  assert.deepEqual(ordens, [], 'comando que baixa ou move a base');
+});
+
+// A consulta é a primeira coisa que toda entrega nova faz na rede. Servidor que aceita e não responde prendia a sessão até o
+// limite da ferramenta, e um 401 parava pedindo usuário no terminal.
+test('consulta da base que ninguém responde acaba sozinha, e a que exige acesso não pede usuário', async t => {
+  const { trabalho, git, env } = repositorio(t);
+  const segundos = Number(consultaDaBase.match(/http\.lowSpeedLimit=1 .*http\.lowSpeedTime=(\d+)/)?.[1]);
+  assert.ok(segundos >= 5 && segundos <= 30, 'a consulta não tem limite de espera: ' + consultaDaBase);
+  // O limite do texto vira 1 segundo para a suíte não esperar por ele.
+  const comando = consultaDaBase.replace('http.lowSpeedTime=' + segundos, 'http.lowSpeedTime=1');
+  const consultar = async responder => {
+    const servidor = createServer(responder).listen(0, '127.0.0.1');
+    t.after(() => { servidor.closeAllConnections(); servidor.close(); });
+    await once(servidor, 'listening');
+    const url = 'http://127.0.0.1:' + servidor.address().port + '/base.git';
+    git(trabalho, 'config', 'remote.origem.url', url);
+    const vars = { remotoBase: 'origem', branchBase: 'principal', LC_ALL: 'C', GIT_ASKPASS: '', SSH_ASKPASS: '', no_proxy: '127.0.0.1' };
+    return new Promise(fim => execFile('git', ['-c', 'alias.prova=!' + comando, 'prova'], { cwd: trabalho, env: { ...env, ...vars }, timeout: 20000 },
+      (erro, stdout, stderr) => fim({ status: erro?.code ?? 0, cortado: Boolean(erro?.killed), stdout, stderr })));
+  };
+  const muda = await consultar(() => {});
+  assert.equal(muda.cortado, false, 'a consulta ficou presa esperando o servidor');
+  assert.ok(![0, 2].includes(muda.status), 'exit ' + muda.status);
+  const fechada = await consultar((_, resposta) => resposta.writeHead(401, { 'WWW-Authenticate': 'Basic realm="prova"' }).end());
+  assert.ok(![0, 2].includes(fechada.status), 'exit ' + fechada.status);
+  assert.match(fechada.stderr, /terminal prompts disabled/);
 });
 
 test('push comum e revisado usam a branch registrada e o PR recebe o head local ou qualificado', t => {

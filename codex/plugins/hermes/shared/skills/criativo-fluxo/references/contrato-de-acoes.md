@@ -15,7 +15,8 @@ entrega ao mecânico o comando pronto num bloco `sh`. Rota sem `acoes` (comando 
 o run em `erro` nomeando `acoes`, antes de qualquer rough ou composição.
 
 ```
-gerar:   {op:"gerar",   prompt, saida, referencias:[path], tamanho, provedor?}
+gerar:   {op:"gerar",   prompt, saida, referencias:[path], tamanho, provedor?,
+          rough?:{tamanho?, provedor?}}
 compor:  {op:"compor",  compositor:"<nome do manifesto>", base?:"{{BASE}}", saida,
           textos:{chave:valor}, formato, opcoes:{chave:escalar}, sobrescrever:bool}
 validar: {op:"validar", render?, formato?, arquetipo?, textoEsperado?, logRender?, baseline?}
@@ -29,6 +30,12 @@ baseline e log da rota. Rota de arquétipo `texto` ou `semGeracao: true` pode tr
 `compor` (e `validar`): não há rough a gerar nem gasto, o portão devolve `roughExiste=true` e o
 render composto é o primeiro preview. Rota com imagem IA exige a ação `gerar` no estágio A; no
 estágio B, `acoes` sem `gerar` gera os candidatos com o `promptIa` da rota, montado em código.
+
+`promptIa`, na rota, é o mesmo texto de `gerar.prompt`: o rough sai de um e as imagens finais do outro. Se os
+dois divergem, a rota é `bloqueado` nos dois estágios, antes de gastar (espaço e quebra de linha não contam).
+`tamanho` e `provedor` da ação são os da versão final. Para baratear só o rascunho, use `gerar.rough`, que
+aceita apenas `tamanho` e `provedor`; o que faltar nele vem da ação. O `n` da rota é um inteiro a partir de 1 e
+entra no nome dos candidatos, dos relatórios e do pacote.
 
 **Manifesto** `manifesto-scripts.json` — path em `dirs.manifesto` (default
 `<dirs.scripts>/manifesto-scripts.json`, resolvido pela regra única de paths). O harness não lê
@@ -48,6 +55,10 @@ arquivo: o operário do portão lê e devolve o conteúdo em `manifesto`.
   "logRender": "logs/render.jsonl"
 } ] }
 ```
+
+`sobrescrever` no manifesto é a flag com que o script regrava a saída, ou `true` se ele sempre regrava. O harness
+a acrescenta quando o render já existe: na reprodução e em toda correção. Compositor sem essa declaração é
+`bloqueado` antes de gastar: já antes do rascunho, se a rota paga imagem, e no portão, se o render já existe.
 
 Antes dos roughs, o diretor devolve o manifesto completo em `manifesto`. O controlador valida todas as ações, o render canônico e a base de cada rota. Cada rough usa uma saída distinta em PNG, fora da pasta de renders finais. O mecânico confirma em `artefatos` apenas o arquivo solicitado para aquela rota. Se o caminho divergir, reconcilie o resultado antes de apresentar os roughs. O executável de cada compositor é relativo a `dirs.scripts`, sem repetir a pasta. O preflight confere caminhos de domínio dentro do workspace, scripts e Python não vazios e a declaração de `campos.saida`.
 
@@ -75,7 +86,10 @@ em bloco `sh` próprio. O diretor de arte recebe este contrato e o caminho do ma
 A, e devolve `acoes` quando o workspace declara o manifesto.
 
 **`--log-render`:** com texto esperado, o validador recebe `--log-render` (do `logRender` da ação
-`validar`, ou do manifesto do compositor). O `logRender` aceita os marcadores `{slug}`, `{segmento}` e `{hoje}` (data ISO), expandidos em código: um log datado ou nomeado por peça (`logs/{segmento}/{hoje}-{slug}.jsonl`) cabe no manifesto sem caminho fixo. Rota com texto esperado **sem** `logRender`
+`validar`, ou do manifesto do compositor). O `logRender` aceita os marcadores `{slug}`, `{segmento}` e `{hoje}` (data ISO), expandidos em código: um log datado ou nomeado por peça (`logs/{segmento}/{hoje}-{slug}.jsonl`) cabe no manifesto sem caminho fixo. Arte com texto
+(`compor.textos`) exige `textoEsperado` na rota ou na ação `validar`: sem ele ninguém confere o que saiu
+escrito, e a rota é `bloqueado` nos dois estágios, antes de gastar. Texto passado em `compor.opcoes` não é reconhecido
+como texto: sem `textoEsperado`, a peça segue com a sinalização "texto da arte não conferido". Rota com texto esperado **sem** `logRender`
 declarado é `bloqueado` no portão, antes de gerar. O pre-flight devolve `checks` (o mecânico é
 instruído a devolvê-lo sempre; o schema ainda o aceita ausente). Pre-flight sem `checks`, ou com
 `checks` sem o check `texto_fiel` em `pass`/`warn` (ausente, `skip` ou outro status), **não fecha

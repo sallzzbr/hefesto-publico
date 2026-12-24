@@ -60,8 +60,10 @@ Resumo operacional para fechar o portão; o contrato completo dos testes é o de
 - **Verdade comercial** — o texto não sugere produto, serviço, personalização ou benefício que
   a loja não oferece.
 
-Headline que não passa nos quatro **não entra na ficha**. Corrigir copy depois do render custa
-uma iteração inteira; aqui custa uma linha.
+Headline que não passa nos quatro **não entra na ficha**. Exceção: em variação controlada que não
+testa a frase, entra a headline do pai, idêntica, com o teste reprovado e a decisão do humano escritos
+na ficha e no brief (campo 4 de `references/aprovacao-da-ideia.md`). Promessa falsa não entra em caso
+nenhum. Corrigir copy depois do render custa uma iteração inteira; aqui custa uma linha.
 
 ## Teto de elementos (aceite dos campos 7 e 8)
 
@@ -88,7 +90,7 @@ objetivo: <campo 1>
 funil: <topo|meio|fundo>
 observacao_humana: <campo 3>
 headline: <campo 4>
-testes_copy: { termo_definidor: ok, fala_humana: ok, e_dai: ok, verdade_comercial: ok }
+testes_copy: { termo_definidor: ok, fala_humana: ok, e_dai: ok, verdade_comercial: ok }  # frase do pai mantida: "reprovou, mantida pelo humano"
 produto_exibido: <campo 5>
 hierarquia: ["1º ...", "2º ...", "3º ..."]
 aprovada_em: <data ISO>   # só com OK explícito do humano; null enquanto não houver

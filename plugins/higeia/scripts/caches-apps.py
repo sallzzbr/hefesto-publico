@@ -150,6 +150,23 @@ class Aplicativo:
         nome, self.id, _ = APPS[app]
         self.bundle = '/Applications/' + nome + '.app'
 
+    def hospeda_sessao(self):
+        # O macOS põe o identificador do app no ambiente dos filhos. Ele resta quando o executor perde os pais.
+        if os.environ.get('__CFBundleIdentifier') == self.id:
+            return True
+        saida = subprocess.check_output(['/bin/ps', '-axwwo', 'pid=,ppid=,comm='], text=True, errors='replace', timeout=10)
+        processos, pid = {}, os.getpid()
+        for campos in (linha.split(None, 2) for linha in saida.splitlines()):
+            if len(campos) == 3:
+                processos[int(campos[0])] = int(campos[1]), campos[2]
+        while pid > 1:
+            if pid not in processos:
+                raise ValueError('Não foi possível conferir qual app abriu esta sessão. Nenhum app foi fechado.')
+            pid, comando = processos.pop(pid)
+            if comando.startswith(self.bundle + '/Contents/'):
+                return True
+        return False
+
     def estado(self, acao='consultar'):
         saida = subprocess.check_output(['/usr/bin/osascript', '-l', 'JavaScript', '-e', JXA,
                                          self.id, self.bundle, acao], text=True, timeout=10)
@@ -257,13 +274,18 @@ def aplicar(raiz, apps, chave, fabrica=Aplicativo):
         if plano['plano'] != chave:
             raise ValueError('O plano diverge. Gere outra prévia.')
         resultados = {}
-        controles = {}
+        controles = {app: fabrica(app) for app in apps if ids[app]}
+        # Confere todos antes do primeiro fechamento: fechar o app desta sessão encerra o executor no meio do lote.
+        for app, controle in controles.items():
+            if controle.hospeda_sessao():
+                raise ValueError(f'O app {APPS[app][0]} abriu esta sessão. Fechá-lo encerraria esta e as outras conversas '
+                                 f'dele, e nenhum app foi fechado. Tire {app} da seleção e gere outra prévia, ou rode este '
+                                 'comando no app Terminal do Mac.')
         for app in apps:
             if not ids[app]:
                 resultados[app] = {'estado': 'sem caches selecionados'}
                 continue
             try:
-                controles[app] = fabrica(app)
                 antes = limpar_app(raiz, app, ids[app], controles[app])
                 resultados[app] = {'estado': 'reaberto', 'antesBytes': antes}
             except (ValueError, OSError, subprocess.SubprocessError) as erro:

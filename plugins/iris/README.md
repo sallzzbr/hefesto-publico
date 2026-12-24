@@ -48,12 +48,12 @@ Só você aciona os atalhos. Num `CLAUDE.md` ou num agente, cite a skill: `iris:
 
 Nenhum ambiente garante que uma skill será acionada sozinha: a escolha automática depende da
 `description`. Para garantir, chame pelo nome (`/iris:prompt`, `/iris:delegar`, `iris:escrever-prompt`;
-no Codex, `$escrever-prompt`).
+no Codex, `$iris:escrever-prompt`).
 
 ## Limites
 
 - Orientações de fornecedor descrevem medições do fornecedor; confira no seu caso.
-- A regra de `references/destinos/desconhecido.md` vale para as duas skills. Cartão vigente só cobre as combinações explícitas de produto e versão. Em caso de lacuna, conflito, prazo vencido ou pedido de atualização, a sessão pode consultar documentação oficial com o identificador público, sem enviar o prompt. A resposta cita URL e data. Sem confirmação, entregue o texto portátil e informe a limitação.
+- A regra de `references/destinos/desconhecido.md` vale para as duas skills. Cartão vigente só cobre as combinações explícitas de produto e versão. Combinação já consultada e sem guia fica registrada no cartão e recebe a versão portátil, sem nova consulta. Em caso de lacuna, conflito, prazo vencido ou pedido de atualização, a sessão pode consultar documentação oficial com o identificador público, sem enviar o prompt. A resposta cita URL e data. Sem confirmação, entregue o texto portátil e informe a limitação.
 - O pacote não atualiza a si mesmo. O verificador de manutenção é opcional e offline.
 - Sem dados de projetos reais: exemplos são fictícios.
 

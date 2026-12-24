@@ -10,17 +10,24 @@ import sys
 import tempfile
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 NIVEIS = {"anuncios": "meta_ad_id", "conjuntos": "meta_adset_id", "campanhas": "meta_campaign_id"}
 COBERTURAS = {"completa", "parcial", "indisponivel"}
 PASTA = Path("inteligencia/analises-diarias")
+FALHAS = (OSError, KeyError, TypeError, ValueError, OverflowError, AttributeError, csv.Error)
+NOME_DE_CAMPO = r"[^\s:#-][^:\r\n]*?"
 
 
 def exigir(ok, motivo):
     if not ok:
         raise ValueError(motivo)
+
+
+def motivo_de(erro):
+    return "fuso desconhecido ou base IANA indisponível" if isinstance(erro, ZoneInfoNotFoundError) else str(erro)
 
 
 def texto(s):
@@ -202,7 +209,7 @@ def parametros_por_id(params):
         entrada = j.get("entrada", {})
         reguas = dict(entrada.get("reguas", params.get("reguas", {})))
         reguas.pop("fonte", None)  # identidade em financeiro
-        janela = {k: v for k, v in j.items() if k not in ("entrada", "fonte_edicao", "criterio_backlog")}
+        janela = {k: v for k, v in j.items() if k not in ("entrada", "fonte_edicao", "fonte_aumento", "criterio_backlog")}
         janela.update(reguas=reguas, config=j.get("config", params.get("config", {})))
         if entrada:
             if "janela_dias" in entrada:
@@ -226,7 +233,8 @@ def identidade(fatos):
     for k in ("dia", "mtd", "perda"):
         if fatos[k]:
             item = dict(fatos[k])
-            item.pop("fonte_plataforma", None)
+            for auditado in ("fonte_plataforma", "alerta_perda_motivo"):
+                item.pop(auditado, None)
             if not item.get("suspensos") and item.get("gasto_venda_centavos") == item["gasto_centavos"]:
                 item.pop("gasto_venda_centavos")
             valores[k] = item
@@ -235,6 +243,18 @@ def identidade(fatos):
 
 def assinar(fatos):
     return hash_de(serializar(identidade(fatos)))
+
+
+def ultimo_aumento(params, i):
+    """[data] do último aumento, ou [] se ninguém informou. Null escrito é a confirmação de que não houve."""
+    janela = params.get("janelas", params)[i]
+    if "ultimo_aumento" in janela:
+        return [janela["ultimo_aumento"]]
+    entrada = janela.get("entrada", {})
+    if "dias_desde_ultimo_degrau" not in entrada:
+        return []
+    dias = entrada["dias_desde_ultimo_degrau"]
+    return [None if dias is None else str(data(janela["fim"]) - timedelta(days=dias))]
 
 
 def representacoes_equivalentes(a, b):
@@ -254,7 +274,11 @@ def representacoes_equivalentes(a, b):
         comuns(p, q, ("alcance", "verba_diaria_centavos", "roas", "cpa_centavos"))
     u, v = x["parametros"].get("janelas", {}), y["parametros"].get("janelas", {})
     for i in u.keys() & v.keys():
-        comuns(u[i], v[i], ("checkpoint_centavos", "receita_centavos"))
+        # Antes de tirar os nulos: aqui null e data são respostas diferentes.
+        informados = [ultimo_aumento(f["parametros"], i) for f in (a, b)]
+        if all(informados) and informados[0] != informados[1]:
+            return False
+        comuns(u[i], v[i], ("checkpoint_centavos", "receita_centavos", "ultimo_aumento"))
         comuns(u[i]["config"], v[i]["config"], ("dias_adicionais_degrau", "piso_reversao_sem_venda"))
     return x == y
 
@@ -303,14 +327,17 @@ def exclusiva(p):
 def ficha(b):
     linhas = b.decode().splitlines(keepends=True)
     exigir(linhas and linhas[0].strip() == "---", "ficha sem frontmatter")
-    campos = {}
+    campos, repetidos = {}, set()
     for i, linha in enumerate(linhas[1:], 1):
         if linha.strip() == "---":
-            return linhas, campos, i
-        m = re.match(r"^(\w+):\s*(.*)$", linha)
+            return linhas, campos, i, repetidos
+        # O nome vai até o primeiro dois-pontos: coluna própria pode ter hífen, espaço ou sinal. Comentário,
+        # item de lista e linha recuada não são campo.
+        m = re.match(rf"^({NOME_DE_CAMPO})\s*:\s*(.*)$", linha)
         if m:
             k, v = m[1], m[2].strip()
-            exigir(k not in campos, "campo repetido na ficha")
+            if k in campos:
+                repetidos.add(k)
             if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
                 v = v[1:-1]
             campos[k] = (i, "" if v in ("null", "~") else v)
@@ -320,17 +347,23 @@ def ficha(b):
 def indice(b, coluna):
     # Preserva células e bytes de registros alheios, inclusive linhas sem ficha.
     linhas = b.decode().splitlines(keepends=True)
-    leitor = csv.reader(linhas, strict=True)
+    # O Excel põe uma marca invisível (BOM) no começo: ela fica no arquivo e sai só da leitura.
+    leitor = csv.reader([l.removeprefix("\ufeff") for l in linhas], strict=True)
     cab = next(leitor, [])
     exigir(len(set(cab)) == len(cab) and {"slug", coluna, "atualizado_em"} <= set(cab),
-           "cabeçalho incompatível")
+           f"o cabeçalho precisa de slug, {coluna} e atualizado_em, separados por vírgula e sem repetir coluna")
     registros, ids = {}, set()
     inicio = leitor.line_num
     for row in leitor:
-        exigir(len(row) == len(cab), "linha CSV inválida")
+        if not any(row):  # linha em branco, ou só com vírgulas, fica no arquivo e não é registro
+            inicio = leitor.line_num
+            continue
+        exigir(len(row) == len(cab), f"linha CSV {leitor.line_num} com {len(row)} valores para {len(cab)} colunas"
+               + (". Texto com vírgula vai entre aspas" if len(row) > len(cab) else ""))
         campos = dict(zip(cab, row))
+        exigir(campos["slug"], f"linha CSV {leitor.line_num} sem slug")
         slug, i = texto(campos["slug"]), campos[coluna]
-        exigir(slug not in registros and (not i or i not in ids), "slug ou ID ambíguo")
+        exigir(slug not in registros and (not i or i not in ids), f"slug ou ID repetido na linha {slug}")
         registros[slug] = (inicio, leitor.line_num, campos)
         if i:
             ids.add(i)
@@ -344,12 +377,23 @@ def linha_csv(campos, quebra):
     return saida.getvalue()
 
 
+def abrir(nome, interpretar, *args):
+    try:
+        return interpretar(*args)
+    except (ValueError, csv.Error) as erro:
+        raise ValueError(f"{nome}: {erro}") from erro
+
+
 def projetar(base, plano, conferir=False, previstos=None):
     """Prepara todas as edições em memória. Na retomada, aceita antes ou depois exatos."""
     # Na recuperação valide também a cadeia anterior contra a ficha e o índice
     # que ficarão no disco, mesmo se só um dos dois já tiver sido substituído.
     def ler(p):
-        return previstos[p] if previstos and p in previstos else p.read_bytes()
+        if previstos and p in previstos:
+            return previstos[p]
+        exigir(p.is_file(), f"falta {p.relative_to(base).as_posix()}. O modelo do índice e da ficha é o template "
+               "registry.md do Hermes, que um projeto novo recebe em registry/README.md")
+        return p.read_bytes()
 
     arquivos = {}
     indices = {}
@@ -360,25 +404,33 @@ def projetar(base, plano, conferir=False, previstos=None):
         pasta = Path("registry") / nivel
         md = seguro(base, pasta / (slug + ".md"))
         idx = seguro(base, pasta / "_indice.csv")
+        nome_md, nome_idx = (p.relative_to(base).as_posix() for p in (md, idx))
         if idx not in indices:
-            indices[idx] = indice(ler(idx), coluna)
+            indices[idx] = abrir(nome_idx, indice, ler(idx), coluna)
         linhas_csv, registros = indices[idx]
-        exigir(slug in registros, "falta a linha da ficha no índice")
+        exigir(slug in registros, f"falta a linha {slug} em {nome_idx}")
         ini, fim, row = registros[slug]
-        linhas, fm, separador = ficha(ler(md))
+        linhas, fm, separador, repetidos = abrir(nome_md, ficha, ler(md))
+        repetidos = sorted(repetidos & row.keys())  # os outros campos não interessam aqui
+        exigir(not repetidos, f"{nome_md}: campo repetido no cabeçalho: {', '.join(repetidos)}. Deixe uma linha só")
+        faltam = [k for k in ("slug", coluna, "atualizado_em") if k not in fm]
+        exigir(not faltam, f"{nome_md}: falta no cabeçalho {', '.join(faltam)}")
         exigir(row[coluna] == item["id"] == fm[coluna][1] and fm["slug"][1] == slug,
-               "identidade divergente no registry")
+               f"identidade divergente: slug e {coluna} precisam ser os mesmos na proposta, em {nome_md} e em {nome_idx}")
         for k, v in row.items():
             if k != "atualizado_em" or conferir or "hashes" not in plano:
-                exigir(fm.get(k, (0, ""))[1] == v, "ficha e índice divergem em " + k)
+                exigir(fm.get(k, (0, ""))[1] == v, f"ficha e índice divergem em {k}. " + (
+                       f"Grave o mesmo valor no cabeçalho de {nome_md} e na linha {slug} de {nome_idx}"
+                       if re.fullmatch(NOME_DE_CAMPO, k) else
+                       f"Troque o nome da coluna em {nome_idx}: na ficha ele não pode ter dois-pontos nem começar com # ou hífen"))
         titulos = [i for i, l in enumerate(linhas) if i > separador and l.strip() == "## Histórico"]
-        exigir(len(titulos) <= 1, "Histórico ambíguo")
+        exigir(len(titulos) <= 1, f"{nome_md} tem mais de um ## Histórico")
         pos = titulos[0] + 1 if titulos else len(linhas)
         fim_hist = next((i for i in range(pos, len(linhas)) if linhas[i].startswith("## ")), len(linhas))
         entrada = item["linha"]
         presentes = sum(l.rstrip("\r\n") == entrada for l in linhas[pos:fim_hist])
         if conferir:
-            exigir(presentes == 1, "trilha ausente ou duplicada")
+            exigir(presentes == 1, f"o Histórico de {nome_md} precisa ter uma vez, sem mudança, a linha: {entrada}")
             continue
         quebra = "\r\n" if linhas[0].endswith("\r\n") else "\n"
         if not presentes:
@@ -409,37 +461,62 @@ def leitura(p):
 
 
 def conteudo(plano):
-    r = plano["recorte"]
+    # Ordem fixa: o registro relido do JSON não guarda a ordem em que o recorte chegou.
+    r = dict(sorted(plano["recorte"].items()))
     cab = dict(tipo="analise-diaria", chave_diaria=chave(r), id_operacao=plano["id"], **r, origem=plano["origem"], fonte=plano["fonte"],
                revisao=plano["revisao"], anterior=plano["anterior"])
     campos = "".join(f"{k}: {serializar(v).decode()}\n" for k, v in cab.items())
     return ("---\n" + campos + "---\n\n" + plano["texto"] + "\n").encode()
 
 
+def arquivo_de_notas(r):
+    return (PASTA / (r["data_execucao"] + "-notas.md")).as_posix()
+
+
+def sem_ordem(relatorio):
+    # Até a 2.x o cabeçalho saía na ordem em que o recorte chegava: ordem diferente não é edição.
+    cabecalho, _, corpo = relatorio.partition(b"\n---\n")
+    return sorted(cabecalho.split(b"\n")), corpo
+
+
 def verificar(base, plano, previstos=None):
-    p = seguro(base, plano["relatorio"])
-    exigir(leitura(p) == conteudo(plano), "relatório ausente ou modificado, reconciliar")
+    rel = plano["relatorio"]
+    atual, gravado = leitura(seguro(base, rel)), conteudo(plano)
+    exigir(atual is not None, f"falta o relatório {rel}. Traga o arquivo de volta do backup ou do histórico do projeto")
+    (cab, corpo), (cab_gravado, corpo_gravado) = sem_ordem(atual), sem_ordem(gravado)
+    if (cab, corpo) != (cab_gravado, corpo_gravado):
+        # Cabeçalho antigo, só em outra ordem, não é a edição: a linha está no corpo, depois dele e do `---`.
+        a, b, inicio = (corpo, corpo_gravado, len(cab) + 2) if cab == cab_gravado else (atual, gravado, 1)
+        linha = next(n for n, (x, y) in enumerate(zip_longest(a.split(b"\n"), b.split(b"\n")), inicio) if x != y)
+        raise ValueError(f"o relatório {rel} foi editado depois de gravado, a partir da linha {linha}. "
+                         f"Desfaça a edição e leve a nota para {arquivo_de_notas(plano['recorte'])}")
     projetar(base, plano, conferir=True, previstos=previstos)
 
 
 def chaves_orfas(base, pasta):
     # A perda do registro auxiliar não transforma um relatório gerenciado em legado.
-    orfas = set()
+    orfas = {}
     destinos = {p.name.rsplit("-", 1)[0] for p in pasta.glob("*-*") if p.suffix in (".json", ".pendente")}
-    for p in seguro(base, PASTA).glob("*.md"):
+    for p in sorted(seguro(base, PASTA).glob("*.md")):
         with seguro(base, p).open("rb") as f:
             cab = f.read(256)
         m = re.match(rb'---\ntipo: "analise-diaria"\nchave_diaria: "([a-f0-9]{64})"\nid_operacao: "([a-f0-9]{64})"', cab)
         if m and (m[1] + b"-" + m[2][:16]).decode() not in destinos:
-            orfas.add(m[1].decode())
+            orfas[m[1].decode()] = p.relative_to(base).as_posix()
     return orfas
+
+
+def sem_registro(relatorio):
+    return (f"o relatório {relatorio} está sem registro em .hermes-diaria. Traga essa pasta de volta do backup ou da "
+            "outra máquina. Se ela se perdeu, siga Destravar no ritual.md")
 
 
 def nome_registro(k, plano, b):
     return f"{k}-{plano['id'][:16]}-{hash_de(b)}"
 
 
-def historico(base, pasta, k, previstos=None):
+def registros(base, pasta, k):
+    """A cadeia de revisões como está em .hermes-diaria, sem abrir os arquivos que ela gravou."""
     planos = []
     for p in pasta.glob(k + "-*"):
         b = seguro(base, p).read_bytes()
@@ -456,10 +533,19 @@ def historico(base, pasta, k, previstos=None):
         if p.suffix == ".pendente":
             exigir(n == len(planos), "pendência anterior à revisão")
         anterior = plano["id"]
+    return planos
+
+
+def conferir_gravados(base, planos, previstos=None):
     # Uma revisão interrompida pode ter atualizado a ficha antes do índice.
     if planos and planos[-1][1].suffix != ".pendente":
         for plano, _ in planos:
             verificar(base, plano, previstos)
+
+
+def historico(base, pasta, k):
+    planos = registros(base, pasta, k)
+    conferir_gravados(base, planos)
     return planos
 
 
@@ -494,9 +580,12 @@ def preparar(base, e, fatos, anterior):
         if nova:
             msg += f"Proposta para decisão humana — {nova['acao']} ({nova['motivo']}). "
         entradas.append(dict(nova or antiga, linha=msg + f"[{identificador}] {destino.as_posix()}"))
-    texto_relatorio = e["relatorio"]
+    texto_relatorio = (e["relatorio"] + "\n\nNão edite este arquivo: qualquer mudança bloqueia a leitura do dia. Anote sobre o dia "
+                       f"em {arquivo_de_notas(r)} e sobre um anúncio no Histórico da ficha.")
     if anterior:
-        mudancas = [campo for campo in fatos if fatos[campo] != anterior[campo]]
+        # O mesmo critério que abre a revisão: campo que uma versão nova passou a devolver não é mudança.
+        agora, antes = (dict(identidade(f), versao_fonte=f.get("versao_fonte")) for f in (fatos, anterior))
+        mudancas = [campo for campo in fatos if agora.get(campo) != antes.get(campo)]
         texto_relatorio = (f"Revisão {revisao} de {anterior['relatorio']} · "
                            f"{anterior['fonte']} → {e['fonte']}. Mudou {', '.join(mudancas)}.\n\n"
                            + texto_relatorio)
@@ -514,13 +603,22 @@ def concluir(base, plano, pendente, anteriores):
     # Pré-condições de TODOS os destinos antes de retomar, inclusive o índice compartilhado.
     rel = Path(plano["relatorio"])
     exigir(rel.parent == PASTA and rel.suffix == ".md", "destino do relatório inválido")
-    saidas = {seguro(base, rel): conteudo(plano), **projetar(base, plano)}
+    # Antes de projetar: a conferência entre ficha e índice mandaria copiar a mudança para o outro arquivo.
+    for nome, hashes in plano["hashes"].items():
+        exigir(hash_de(leitura(seguro(base, nome))) in hashes,
+               f"{nome} mudou com uma gravação pendente. Guarde a mudança à parte, desfaça a edição (ou traga o "
+               "arquivo de volta), rode retomar e só então refaça a mudança")
+    relatorio = seguro(base, rel)
+    saidas = {relatorio: conteudo(plano), **projetar(base, plano)}
     gravar = []
     for p, b in saidas.items():
         antes, depois = plano["hashes"][p.relative_to(base).as_posix()]
-        atual = hash_de(leitura(p))
-        exigir(hash_de(b) == depois and atual in (antes, depois), "conflito com edição local")
-        if atual != depois:
+        atual = leitura(p)
+        # Até a 2.x o hash do relatório guardava a ordem em que o recorte chegava. O conteúdo é o mesmo.
+        so_a_ordem = p == relatorio and (atual is None or sem_ordem(atual) == sem_ordem(b))
+        exigir(hash_de(b) == depois or so_a_ordem,
+               "outra versão do plugin começou esta gravação pendente. Retome com a mesma versão")
+        if hash_de(atual) != depois:
             gravar.append((p, b, antes))
     def conferir_cadeia(previstos=None):
         for anterior, _ in anteriores:
@@ -539,59 +637,93 @@ def concluir(base, plano, pendente, anteriores):
     return dict(resumo(plano), estado="concluido")
 
 
-def referencias_vigentes(base, pasta, conta, referencias, orfas=(), previstos=None, cache=None):
+def referencias_vigentes(base, pasta, conta, referencias, orfas=(), previstos=None, cache=None, bloqueios=None):
     # Caminhe só pelas dependências declaradas, sem exigir que o agente copie
     # todas as arestas. O cache dura uma consulta, sob a mesma trava.
+    # Com `bloqueios` (a série), a base que não dá para ler fica anotada ali e a caminhada segue.
+    # O cache guarda o ID de cada dia já conferido e as bases travadas abaixo dele.
     pilha = list(referencias.items())
     vistos = set()
     while pilha:
         dia, esperado = pilha.pop()
         k = chave(dict(conta=conta, dia_referencia=dia))
         if k in orfas:
-            return False
-        if cache is not None and k in cache:
-            if cache[k] != esperado:
+            if bloqueios is None:
                 return False
+            bloqueios[dia] = sem_registro(orfas[k])
+            continue
+        if cache is not None and k in cache:
+            vigente, travadas = cache[k]
+            if vigente != esperado:
+                return False
+            bloqueios.update(travadas)
             continue
         if (k, texto(esperado)) in vistos:
             continue
-        planos = historico(base, pasta, k, previstos)
+        planos = None
+        try:
+            planos = registros(base, pasta, k)
+            conferir_gravados(base, planos, previstos)
+        except FALHAS as erro:
+            if bloqueios is None:
+                raise
+            bloqueios[dia] = motivo_de(erro)
+            if planos is None:
+                continue
+            # O registro abre e diz se esta base ainda é a vigente, mesmo com o relatório mexido.
         if not planos or planos[-1][1].suffix == ".pendente" or planos[-1][0]["id"] != esperado:
             return False
         vistos.add((k, esperado))
         pilha.extend(planos[-1][0]["referencias"].items())
-    if cache is not None:
-        cache.update(vistos)
+    if cache is not None and not bloqueios:
+        cache.update((k, (i, {})) for k, i in vistos)
     return True
 
 
-def consultar(base, pasta, e, orfas, cache=None):
+def consultar(base, pasta, e, orfas, cache=None, bloqueios=None):
     k = chave(e)
-    exigir(k not in orfas, "relatório sem registro auxiliar, reconciliar")
+    exigir(k not in orfas, sem_registro(orfas.get(k)))
     planos = historico(base, pasta, k)
     if not planos:
         return dict(estado="ausente")
     plano, p = planos[-1]
     if p.suffix == ".pendente":
         return dict(estado="pendente", id=plano["id"], recorte=plano["recorte"])
-    atual = referencias_vigentes(base, pasta, e["conta"], plano["referencias"], orfas, cache=cache)
+    atual = referencias_vigentes(base, pasta, e["conta"], plano["referencias"], orfas, cache=cache, bloqueios=bloqueios)
     if atual and cache is not None:
-        cache[k] = plano["id"]
+        cache[k] = (plano["id"], bloqueios)
     return dict(resumo(plano), estado="concluido" if atual else "desatualizado")
 
 
+O_QUE_FAZER = {
+    "pendente": "a gravação deste dia parou no meio. Rode retomar com a chave dele",
+    "desatualizado": "um dia em que este se apoia mudou, falta ou está pendente. Recalcule este dia sobre o vigente "
+                     "e grave como revisão",
+}
+
+
 def serie(base, pasta, e, orfas):
-    inicio, fim = data(e["inicio"]), data(e["fim"])
+    conta, inicio, fim = texto(e["conta"]), data(e["inicio"]), data(e["fim"])
     exigir(inicio <= fim, "intervalo invertido")
-    dias, lacunas, cache = {}, [], {}
+    dias, lacunas, bloqueados, cache = {}, [], {}, {}
     for n in range((fim - inicio).days + 1):
-        dia = str(inicio + timedelta(days=n))
-        r = consultar(base, pasta, dict(conta=e["conta"], dia_referencia=dia), orfas, cache)
+        dia, travadas = str(inicio + timedelta(days=n)), {}
+        try:
+            r = consultar(base, pasta, dict(conta=conta, dia_referencia=dia), orfas, cache, travadas)
+        except FALHAS as erro:
+            # O dia continua bloqueado, os outros não. Segue nas lacunas para ninguém tomar o intervalo por completo.
+            bloqueados[dia] = motivo_de(erro)
+            r = dict(estado="bloqueado")
         if r["estado"] == "concluido":
             dias[dia] = {k: r[k] for k in ("id", "anuncios", "recorte", "referencias", "relatorio")}
+            if travadas:
+                # Os números são do próprio dia. A marca avisa que a base dele não pôde ser conferida.
+                dias[dia]["base_bloqueada"] = travadas
         else:
             lacunas.append(dia)
-    return dict(dias=dias, lacunas=lacunas)
+            if r["estado"] in O_QUE_FAZER:
+                bloqueados[dia] = O_QUE_FAZER[r["estado"]]
+    return dict(dias=dias, lacunas=lacunas, bloqueados=bloqueados)
 
 
 def executar(acao, base, e):
@@ -613,7 +745,8 @@ def executar(acao, base, e):
     fatos = normalizar(e) if acao == "gravar" else None
     pasta.mkdir(exist_ok=True)
     with exclusiva(seguro(base, pasta / ".trava")):
-        exigir(not chaves_orfas(base, pasta), "relatório sem registro auxiliar, reconciliar")
+        orfas = chaves_orfas(base, pasta)
+        exigir(not orfas, sem_registro(next(iter(orfas.values()), None)))
         planos = historico(base, pasta, k)
         ultimo, caminho = planos[-1] if planos else (None, None)
         if ultimo and caminho.suffix == ".pendente":
@@ -665,7 +798,6 @@ if __name__ == "__main__":
         acao, caminho = sys.argv[1:]
         resultado = executar(acao, Path(caminho).resolve(), json.load(sys.stdin))
         print(serializar(resultado).decode())
-    except (OSError, KeyError, TypeError, ValueError, OverflowError, AttributeError, csv.Error) as erro:
-        msg = "fuso desconhecido ou base IANA indisponível" if isinstance(erro, ZoneInfoNotFoundError) else str(erro)
-        print("diária bloqueada: " + msg, file=sys.stderr)
+    except FALHAS as erro:
+        print("diária bloqueada: " + motivo_de(erro), file=sys.stderr)
         sys.exit(2)

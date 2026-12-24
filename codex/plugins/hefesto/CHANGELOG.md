@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.2 (2026-12-24)
+
+- `criar-skill` avisa que no Codex a description não basta: por padrão ele esconde as descrições, e o modelo recebe só o nome da skill. As convenções dizem o que fazer: um nome que diga o que a skill faz, a chamada `$<plugin>:<skill>` no README e a opção do Codex que mostra as descrições (issue 303).
+- `criar-plugin` não copia mais `MODELOS.md` para o plugin novo. Essa política é dos controladores, e o pacote novo nasce sem eles.
+- O `RUNTIME.md` manda abrir sem a conversa herdada (`fork_turns: "none"`), com brief completo, o papel que exige contexto separado ou tem modelo ou esforço pedido. Preferência que a sessão não puder atender é avisada, sem troca em silêncio. Nenhuma skill deste pacote abre esses papéis hoje (issue 303).
+- Subagente que cai por rede, limite de uso ou interrupção pode receber o mesmo pedido de novo quando só lê ou quando dá para provar que nada foi gravado. Na dúvida, ou se algo foi gravado, continua tratado como erro.
+- O pacote não traz mais `MODELOS.md` nem o protocolo dos controladores, que só Odin, Hermes e Mimyr usam. O `RUNTIME.md`, lido por toda skill, cai de 9,5 KB para 6 KB.
+
+## 0.3.1 (2026-12-23)
+
+- O validador compartilhado reprova o que o Claude Code não consegue carregar: aspa sem par ou escape inválido no frontmatter, inclusive de agente ou comando em subpasta, `hooks/hooks.json` ou `.mcp.json` inválido, `plugin.json` que não é um objeto, marketplace sem `owner.name` e nome de plugin ou de marketplace com espaço ou acento. Aspa dupla solta no meio de um texto sem aspas também reprova; se ela é do texto, ponha o valor todo entre aspas simples, com cada apóstrofo dobrado.
+- Fora do marketplace do Hefesto, a falta da frase de inventário no `README.md` ou no `AGENTS.md` e a regra de caminhos do workspace viram aviso. A mensagem e o `layout-canonico.md` mostram o formato aceito, que agora vale também depois de uma frase de abertura sobre os plugins e com `.` ou `_` no nome.
+- `criar-plugin` atualiza o `README.md` e o `AGENTS.md` antes de criar a primeira skill e de rodar o validador, que confere os dois.
+- Com o programa `claude` instalado, `validar-plugin` roda também a validação oficial em cada plugin.
+
 ## 0.3.0 (2026-12-23)
 
 - O validador compartilhado reprova comando com o nome de uma skill do mesmo plugin Claude. Migração: leve para o `SKILL.md` o que só existe no comando e apague-o; se ele abre outro fluxo, troque o nome. Também avisa quando a média das descrições passa de 400 caracteres por skill, sem contar as que têm `disable-model-invocation: true`.

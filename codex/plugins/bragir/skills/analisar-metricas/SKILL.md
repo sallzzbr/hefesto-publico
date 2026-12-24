@@ -20,9 +20,14 @@ Se concorrerem perfis locais preenchidos, pergunte qual perfil usar antes de con
    editorial não está configurado e pare sem criar estrutura.
 2. Valide o cabeçalho. Liste colunas ausentes e pare antes de calcular; com apenas o cabeçalho,
    informe que ainda não há dados.
-3. Recalcule `taxa_engajamento`, sinalize divergências, ranqueie e extraia padrões sustentados
-   pelos dados. Não invente valores para células vazias.
-4. Produza o relatório datado. Escrever o relatório ou atualizar o perfil são mutações: mostre o
+3. Recalcule `taxa_engajamento` e sinalize divergências. Não invente valores para células vazias.
+   Célula vazia não vale zero: sem algum dos quatro números da taxa, o post fica sem taxa e fora do
+   ranking, listado com o campo que falta.
+4. Calcule o mínimo de alcance: um quarto da mediana de impressões do período, salvo outro valor nas
+   regras do workspace. Post abaixo do mínimo fica fora do ranking e é listado à parte. Ranqueie os
+   demais com as impressões ao lado da taxa e extraia padrões sustentados pelos dados. Só proponha
+   aprendizado quando o padrão aparecer em pelo menos três posts do ranking, e cite esses posts.
+5. Produza o relatório datado. Escrever o relatório ou atualizar o perfil são mutações: mostre o
    conteúdo e peça aprovação somente se ainda não estiverem autorizadas. Só atualize um perfil que
    já exista na cadeia; sem nenhum, entregue os aprendizados na conversa.
 

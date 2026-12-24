@@ -1,10 +1,12 @@
-"""Referência local de fundo chapado. Não consome rede nem sobrescreve arquivos."""
+"""Referência local de fundo chapado. Não consome rede e só regrava arquivo existente com --sobrescrever."""
 import argparse
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 FORMATOS = {"feed": (1080, 1080), "story": (1080, 1920), "4-5": (1080, 1350)}
 
@@ -28,11 +30,27 @@ def compor(titulo, formato):
     return imagem
 
 
+def gravar(arquivos, sobrescrever):
+    """Imagem e log andam juntos: o validador só aceita o texto se o log for o daquela imagem."""
+    pasta = next(iter(arquivos)).parent
+    pasta.mkdir(parents=True, exist_ok=True)
+    # Escreve os dois ao lado antes de pôr qualquer um no lugar: disco cheio não deixa imagem cortada nem estraga a antiga.
+    with tempfile.TemporaryDirectory(dir=pasta, prefix=".compor-") as provisoria:
+        novos = {destino: Path(provisoria) / destino.name for destino in arquivos}
+        for destino, novo in novos.items():
+            novo.write_bytes(arquivos[destino])
+        if not sobrescrever and any(os.path.lexists(destino) for destino in arquivos):
+            raise FileExistsError("A imagem ou o log já existe. Escolha outro destino ou use --sobrescrever.")
+        for destino, novo in novos.items():
+            os.replace(novo, destino)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("saida", type=Path)
     cli.add_argument("--titulo", required=True)
     cli.add_argument("--formato", choices=FORMATOS, default="feed")
+    cli.add_argument("--sobrescrever", action="store_true", help="regrava a imagem e o log que já existem")
     args = cli.parse_args()
     try:
         if args.saida.suffix.lower() != ".png":
@@ -43,12 +61,7 @@ def main():
         dados = buffer.getvalue()
         registro = {"titulo": args.titulo, "formato": args.formato, "sha256": sha256(dados).hexdigest()}
         log = Path(str(args.saida) + ".json")
-        if log.exists() or log.is_symlink():
-            raise FileExistsError("O log já existe. Escolha outro destino.")
-        with args.saida.open("xb") as arquivo:
-            arquivo.write(dados)
-        with log.open("x", encoding="utf-8") as arquivo:
-            json.dump(registro, arquivo, ensure_ascii=False)
+        gravar({args.saida: dados, log: json.dumps(registro, ensure_ascii=False).encode()}, args.sobrescrever)
         print(json.dumps({"ok": True, "artefatos": [str(args.saida)], "logRender": str(log)}))
         return 0
     except (ImportError, OSError, TypeError, ValueError) as exc:

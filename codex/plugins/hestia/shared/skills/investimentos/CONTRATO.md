@@ -6,9 +6,9 @@ argument-hint: "[movimento, print da corretora, ativo ou meta]"
 
 # Investimentos — Carteira, Movimentos e Metas
 
-Esta skill ensina como registrar a vida de investidor em CSVs no Google Drive: a carteira (estado
-atual), os movimentos (aportes, resgates, proventos), a série histórica de saldos (snapshots) e
-as metas declaradas pelo usuário. Esta skill é só INSTRUÇÃO: quem acessa o Drive é o conector.
+A vida de investidor em CSVs no Google Drive: a carteira (estado atual), os movimentos (aportes, resgates,
+proventos), a série histórica de saldos (snapshots) e as metas declaradas pelo usuário. Esta skill é só instrução:
+quem lê e grava no Drive é o conector.
 
 Aqui só se registra. Pedido de análise (carteira, proventos, rendimento, evolução, ritmo das metas) ou de
 simulação é da `analisar-investimentos`: siga com ela, em vez de pedir um lançamento. Sem pedido nenhum,
@@ -35,22 +35,28 @@ acompanhada do disclaimer: **não é assessoria; a decisão é sua**. É PROIBID
 
 ## Escrita segura no Drive
 
-Para cada arquivo, releia imediatamente antes de gravar e compare com a versão usada na proposta.
-Se mudou, interrompa e mostre o novo lote para confirmação. Use a revisão esperada se o conector permitir.
-Releia depois de gravar e confira conteúdo, identificadores e número de ocorrências.
-Em timeout ou resultado incerto, nunca repita a escrita automaticamente. Releia cada destino e
-separe o que foi confirmado do que continua pendente. Se a leitura falhar ou houver ambiguidade,
-pare e peça conferência. Só proponha repetir a parte comprovadamente ausente, com nova confirmação.
+O conector não edita arquivo nem acrescenta linha: ele cria arquivo e manda arquivo para a lixeira. Toda
+gravação cria a versão nova do arquivo inteiro. Antes da primeira da sessão, leia
+`${CLAUDE_PLUGIN_ROOT}/skills/orcamento/references/gravacao-segura.md`. Sempre nesta ordem:
+
+1. Ache o arquivo pelo nome exato. Dois com o mesmo nome: pare e pergunte qual vale, também para ler.
+2. Baixe o arquivo, monte a cópia com o `gravacao.py`, mostre o que ele devolveu e espere o ok.
+3. Releia imediatamente antes de gravar. Se mudou, interrompa e mostre o novo lote para confirmação.
+4. Crie o arquivo novo como CSV, sem converter em planilha do Google.
+5. Releia depois de gravar e compare com o script. Só se estiver igual, mande o antigo para a lixeira.
+
+Em timeout ou resultado incerto, nunca repita a gravação: releia cada destino e separe o que foi
+confirmado do que continua pendente. Só proponha repetir a parte comprovadamente ausente, com nova
+confirmação. Se a lixeira recusar, não insista: diga qual é o arquivo novo e peça que o usuário apague o
+antigo.
 
 Confira cada posição da carteira e cada linha de snapshots, movimentos e livro separadamente. Uma atualização confirmada da carteira pode ter o snapshot pendente.
 
 ## Onde ficam os dados
 
 Subpasta `investimentos/` da pasta-base do hestia, resolvida pela regra única de
-`${CLAUDE_PLUGIN_ROOT}/skills/orcamento/references/defaults.md` (workspace → defaults do
-usuário → default `Financas/hestia/`); os paths citados nos exemplos são ilustrativos do
-default, não hardcode. CSVs com separador `;`, vírgula decimal e escape RFC 4180
-adaptado (padrão do plugin).
+`../orcamento/references/defaults.md` (workspace → defaults do usuário → default `Financas/hestia/`); os paths
+dos exemplos são ilustrativos do default, não hardcode. CSVs com separador `;` e vírgula decimal.
 
 ### Carteira (estado atual) — `carteira.csv`
 
@@ -65,25 +71,33 @@ ativo;classe;instituicao;indexador;vencimento;quantidade;saldo;atualizado_em
 - `quantidade`: cotas/ações (bolsa); vazio nas demais.
 - `saldo`: valor atual da posição (cru). `atualizado_em`: data da última atualização.
 
-Uma linha por ativo; atualizar = reescrever a linha (confirmado).
+Uma linha por ativo; atualizar é trocar a linha dele (confirmado).
 
-### Movimentos — `movimentos.csv` (append-only)
+### Movimentos — `movimentos.csv`
 
 ```
 data;ativo;operacao;valor;quantidade;observacao
 ```
 
 `operacao`: `aporte` | `resgate` | `provento` (dividendos, JCP, cupons, rendimento de FII).
-`quantidade` preenchida em compra/venda de bolsa.
+`valor` é **sempre positivo**, e o sentido vem de `operacao`: extrato que mostra resgate como
+`-2.000,00` vira `2000,00` com `resgate`. O mesmo vale para saldo e metas: os scripts param com erro
+se acharem valor negativo. `quantidade` preenchida em compra/venda de bolsa. Cada linha é um fato: fato
+novo entra em linha nova, e linha errada se corrige com o antes e o depois na tela.
 
-### Snapshots — `snapshots.csv` (append-only)
+### Snapshots — `snapshots.csv`
 
 ```
-data;ativo;saldo
+data;ativo;saldo;inclui_movimentos_do_dia
 ```
 
-Toda atualização de posição grava um snapshot junto — é a série histórica que permite ver
-evolução e separar aporte de rendimento na análise.
+Toda atualização de posição grava um snapshot junto: é a série que separa aporte de rendimento na análise. Um
+por ativo e dia.
+
+O print não traz horário. `inclui_movimentos_do_dia` diz se o saldo já trazia o aporte ou o resgate
+daquele dia: `sim` ou `nao`. Vazio quer dizer que ninguém respondeu, e a análise não calcula o rendimento
+a partir daquele dia. Sem aporte nem resgate no dia, fica vazio mesmo. Arquivo antigo, sem a coluna, continua
+valendo; a primeira resposta gravada nele pede `--migrar`, com o ok.
 
 ### Metas — `metas.csv`
 
@@ -92,75 +106,61 @@ meta;valor_alvo;data_alvo;aporte_mensal_planejado;criada_em;observacao
 ```
 
 Meta é do usuário, sobre patrimônio/valor nomeado ("Reserva de emergência", "Entrada do apê") —
-**nunca vinculada a ativo específico** (guardrail).
-
-Exemplo:
-
-```
-meta;valor_alvo;data_alvo;aporte_mensal_planejado;criada_em;observacao
-Reserva de emergência;30000,00;2027-06-30;800,00;2026-07-23;6 meses de despesas
-```
+**nunca vinculada a ativo específico** (guardrail). Ex.:
+`Reserva de emergência;30000,00;2027-06-30;800,00;2026-07-23;6 meses de despesas`.
 
 ## Fluxo 1 — Registrar movimento (aporte, resgate, provento)
 
 1. Entenda por ditado ("aportei 2.000 no CDB do Banco X", "caiu 87,50 de dividendo do IVVB11")
-   ou por print da corretora. Campos: data (padrão hoje), ativo (case com a carteira; ativo
-   desconhecido → proponha cadastrar antes), operação, valor, quantidade (bolsa).
-2. Mostre a linha final e **confirme** antes de gravar em `movimentos.csv` (crie com cabeçalho se
-   não existir, avisando).
-3. **Aporte → oferta de lançamento no orçamento** (opcional): ofereça lançar no livro
-   (`Financas/hestia/orcamento/AAAA-MM.csv`, contrato da skill `orcamento`) como despesa na
-   categoria `Investimentos`, descrição "Aporte — <ativo>". Explique que é transferência para o
-   próprio patrimônio, não gasto: o resumo do mês o mostra em linha própria (**Investido no
-   mês**), fora das despesas e da análise de gastos; ele sai do saldo em caixa e conta como
-   poupança na taxa. Cheque duplicação pela descrição no mês. O usuário pode recusar sem afetar
-   o registro do movimento.
-4. Resgate: ofereça o espelho (receita na categoria `Investimentos` no livro), mesma lógica. É a
-   transferência de volta do próprio patrimônio, não renda: o resumo do mês o mostra em linha
-   própria (**Resgatado no mês**), fora das receitas e da taxa de poupança, e ele soma no saldo
-   em caixa. Assim, resgatar de um ativo e aplicar em outro no mesmo mês não conta o mesmo
-   dinheiro duas vezes como poupança. Provento não usa esse espelho: se o usuário quiser
-   lançá-lo no livro, é receita em outra categoria (renda do mês), nunca em `Investimentos`.
+   ou por print da corretora. Campos: data (padrão hoje), ativo (case com a carteira, sem ligar para
+   caixa e acento, e grave o nome de lá; desconhecido → proponha cadastrar antes), operação, valor,
+   quantidade (bolsa).
+2. Monte com o `gravacao.py` (`--contrato movimentos --snapshots <snapshots.csv>`) e resolva o que vier em
+   `conferir`. Movimento igual: pergunte se é outro. Print do ativo no mesmo dia: pergunte se o saldo dele
+   já trazia este movimento e grave a resposta junto, em `inclui_movimentos_do_dia`, com `trocar` na linha do
+   snapshot. Se dois movimentos do dia têm respostas diferentes, deixe vazio e avise que o rendimento a partir
+   daquele dia fica sem cálculo. Mostre as linhas finais e **confirme** antes de gravar em `movimentos.csv` (se
+   não existir, avise que será criado).
+3. **Aporte → oferta de lançamento no orçamento** (opcional): ofereça lançar no livro do mês (contrato da skill
+   `orcamento`) como despesa na categoria `Investimentos`, descrição "Aporte — <ativo>". Explique que é
+   transferência para o próprio patrimônio, não gasto: o resumo do mês o mostra em linha própria (**Investido no
+   mês**) e o conta como poupança. Cheque duplicação pela descrição no mês. O usuário pode recusar sem afetar o
+   registro do movimento.
+4. **Resgate**: ofereça o espelho, receita na categoria `Investimentos`, com a mesma lógica. É a transferência de
+   volta, não renda: sai em **Resgatado no mês**, fora das receitas e da taxa de poupança. Provento não usa esse
+   espelho: se o usuário quiser lançá-lo no livro, é receita em outra categoria, nunca em `Investimentos`.
+   Receita antiga nessa categoria com cara de provento (dividendo, JCP, cupom): a descrição é indício, não prova.
+   Pergunte ao dono, mostre a correção exata e espere o ok.
+5. **Corrigir ou apagar** um movimento já gravado: `trocar` ou `remover`, com o antes e o depois na tela
+   e o ok. Se ele tem espelho no livro, corrija os dois (Fluxo 6 da `orcamento`).
 
 ## Fluxo 2 — Atualizar posições (print da corretora)
 
 1. Receba print/PDF do app da corretora (ou ditado dos saldos). Extraia ativo → saldo atual
    (e quantidade, para bolsa). Ilegível → pergunte.
-2. **O casamento e as variações saem de SCRIPT.** Materialize o que você leu do print num CSV
-   `ativo;saldo[;quantidade]` e rode:
+
+   **Case cada nome com o da carteira antes de rodar o script.** O app escreve "CDB BANCO X 102% DO CDI", e a
+   carteira tem "CDB Banco X 102% CDI": é o mesmo ativo, então o CSV leva o nome da carteira, e o par (print →
+   carteira) aparece na confirmação. Na dúvida, pergunte. Com dois nomes, o mesmo dinheiro conta duas vezes.
+2. **As variações saem de SCRIPT.** Sem `carteira.csv` não há o que comparar: cadastre os ativos do print pelo
+   Fluxo 3, cada um com o primeiro snapshot. Com ela, materialize o que você leu num CSV
+   `ativo;saldo[;quantidade]` e rode. Só `--snapshots` e `--movimentos` podem faltar, se o arquivo não existe:
 
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/posicoes.py \
-     --carteira <carteira.csv> --print <lidas.csv> --data <AAAA-MM-DD do print>
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/posicoes.py" \
+     --carteira <carteira.csv> --print <lidas.csv> --data <AAAA-MM-DD do print> \
+     --snapshots <snapshots.csv> --movimentos <movimentos.csv>
    ```
 
-   **Não calcule a variação de cabeça.** Isto é uma tela de confirmação de **escrita**: um
-   percentual errado aqui é um update ruim aprovado com número bonito, e o `snapshots.csv` que
-   sai daqui é a série que `analisar-investimentos` usa para separar aporte de rendimento. O
-   script devolve os três casos que este passo pede, já resolvidos:
-
-   - **`atualizadas`** — antes/depois com a variação em BRL e %, o percentual sempre sobre o
-     saldo **anterior**. Saldo anterior R$ 0,00 devolve `variacao_pct: null` com motivo: 0%
-     afirmaria "não mudou" sobre uma posição que saiu do zero.
-   - **`novos_no_print`** → proponha cadastrar (`falta_cadastrar` nomeia os campos que o print
-     não tem: classe, instituição, indexador/vencimento). Ele **não** entra na
-     `carteira_proposta`, porque montar a linha com `classe` chutada gravaria dado inventado.
-   - **`ausentes_do_print`** → pergunte o que houve (resgatou? venceu? só não aparece nesse
-     print?). **NUNCA remova sozinho**: o script mantém a linha na `carteira_proposta` com o
-     saldo E a data antigos, e **sem snapshot** — avançar a data afirmaria que a posição foi
-     conferida neste print, e um snapshot com saldo velho na data de hoje faria a análise de
-     rendimento reportar "estável" onde a verdade é "não sei".
-   - **`quantidade_mudou: true`** → diga isso ao narrar. Com a quantidade mudando, a variação de
-     saldo mistura aporte com rendimento, e separar os dois é `analisar-investimentos`.
-   - **`patrimonio_depois`** inclui as posições ausentes pelo saldo antigo, ou seja, mistura
-     conferido com não conferido. Para o número limpo do que de fato mexeu, use
-     `variacao_das_posicoes_confirmadas`.
-
-   Os valores saem com **ponto** decimal (padrão do JSON no hestia). Ao gravar no CSV, converta
-   para vírgula — planilha em pt-BR lê `3000.00` como três mil unidades de milhar.
-3. Com **uma confirmação**: reescreva as linhas de `carteira.csv` (com `atualizado_em` = data do
-   print) e apenda uma linha por ativo em `snapshots.csv` (mesma data). Arquivos ausentes →
-   crie com cabeçalho, avisando.
+   **Não calcule a variação de cabeça**: um percentual errado aqui é uma gravação ruim aprovada com número bonito.
+   Leia `references/atualizar-posicoes.md` para narrar cada campo da resposta, e faça as `perguntas` antes do ok: o
+   saldo já traz o aporte ou o resgate do dia? (rode de novo com `--inclui "CDB X"` ou `--nao-inclui "CDB X"`) Já há
+   saldo gravado nesta data? (ofereça a troca) O ativo novo é um ausente com outro nome? Posição em
+   `ausentes_do_print`: pergunte o que houve, e **NUNCA remova sozinho**.
+3. Com **uma confirmação**, grave `carteira.csv` e `snapshots.csv`. A saída do `posicoes.py` entra como
+   veio no `gravacao.py`, com `--contrato carteira` e depois com `--contrato snapshots`; não redigite data
+   nem saldo. Ativo novo aceito leva junto o `snapshot_se_cadastrar` dele. Arquivo ausente: avise que será
+   criado.
 
 ## Fluxo 3 — Gerenciar carteira (ativos)
 
@@ -168,7 +168,7 @@ Reserva de emergência;30000,00;2027-06-30;800,00;2026-07-23;6 meses de despesas
    encerrar ativo (resgatou tudo / venceu).
 2. **Encerrar mantém o histórico**: remove a linha de `carteira.csv` (confirmado), mas
    `movimentos.csv` e `snapshots.csv` ficam intactos — a análise ainda enxerga o passado.
-3. Toda escrita mostra antes/depois e confirma.
+3. Toda escrita passa pelo `gravacao.py` (`--contrato carteira`), mostra antes/depois e confirma.
 
 ## Fluxo 4 — Gerenciar metas
 
@@ -177,19 +177,17 @@ Reserva de emergência;30000,00;2027-06-30;800,00;2026-07-23;6 meses de despesas
    o valor que o usuário escolher entra como `aporte_mensal_planejado`.
 2. Editar (alvo, prazo, aporte planejado) e concluir/abandonar meta (remover linha, confirmado —
    ofereça registrar a conclusão na `observacao` de um relatório antes, se o usuário quiser).
-3. Toda escrita mostra a linha final (ou antes/depois) e confirma.
+3. Toda escrita passa pelo `gravacao.py` (`--contrato metas`), mostra a linha final (ou antes/depois) e
+   confirma.
 4. Pedido de acompanhamento (progresso, ritmo, projeção de chegada) é da skill
    `analisar-investimentos`: siga com ela (`/hestia:analisar-investimentos`).
 
-## Formatação BRL ↔ cru (referência)
+## Leitura por fase
 
-| Exibir (usuário) | Gravar (CSV) |
-| --- | --- |
-| `R$ 8.500,00` | `8500,00` |
-| `R$ 87,50` | `87,50` |
+Depois de um resumo automático da conversa, estes arquivos não voltam: leia de novo o da fase antes de agir.
 
-## Conferência de proventos históricos
-
-Receitas antigas em `Investimentos` cuja descrição mencione dividendos, proventos, JCP, juros sobre capital, cupom ou rendimento exigem conferir a classificação com o dono. A descrição é indício, não prova: não converter automaticamente nem inferir classificação pela ausência de palavras. Os scripts de resumo e análise histórica retornam `conferencia.estado: classificacao_pendente`, lançamentos identificados e `totais_provisorios: true` nesses casos. Os cálculos preservam as categorias originais; não apresentar totais, taxa de poupança ou comparação entre meses como conferidos enquanto houver pendência, inclusive no mês anterior.
-
-Mostrar o lançamento e perguntar uma classificação por vez, encerrando o turno: resgate do patrimônio ou provento recebido? Reaproveitar resposta já dada para o mesmo lançamento. Resgate permanece transferência; provento recebido entra como receita em outra categoria escolhida pelo dono. Apresentar a correção exata e obter autorização antes de escrever, preservando histórico e evitando duplicação; não alterar planilha nem CSV automaticamente. Recalcular após correção autorizada. Se o dono confirmar resgate, registrar essa decisão na conversa/relatório sem falsificar o dado de origem; o detector pode continuar emitindo o indício, que deve ser confrontado com a confirmação registrada. Ausência de alerta não comprova revisão de todo o histórico.
+| Quando | Leia |
+|---|---|
+| Atualizar posições: campos da resposta do `posicoes.py` | `references/atualizar-posicoes.md` |
+| Primeira gravação da sessão, ou gravação que saiu do esperado | `../orcamento/references/gravacao-segura.md` |
+| Provento antigo lançado como resgate | `../orcamento/references/status-e-fechamento.md` |

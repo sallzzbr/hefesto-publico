@@ -1,7 +1,7 @@
 ---
 name: unit-economics
 description: "Compute e-commerce unit economics and ad-budget scenarios. Use when the user wants margins, breakeven CAC, target ROAS or to simulate an ad budget — unit economics, margem por pedido, CAC máximo, ROAS alvo, cenário de verba, quanto posso pagar por venda."
-allowed-tools: Read, Grep, Glob
+allowed-tools: Read, Grep, Glob, Bash(python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/unit-economics/scripts/oferta.py" *), Bash(python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/unit-economics/scripts/conferir_conta.py" *)
 ---
 
 # Unit Economics (+ cenário de verba)
@@ -21,13 +21,17 @@ skills do hermes leem o relatório mais recente desta, nunca números de memóri
 Insumos (do workspace: catálogo com custos, premissas financeiras, ledger/histórico; o que
 faltar, pergunte — e trate campo `PREENCHER` com estimativa conservadora, sinalizada):
 
-1. **Margem por produto**: preço − custo do fornecedor − taxas de plataforma/pagamento −
-   frete absorvido − desconto médio praticado. Em moeda do perfil e %.
-2. **Margem de contribuição por pedido**: margem ponderada × itens médios por pedido (use o
-   ticket médio e o mix REAIS do ledger; sem ledger, declare a premissa).
+1. **Margem por item**: preço − custo do fornecedor − taxa percentual de plataforma/pagamento −
+   desconto médio do item. Em moeda do perfil e %. Só entra aqui o custo que se repete a cada item.
+2. **Margem de contribuição por pedido**: margem por item ponderada pelo mix × itens médios por
+   pedido − custos do pedido (frete absorvido, taxa fixa por transação, cupom), cada um descontado
+   uma vez. Use o ticket médio e o mix REAIS do ledger; sem ledger, declare a premissa.
+   Exemplo: 2 itens de R$ 100, com fornecedor de R$ 40 e taxa de R$ 5 por item, e frete de R$ 20 por
+   pedido: (100 − 40 − 5) × 2 − 20 = R$ 90. O frete tirado de cada item daria R$ 70, e um anúncio
+   que dá lucro pareceria caro. O `oferta.py` faz a mesma conta com os totais do pedido.
 3. **CAC breakeven** = margem de contribuição por pedido (acima disso, prejuízo por venda).
 4. **CAC alvo** = margem − lucro desejado por pedido (tabela pra 10/20/30% de margem líquida).
-5. **ROAS breakeven** = ticket médio ÷ margem por pedido (= 1 ÷ margem%); **ROAS alvo** idem
+5. **ROAS breakeven** = ticket médio ÷ margem por pedido (= 1 ÷ margem% do pedido); **ROAS alvo** idem
    sobre o CAC alvo.
 
 6. **Custos fixos** (mensalidade de plano, ferramentas, pessoas; do workspace): não alteram o
@@ -40,9 +44,9 @@ Destaque o número-chave (CAC máximo) e grave em
 
 ## Modo oferta vigente
 
-Para o item 14 da auditoria CRO, use o pedido observado com oferta vigente e o CAC real do mesmo período. Confirme o identificador da oferta, a data, o mix e as fontes do carrinho e do ledger. Sem ledger, só aceite CAC de plataforma se houver fator de conciliação conforme `pnl-mensal`. Não use CAC alvo nesse cálculo. Se faltar um insumo, registre **não verificado**.
+Para o item 14 da auditoria CRO, use o pedido observado com oferta vigente e o CAC real do `pnl-mensal` do mesmo período. Confirme o identificador da oferta, a data, o mix e as fontes do carrinho e do ledger. CPA de plataforma e CAC alvo não entram no lugar dele: um não é custo real, o outro é meta. Se faltar um insumo, inclusive o CAC real, registre **não verificado**.
 
-Execute `python -B "${CLAUDE_PLUGIN_ROOT}/skills/unit-economics/scripts/oferta.py"` com JSON no stdin. Requer Python 3 com biblioteca padrão. Exemplo sintético em centavos de uma única moeda:
+Execute `python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/unit-economics/scripts/oferta.py"` com JSON no stdin. Requer Python 3 com biblioteca padrão. Exemplo sintético em centavos de uma única moeda:
 
 ```json
 {"subtotal":10000,"fornecedor":4000,"taxas":250,"frete_absorvido":500,"cac":1800,"descontos":{"progressivo":1000,"pix":0,"cupom":0}}
@@ -79,24 +83,9 @@ Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem c
 
 ## Conferência da conta
 
-Use na análise diária ou quando pedirem o custo por pedido confirmado. Resolva os caminhos e as fontes conforme o workspace. Envie somente totais agregados e identificadores técnicos de anúncios, sem registros de clientes. Execute com Python 3.10 ou superior, sem dependências externas.
+Na análise diária, ou quando pedirem o custo por pedido confirmado, siga
+`references/conferencia-da-conta.md` e envie só totais agregados, sem registro de cliente:
 
-```sh
-python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/unit-economics/scripts/conferir_conta.py" < entrada.json
-```
+    python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/unit-economics/scripts/conferir_conta.py" < entrada.json
 
-Exemplo sintético. `inicio` e `fim` são inclusivos no fuso da conta. Moeda, conta, fuso e datas precisam coincidir em todas as fontes. Use o gasto de toda a conta, inclusive tráfego sem ficha. Cada anúncio entra uma única vez.
-
-```json
-{
-  "plataforma": {"conta":"A","inicio":"2026-05-01","fim":"2026-05-10","fuso":"UTC","moeda":"BRL","fonte":"extrato","atribuicao":"sete dias após clique","compras":3,"gasto_centavos":2000},
-  "anuncios": [{"id":"a","gasto_centavos":2000,"ficha":true,"objetivo_venda":true,"ultima_edicao":"2026-05-02","fonte_edicao":"histórico de atividade"}],
-  "ledger": {"conta":"A","inicio":"2026-05-01","fim":"2026-05-10","fuso":"UTC","moeda":"BRL","fonte":"fechamento","pagos_externos":2,"contribuicao_centavos":1500},
-  "limite": {"conta":"A","inicio":"2026-05-01","fim":"2026-05-10","fuso":"UTC","moeda":"BRL","fonte":"aprovação do período","centavos":500}
-}
-```
-
-- Confira `ficha` pelo identificador no registry e `objetivo_venda` pelo objetivo e otimização do anúncio. Use `false` quando não conseguir confirmar. Na falta de histórico confiável, omita a edição e sua fonte. `elegiveis` informa dias corridos até o fim do recorte, apenas um teto para os dias efetivos veiculados. `suspensos` impede o veredito individual. A conferência não autentica as fontes.
-- `ledger` é opcional. Elimine duplicatas entre os pedidos por identificador antes de contar os pagos de clientes externos. Exclua internos, cancelados, estornados e não pagos. Registre exclusões, defasagem e janela de atribuição. Compare `cpa_atribuido_centavos` com `custo_pago_centavos` usando o mesmo gasto. `compras_por_pago` é a razão descritiva entre as duas contagens. Denominador zero ou ausente dá `null`. Não atribua os pedidos da conta a anúncios individuais.
-- Para medir a perda acumulada, rode o recorte desde o início do período aprovado, separadamente de ontem ou do mês se necessário. Use `contribuicao_centavos` realizada após custos variáveis e antes dos anúncios e custos fixos. O resultado desconta o gasto uma vez. Inclua `limite` somente com fonte de aprovação explícita, no mesmo recorte. `alerta_perda` fica verdadeiro ao atingir ou superar a perda aprovada. Sem contribuição ou limite, fica `null`. Solicite revisão humana, sem alterar campanhas.
-- Entrada inválida sai com código 2 e sem relatório. Corrija a fonte indicada antes de seguir. Não substitua valores ausentes por zero.
+`alerta_perda` verdadeiro pede revisão humana. Nulo não é ausência de perda: mostre o `alerta_perda_motivo`.

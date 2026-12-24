@@ -48,7 +48,7 @@ Leia a reference inteira antes de cada invocação ou retomada. Ela traz o liter
 
 1. Rode `node "${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/scripts/preflight-loop.mjs" instalacao claude <raiz-carregada> [raiz-marketplace-local]`
    e registre no Log `versaoPlugin`, `revisao` e avisos.
-2. SPEC nova ou alterada: rode antes o ensaio do portão até `ensaiado`.
+2. **O ensaio do portão é obrigatório em toda SPEC nova ou alterada.** Rode-o antes do primeiro run real, corrija os bloqueios e repita até `ensaiado`.
 3. Chame a tool **Workflow** com `scriptPath` absoluto devolvido pelo preflight
    (`${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/harness/loop.mjs`), nunca por nome.
    Args de todo run: `workspaceRoot`, `scriptsDir`, `specPath`, `branch`, `perfil`,
@@ -79,7 +79,7 @@ as exceções que pedem run novo. Nunca reinicie para renovar o saldo.
 ## Portas de entrada
 
 Na entrada direta com SPEC indicada, trabalho em curso ou pedido de revisão, siga antes a
-[entrada pelo meio](../entregar/references/steps-detalhados.md#entrada-pelo-meio). Só revisão termina em leitura, sem iniciar o Loop.
+[entrada pelo meio](../entregar/references/continuidade-e-retomada.md#entrada-pelo-meio). Só revisão termina em leitura, sem iniciar o Loop.
 
 | Situação | O que fazer |
 |---|---|
@@ -93,19 +93,25 @@ revisão humana no PR ou o parecer de outro contexto autorizado (`references/qua
 
 ## Leitura por fase
 
-Não aja numa fase só com este resumo: leia antes o arquivo dela.
+Não aja numa fase só com este resumo: leia antes o arquivo dela. Quando a linha dá seções em negrito, leia só
+elas: no Loop, quem implementa, mede e audita são os agentes, que recebem o caminho no pedido. No Solo e no
+fallback sequencial, leia esses arquivos inteiros.
 
 | Quando | Leia |
 |---|---|
 | Antes do opt-in; plano sem SPEC formal | `references/entrada-e-plano-de-custo.md`, `references/spec-template.md` |
 | Papéis, limites e continuação do Loop | `references/principios-e-continuidade.md` |
-| Planejar, implementar, auditar; erro de inventário | `references/qualidade-e-ponytail.md`, `references/quality-contract.md`, `references/escada-ponytail.md` |
-| SPEC nova ou alterada, antes do run | `references/ensaio-do-portao.md` |
-| Portão TDD, bloqueio dele, retomada com código pronto, testes legados | `references/portao-tdd.md` |
+| Planejar ou conferir a SPEC | `references/quality-contract.md`: **Planejamento e contrato da SPEC**; `references/qualidade-e-ponytail.md`: **Contrato de qualidade em todos os perfis**; `references/autoria-de-codigo.md`: **Regras base** e **Perfis por área**; `references/escada-ponytail.md`: **P1–P7**, **P8–P9**, **P10–P14** e **P15–P18** |
+| SPEC nova ou alterada, antes do run | `references/ensaio-do-portao.md`; `references/portao-tdd.md`: **Tipos de teste** e **Comando de cada teste** |
 | Montar `validacoes`; falha de validação ou mutação; antes de apresentar o relatório | `references/validacao-e-mutacao.md` |
 | Toda invocação ou retomada; sessão sem os tipos Odin | `references/invocar-harness.md` |
-| Chegou o resultado; onde gravar o relatório | `references/desfechos.md` |
-| Parou em `spec:inventario` ou falta o vínculo do vermelho | `references/recuperar-inventario.md` |
-| Sem opt-in ou sem a tool Workflow | `references/fallback-sequencial.md` |
-| Entender ou ajustar as lentes | `references/protocolo-revisao-adversarial.md` |
+| Chegou o resultado; onde gravar o relatório | `references/desfechos.md`; `references/portao-tdd.md`: **O relatório `tdd`** |
+| Se um alvo passa de 400 linhas | `references/quality-contract.md`: **Decomposição antes e durante a implementação** |
+| Se a entrega refatora código existente | `references/quality-contract.md`: **Refatoração de legado** |
+| Se a SPEC altera teste existente, ou o motivo cita teste legado, `teste-da-base-alterado` ou `prova-legada-invalida` | `references/portao-tdd.md`: **Testes existentes previstos na SPEC** |
+| Se o portão bloqueou ou já há código pronto | `references/portao-tdd.md`, só a seção do motivo. `evidencia-invalida` e `controle-vermelho`: **Execução e classificação** e **Módulo que a entrega cria**. Medição parcial: **Medição incompleta**. `nao-confirmado`: **O "não" do operário**. `sem-vermelho`: **Exceção humana**. `implementacao-preexistente` ou código pronto: **Implementação anterior ao portão**, **Retomada tardia: vermelho medido na base** e, sem base que se possa medir, **Retomada tardia quando a base não pode ser medida** e **O que a impressão cobre** |
+| Se parou por inventário, evidência ou achado de revisão | `references/qualidade-e-ponytail.md`, só a seção do problema: **Inventário e relato do operário**, **Recoleta de evidência**, **Quando o inventário bloqueia**, **Achado de auditoria ou de lente**, **Teste da SPEC congelado** ou **Relato de escada**; regras do inventário em `references/quality-contract.md`: **Execução e auditoria** |
+| Se parou em `spec:inventario` ou falta o vínculo do vermelho | `references/recuperar-inventario.md` |
+| Se faltar opt-in ou a tool Workflow | `references/fallback-sequencial.md` |
+| Se for explicar ou ajustar as lentes | `references/protocolo-revisao-adversarial.md` |
 | Perguntar algo ao dono | `../descobrir/references/contrato-de-conversa.md` |

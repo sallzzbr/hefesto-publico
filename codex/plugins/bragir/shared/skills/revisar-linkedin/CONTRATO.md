@@ -13,7 +13,7 @@ Leia `${CLAUDE_PLUGIN_ROOT}/skills/mapear-perfil-profissional/references/carreir
 
 1. Identifique separadamente texto atualmente publicado, último aprovado e rascunho mais recente. Se o exercício anterior não foi localizado, diga isso e preserve a pendência; não o reconstrua como se tivesse sido recuperado.
 2. Combine objetivo e público: papel pretendido, competências comprovadas e exemplos. Vaga é contexto opcional. Distingua posicionamento profissional estável de linguagem específica de uma candidatura.
-3. Revise somente as seções pedidas; quando a revisão for geral, priorize headline, Sobre, experiências e destaques. Use `bragir:escrever-como-autor` para a prosa, respeitando o perfil de voz e idioma escolhidos, sem jargão ou números inventados.
+3. Revise somente as seções pedidas; quando a revisão for geral, priorize headline, Sobre, experiências e destaques. Use `bragir:escrever-como-autor` para a prosa, respeitando o perfil de voz e idioma escolhidos, sem jargão ou números inventados. Sem perfil de voz preenchido, não pare: siga `Texto sem perfil de voz` do contrato de carreira, com tom neutro, aviso em uma linha e oferta de `bragir:analisar-voz` ao final.
 4. Entregue texto pronto para copiar e breve justificativa das mudanças relevantes. Marque afirmações sem base fora do texto publicável, como pendências. Não prometa melhora de ranking ou resultado de algoritmo.
 5. Só editar a plataforma quando essa ação estiver solicitada e houver acesso. Confira o texto no destino após editar; acesso ausente deixa o rascunho pronto, não aplicado. Não envie mensagens ou pedidos de conexão como parte da revisão.
 

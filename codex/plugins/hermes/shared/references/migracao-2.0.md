@@ -14,7 +14,7 @@ Mapa completo do que muda de contrato na 2.0.0, para quem consome o plugin com d
 | Arquivo | Conteúdo |
 |---|---|
 | `contexto/perfil-do-negocio.md` (ou o path de `local_perfil`) | `moeda`, `segmentos` (a lista das pastas de render que o negócio já usa, uma por segmento) e `eixos` do catálogo; `modelo`, `pais` e os demais campos são opcionais; formato em `references/perfil-do-negocio.md` |
-| `manifesto-scripts.json` ao lado dos scripts (ou o path de `local_manifesto`) | uma entrada por compositor: `nome`, `executavel` e `campos` (`saida`, `base`, `formato`, `textos`, `opcoes`), `logRender` e `sobrescrever` opcionais; sem ele o preflight reprova |
+| `manifesto-scripts.json` ao lado dos scripts (ou o path de `local_manifesto`) | uma entrada por compositor: `nome`, `executavel` e `campos` (`saida`, `base`, `formato`, `textos`, `opcoes`), `logRender` (sem ele, arte com texto não passa) e `sobrescrever` (sem ele, rota que paga imagem não passa); sem o arquivo o preflight reprova |
 | `config` da `regua-decisao` | `moeda` (código de 3 letras) e as 7 heurísticas: `piso_diagnostico` 50, `piso_opiniao_fadiga` 100, `piso_veredito_pausa` 200, `conversoes_minimas_escala` 10, `intervalo_minimo_degrau_dias` 7, `lucro_por_real_referencia_min` 0,70, `lucro_por_real_referencia_max` 1,50 (valores da 1.x, em reais) |
 
 ## Mapa de chaves
@@ -54,7 +54,7 @@ Nenhuma decisão (pausar, manter, escalar, reverter-degrau) muda por causa da re
 | rota com a chave de segmento da versão anterior (uma categoria do negócio original, por peça) e render na pasta com esse nome | rota com `segmento`, também por peça, e render em `renders/<segmento>/`; o perfil lista os permitidos em `segmentos` e o harness recusa o que não estiver na lista (`args.segmentos`); `compor.saida` presa a `<marketing>/criativos/renders/<segmento da rota>/<slug da rota>.png` |
 | `args.logRender` e a flag de sobrescrever da rota | removidos; `logRender` e a flag de sobrescrever vêm do `manifesto-scripts.json`, obrigatório |
 | rota sem `acoes` (comando legado de rough e overlay em texto livre) | removida; rota sem `acoes` é erro |
-| critério de fidelidade à arte do negócio original (17 critérios) | substituído por `fidelidade_mockup` (17 critérios), bloqueante mesmo sem baseline quando há mockup; `fidelidade_referencia` segue bloqueante só com baseline |
+| critério de fidelidade à arte do negócio original (17 critérios) | substituído por `fidelidade_mockup` (17 critérios), bloqueante mesmo sem baseline; `fidelidade_referencia` segue bloqueante só com baseline |
 | `logRender` fixo por compositor no manifesto | aceita os marcadores `{slug}`, `{segmento}` e `{hoje}` (data ISO): log datado ou nomeado por peça cabe no manifesto; a ação `validar` da rota também aceita um `logRender` próprio |
 
 ## Skills que saem do pacote

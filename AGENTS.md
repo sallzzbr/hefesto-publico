@@ -14,66 +14,29 @@ As contagens dos READMEs se referem ao catálogo público. A árvore de desenvol
 
 ### Distribuição Codex
 
-`codex/` é uma raiz de marketplace separada: `.agents/plugins/marketplace.json` e pacotes de distribuição pública `codex/plugins/<nome>/.codex-plugin/plugin.json`. As regras de layout e variáveis Claude abaixo continuam aplicáveis à distribuição `plugins/` da raiz, não aos entrypoints Codex. Skills nativas leem o `RUNTIME.md` do pacote e usam links relativos reais. Defaults Codex vivem em `<CODEX_HOME>/hefesto/<plugin>/defaults.md` quando a variável estiver definida e não vazia, com fallback para `~/.codex/hefesto/<plugin>/defaults.md` apenas quando não houver raiz explícita e configuração do workspace em `AGENTS.md`.
+`codex/` é uma raiz de marketplace separada: manifesto em `codex/.agents/plugins/marketplace.json` e pacotes em `codex/plugins/<nome>/`, cada um com `.codex-plugin/plugin.json`. As regras de layout e variáveis Claude abaixo valem para `plugins/`, não para as entradas Codex.
 
-O manifesto `.agents/plugins/marketplace.json` da raiz do repo é derivado do de `codex/` (paths `./codex/plugins/<nome>`): é ele que permite `codex plugin marketplace add <repo> --ref <branch>` e a atualização por `codex plugin marketplace upgrade`, porque o Codex só procura manifesto na raiz do repositório git (`--sparse` limita o checkout, não muda a raiz). O `sync` o reescreve; divergência reprova o check. Ele lista plugins, então consta em `internos` e `gerados` no inventário do espelho como os outros `marketplace.json`.
-
-Recursos de domínio são copiados para `shared/` pelo inventário `codex/resources.json`; `SKILL.md` legado vira `CONTRATO.md`. Não editar cópias geradas. Materializar com `npm --prefix codex run sync` e verificar com `npm --prefix codex test`. Os pacotes são autocontidos e instaláveis sem build. As entradas Codex `odin:desafio` e `odin:defaults` adaptam comandos Claude, com contratos em `shared/commands/`. As demais skills mantêm paridade com as skills fonte. Fonte e cópia divergentes reprovam o checker. O CI privado e o público executam o check Codex; os arquivos de `codex/` aprovados no inventário integram o espelho. Não tratar smoke técnico como avaliação comportamental concluída.
+- **Skill nativa** lê o `RUNTIME.md` do pacote e usa links relativos reais. Mantém paridade com a skill fonte; `odin:desafio` e `odin:defaults` adaptam comandos Claude, com contratos em `shared/commands/`.
+- **Cópias geradas não se editam**: `shared/`, `runtime/` e os textos comuns na raiz do pacote vêm do inventário `codex/resources.json`, e o `SKILL.md` fonte vira `CONTRATO.md`. Materialize com `npm --prefix codex run sync` e verifique com `npm --prefix codex test`. Fonte e cópia divergentes reprovam.
+- **O `.agents/plugins/marketplace.json` da raiz do repo também é gerado pelo `sync`**, a partir do de `codex/`, e a divergência reprova o check. É ele que permite instalar e atualizar por git, porque o Codex só procura manifesto na raiz do repositório (`--sparse` limita o checkout, não muda a raiz).
+- **Defaults Codex** vivem em `<CODEX_HOME>/hefesto/<plugin>/defaults.md` quando a variável estiver definida e não vazia; só sem raiz explícita valem os de `~/.codex/hefesto/<plugin>/defaults.md`. A configuração do workspace fica em `AGENTS.md`.
+- Os pacotes são autocontidos e instaláveis sem build. Não trate smoke técnico como avaliação comportamental concluída.
 
 ### Distribuição Claude
 
 ```
-hefesto/                                    # raiz = marketplace
-├── .claude-plugin/
-│   └── marketplace.json                      # manifesto do marketplace
-├── plugins/
-│   ├── hefesto/                              # forja de plugins
-│   │   ├── .claude-plugin/
-│   │   │   └── plugin.json                   # manifesto do plugin
-│   │   └── skills/
-│   │       └── <skill>/
-│   │           ├── SKILL.md
-│   │           ├── references/               # opcional
-│   │           └── scripts/                  # opcional (ex.: validar.mjs)
-│   ├── bragir/                               # plugin de escrita/voz
-│   │   ├── .claude-plugin/
-│   │   │   └── plugin.json
-│   │   └── skills/
-│   │       └── <skill>/SKILL.md
-│   ├── mimyr/                                # plugin de cursos e didática
-│   │   ├── .claude-plugin/
-│   │   │   └── plugin.json
-│   │   ├── skills/
-│   │   │   └── <skill>/SKILL.md
-│   │   ├── scripts/                          # scripts Python compartilhados pelas skills
-│   │   │   └── requirements.txt              # deps documentadas (bootstrap de venv pelo usuário)
-│   │   └── tests/                            # contratos das skills + testes dos scripts (pytest)
-│   ├── hestia/                               # plugin de economia doméstica
-│   │   ├── .claude-plugin/
-│   │   │   └── plugin.json
-│   │   ├── README.md
-│   │   ├── commands/                         # atalhos para um fluxo dentro de uma skill
-│   │   └── skills/                           # orçamento, análise de gastos, mercado, investimentos
-│   ├── hermes/                               # plugin de marketing e criativos (harness de estúdio)
-│   ├── higeia/                               # diagnóstico local de ambientes de IA e worktrees
-│   ├── iris/                                 # plugin de prompts adequados ao modelo de destino
-│   ├── titbits/                              # game design, GDD e produção
-│   └── odin/                                 # plugin de desafios (double diamond)
-│       ├── .claude-plugin/
-│       │   └── plugin.json                   # manifesto do plugin
-│       ├── commands/
-│       │   └── <comando>.md                  # desafio, spec e defaults
-│       ├── docs/
-│       │   └── roteamento-matrix.md
-│       └── skills/
-│           └── <skill>/
-│               ├── SKILL.md
-│               └── references/
-├── AGENTS.md
-├── README.md
-├── LICENSE
-└── .gitignore
+.claude-plugin/marketplace.json      # manifesto do marketplace, só na raiz do repo
+plugins/<plugin>/
+├── .claude-plugin/plugin.json       # manifesto do plugin
+├── README.md, CHANGELOG.md          # a forja (hefesto) usa o README da raiz
+├── skills/<skill>/SKILL.md          # com references/ e scripts/ próprios, quando houver
+├── commands/, agents/, hooks/       # opcionais
+├── references/, scripts/            # comuns às skills; dependência pip vai em requirements.txt
+├── evals/                           # casos avaliados com modelo
+└── tests/                           # contratos das skills e testes dos scripts
 ```
+
+Pastas de domínio (`tabelas/` no hestia, `templates/` no hermes e no titbits, `docs/` no odin) ficam na raiz do plugin.
 
 Regras duras:
 
@@ -93,7 +56,7 @@ Regras duras:
 - **NUNCA** use paths absolutos de SO (`E:\...`, `C:\...`, `/Users/...`) em SKILL.md, perfil de voz, persona ou qualquer arquivo versionado. Quebra em qualquer máquina que não seja a do autor.
 - Para referenciar arquivos **dentro do plugin** a partir de uma skill, use `${CLAUDE_PLUGIN_ROOT}`. Exemplo: `${CLAUDE_PLUGIN_ROOT}/README.md`. Essa variável é resolvida pelo runtime do Claude Code em conteúdo de skill.
 - Para referenciar arquivos **do projeto do usuário**, use paths relativos ao cwd: `./personas/`, `./perfil-de-voz.md`. Nunca assuma estrutura além do cwd.
-- **Path de domínio é resolvido, nunca hardcoded** (regra da Fase 8): quando uma skill opera sobre estrutura de workspace consumidor (pasta do Drive no hestia, `marketing/` no hermes, `./courses/` no mimyr, `docs/desafios|plans|pendencias` no odin, agenda/métricas/voz no bragir), o path se resolve por uma **regra única**, nesta ordem: (1) campo `local_*` na seção `## Paths do workspace` do `CLAUDE.md` do repo atual; (2) campo `local_*` dos defaults do usuário (`~/.claude/<plugin>/defaults.md`); (3) convenções descobertas no cwd; (4) default documentado. Na descoberta, exatamente um candidato existente é usado; mais de um candidato concorrente exige perguntar ao usuário; nenhum candidato cai no default documentado. Recurso obrigatório ausente no path resolvido faz a skill parar, salvo scaffold explícito. Paths citados em exemplos/templates são **ilustrativos do default, não hardcode** — toda skill que assume estrutura declara essa cláusula ou delega explicitamente à referência canônica (o `validar.mjs` cobra isso por arquivo). Harness nunca lê config de path: a skill resolve e injeta via args (padrão `dirs` do hermes, igual ao `tiering`).
+- **Path de domínio é resolvido, nunca hardcoded** (regra da Fase 8): quando uma skill opera sobre estrutura de workspace consumidor (pasta do Drive no hestia, `marketing/` no hermes, `./courses/` no mimyr, `docs/desafios|plans|pendencias` no odin, agenda/métricas/voz no bragir), o path se resolve por uma **regra única**, nesta ordem: (1) campo `local_*` na seção `## Paths do workspace` do `CLAUDE.md` do repo atual; (2) campo `local_*` dos defaults do usuário (`~/.claude/<plugin>/defaults.md`); (3) convenções descobertas no cwd; (4) default documentado. Na descoberta, exatamente um candidato existente é usado; mais de um candidato concorrente exige perguntar ao usuário; nenhum candidato cai no default documentado. Recurso obrigatório ausente no path resolvido faz a skill parar, salvo scaffold explícito. Paths citados em exemplos/templates são **ilustrativos do default, não hardcode** — toda skill que assume estrutura declara essa cláusula ou delega explicitamente à referência canônica (o `validar.mjs` cobra isso por arquivo: erro aqui, aviso em marketplace de outra pessoa). Harness nunca lê config de path: a skill resolve e injeta via args (padrão `dirs` do hermes, igual ao `tiering`).
 
 ## Contrato de personas (CRÍTICO)
 
@@ -165,4 +128,6 @@ Tipos comuns: `feat`, `fix`, `docs`, `restructure`, `chore`, `refactor`. Mensage
 9. **Adicionar build step ou install automático**. Scripts standalone são permitidos por plugin quando a skill precisa de determinismo (precedentes: `plugins/odin/skills/dev-loop/harness/loop.mjs`, `plugins/hefesto/skills/validar-plugin/scripts/validar.mjs`). Dependências pip são permitidas **desde que** o script tenha `requirements.txt` no plugin e a skill documente o bootstrap de venv no primeiro uso, degradando com mensagem clara sem o venv (precedente: `plugins/mimyr/scripts/`). O plugin nunca instala nada sozinho e nunca tem build step.
 10. **Criar comando com o nome de uma skill do mesmo plugin.** O comando esconde a skill: a `description` dela não chega ao modelo e `/plugin:nome` abre o comando. Skill já pode ser digitada pelo nome. Crie comando só para abrir um fluxo dentro de uma skill ou algo que nenhuma skill faz, sempre com outro nome; atalho de uma skill leva `disable-model-invocation: true`, e nenhum texto manda o agente chamá-lo. Fica visível o comando que muda o resultado, e não só o caminho: `/odin:desafio` escolhe entre skills e `/odin:spec` para antes de implementar. Ao citar comando, escreva o prefixo (`/odin:desafio`): sem ele o Claude Code só resolve nome de skill. O `validar` reprova o homônimo.
 
-## Verificação local\n\nUse `npm run validar`, `npm test` e `npm --prefix codex test`. Use Python 3.10 ou superior para Hermes e Mimyr. O processo de publicação fica no repositório de desenvolvimento.\n
+## Verificação local
+
+Use `npm run validar`, `npm test` e `npm --prefix codex test`. Os testes pedem Python 3.10 ou superior. O processo de publicação fica no repositório de desenvolvimento.

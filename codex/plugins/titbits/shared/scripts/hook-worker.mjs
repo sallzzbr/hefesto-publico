@@ -83,7 +83,9 @@ try {
     // Abaixo do timeout de 1,5 s do supervisor, para devolver nao_avaliado em vez de morrer.
     const s=scan(root,config.local_jogo,deadline);
     currentHash=hash(JSON.stringify(s.arquivos));
-    state=inspect(s);
+    // Só a contagem vai ao contexto: a lista inteira empurraria a retomada para fora do limite.
+    const {sem_id,avisos,...conferencia}=inspect(s);
+    state={...conferencia,documentos_sem_id:sem_id.length,arquivos_nao_lidos:avisos.length};
   } catch(e) {
     state=e?.code===RASCUNHO_SEM_VERSAO
       ? {estado:'nao_avaliado',cobertura:'incompleta',motivo:'GDD em rascunho sem versão (scaffold do preparar-jogo): sem baseline até o criar-gdd registrar a versão 1. Consultar GDD e histórico antes de decidir.'}

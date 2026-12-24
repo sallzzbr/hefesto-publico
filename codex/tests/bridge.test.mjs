@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, cpSync, symlinkSync, existsSync } from 'node:fs';
+import fs, { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync, cpSync, symlinkSync, existsSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -125,6 +126,83 @@ test('falha operacional paralela preserva respostas e identifica trabalho interr
   assert.ok(Object.values(saved).some(r => r.resultado === 'artefato já escrito'));
   assert.deepEqual(await proximo(plugin, f.run), out);
   await assert.rejects(() => responder(plugin, f.run, b.id, { resultado: true }), /pendente/);
+});
+
+const runtime = arquivo => readFileSync(resolve(import.meta.dirname, '../runtime', arquivo), 'utf8').replace(/\s+/g, ' ');
+const nativa = arquivo => readFileSync(join(ROOT, arquivo), 'utf8').replace(/\s+/g, ' ');
+// Decisão do dono de 2026-12-23 (issue 303): subagente que caiu sem deixar efeito não encerra o run.
+test('subagente que caiu: os textos do runtime dão a mesma regra, e o pedido sem resposta aceita o reenvio', async t => {
+  // Frase inteira: com pedaços dela, "não envie `erro`" e "pode ser repetida" também passavam.
+  const reenviar = 'O mesmo pedido pode ser reenviado quando o papel só lê ou quando dá para provar que nada foi gravado.';
+  const paga = 'Geração paga ou mudança em serviço externo que ficou sem resposta é sempre dúvida.';
+  const regra = [
+    ['RUNTIME.md', `confirme que ele terminou e confira o que ficou gravado. ${reenviar} Na dúvida, ou se algo foi gravado, trate como erro: avise e não repita. ${paga}`],
+    ['CONTROLADORES.md', `Confirme que o subagente terminou e confira o que ficou gravado. ${reenviar} Nesse caso não envie \`erro\`: sem resposta, o pedido continua pendente, e você despacha de novo o mesmo \`id\`, com o mesmo \`prompt\` e \`schema\`.`],
+    ['CONTROLADORES.md', `Na dúvida, ou se algo foi gravado, envie \`erro\`. ${paga}`],
+    ['CONTROLADORES.md', 'Antes de enviar `erro` por um subagente que não respondeu, leia [Subagente que caiu](#subagente-que-caiu).'],
+    ['MODELOS.md', `${reenviar} Na dúvida, ou se algo foi gravado, envie \`erro\`.`],
+    ['MODELOS.md', 'Um envelope `erro` encerra o run Codex com `status: concluido` e `resultado.status: erro`; no Odin, `escalado` quando uma unidade já exigia decisão do dono.'],
+    // O estado guarda argumentos e respostas do projeto: versionado, iria para o remoto.
+    ['CONTROLADORES.md', 'fica num diretório novo escolhido no workspace, fora do Git (ignorado, por exemplo, em `.git/info/exclude`); trate-o como dado do projeto.'],
+  ];
+  for (const [arquivo, frase] of regra) assert.ok(runtime(arquivo).includes(frase), `${arquivo} não diz: ${frase}`);
+  // Uma segunda regra de repetição, fora desta seção, autorizaria pagar duas vezes pela mesma geração.
+  const [antes, depois] = runtime('CONTROLADORES.md').split('## Subagente que caiu');
+  for (const frase of (antes + depois.slice(depois.indexOf(' ## '))).split(/(?<=[.:;]) /))
+    if (/repet[ie]/i.test(frase)) assert.match(frase, /\(#subagente-que-caiu\)/, frase);
+  // As referências de execução mandavam enviar `erro` em qualquer queda e repetir o efeito depois de só conferir.
+  for (const arquivo of ['mimyr/skills/gerar-curso/references/execucao.md', 'hermes/skills/criativo-fluxo/references/execucao.md', 'odin/skills/dev-loop/references/execucao.md']) {
+    const link = '[Subagente que caiu](../../../CONTROLADORES.md#subagente-que-caiu)';
+    const replay = nativa(arquivo).split('## Contrato de replay')[1].split(' ## ')[0];
+    assert.ok(replay.includes(`em vez de resultado falso; não envie resultado e erro juntos. Se o subagente não respondeu, siga antes ${link}.`), arquivo);
+    assert.ok(replay.includes(`Efeito cuja resposta não foi persistida só se repete nas condições de ${link}.`), arquivo);
+    assert.doesNotMatch(replay, /Antes de repetir um efeito/, arquivo);
+    assert.doesNotMatch(replay, /Despache uma única vez por ID(?!, salvo no reenvio de \[Subagente que caiu\])/, arquivo);
+  }
+  // Quem está numa fase segue a frase da fase: seis delas mandavam parar o run quando sumia um papel que só lê.
+  const caiu = raiz => `[Subagente que caiu](${raiz}CONTROLADORES.md#subagente-que-caiu)`;
+  const fases = {
+    'odin/skills/dev-loop/SKILL.md': ['e [CONTROLADORES.md](../../CONTROLADORES.md) antes de abrir, responder ou retomar um run.',
+      `Revisão, auditoria ou confirmação que não respondeu nunca vale como ausência de finding: siga antes ${caiu('../../')}.`],
+    'odin/skills/dev-loop/references/execucao.md': ['`runtime/odin.mjs` sobre o bridge do [CONTROLADORES.md](../../../CONTROLADORES.md).'],
+    'odin/skills/dev-loop/references/validacao-e-revisao-no-bridge.md': [`confirme que a medição terminou, porque ela roda em segundo plano, e siga ${caiu('../../../')}`,
+      `Se o confirmador não respondeu, siga antes ${caiu('../../../')}: falta de parecer não vale como mutante equivalente.`],
+    'mimyr/skills/gerar-curso/references/execucao.md': [`Check, lente ou confirmador que não respondeu nunca vale como zero achados: siga antes ${caiu('../../../')}.`],
+    'hermes/skills/criativo-fluxo/references/execucao.md': [`a falha observada é \`erro\`, e o subagente que não respondeu segue antes ${caiu('../../../')}.`,
+      `Confirmador de promessa que não respondeu segue antes ${caiu('../../../')};`],
+  };
+  const faltas = Object.entries(fases).flatMap(([arquivo, frases]) => frases.filter(frase => !nativa(arquivo).includes(frase)).map(frase => `${arquivo} não diz: ${frase}`));
+  const papel = /revis(?:or|ão)|auditoria|confirma(?:dor|ção)|\blentes?\b|\bchecks?\b|seleção|agente|executor|mecânico/i;
+  const sumiu = /\bausente|não (?:retorn|respond)|\bfalh(?:a|ar|ou)\b|\bca(?:ir|iu|i)\b/i;
+  const manda = / é `?erro\b|use o envelope `erro`|\baborta|\bencerra/i;
+  for (const plugin of ['odin', 'mimyr', 'hermes'])
+    for (const nome of readdirSync(join(ROOT, plugin, 'skills'), { recursive: true }).filter(n => n.endsWith('.md')))
+      for (const frase of nativa(`${plugin}/skills/${nome}`).split(/(?<=[.;]) /))
+        if (papel.test(frase) && sumiu.test(frase) && manda.test(frase) && !frase.includes('#subagente-que-caiu)')) faltas.push(`${plugin}/${nome} manda parar: ${frase}`);
+  assert.deepEqual(faltas, []);
+  const f = fixture(t), plugin = controladorSintetico(f.root, `
+    const out = await parallel(['A','B'].map(label => () => agent(label, {label,schema:{type:'string'}})));
+    return {status:'verde',out};`);
+  let state = await iniciar(plugin, f.run, {});
+  const [a, b] = state.solicitacoes;
+  state = await responder(plugin, f.run, a.id, { resultado: 'A' });
+  assert.deepEqual(state.solicitacoes, [b], 'sem `erro`, o pedido que caiu volta igual');
+  state = await responder(plugin, f.run, b.id, { resultado: 'B reenviado' });
+  assert.deepEqual(state.resultado.out, ['A', 'B reenviado']);
+});
+
+// No Codex o subagente herda a conversa inteira, e com ela não aceita outro modelo nem esforço (issue 303).
+test('runtime manda abrir sem a conversa herdada o papel que exige contexto separado ou tem modelo pedido', () => {
+  for (const [arquivo, frase] of [
+    ['RUNTIME.md', '. Todo papel que exige contexto separado, como revisor, confirmador ou pesquisador, ou que tem modelo ou esforço pedido, é despachado com `fork_turns: "none"` quando o campo existir e com brief completo:'],
+    ['MODELOS.md', '. Papel com modelo ou esforço pedido é despachado com `fork_turns: "none"` quando o campo existir e com brief completo:'],
+    ['RUNTIME.md', 'Se a sessão não puder atendê-la, avise e espere a decisão: não troque modelo nem esforço em silêncio. Num run de controlador, siga o `MODELOS.md`, que manda enviar `erro`.'],
+    ['MODELOS.md', 'Se não puder atender uma preferência explícita, registre `{"erro":"causa observada"}` e encerre esse run; não substitua silenciosamente o modelo ou reduza o esforço.'],
+  ]) assert.ok(runtime(arquivo).includes(frase), `${arquivo} não diz: ${frase}`);
+  // Quem lê só a skill também precisa ver: é ela que manda separar o revisor de quem escreveu.
+  for (const arquivo of ['mimyr/skills/gerar-curso/references/execucao.md', 'hermes/skills/criativo-fluxo/references/execucao.md',
+    'hermes/skills/validar-criativo/SKILL.md', 'hermes/skills/pesquisar-antes-de-criar/SKILL.md'])
+    assert.ok(nativa(arquivo).includes('despachado com `fork_turns: "none"` quando o campo existir e com brief completo'), arquivo);
 });
 
 test('resultado negativo de conteúdo continua permitindo correção de domínio', async t => {
@@ -266,7 +344,7 @@ test('CLI mantém execução com preserve-symlinks-main por alias de diretório'
   assert.equal(JSON.parse(r.stdout).status, 'concluido');
   assert.ok(readFileSync(join(f.run, 'state.json'), 'utf8'));
 });
-test('lock órfão no run falha com diagnóstico acionável, sem ser removido nem alterar o estado', async t => {
+test('lock órfão ou troca do estado que falha: a mensagem leva à recuperação, e o estado anterior fica', async t => {
   const f = fixture(t), plugin = join(ROOT, 'odin');
   const state = await iniciar(plugin, f.run, args(f.root));
   const id = state.solicitacoes[0].id, lock = join(f.run, '.lock');
@@ -277,12 +355,20 @@ test('lock órfão no run falha com diagnóstico acionável, sem ser removido ne
     assert.ok(erro.message.includes(lock), 'a mensagem precisa citar o caminho do lock');
     assert.match(erro.message, /interrompid/);
     assert.match(erro.message, /pid/i);
-    assert.match(erro.message, /remov/i);
+    assert.match(erro.message, /renomeie o arquivo, sem removê-lo/);
+    assert.match(erro.message, /CONTROLADORES\.md/, 'a recuperação está nesse arquivo, e ele manda preservar o lock');
     return true;
   });
   assert.equal(readFileSync(lock, 'utf8').includes('999999'), true, 'o lock não pode ser removido sozinho');
   assert.equal(readFileSync(join(f.run, 'state.json'), 'utf8'), antes);
   rmSync(lock);
+  const troca = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('sem permissão'), { code: 'EPERM', syscall: 'rename' }); });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(() => responder(plugin, f.run, id, { resultado: specOK }), /state\.tmp ficou com o estado novo.*recuperação manual de CONTROLADORES\.md/);
+  } finally { troca.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(readFileSync(join(f.run, 'state.json'), 'utf8'), antes);
+  rmSync(join(f.run, 'state.tmp'));
   const seguinte = await responder(plugin, f.run, id, { resultado: specOK });
   assert.equal(seguinte.solicitacoes[0].label, 'spec:validar');
   assert.equal(existsSync(lock), false, 'o lock de uma resposta concluída é removido');

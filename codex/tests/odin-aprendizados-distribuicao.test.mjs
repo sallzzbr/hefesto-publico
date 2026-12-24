@@ -12,7 +12,7 @@ test('A9 — pacote Codex leva o mesmo protocolo local de Claude e aciona a refe
   const skill = read('skills/entregar/SKILL.md');
   assert.match(skill, /aprendizados\.md/);
   for (const pagina of [readFileSync(new URL('../../plugins/odin/README.md', import.meta.url), 'utf8'),
-    read('shared/evals/quality/README.md'), read('skills/dev-loop/references/execucao.md')]) {
+    read('shared/evals/quality/README.md'), read('skills/dev-loop/references/desfecho-e-solo.md')]) {
     const texto = pagina.replace(/\s+/g, ' ');
     assert.doesNotMatch(texto, /(?:memória|aprendizados)[^.]*roadmap/i);
     assert.match(texto, /aprendizados locais/i);

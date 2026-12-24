@@ -24,6 +24,7 @@ const SKILL_OK = ['---', 'name: observe', DESCRICAO_OK, '---', '', '# Demo', '',
 function marketplace(extra = {}) {
   return JSON.stringify({
     name: 'demo-marketplace',
+    owner: { name: 'Demo' },
     metadata: { version: '0.1.0' },
     plugins: [{ name: 'demo', source: './plugins/demo', description: 'Demo plugin.', version: '0.1.0', category: 'test', tags: ['test'], ...extra }],
   }, null, 2);
@@ -221,6 +222,134 @@ test('command e agent sem frontmatter válido são erros', () => {
   assert.match(r.out, /commands\/demo\.md: sem frontmatter/);
   assert.match(r.out, /agents\/revisor\.md: frontmatter sem campo description/);
 });
+
+// Aspa sem par quebra o YAML: o Claude Code carrega a skill sem name nem description, e o agente
+// sem model nem disallowedTools (um revisor só de leitura ganha Write e Edit). Os vereditos abaixo
+// foram conferidos com `claude plugin validate` 2.1.284. Ele só discorda em quatro, que a forja reprova
+// por regra própria: "sem abertura", que é YAML válido, e os três em que a aspa vira parte do nome da
+// ferramenta (as duas "em lista entre colchetes" e "no nome de uma ferramenta"), que ele carrega.
+const FRASE = 'Write demo behavior for tests. Use when you need a fixture that routes correctly and validates';
+const comCampos = (...linhas) => ['---', 'name: observe', ...linhas, '---', '', '# Demo', ''].join('\n');
+const SEM_PAR = /aspas sem par ou com escape inválido em "(.+)" —/;
+
+test('aspa desequilibrada é erro na skill, no comando e no agente, com o nome do campo', () => {
+  for (const [onde, conteudo] of [
+    ['skills/observe/SKILL.md', comCampos(`description: "${FRASE}`)],
+    ['commands/atalho.md', `---\ndescription: "${FRASE}\n---\n\nUse a skill.\n`],
+    ['agents/revisor.md', `---\nname: revisor\ndescription: "${FRASE}\nmodel: opus\ndisallowedTools: Write, Edit\n---\n\nRevise.\n`],
+  ]) {
+    const r = fixture({ ...BASE, [`plugins/demo/${onde}`]: conteudo });
+    assert.equal(r.status, 1, `${onde}: ${r.out}`);
+    assert.match(r.out, new RegExp(`ERRO +plugins/demo/${onde}: aspas sem par ou com escape inválido em "description"`));
+    assert.match(r.out, /1 erro\(s\), 0 aviso\(s\)/);
+  }
+});
+
+// O Claude Code também carrega agente e comando de subpasta. Ali pode haver nota sem frontmatter, então só as aspas contam.
+test('aspa desequilibrada em agente ou comando de subpasta é erro; nota sem frontmatter na subpasta não é', () => {
+  const nota = { 'plugins/demo/agents/revisao/README.md': '# Agentes de revisão\n', 'plugins/demo/commands/git/NOTAS.md': '# Notas\n' };
+  assert.match(fixture({ ...BASE, ...nota }).out, /0 erro\(s\), 0 aviso\(s\)/);
+  for (const onde of ['agents/revisao/revisor.md', 'commands/git/local/abrir.md']) {
+    const r = fixture({ ...BASE, ...nota, [`plugins/demo/${onde}`]: `---\ndescription: "${FRASE}\nmodel: opus\n---\n\nRevise.\n` });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, new RegExp(`ERRO +plugins/demo/${onde}: aspas sem par ou com escape inválido em "description"`));
+    assert.match(r.out, /1 erro\(s\), 0 aviso\(s\)/);
+  }
+});
+
+for (const [caso, campo, ...linhas] of [
+  ['sem abertura', 'description', `description: ${FRASE}"`],
+  ['a mais no começo', 'description', `description: ""${FRASE}"`],
+  ['dupla dentro de dupla sem escape', 'description', `description: "Write "demo" behavior for tests"`],
+  ['dupla dentro de dupla com dois-pontos', 'description', `description: "Use when: "demo" or "tests" is asked"`],
+  ['simples sem fecho', 'description', `description: '${FRASE}`],
+  ['apóstrofo solto entre aspas simples', 'description', `description: 'Don't break ${FRASE}'`],
+  ['texto depois do fecho', 'description', `description: "${FRASE}" extra`],
+  ['texto na linha depois do fecho', 'description', `description: "${FRASE}"`, '  e segue aqui'],
+  ['cada linha com o seu par', 'description', `description: '${FRASE}'`, "  'e segue aqui'"],
+  ['escape que o YAML não conhece', 'description', `description: "${FRASE} \\d+"`],
+  ['escape \\x sem os dois dígitos', 'description', `description: "${FRASE} pasta\\xampp"`],
+  ['escape \\u sem os quatro dígitos', 'description', `description: "${FRASE} corrida\\uber"`],
+  ['escape \\U sem os oito dígitos', 'description', `description: "${FRASE} \\U0001F60"`],
+  ['simples sem fecho na linha de baixo', 'description', 'description:', `  '${FRASE}`, 'allowed-tools: Read'],
+  ['dupla dentro de dupla na linha de baixo', 'description', 'description:', '    "Write "demo" behavior for tests"'],
+  ['texto depois do fecho na linha de baixo', 'description', 'description: ', `  '${FRASE}' extra`],
+  ['simples antes do nome do campo', "'allowed-tools", DESCRICAO_OK, "'allowed-tools: Read"],
+  ['campo e valor no mesmo par', '"allowed-tools', DESCRICAO_OK, '"allowed-tools: Read"'],
+  ['continuação sem recuo', 'description', `description: "${FRASE}`, 'e segue aqui"'],
+  ['fecho emprestado do campo seguinte', 'description', `description: "${FRASE}`, 'argument-hint: "[arquivo]"'],
+  ['no campo depois de um bloco de texto', 'argument-hint', 'description: >-', `  ${FRASE}`, 'argument-hint: "[arquivo]'],
+  ['em item de lista', 'allowed-tools', DESCRICAO_OK, 'allowed-tools:', '  - "Read', '  - Bash'],
+  ['simples em item de lista sem recuo', 'allowed-tools', DESCRICAO_OK, 'allowed-tools:', "- 'Read", '- Bash'],
+  ['em lista entre colchetes', 'disallowed-tools', DESCRICAO_OK, 'disallowed-tools: ["Write, "Edit"]'],
+  ['simples em lista entre colchetes', 'disallowed-tools', DESCRICAO_OK, "disallowed-tools: ['Write', 'Edit', 'NotebookEdit]"],
+  ['simples em lista de várias linhas', 'tags', DESCRICAO_OK, 'tags: [', "  'um,", "  'dois'", ']'],
+  ['simples em mapa de um item de lista', 'hooks', DESCRICAO_OK, 'hooks:', '  Stop:', "    - env: {nome: 'x}", '      hooks: []'],
+  ['simples no nome de uma ferramenta', 'disallowed-tools', DESCRICAO_OK, "disallowed-tools: Write', Edit"],
+  ['simples em mapa de várias linhas num item de lista', 'hooks', DESCRICAO_OK, 'hooks:', '  Stop:', '    - {', "        matcher: 'Bash,", '        hooks: []', '      }'],
+  ['simples colada no marcador de bloco', 'description', "description: >-'", `  ${FRASE}`],
+  ['em campo aninhado', 'hooks', DESCRICAO_OK, 'hooks:', '  Stop:', "    - matcher: 'Bash", '      hooks: []'],
+  ['no campo irmão de um bloco em item de lista', 'hooks', DESCRICAO_OK, 'hooks:', '  Stop:', '    - command: |', '        echo oi', "      type: 'command"],
+]) {
+  test(`aspa desequilibrada ${caso} é erro em ${campo}`, () => {
+    const r = fixture({ ...BASE, 'plugins/demo/skills/observe/SKILL.md': comCampos(...linhas) });
+    assert.equal(r.status, 1, r.out);
+    assert.equal(r.out.match(SEM_PAR)?.[1], campo, r.out);
+    assert.match(r.out, /1 erro\(s\), 0 aviso\(s\)/);
+  });
+}
+
+test('aspa sem par no name é erro no campo name, não nome divergente', () => {
+  const r = fixture({ ...BASE, 'plugins/demo/skills/observe/SKILL.md': SKILL_OK.replace('name: observe', 'name: "observe') });
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.out.match(SEM_PAR)?.[1], 'name', r.out);
+});
+
+for (const [caso, ...linhas] of [
+  ['pares no meio do texto', `description: ${FRASE} "demo" or 'tests'`],
+  ['apóstrofos em texto sem aspas', `description: Don't stop. ${FRASE} the users'`],
+  ['simples com apóstrofo dobrado e aspa do texto', `description: 'Don''t stop. ${FRASE} on a 55" TV'`],
+  ['duplas com escapes do YAML', `description: "${FRASE} \\"demo\\" \\\\ \\x41 \\u00e9 \\U0001F600 \\n fim"`],
+  ['escapes em texto sem aspas', `description: ${FRASE} \\"demo`],
+  ['comentário depois do valor', `description: "${FRASE}" # nota "solta`],
+  ['comentários com aspa solta', '# diz "assim', DESCRICAO_OK, 'allowed-tools: Read # só "leitura'],
+  ['valor em várias linhas', `description: "${FRASE}:`, '  - gatilho: um', '', '  e outro"', 'allowed-tools: Read'],
+  ['valor simples em várias linhas', `description: '${FRASE}:`, '  - gatilho: um', "  e outro'"],
+  ['valor na linha de baixo', 'description:', `  "${FRASE}"`],
+  ['texto sem aspas que continua numa linha com aspas', `description: ${FRASE}`, '  "demo" or "other', '  thing" is asked'],
+  ['bloco de texto com aspa solta', 'description: |-', `  ${FRASE} "demo`, '', "  tests: 'x", '  - "y', 'allowed-tools: "Read"'],
+  ['bloco de texto em campo entre aspas', DESCRICAO_OK, 'hooks:', '  Stop:', '    - "command": |', '        echo "x', '      type: command'],
+  ['marcador de bloco dentro de texto citado', `description: "${FRASE}: > #geral"`, "argument-hint: 'canal: | #um'"],
+  ['marcador de bloco no fim da linha de um texto citado', `description: "${FRASE}: >`, '  #geral"'],
+  ['bloco com recuo explícito e comentário', DESCRICAO_OK, 'argument-hint: >2- # nota "solta', '    ["demo]', 'allowed-tools: "Read"'],
+  ['listas com aspas', DESCRICAO_OK, 'allowed-tools:', '  - "Read"', "  - 'Bash'", 'tags: ["a", "b"]'],
+  ['campos aninhados', DESCRICAO_OK, 'hooks:', '  Stop:', '    - matcher: "Bash"', '      hooks:', '        - type: command', '          command: |', '            echo "x', '          timeout: 5'],
+  ['mapa em JSON', DESCRICAO_OK, 'metadata: {"a": {"b": "c"}}'],
+  ['mapa em várias linhas', DESCRICAO_OK, 'metadata: {', '  versao: "1.0",', '  "autor": "x"', '}'],
+  ['chave entre aspas', DESCRICAO_OK, '"version": "1.0"', "'autor': 'x'"],
+  ['chave entre aspas na linha de baixo', DESCRICAO_OK, 'metadata:', '  "version": "1.0"', "  'autor': 'x'"],
+  ['chave entre aspas em item de lista', DESCRICAO_OK, 'hooks:', '  Stop:', '    - "matcher": "Bash"', "    - 'matcher': 'Read'"],
+  ['mapa em várias linhas num item de lista', DESCRICAO_OK, 'hooks:', '  Stop:', '    - {', '        matcher: "Bash",', "        if: 'x',", '        hooks: []', '      }'],
+  ['lista de mapas na linha de baixo', DESCRICAO_OK, 'arguments:', '  [', '    { name: "arquivo",', '      description: "x",', '      required: true },', '  ]'],
+  ['lista dentro de lista', DESCRICAO_OK, 'tags:', '  - - "a"', '    - "b"', "  - 'c'"],
+  ['dupla dentro de simples no fim de um comando', DESCRICAO_OK, 'hooks:', '  Stop:', `    - command: tr -d '"'`],
+  ['dupla dentro de simples no meio de um comando', DESCRICAO_OK, 'hooks:', '  Stop:', `    - command: jq -r .tool_input.command | grep -q '"' && exit 2`],
+  ['dupla dentro de simples colada na opção de um comando', DESCRICAO_OK, 'hooks:', '  Stop:', `    - command: grep -o '"a":"[^"]*"' | cut -d'"' -f4`],
+  ['dupla dentro de simples em lista', DESCRICAO_OK, `allowed-tools: ['Bash(grep ":*)', 'Read']`],
+  ['simples em lista e mapa, com apóstrofo dobrado, barra no fim e item em duas linhas', DESCRICAO_OK, "tags: ['don''t', 'docs\\', 'a", "  b']", "metadata: {'autor': 'x'}"],
+  ['apóstrofo no comando de uma ferramenta', DESCRICAO_OK, "allowed-tools: Bash(echo it's), Bash(grep 'x' y), Read"],
+  ['apóstrofo dentro e fora de um par', `description: ${FRASE} "it's broken" or the team's review`],
+  ['apóstrofos soltos em volta de um par', `description: ${FRASE} '90s "it's broken" or the users' review`],
+  ['atalho que só a pessoa aciona', DESCRICAO_OK, 'disable-model-invocation: true'],
+]) {
+  test(`aspas equilibradas seguem aceitas: ${caso}`, () => {
+    for (const fim of ['\n', '\r\n']) {
+      const r = fixture({ ...BASE, 'plugins/demo/skills/observe/SKILL.md': comCampos(...linhas).replaceAll('\n', fim) });
+      assert.equal(r.status, 0, r.out);
+      assert.match(r.out, /0 erro\(s\), 0 aviso\(s\)/);
+    }
+  });
+}
 
 // No Claude Code o comando vence a skill de mesmo nome: a lista mostra a frase do comando e a
 // ferramenta Skill devolve o texto dele, então o SKILL.md nunca chega ao modelo.
@@ -437,6 +566,11 @@ const estrutura = corpo => tabela + '\n## Estrutura\n\n```\n' + corpo + '\n```\n
 
 for (const [nome, alterar, diagnostico] of [
   ['name do catálogo', m => delete m.name, 'marketplace sem name'],
+  ['name do catálogo sem espaço', m => m.name = 'demo marketplace', 'name "demo marketplace" não serve para instalar'],
+  ['owner do catálogo', m => delete m.owner, 'marketplace sem owner.name'],
+  ['owner.name do catálogo', m => m.owner = {}, 'marketplace sem owner.name'],
+  ['owner.name preenchido', m => m.owner.name = '  ', 'marketplace sem owner.name'],
+  ['owner.name em texto', m => m.owner.name = 7, 'marketplace sem owner.name'],
   ['metadata.version do catálogo', m => delete m.metadata, 'sem metadata.version'],
   ['catálogo vazio', m => m.plugins = [], 'lista plugins[] vazia ou ausente'],
   ['name da entrada', m => delete m.plugins[0].name, 'entrada sem name'],
@@ -451,8 +585,64 @@ for (const [nome, alterar, diagnostico] of [
     const r = fixture({ ...BASE, [MP]: JSON.stringify(m), [PJ]: JSON.stringify(p) });
     assert.equal(r.status, 1, r.out);
     assert.ok(r.out.includes(diagnostico), r.out);
+    // Se o validador quebrar no meio, o Node imprime a linha do código e o diagnóstico aparece do mesmo jeito.
+    assert.match(r.out, /\d+ erro\(s\), \d+ aviso\(s\)/);
   });
 }
+
+// O Claude Code monta o id plugin@marketplace: letra sem acento, número, ".", "_" e "-".
+test('nome de plugin com espaço, acento ou começo inválido é erro mesmo com pasta e plugin.json iguais', () => {
+  for (const nome of ['meu demo', 'ação', '-demo', 'demo@x']) {
+    const r = fixture({
+      [MP]: marketplace({ name: nome, source: `./plugins/${nome}` }),
+      [`plugins/${nome}/.claude-plugin/plugin.json`]: pluginJson().replace('"name": "demo"', `"name": "${nome}"`),
+      [`plugins/${nome}/skills/observe/SKILL.md`]: SKILL_OK,
+    });
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.out.includes(`name "${nome}" não serve para instalar`), r.out);
+    assert.match(r.out, /1 erro\(s\), 0 aviso\(s\)/);
+  }
+  for (const nome of ['Demo_2', 'demo.v2', '3d-demo']) {
+    const r = fixture({
+      [MP]: marketplace({ name: nome, source: `./plugins/${nome}` }),
+      [`plugins/${nome}/.claude-plugin/plugin.json`]: pluginJson().replace('"name": "demo"', `"name": "${nome}"`),
+      [`plugins/${nome}/skills/observe/SKILL.md`]: SKILL_OK,
+    });
+    assert.equal(r.status, 0, r.out);
+  }
+});
+
+// hooks.json quebrado derruba o plugin inteiro na carga; .mcp.json quebrado sobe sem nenhum servidor.
+for (const [arquivo, valido] of [
+  ['hooks/hooks.json', { hooks: { Stop: [] } }],
+  ['.mcp.json', { mcpServers: { demo: { command: 'true' } } }],
+  ['.claude-plugin/plugin.json', JSON.parse(pluginJson())],
+]) {
+  test(`${arquivo} precisa ser um objeto JSON válido`, () => {
+    const caminho = `plugins/demo/${arquivo}`;
+    for (const [conteudo, esperado] of [
+      ['{ "a": ', 'JSON inválido'],
+      ['null', 'o conteúdo precisa ser um objeto JSON'],
+      ['[]', 'o conteúdo precisa ser um objeto JSON'],
+      ['"demo"', 'o conteúdo precisa ser um objeto JSON'],
+    ]) {
+      const r = fixture({ ...BASE, [caminho]: conteudo });
+      assert.equal(r.status, 1, `${conteudo}: ${r.out}`);
+      assert.ok(r.out.includes(`ERRO  ${caminho}: ${esperado}`), r.out);
+      assert.match(r.out, /1 erro\(s\), 0 aviso\(s\)/);
+    }
+    assert.match(fixture({ ...BASE, [caminho]: JSON.stringify(valido) }).out, /0 erro\(s\), 0 aviso\(s\)/);
+  });
+}
+
+test('marketplace.json que não é objeto reprova dizendo por quê', () => {
+  for (const conteudo of ['null', '[]', '3']) {
+    const r = fixture({ ...BASE, [MP]: conteudo });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /ERRO +\.claude-plugin\/marketplace\.json: o conteúdo precisa ser um objeto JSON/);
+    assert.match(r.out, /1 erro\(s\), 0 aviso\(s\)/);
+  }
+});
 
 test('manifesto ausente mesmo com diretório do plugin existente', () => {
   const files = { ...BASE };
@@ -472,6 +662,8 @@ test('symlink no plugin é ignorado com aviso', () => {
   assert.match(r.out, /atalho.*symlink ignorado/);
 });
 
+// A frase de inventário é convenção do Hefesto: só nele a falta reprova.
+const HEFESTO = { [MP]: marketplace().replace('demo-marketplace', 'hefesto') };
 for (const [arquivo, conteudo, esperado] of [
   ['README.md', '# Catálogo', 'sem linha de inventário'],
   ['README.md', 'Publica plugins.', 'sem nomes reconhecíveis'],
@@ -489,9 +681,64 @@ for (const [arquivo, conteudo, esperado] of [
   [README, estrutura('plugins/demo/\n└── skills'), 'esperava arquivo'],
 ]) {
   test(arquivo + ' rejeita ' + JSON.stringify(conteudo.split('\n').filter(Boolean).filter(l => l !== '```').at(-1)) + ' (' + esperado + ')', () => {
-    const r = fixture({ ...BASE, [arquivo]: conteudo });
+    const r = fixture({ ...BASE, ...HEFESTO, [arquivo]: conteudo });
     assert.equal(r.status, 1, r.out);
     assert.ok(r.out.includes(esperado), r.out);
+  });
+}
+
+for (const [forma, conteudo, esperado] of [
+  ['em lista', '# Acme\n\nPlugins publicados:\n\n- **demo** (exemplo)\n', 'sem linha de inventário de plugins'],
+  ['em tabela', '# Acme\n\n| Plugin | Uso |\n|---|---|\n| `demo` | exemplo |\n', 'sem linha de inventário de plugins'],
+  ['em inglês', '# Acme\n\nThis marketplace publishes one plugin: **demo** (sample).\n', 'sem linha de inventário de plugins'],
+  ['sem nomes', '# Acme\n\nEste repo publica plugins.\n', 'sem nomes reconhecíveis'],
+  ['com nome repetido', '# Acme\n\nPublica plugins **demo** (a), `demo` (a), **demo** (b), `demo` (b)\n', 'repete nomes'],
+  ['desatualizado', '# Acme\n\nPublica os plugins **antigo** (a), `antigo` (a)\n', 'difere do marketplace.json'],
+]) {
+  test(`README e AGENTS.md ${forma} reprovam só no Hefesto; no marketplace de outra pessoa avisam`, () => {
+    for (const arquivo of ['README.md', 'AGENTS.md']) {
+      const fora = fixture({ ...BASE, [arquivo]: conteudo });
+      assert.equal(fora.status, 0, fora.out);
+      assert.match(fora.out, new RegExp(`^AVISO ${arquivo.replace('.', '\\.')}: .*${esperado}`, 'm'));
+      assert.match(fora.out, /0 erro\(s\), 1 aviso\(s\)/);
+      const casa = fixture({ ...BASE, ...HEFESTO, [arquivo]: conteudo });
+      assert.equal(casa.status, 1, casa.out);
+      assert.match(casa.out, new RegExp(`^ERRO  ${arquivo.replace('.', '\\.')}: .*${esperado}`, 'm'));
+      assert.match(casa.out, /1 erro\(s\), 0 aviso\(s\)/);
+    }
+  });
+}
+
+// Quem cria um marketplace próprio não conhece o formato: a mensagem precisa bastar para corrigir.
+for (const arquivo of ['README.md', 'AGENTS.md']) {
+  test(`${arquivo} sem inventário reconhecível mostra na mensagem uma linha que o validador aceita`, () => {
+    const files = comDependencias(['base']);
+    for (const conteudo of ['# Catálogo\n\n- demo\n- base\n', 'Publica plugins.\n', 'Publica plugins; veja o **AGENTS.md** (raiz) e o `marketplace.json` (raiz).\n']) {
+      const r = fixture({ ...files, [arquivo]: conteudo });
+      const exemplo = r.out.match(/escreva numa linha só, com todos os plugins: (.*)$/m)?.[1];
+      assert.ok(exemplo, r.out);
+      const corrigido = exemplo.replace('nome', 'demo').replace('outro', 'base');
+      assert.notEqual(corrigido, exemplo);
+      // Quem corrige acrescenta a linha ao texto que já tinha, antes ou depois.
+      for (const texto of [`${corrigido}\n\n${conteudo}`, `${conteudo}\n${corrigido}\n`, `O **README.md** (raiz) e o \`marketplace.json\` (raiz): ${corrigido}\n`]) {
+        const aceito = fixture({ ...files, [arquivo]: texto });
+        assert.match(aceito.out, /0 erro\(s\), 0 aviso\(s\)/, texto + aceito.out);
+      }
+    }
+  });
+
+  test(`${arquivo} reconhece no inventário todo nome de plugin que o validador aceita`, () => {
+    const mp = JSON.parse(marketplace());
+    const entradas = ['meu_plugin', 'App.v2'].map((name) => ({ ...mp.plugins[0], name, source: `./plugins/${name}` }));
+    const files = { [MP]: JSON.stringify({ ...mp, plugins: entradas }) };
+    for (const { name } of entradas) {
+      files[`plugins/${name}/.claude-plugin/plugin.json`] = pluginJson().replace('"demo"', JSON.stringify(name));
+      files[`plugins/${name}/skills/observe/SKILL.md`] = SKILL_OK;
+    }
+    const marca = arquivo === 'README.md' ? '**' : '`';
+    const frase = (nomes) => `Publica os plugins ${nomes.map((nome) => marca + nome + marca + ' (exemplo)').join(', ')}.\n`;
+    assert.match(fixture({ ...files, [arquivo]: frase(['meu_plugin', 'App.v2']) }).out, /0 erro\(s\), 0 aviso\(s\)/);
+    assert.match(fixture({ ...files, [arquivo]: frase(['meu_plugin']) }).out, /faltando: App\.v2\)/);
   });
 }
 

@@ -21,7 +21,8 @@
   "criterios": {
     "desvio": "amostral (n-1), minimo de 3 semanas ISO com compras do item",
     "fora_do_padrao": "ultima soma semanal acima de media + 1 desvio, incluindo a ultima semana",
-    "preco": "convertido para a unidade_base do catalogo (g->kg, ml->l)"
+    "preco": "valor pago por unidade_base do catalogo: valor_total / quantidade, com o desconto do item; sem desconto (diferenca de ate 0.01 no total) ou sem valor_total vale o valor_unitario. Quando a etiqueta difere, ela sai em `preco_medio_etiqueta` e `etiqueta_*`",
+    "unidade": "g->kg, ml->l e, pelo `conteudo` do catalogo, un->kg ou un->l; sem conversao segura o item sai em `sem_conversao`"
   },
   "evolucao_de_preco": [
     {

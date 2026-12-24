@@ -18,8 +18,8 @@
 // segue aberto por desenho. Não leia mais do que está escrito.
 
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -192,6 +192,36 @@ const corpo = (nome) => readFileSync(resolve(AGENTS_DIR, `${nome}.md`), 'utf8');
 // Quebra de linha da prosa não é contrato: as frases são conferidas com espaços colapsados.
 const plano = (nome) => corpo(nome).replace(/\s+/g, ' ');
 
+// Issue 298, odin-30. O agente roda na pasta do projeto do usuário, onde `skills/dev-loop/references/x.md` não
+// existe: a leitura falhava e ele seguia sem a regra. No corpo de um agente de plugin o Claude Code troca
+// `${CLAUDE_PLUGIN_ROOT}` pelo caminho real (conferido no carregador da 2.1.284), e no Codex o RUNTIME.md
+// manda lê-la como a raiz `shared/`.
+const LEITURAS = {
+  arquiteto: ['tipos-de-entrega.md', 'spec-template.md', 'quality-contract.md', 'escada-ponytail.md'],
+  mecanico: ['quality-contract.md'],
+  operario: ['escada-ponytail.md', 'autoria-de-codigo.md'],
+  revisor: ['escada-ponytail.md', 'quality-contract.md', 'autoria-de-codigo.md'],
+};
+
+test('arquivo do plugin citado num contrato de agente vem pela raiz do plugin e existe', () => {
+  const plugin = resolve(AGENTS_DIR, '..');
+  // Nome solto (`quality-contract.md`) falha do mesmo jeito que o caminho relativo.
+  const references = new Set(readdirSync(resolve(plugin, 'skills'), { recursive: true }).filter((r) => /references[\\/][^\\/]+\.md$/.test(r)).map((r) => basename(r)));
+  for (const nome of todosOsAgents()) {
+    const citados = (corpo(nome).match(/(?:\$\{CLAUDE_PLUGIN_ROOT\}\/)?[\w./-]+/g) ?? []).map((c) => c.replace(/\.+$/, ''))
+      .filter((c) => /(?:^|\/)(?:skills|references)\//.test(c) || references.has(basename(c)));
+    for (const caminho of citados) {
+      const rel = /^\$\{CLAUDE_PLUGIN_ROOT\}\/(.+)$/.exec(caminho)?.[1];
+      assert.ok(rel, `${nome}.md cita ${caminho}, que não existe na pasta onde o agente roda`);
+      assert.ok(existsSync(resolve(plugin, rel)), `${nome}.md cita ${rel}, que não existe no plugin`);
+    }
+    // "Leia o contrato de qualidade", sem o caminho, falha igual: o agente não sabe que arquivo abrir.
+    for (const alvo of LEITURAS[nome] ?? []) assert.ok(citados.some((c) => basename(c) === alvo), `${nome}.md não manda mais ler ${alvo}`);
+    // Quem abre o contrato direto do pacote, como no Codex, recebe a variável sem troca.
+    if (citados.length) assert.match(plano(nome), /`\$\{CLAUDE_PLUGIN_ROOT\}` é a raiz do plugin[^.]*`agents\/`/, `${nome}.md não diz o que é a variável`);
+  }
+});
+
 test('operario: declara semCriacao quando só modifica e não contorna ambiente mexendo em código ou teste', () => {
   const s = plano('operario');
   assert.match(s, /`escada: \[\]` \*\*e\*\* `semCriacao: true`/);
@@ -199,6 +229,12 @@ test('operario: declara semCriacao quando só modifica e não contorna ambiente 
   assert.match(s, /nunca force um controle a falhar/);
   assert.match(s, /`ambiente`[^\n]*não se corrige mudando código ou teste/);
   assert.match(s, /`apoio`/);
+});
+
+test('297: operario aceita como reforço o teste do projeto que já falha com a troca, e só arquivo novo na rodada restrita', () => {
+  const s = plano('operario');
+  assert.match(s, /crie um teste novo e separado para a troca indicada, a não ser que um teste do projeto já falhe com a troca/);
+  assert.match(s, /Na rodada restrita de reforço, só arquivo novo de teste/);
 });
 
 test('mecanico: classifica a natureza da falha e não reescreve comando para contornar ambiente', () => {
@@ -218,6 +254,26 @@ test('revisor: afirmação mecânica só vale com a busca executada, incluindo a
   assert.match(s, /contagem que não bate\s+refuta/);
 });
 
+// O harness recusa a resposta sem estes campos. A lista sai do schema dele: campo novo exigido e não explicado reprova.
+test('revisor: o contrato cita o que o Loop exige de quem lê o diff e de quem confirma um achado', () => {
+  const loop = readFileSync(resolve(AGENTS_DIR, '../skills/dev-loop/harness/loop.mjs'), 'utf8'), s = plano('revisor').replace(/> /g, '');
+  const exigidos = (schema) => {
+    const lista = loop.match(new RegExp(`const ${schema} = [^\\n]*?required: \\[([^\\]]+)\\]`));
+    assert.ok(lista, `${schema} mudou de forma no loop.mjs`);
+    return lista[1].match(/\w+/g);
+  };
+  for (const campo of [...exigidos('REVIEW_SCHEMA').filter((c) => c !== 'findings'), ...exigidos('VEREDITO_COM_SEVERIDADE_SCHEMA')]) {
+    assert.ok(s.includes(`\`${campo}\``), `revisor.md não cita ${campo}`);
+  }
+  assert.match(s, /`--parte <N>`, de 1 até `partes`/);
+  // O Loop confere a leitura arquivo por arquivo. Campo que ele passe a citar no pedido entra também no contrato.
+  const pedido = loop.match(/const PEDIDO_DE_LEITURA = `([^`]+)`/)[1], regra = s.match(/liste em `arquivosLidos`, pelo nome.*?volta para leitura\./)?.[0] ?? '';
+  const campos = [...new Set(pedido.match(/\bfiles\b|\binalterados\b|\bomitidos\.\w+/g))];
+  assert.deepEqual(campos.filter((c) => !regra.includes(`\`${c}\``)), [], 'campo da leitura que o contrato do revisor não cita');
+  assert.match(pedido, /renomeado aparece com o nome antigo e com o novo/);
+  assert.match(regra, /Renomeado conta com os dois nomes/);
+  assert.match(s, /R1\/R2, confirme apenas o fato, em `real` e `porque`\. O `porque` é obrigatório em toda confirmação/);
+});
 
 // Guarda de declaração: não prova que shell/runtime impedem escrita nem que um modelo obedece.
 // A aceitação comportamental precisa de sessão real e inspeção dos efeitos dos comandos.

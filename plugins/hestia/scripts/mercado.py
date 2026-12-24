@@ -6,9 +6,14 @@ e caro: comparar R$/un com R$/kg da uma conclusao invertida sobre qual marca e m
 
 Regras que vem da skill e ficam travadas por golden test:
 
-- **Preco comparavel = preco na `unidade_base` do catalogo**, convertendo `g -> kg` e
-  `ml -> l`. Item sem catalogo NAO e comparado: vai para `sem_catalogo` com o motivo. Comparar
-  na unidade crua e o modo de falha que este script existe para impedir.
+- **Preco comparavel = valor PAGO por `unidade_base` do catalogo**, convertendo `g -> kg`,
+  `ml -> l` e, pelo `conteudo` do catalogo (quanto vem em 1 embalagem), `un -> kg` ou `un -> l`.
+  Item sem catalogo NAO e comparado: vai para `sem_catalogo` com o motivo. Item sem conversao
+  segura vai para `sem_conversao`, e o resto e analisado. Comparar na unidade crua e o modo de
+  falha que este script existe para impedir.
+- **Pago, e nao a etiqueta**: a nota guarda o unitario cheio e o total ja com desconto. Comparar
+  pela etiqueta aponta como mais cara a marca que saiu mais barata. Quando os dois diferem, a
+  etiqueta sai ao lado, com outro nome: promocao pode nao se repetir.
 - **Quantidade fora do padrao = acima da media + 1 desvio** do historico do proprio item,
   convertido para a mesma `unidade_base` do catalogo.
 - Item com quantidade ou preco unitario ausente fica em `sem_comparacao`, com os campos
@@ -29,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import defaultdict
 from datetime import date, timedelta
@@ -36,8 +42,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from statistics import median
 
 from brl import pct, quantidade, ErroDeEntrada, brl, dinheiro
-from dados import indexar_produtos, ler_csv, no_periodo
+from dados import indexar_produtos, ler_csv, ler_por_mes, no_periodo
 from estatistica import desvio_amostral, media
+from nota import TOLERANCIA_EXTRACAO
 
 MINIMO_PARA_DESVIO = 3
 
@@ -51,19 +58,41 @@ CONVERSAO = {
 }
 
 
-def preco_comparavel(valor_unitario: Decimal, unidade: str, unidade_base: str) -> Decimal:
-    """R$/unidade medida -> R$/unidade_base.
+# Conteudo da embalagem no catalogo: "5 kg", "900 ml". `1.000 g` fica de fora porque o ponto pode
+# ser milhar, e ler um grama no lugar de mil multiplicaria o preco por mil.
+CONTEUDO = re.compile(r"(\d+(?:[.,]\d{1,2}|[.,]\d{3}(?=\s*(?:kg|l)))?)\s*(kg|g|l|ml)", re.IGNORECASE)
 
-    Ex.: 0,007 por grama com base kg -> R$/kg = 0,007 / 0,001 = 7,00.
+
+def fator_para_base(unidade: str, base: str, conteudo: str) -> tuple[Decimal | None, str | None]:
+    """Quanto da unidade base cabe em 1 da unidade medida, ou o motivo de nao dar para saber.
+
+    `un` so vira kg ou l pelo `conteudo` do catalogo. O nome do produto costuma trazer o peso, mas
+    deduzir dele em silencio e chutar o numero que decide qual marca e mais barata.
     """
-    chave = (unidade.strip().lower(), unidade_base.strip().lower())
-    if chave not in CONVERSAO:
-        raise ErroDeEntrada(
-            f"nao sei converter '{unidade}' para a unidade base '{unidade_base}'. "
-            f"Conversoes conhecidas: {', '.join(f'{a}->{b}' for a, b in CONVERSAO)}. "
-            f"Comparar sem converter produziria ranking invertido de preco."
-        )
-    return valor_unitario / CONVERSAO[chave]
+    if (unidade, base) in CONVERSAO:
+        return CONVERSAO[(unidade, base)], None
+    if unidade != "un" or base not in ("kg", "l"):
+        return None, f"nao sei converter '{unidade}' para a unidade base '{base}'"
+    if not conteudo:
+        return None, ("comprado por unidade e o catalogo nao diz quanto vem na embalagem: "
+                      "preencha `conteudo` (ex.: 5 kg)")
+    m = CONTEUDO.fullmatch(conteudo)
+    fator = quantidade(m[1]) * CONVERSAO.get((m[2].lower(), base), 0) if m else 0
+    if not fator:
+        return None, (f"`conteudo` '{conteudo}' do catalogo nao da para ler em {base}: use numero e "
+                      f"unidade, como 5 kg, 500 g ou 900 ml")
+    return fator, None
+
+
+def unitario_pago(valor: Decimal | None, qtd: Decimal, etiqueta: Decimal) -> Decimal:
+    """Preco por unidade medida, ja com o desconto do item.
+
+    Dentro da tolerancia da nota nao houve desconto: vale a etiqueta, sem o ruido do centavo que a
+    balanca arredonda no total (0,850 kg x 24,90 sai 21,17, que daria 24,91 por kg).
+    """
+    if valor is None or qtd <= 0 or abs(qtd * etiqueta - valor) <= TOLERANCIA_EXTRACAO:
+        return etiqueta
+    return valor / qtd
 
 
 def comparar_marcas(por_produto):
@@ -79,9 +108,12 @@ def comparar_marcas(por_produto):
             continue
         precos = []
         for marca, compras in sorted(marcas.items()):
-            custo = sum(c["quantidade"] * c["preco_base"] for c in compras)
             qtd = sum(c["quantidade"] for c in compras)
-            precos.append({"marca": marca, "preco_medio": dinheiro(custo / qtd), "compras": len(compras)})
+            pago, etiqueta = (dinheiro(sum(c["quantidade"] * c[campo] for c in compras) / qtd)
+                              for campo in ("preco_base", "etiqueta_base"))
+            precos.append({"marca": marca, "preco_medio": pago, "compras": len(compras)})
+            if etiqueta != pago:
+                precos[-1]["preco_medio_etiqueta"] = etiqueta
         saida.append({"tipo": tipo, "unidade_base": base, "marcas": precos})
     return saida
 
@@ -123,6 +155,7 @@ def analisar(itens: list[dict], catalogo: dict[str, dict], fim=None, sugerir=Fal
     referencia = fim or max(i["data"] for i in itens)
     sem_catalogo = []
     sem_comparacao = []
+    sem_conversao = {}
 
     for i in itens:
         cat = catalogo.get(i["produto"].casefold(), {})
@@ -153,13 +186,25 @@ def analisar(itens: list[dict], catalogo: dict[str, dict], fim=None, sugerir=Fal
             continue
         base = (cat.get("unidade_base") or "").strip().lower()
         unidade = (i.get("unidade") or "").strip().lower()
-        preco = preco_comparavel(
-            brl(i["valor_unitario"], f"valor_unitario ({nome})"), unidade, base
-        )
+        etiqueta = brl(i["valor_unitario"], f"valor_unitario ({nome})")
+        qtd = quantidade(i["quantidade"], f"quantidade ({nome})")
+        if valor is not None and valor < 0:
+            sem_comparacao.append({
+                "produto": nome, "data": i.get("data"), "campos_ausentes": [],
+                "motivo": "valor_total negativo (devolucao ou erro de digitacao): nao e preco de compra. "
+                          "Segue descontado nos gastos",
+            })
+            continue
+        fator, motivo = fator_para_base(unidade, base, (cat.get("conteudo") or "").strip())
+        if fator is None:
+            sem_conversao.setdefault((nome, unidade), {
+                "produto": nome, "unidade": unidade, "unidade_base": base, "compras": 0, "motivo": motivo,
+            })["compras"] += 1
+            continue
         por_produto[nome].append({
             "data": i.get("data"), "mercado": i.get("mercado"),
-            "quantidade": quantidade(i["quantidade"], f"quantidade ({nome})") * CONVERSAO[(unidade, base)],
-            "preco_base": preco, "unidade_base": base,
+            "quantidade": qtd * fator, "unidade_base": base,
+            "preco_base": unitario_pago(valor, qtd, etiqueta) / fator, "etiqueta_base": etiqueta / fator,
             "tipo": cat.get("tipo"), "marca": cat.get("marca"),
         })
 
@@ -180,6 +225,9 @@ def analisar(itens: list[dict], catalogo: dict[str, dict], fim=None, sugerir=Fal
             item["variacao_pct"] = pct(var)
         else:
             item["variacao_pct"] = None
+        if any(c["etiqueta_base"] != c["preco_base"] for c in (primeiro, ultimo)):
+            item["etiqueta_primeiro"] = dinheiro(primeiro["etiqueta_base"])
+            item["etiqueta_ultimo"] = dinheiro(ultimo["etiqueta_base"])
         evolucao.append(item)
 
         semanal = defaultdict(Decimal)
@@ -236,7 +284,11 @@ def analisar(itens: list[dict], catalogo: dict[str, dict], fim=None, sugerir=Fal
             for p, v in sorted(gasto.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
         ],
         "criterios": {
-            "preco": "convertido para a unidade_base do catalogo (g->kg, ml->l)",
+            "preco": "valor pago por unidade_base do catalogo: valor_total / quantidade, com o desconto "
+                     "do item; sem desconto (diferenca de ate 0.01 no total) ou sem valor_total vale o valor_unitario. "
+                     "Quando a etiqueta difere, ela sai em `preco_medio_etiqueta` e `etiqueta_*`",
+            "unidade": "g->kg, ml->l e, pelo `conteudo` do catalogo, un->kg ou un->l; sem conversao "
+                       "segura o item sai em `sem_conversao`",
             "desvio": f"amostral (n-1), minimo de {MINIMO_PARA_DESVIO} semanas ISO com compras do item",
             "fora_do_padrao": "ultima soma semanal acima de media + 1 desvio, incluindo a ultima semana",
         },
@@ -258,12 +310,16 @@ def analisar(itens: list[dict], catalogo: dict[str, dict], fim=None, sugerir=Fal
         resultado["sem_catalogo"] = sem_catalogo
     if sem_comparacao:
         resultado["sem_comparacao"] = sem_comparacao
+    if sem_conversao:
+        resultado["sem_conversao"] = [sem_conversao[chave] for chave in sorted(sem_conversao)]
     return resultado
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--itens", required=True, help="AAAA-MM-itens.csv (ou varios concatenados)")
+    # `extend`: com a acao padrao, a opcao repetida ficava so com o ultimo mes, sem aviso.
+    p.add_argument("--itens", required=True, nargs="+", action="extend",
+                   help="um ou mais AAAA-MM-itens.csv, um por mes, cada um com o proprio cabecalho (ou - para stdin)")
     p.add_argument("--catalogo", required=True, help="produtos.csv")
     p.add_argument("--inicio", help="AAAA-MM-DD inclusive")
     p.add_argument("--fim", help="AAAA-MM-DD inclusive")
@@ -271,10 +327,8 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
 
     try:
-        itens = ler_csv(
-            args.itens,
-            ["data", "produto", "quantidade", "unidade", "valor_unitario"], "itens",
-        )
+        colunas = ["data", "produto", "quantidade", "unidade", "valor_unitario"]
+        itens = [linha for arquivo in ler_por_mes(args.itens, colunas, "itens", "--itens") for linha in arquivo]
         cat_linhas = ler_csv(args.catalogo, ["produto", "unidade_base"], "produtos.csv")
         catalogo = indexar_produtos(cat_linhas)
         itens = no_periodo(itens, "data", args.inicio, args.fim)

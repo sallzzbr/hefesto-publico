@@ -60,6 +60,26 @@ Referência da forja. Vale para qualquer repo-marketplace de Claude Code, não s
 }
 ```
 
+O Claude Code recusa marketplace sem `owner.name`. O `name` do marketplace e o de cada plugin usam só letras sem acento, números, `.`, `_` e `-`, e começam por letra ou número.
+
+## Inventário de plugins no README.md e no AGENTS.md
+
+Quando esses arquivos existem na raiz, o validador confere se listam os mesmos plugins do `marketplace.json`. Ele lê uma frase só, numa única linha, com o nome marcado e o resumo entre parênteses.
+
+No `README.md`, o nome vai em negrito:
+
+```markdown
+publica os plugins **nome** (resumo), **outro** (resumo)
+```
+
+No `AGENTS.md`, o nome vai entre crases:
+
+```markdown
+publica os plugins `nome` (resumo), `outro` (resumo)
+```
+
+Lista, tabela e frase em outro idioma não são reconhecidas. A frase é convenção do Hefesto: no marketplace `hefesto`, a falta dela é erro; em qualquer outro, é só aviso e o plugin pode ser entregue assim.
+
 ## Versionamento (resumo)
 
 - `metadata.version` versiona o marketplace: minor ao adicionar plugin ou skill nova.

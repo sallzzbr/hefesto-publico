@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.1 (2026-12-24)
+
+- Revisor, confirmador, pesquisador e papel com modelo ou esforço pedido são abertos sem a conversa herdada (`fork_turns: "none"`), com brief completo. Com ela, o revisor lia o resultado de quem escreveu e a ferramenta recusava trocar modelo ou esforço (issue 303).
+- Subagente que cai por rede, limite de uso ou interrupção não encerra mais o run por regra. O mesmo pedido pode ser reenviado quando o papel só lê ou quando dá para provar que nada foi gravado, e as respostas já aceitas continuam valendo. Na dúvida, ou se algo foi gravado, continua `erro`. Geração paga ou mudança em serviço externo que ficou sem resposta é sempre dúvida.
+- O protocolo do bridge e a recuperação manual saíram do `RUNTIME.md` para o `CONTROLADORES.md`. O `RUNTIME.md` manda lê-lo antes de usar o bridge. A mensagem de trava presa também leva a ele e manda guardar o arquivo com outro nome, em vez de apagar.
+- A pasta do run passa a ser pedida fora do Git, porque guarda argumentos e respostas.
+- `gerar-curso`: a referência de execução segue as duas regras acima. Antes ela não falava da conversa herdada, mandava enviar `erro` em qualquer falha e deixava repetir um efeito depois de só conferir o arquivo.
+- O texto nativo não copia mais número de regra (tempos, piso e teto de chamadas): manda ler o contrato. `revisar-capitulo` só roda o corretor de travessão quando o perfil proíbe travessão ou a pessoa pede, e `gerar-curso` cita a retomada de capítulo sem reescrever. Check, lente ou confirmador que não respondeu segue a regra da queda antes de encerrar o run.
+- Texto de ajuda do `checar_svg_overflow.py` revisado. O resultado do script não muda.
+- `transcrever.py`: a segunda transcrição para o mesmo destino é recusada na hora, antes de carregar o modelo, e quem falha só apaga o que pôs no arquivo. Antes, as duas gravavam juntas, e a que falhasse apagava o texto da outra. Se alguém tirar o arquivo do lugar no meio, o texto ainda vai para o destino; se outro o ocupou, vai para um arquivo ao lado, e a mensagem diz qual.
+
+## 0.3.0 (2026-12-23)
+
+Corrige os achados do Mimyr na revisão do repositório que valem para o Codex (issue 299).
+
+- **O corretor de acentos não reprova mais palavra certa.** A que existe com e sem acento (por/pôr, mas/más, valida/válida, pais/país) sai como aviso e nunca é gravada. Endereço, e-mail, caminho e texto em `<kbd>`, `<samp>` e `<var>` ficam como estão. `--ignorar` dispensa palavra que alguém já conferiu; no harness, o arg é `palavrasConferidas`.
+- **Página antiga não trava capítulo novo.** Travessão e SVG aceitam `--arquivo`: só os capítulos do run reprovam, e o resto do curso vira aviso. A decisão sobre travessão sai do perfil de voz e vai no arg `proibirTravessao`; sem ela o check não roda e `avisos` registra a falta. A pasta `fonts/` entrou na preparação do curso, com o nome que o check de SVG lê.
+- **Todo desfecho mostra cada capítulo.** Validada a estrutura, o relato traz `escrito`, `revisado` e os achados em aberto, também os não bloqueantes. Posição e links anterior/próximo contam dentro do módulo, na ordem do índice dele, que passa a ser feito depois da estrutura aprovada; capítulo fora do índice ou em outra ordem sai em `avisos`. Se o run cai por falha operacional, o relato vem em `continuacao`.
+- **SEO:** o JSON-LD feito à mão fica na página, com aviso quando repete o tipo do gerado. Canonical e metadados de Twitter que já existem acompanham o manifesto, e a troca de canonical sai como aviso.
+- **Travessão:** perto de pontuação ele sai sem virar vírgula, e o que não tem troca segura fica como está e é listado para decisão humana.
+- **SVG:** bold é medido como 700, o peso que falta usa o mais próximo da mesma família, curso sem Inter é medido com a fonte que ele tem, e texto que não dá para medir sai como não medido, com saída 1.
+- **Transcrição e DOCX:** `transcrever.py` cria o destino antes de carregar o modelo, e uma transcrição interrompida não barra a próxima. `extract_docx.py` traz as notas de rodapé e de fim, lê cada caixa de texto uma vez e ignora definição de tabulação.
+- Os scripts de SEO e de índice rodam no Python 3.9, que é o `python3` do macOS.
+- O contrato da `gerar-curso` traz portões, desfechos, proibições e onde ler cada fase; o detalhe foi para `references/`, um arquivo por fase.
+
 ## 0.2.2 (2026-12-22)
 
 - `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).

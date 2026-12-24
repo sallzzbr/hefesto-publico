@@ -7,15 +7,21 @@ import stat
 
 ROOT = Path(__file__).resolve().parents[1]
 PASTAS = ("marketing/criativos/briefs", "marketing/criativos/base", "marketing/criativos/renders",
-          "marketing/producao/pacotes-aprovacao", "contexto")
+          "marketing/producao/pacotes-aprovacao", "marketing/registry/criativos", "contexto")
 ARQUIVOS = {
     "perfil-do-negocio.md": "templates/perfil-do-negocio.md",
     "defaults.md": "templates/defaults.md",
-    "marketing/registry/criativos/README.md": "templates/registry.md",
+    "marketing/registry/README.md": "templates/registry.md",
     "branding/arquetipos-criativos.md": "templates/arquetipos-criativos.md",
     "scripts/manifesto-scripts.json": "templates/manifesto-scripts.json",
     "scripts/compor_texto.py": "scripts/referencia/compor_texto.py",
     "scripts/validar_criativo.py": "scripts/referencia/validar_criativo.py",
+}
+# Índices vazios da análise diária. As colunas são as que templates/registry.md documenta.
+INDICES = {
+    "anuncios": "slug,meta_ad_id,atualizado_em,status,tipo_destino,proxima_acao,resultado_resumo,classificacao",
+    "conjuntos": "slug,meta_adset_id,atualizado_em,status,proxima_acao",
+    "campanhas": "slug,meta_campaign_id,atualizado_em,status,proxima_acao",
 }
 
 
@@ -79,6 +85,8 @@ def main():
     try:
         plano = {p: None for p in PASTAS}
         plano.update({p: (ROOT / origem).read_bytes() for p, origem in ARQUIVOS.items()})
+        plano.update({f"marketing/registry/{nivel}/_indice.csv": f"{colunas}\n".encode()
+                      for nivel, colunas in INDICES.items()})
         resultado = {p: preparar(p, d, simular=True) for p, d in plano.items()}
         if not args.dry_run:
             resultado = {p: preparar(p, d) for p, d in plano.items()}

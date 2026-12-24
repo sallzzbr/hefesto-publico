@@ -33,7 +33,9 @@ cada campo, testes de copy, teto de elementos e formato do artefato em
    não é observação. Cite o achado do dossiê do segmento que a sustenta
    (`hermes:pesquisar-antes-de-criar`); sem dossiê, só com "sem pesquisa" dito pelo humano.
 4. **Headline** — uma só, já aprovada nos quatro testes de copy (troca do termo definidor,
-   fala humana, "e daí?", verdade comercial).
+   fala humana, "e daí?", verdade comercial). Em variação controlada que não testa a frase, entra a
+   headline do pai, idêntica. Se ela reprova em algum teste, mostre qual e deixe o humano decidir; a
+   decisão de mantê-la vai escrita na ficha e no brief. Promessa falsa não passa em caso nenhum.
 5. **Produto exibido** — qual produto real aparece e como.
 6. **Hierarquia de leitura** — 1º/2º/3º: o que é entendido primeiro, o que completa ou muda o
    significado, onde entram produto e ação. A maior informação da peça carrega o significado

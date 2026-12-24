@@ -19,12 +19,15 @@
 // Alias de import (4.0.5): só o declarado em `importAliases` do contrato de qualidade, passado em
 // `--aliases`, e conferido aqui contra o mapa estático da fonte declarada, lida na base (ver
 // `conferirAlias`). Alias não declarado, não conferido ou de config em JS sai como externo, com o
-// motivo em `aliasRecusado`, e o harness o recusa. Módulos Python não são resolvidos.
+// motivo em `aliasRecusado`, e o harness o recusa.
+// Python (issue 296): em teste `.py`, lê `No module named 'app.novo'` e `cannot import name 'novo' from 'app'`
+// (pacote) e mede o módulo em cada pasta do projeto onde o interpretador o procurou (ver `procuraDoPython`).
 // `--conferir-aliases` (4.0.6) é o ensaio do portão: confere cada alias declarado na fonte da base,
 // sem rodar teste, e devolve `{ aliases: [{ prefix, motivo }], conferencia }`, motivo '' quando confere.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync, realpathSync } from 'node:fs';
-import { isAbsolute, relative, resolve, posix, sep } from 'node:path';
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, isAbsolute, join, relative, resolve, posix, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32 } from './crc32.mjs';
 
@@ -47,24 +50,33 @@ export function candidatosDoModulo(p) {
   return [...new Set(lista)];
 }
 
+// Módulo Python (issue 296): em cada pasta onde o interpretador procurou ("." é a raiz), a pasta, o arquivo, o pacote
+// e a fonte de extensão compilada, que existe sem que o módulo carregue. Mesma função no harness.
+export function candidatosPython(esp, pastas) {
+  const nome = esp.split('.').pop();
+  return pastas.map(p => p === '.' ? nome : `${p}/${nome}`).flatMap(alvo => [alvo, `${alvo}.py`, `${alvo}/__init__.py`, `${alvo}.pyx`, `${alvo}.pyi`]);
+}
+
 // `inverso`: o importador vem antes do especificador na mensagem. `[\s#]*` aceita o prefixo `# ` que o
-// TAP do node --test põe nas linhas de stderr.
+// TAP do node --test põe nas linhas de stderr. O importador vai até o fim da linha ou até a aspa que o fecha: a
+// pasta do projeto pode ter espaço ou apóstrofo no nome (issue 296), e aspa seguida de mais caminho é do nome.
+const IMPORTADOR = String.raw`['"]?((?:[^'"\r\n]|['"](?=[^'"\r\n]*[\\/]))+)`;
 const PADROES = [
   { formato: 'jest', re: /Cannot find module '([^'\n]+)' from '([^'\n]+)'/g },
   { formato: 'vite', re: /Failed to resolve import "([^"\n]+)" from "([^"\n]+)"/g },
-  { formato: 'vite-node', re: /Failed to load url ([^\s()]+) \(resolved id: [^)\n]*\) in ([^\s'"]+?)\.?(?=\s|$)/g },
+  { formato: 'vite-node', re: new RegExp(String.raw`Failed to load url ([^\n]+?) \(resolved id: [^\n]*?\) in ${IMPORTADOR}`, 'g') },
   { formato: 'typescript', inverso: true, re: /([^\s'"()]+?)(?::\d+:\d+ - |\(\d+,\d+\): )error TS2307: Cannot find module '([^'\n]+)'/g },
-  { formato: 'node-esm', re: /Cannot find module '([^'\n]+)' imported from ['"]?([^\s'"]+)/g },
+  { formato: 'node-esm', re: new RegExp(`Cannot find module '([^\\n]+?)' imported from ${IMPORTADOR}`, 'g') },
   { formato: 'node-cjs', re: /Cannot find module '([^'\n]+)'[ \t]*\r?\n[\s#]*Require stack:[ \t]*\r?\n[\s#]*- ([^\r\n]+)/g },
-  { formato: 'pacote', re: /Cannot find package '([^'\n]+)' imported from ['"]?([^\s'"]+)/g },
+  { formato: 'pacote', re: new RegExp(`Cannot find package '([^'\\n]+)' imported from ${IMPORTADOR}`, 'g') },
 ];
 
 // Jest com moduleNameMapper (4.0.5): quando o mapper casa e o destino não existe, o jest-resolve não diz
 // `Cannot find module`, e sim `Could not locate module X mapped as:` seguido do caminho mapeado, sem o
 // importador. Ele sai do primeiro quadro `at ... (arquivo:linha:coluna)` fora de node_modules até o
 // próximo erro ou suíte; sem quadro, importador vazio, e o harness recusa.
-const MAPEADO = /Could not locate module (\S+) mapped as:[ \t]*\r?\n[\s#]*(\S+?)\.?[ \t]*\r?\n/g;
-const QUADRO = /^[\s#]*at (?:[^\n(]*\()?([^\s()]+?):\d+:\d+\)?[ \t]*$/gm;
+const MAPEADO = /Could not locate module ([^\n]+?) mapped as:[ \t]*\r?\n[\s#]*([^\r\n]+?)\.?[ \t]*\r?\n/g;
+const QUADRO = /^[\s#]*at (?:[^\n]*? \()?([^\n]+?):\d+:\d+\)?[ \t]*$/gm;
 function errosMapeados(saida) {
   const achados = [];
   for (const m of saida.matchAll(MAPEADO)) {
@@ -76,11 +88,31 @@ function errosMapeados(saida) {
   return achados;
 }
 
+// Python: quem importou é o último quadro antes do erro (`arquivo:linha: in <module>` no pytest, `File "arquivo",
+// line N` no unittest e no interpretador). `cannot import name` só é módulo quando a origem é um pacote.
+// `'loja' is not a package`: `loja.py` está no lugar do pacote que a entrega vai criar.
+const ERRO_PYTHON = /^[ \t#]*(?:E[ \t]+)?(?:ModuleNotFoundError: No module named '([^'\s/\\]+)'(; '[^'\s]+' is not a package)?|ImportError: cannot import name '([^'\s/\\]+)' from '([^'\s/\\]+)' \((?:unknown location|[^\n]*[\\/]__init__\.py)\))(?:\. Did you mean: [^\n]*)?[ \t]*\r?$/gm;
+const QUADRO_PYTHON = /^[ \t#]*(?:File "([^"\n]+)", line \d+|(\S[^\n]*?):\d+: in )/gm;
+function errosPython(saida) {
+  const quadros = [...saida.matchAll(QUADRO_PYTHON)];
+  let anterior = 0;
+  return [...saida.matchAll(ERRO_PYTHON)].map(m => {
+    const quadro = quadros.filter(q => q.index >= anterior && q.index < m.index).at(-1);
+    anterior = m.index;
+    return { pos: m.index, formato: m[1] ? 'python' : 'python-nome', especificador: m[1] ?? `${m[4]}.${m[3]}`, importador: quadro?.[1] ?? quadro?.[2] ?? '', ...(m[2] ? { paiSemPacote: true } : {}) };
+  });
+}
+
 // Erros de módulo ausente na saída, na ordem em que aparecem, sem repetição.
-export function errosDeModulo(saida) {
-  const achados = errosMapeados(saida);
+export function errosDeModulo(texto, python = false) {
+  // Cor não faz parte da mensagem, e nas linhas de comentário o TAP do Node escreve `#` como `\#`.
+  const saida = texto.replace(/\x1b\[[\d;]*[A-Za-z]/g, '').replace(/^[ \t]*# .*$/gm, l => l.replaceAll('\\#', '#'));
+  const achados = [...errosMapeados(saida), ...(python ? errosPython(saida) : [])];
   for (const { formato, re, inverso } of PADROES) {
-    for (const m of saida.matchAll(re)) achados.push({ pos: m.index, formato, especificador: inverso ? m[2] : m[1], importador: (inverso ? m[1] : m[2]).trim() });
+    for (const m of saida.matchAll(re)) {
+      const importador = (inverso ? m[1] : m[2]).trim().replace(/(?:\.\s+Does the file exist\?.*|\s+\{|\.)$/, '');
+      achados.push({ pos: m.index, formato, especificador: inverso ? m[2] : m[1], importador });
+    }
   }
   const vistos = new Set();
   return achados.sort((a, b) => a.pos - b.pos).filter(a => {
@@ -242,7 +274,10 @@ export function resolverErro(erro, teste, raizes, aliases = []) {
     const n = posix.normalize(importador.split('\\').join('/').replace(/^\.\//, ''));
     if (n !== '..' && !n.startsWith('../')) importadorRel = n;
   }
+  // Texto que o runner ponha depois do caminho, separado por espaço, não muda quem importou.
+  if (importadorRel?.startsWith(teste) && /^[.:,;)]?\s/.test(importadorRel.slice(teste.length))) importadorRel = teste;
   const importadorConfere = !!importadorRel && (importadorRel === teste || teste.endsWith('/' + importadorRel));
+  if (formato.startsWith('python')) return { formato, especificador, importador: erro.importador, importadorConfere, tipo: formato, resolvido: null };
   const esp = semUrl(especificador);
   let tipo, resolvido = null;
   if (formato === 'pacote') tipo = 'externo';
@@ -317,6 +352,44 @@ function ordenado(v) {
   return v;
 }
 
+// Roda o comando do teste. Em Python, `odin_procurado.py` entra como sitecustomize e anota onde cada módulo foi
+// procurado; a última busca por um nome é a que falhou.
+function executar(comando, raiz, python) {
+  const timeout = Number(process.env.ODIN_MODULO_TIMEOUT_MS) > 0 ? Number(process.env.ODIN_MODULO_TIMEOUT_MS) : 300000;
+  const opcoes = { shell: true, cwd: raiz, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout };
+  if (!python) return { proc: spawnSync(comando, opcoes) };
+  const temporario = mkdtempSync(join(tmpdir(), 'odin-procurado-'));
+  try {
+    const anotacao = join(temporario, 'buscas');
+    copyFileSync(new URL('odin_procurado.py', import.meta.url), join(temporario, 'sitecustomize.py'));
+    const env = { ...process.env, ODIN_PROCURADO: anotacao, PYTHONPATH: [temporario, process.env.PYTHONPATH].filter(Boolean).join(delimiter) };
+    const proc = spawnSync(comando, { ...opcoes, env });
+    const linhas = existsSync(anotacao) ? readFileSync(anotacao, 'utf8').split('\n').filter(Boolean) : [];
+    return { proc, buscas: new Map(linhas.map(l => l.split('\0')).map(([nome, ...pastas]) => [nome, pastas])) };
+  } finally {
+    rmSync(temporario, { recursive: true, force: true });
+  }
+}
+
+const temPython = dir => {
+  let itens;
+  try { itens = readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+  return itens.some(i => i.isFile() && i.name.endsWith('.py')) || itens.some(i => i.isDirectory() && temPython(join(dir, i.name)));
+};
+// Pastas do projeto onde o Python procurou o módulo do erro, na ordem dele: a do pacote pai ou, no nome de topo, as do
+// sys.path. Sem `procurado`, o interpretador não mostrou a busca. `semPython` é a pasta comum do projeto (docker/) que o
+// Python toma por pacote quando a dependência de mesmo nome não está instalada.
+export const LIMITE_PASTAS = 20;
+function procuraDoPython({ especificador, paiSemPacote }, buscas, raizes, raiz) {
+  const pai = especificador.split('.').slice(0, -1);
+  const busca = buscas.get(paiSemPacote ? pai.join('.') : especificador);
+  if (!busca) return {};
+  let procurado = [...new Set(busca.map(p => relativoDaRaiz(p, raizes)))].filter(p => p !== null && !/(?:^|\/)(?:site|dist)-packages(?:\/|$)/.test(p)).slice(0, LIMITE_PASTAS);
+  if (paiSemPacote) procurado = procurado.map(p => posix.join(p, pai.at(-1))).filter(p => naWorktree(raiz, p + '.py') === 'arquivo').slice(0, 1);
+  const semPython = !paiSemPacote && pai.length > 0 && procurado.length > 0 && !procurado.some(p => temPython(resolve(raiz, p)));
+  return { procurado, ...(semPython ? { semPython } : {}) };
+}
+
 export function medir(base, teste, comando, raiz = process.cwd(), declarados = null) {
   if (!/^(?:HEAD|[0-9a-f]{40}|[0-9a-f]{64})$/.test(base ?? '')) throw new Error('baseRef precisa ser HEAD ou SHA completo em minúsculas');
   if (typeof teste !== 'string' || !teste || isAbsolute(teste) || /[:\\]/.test(teste) || posix.normalize(teste) !== teste || teste.startsWith('../')) throw new Error(`arquivo de teste inválido: ${teste}`);
@@ -333,15 +406,14 @@ export function medir(base, teste, comando, raiz = process.cwd(), declarados = n
   const fisica = realpathSync(raiz);
   // macOS: /tmp e /var são links para /private/...; as duas grafias da raiz valem.
   const raizes = [...new Set([resolve(raiz), fisica].flatMap(r => [r, /^\/private\/(?:tmp|var)\//.test(r) ? r.slice('/private'.length) : /^\/(?:tmp|var)\//.test(r) ? '/private' + r : r]))];
-  const timeout = Number(process.env.ODIN_MODULO_TIMEOUT_MS) > 0 ? Number(process.env.ODIN_MODULO_TIMEOUT_MS) : 300000;
-  const proc = spawnSync(comando, { shell: true, cwd: raiz, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout });
+  const python = teste.endsWith('.py');
+  const { proc, buscas } = executar(comando, raiz, python);
   if (proc.error || proc.signal) throw new Error(`o comando não terminou: ${proc.error?.message ?? proc.signal}`);
-  const modulos = errosDeModulo(`${proc.stdout ?? ''}\n${proc.stderr ?? ''}`).map(e => resolverErro(e, teste, raizes, aliases));
-  const paths = [...new Set(modulos.filter(m => m.resolvido !== null).flatMap(m => candidatosDoModulo(m.resolvido)))];
-  const baseTipos = naBase(base, paths);
-  for (const m of modulos) {
-    m.candidatos = m.resolvido === null ? [] : candidatosDoModulo(m.resolvido).map(p => ({ path: p, worktree: naWorktree(fisica, p), base: baseTipos[p] }));
-  }
+  const modulos = errosDeModulo(`${proc.stdout ?? ''}\n${proc.stderr ?? ''}`, python)
+    .map(e => ({ ...resolverErro(e, teste, raizes, aliases), ...(e.formato.startsWith('python') ? procuraDoPython(e, buscas, raizes, fisica) : {}) }));
+  const caminhos = m => m.formato.startsWith('python') ? candidatosPython(m.especificador, m.procurado ?? []) : m.resolvido === null ? [] : candidatosDoModulo(m.resolvido);
+  const baseTipos = naBase(base, [...new Set(modulos.flatMap(caminhos))]);
+  for (const m of modulos) m.candidatos = caminhos(m).map(p => ({ path: p, worktree: naWorktree(fisica, p), base: baseTipos[p] }));
   const resultado = { base, teste, comando, ...(declarados ? { aliases: declarados } : {}), exitCode: proc.status, modulos };
   return { ...resultado, conferencia: crc32(JSON.stringify(ordenado(resultado))) };
 }
@@ -364,6 +436,8 @@ export function compactar({ base, teste, comando, aliases, exitCode, modulos }) 
     especificador: m.especificador,
     tipo: m.tipo,
     ...(m.resolvido !== null ? { resolvido: m.resolvido } : {}),
+    ...(m.procurado ? { procurado: m.procurado } : {}),
+    ...(m.semPython ? { semPython: true } : {}),
     importadorConfere: m.importadorConfere,
     ...(m.importadorConfere ? {} : { importador: m.importador.slice(0, LIMITE_IMPORTADOR) }),
     ...(m.aliasRecusado ? { aliasRecusado: m.aliasRecusado.slice(0, LIMITE_IMPORTADOR) } : {}),

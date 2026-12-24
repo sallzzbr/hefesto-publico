@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { argsComOrigemFixture, completarAcrescimos, preflightDaFixture } from './fixtures-harness.mjs';
+import { argsComOrigemFixture, completarAcrescimos, completarProvas, preflightDaFixture } from './fixtures-harness.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
@@ -68,7 +68,7 @@ export function agenteDoReplay(responder, inesperadas) {
     if (opts.label === 'spec:validar') {
       unidades = new Set((Array.isArray(resposta?.unidades) ? resposta.unidades : []).map(u => u?.id));
     }
-    return resposta;
+    return completarProvas(opts, prompt, resposta);
   };
 }
 export function responses(quality = contract()) {

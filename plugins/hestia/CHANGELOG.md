@@ -1,5 +1,73 @@
 # Changelog — hestia
 
+## 2.2.1 (2026-12-24)
+
+- Os 19 comandos que as skills mandam rodar trazem o caminho do script entre aspas. Com espaço no caminho do plugin, nenhum deles rodava.
+
+## 2.2.0 (2026-12-23)
+
+Evita lançar o mesmo dinheiro duas vezes e confere cada gravação no Drive (issue 293).
+
+Gravação no Drive:
+
+- As três skills que gravam seguem um só passo a passo: baixar o arquivo, montar a cópia por script, criar o arquivo novo como CSV, reler, comparar e só então mandar o antigo para a lixeira. Antes a skill mandava acrescentar a linha no fim do arquivo, o que o conector não faz, e cada sessão improvisava.
+- `gravacao.py`, novo, monta a cópia e compara. O que não muda passa igual, e o que pode já estar lançado volta como pergunta, também quando o gasto ditado e a nota dele chegam no mesmo pedido.
+- Dois arquivos com o mesmo nome, lixeira recusada, duas sessões ao mesmo tempo e resposta incerta têm regra escrita.
+
+Orçamento:
+
+- Corrigir ou apagar um lançamento virou um fluxo, com o antes e o depois na tela e o seu ok.
+- Estorno reduz ou apaga a compra original e não entra como receita. Pagar a fatura do cartão não vira gasto novo quando as compras dela já foram lançadas.
+- Na abertura do mês, a conta que parece já lançada, como o aluguel pago no dia 4, vira pergunta, mesmo anotada com o nome de outra conta. Antes ela entrava de novo, sem aviso. A conta variável que já chegou entra pelo valor real.
+- O plano da abertura sai do `abertura.py`, novo: linhas, parcelas antes e depois, possíveis repetidas e totais. Ele também diz onde uma abertura parou e o que falta.
+- Com duas contas de mesmo nome, cada uma fica com o lançamento de valor mais próximo.
+- O registro da abertura é um arquivo pequeno por mês. O anterior guardava tudo num arquivo só e crescia a cada mês; ele é conferido uma vez e sai do caminho.
+
+Mercado:
+
+- A nota repetida é apontada antes de gravar. Nota com o mesmo total de um gasto já ditado, no mesmo dia ou num dia vizinho, vira pergunta antes de entrar no orçamento.
+
+Investimentos:
+
+- A skill pergunta se o saldo do print já trazia o aporte ou o resgate do dia e guarda a resposta em `snapshots.csv`, na coluna opcional `inclui_movimentos_do_dia`. Com ela, o rendimento do ativo é calculado; antes ele ficava de fora para sempre. Arquivo sem a coluna continua valendo.
+- Segundo print do mesmo ativo no mesmo dia gera oferta de troca. O nome do print é casado com o da carteira, para o mesmo ativo não contar duas vezes.
+- Aporte lançado pelo orçamento ou pela abertura do mês gera oferta de registrar o movimento. Ativo cujo saldo mudou sem movimento sai apontado no rendimento, para conferência.
+- Na evolução do patrimônio, provento pago depois da venda não gera mais dúvida, e resgate de um ativo já zerado passa a ser apontado.
+
+Skills:
+
+- As regras voltam inteiras depois que o Claude Code resume uma conversa longa. Em `orcamento` e `mercado`, a regra de não somar dinheiro de cabeça ficava num trecho que o resumo descartava. O detalhe de cada fase agora fica em arquivos próprios, lidos na hora.
+
+## 2.1.0 (2026-12-23)
+
+Corrige contas que saíam erradas sem aviso (issue 292).
+
+Mercado:
+
+- O preço comparado é o que você pagou, já com o desconto do item. A etiqueta aparece ao lado quando é diferente. Antes, a marca que saiu mais barata pelo desconto aparecia como a mais cara.
+- Produto comprado por unidade é comparado por quilo ou litro quando o catálogo diz quanto vem na embalagem, na coluna opcional `conteudo` (`5 kg`, `900 ml`; fardo com 12 de 1 l, `12 l`). Antes, um arroz de 5 kg comprado por unidade derrubava a análise inteira. Catálogo sem a coluna continua lido: o produto fica fora das comparações de preço e de quantidade, com o motivo, e o resto é analisado.
+- A análise de vários meses recebe um arquivo por mês. Repetir a opção usava só o último mês, sem aviso.
+- Desconto geral do cupom gera pergunta, mesmo quando a soma bate, até aparecer no valor pago dos itens ou você mandar manter a diferença.
+- Total negativo de item não conta como preço de compra: fica fora da comparação, com o motivo.
+
+Orçamento:
+
+- O mês que ainda não fechou sai marcado como em curso, fica fora da média e da tendência e não aponta queda de categoria. No dia 3, com salário e aluguel lançados, a poupança parecia ter subido.
+- `Investimento`, no singular, também conta como aporte e resgate, em vez de gasto e renda.
+- Valor malformado é recusado. `18 90`, `1.5,00` e `1.23,45` entravam como 1.890,00, 15,00 e 123,45.
+- O status mostra dois saldos projetados: sem e com a receita do cadastro que ainda vai cair. No começo do mês, com o salário por lançar, aparecia só um valor negativo. Receita que parece já ter caído com outra descrição fica fora da soma até você confirmar.
+- Conta lançada com o nome do cadastro conta como paga, mesmo com outro valor, e o status mostra a diferença. A mesma conta lançada duas vezes no mês é apontada.
+
+Investimentos:
+
+- Valor negativo em movimento, snapshot, carteira ou meta para com erro: o sinal vem da operação. Operação desconhecida gera aviso também nas metas.
+- Sem base de cálculo, os totais saem vazios com o motivo, e não 0,00. Print que ficou logo fora do período é avisado, com a data que o inclui, e pedir um ativo que não existe para com a lista dos que existem.
+- Nome de ativo com maiúscula ou acento diferente não vira outro ativo.
+- Trocar um ativo por outro não apaga o total da evolução. Cada data cobra só os ativos que os prints, os movimentos ou a carteira mostram que existiam nela, e cita os que ficaram fora na dúvida, como o que já tinha saldo antes do primeiro aporte anotado.
+- Print mais antigo que a carteira entra só no histórico; a carteira não volta no tempo. Ativo novo no print já vem com o primeiro snapshot dele.
+- Data de atualização fora do formato em qualquer linha da carteira para a leitura do print, e valor ilegível em operação desconhecida para o cálculo. Antes os dois passavam.
+- Com mais de uma meta, a skill avisa que ritmo e previsão pedem os movimentos de cada uma separados. O valor já juntado em cada meta é perguntado a cada análise, porque nenhum arquivo o guarda.
+
 ## 2.0.0 (2026-12-23)
 
 **Dois comandos mudaram de função.** `/hestia:mercado` e `/hestia:investimentos` agora abrem as skills de registro. A análise que eles abriam está em `/hestia:analisar-mercado` e `/hestia:analisar-investimentos`. Os dois tinham o nome de uma skill, e o Claude Code entregava o comando no lugar dela: ao chamar `mercado` para registrar uma nota, o modelo recebia as instruções de análise.

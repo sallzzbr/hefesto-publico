@@ -121,6 +121,14 @@
       "target": "plugins/hermes/shared/skills/analise-diaria/references/ritual.md"
     },
     {
+      "source": "plugins/hermes/skills/analise-diaria/references/snapshot.md",
+      "target": "plugins/hermes/shared/skills/analise-diaria/references/snapshot.md"
+    },
+    {
+      "source": "plugins/hermes/skills/analise-diaria/references/coleta-do-diario.md",
+      "target": "plugins/hermes/shared/skills/analise-diaria/references/coleta-do-diario.md"
+    },
+    {
       "source": "plugins/hermes/skills/analise-diaria/scripts/diaria.py",
       "target": "plugins/hermes/shared/skills/analise-diaria/scripts/diaria.py"
     },
@@ -189,6 +197,14 @@
       "target": "plugins/hermes/shared/skills/direcao-de-arte/CONTRATO.md"
     },
     {
+      "source": "plugins/hermes/skills/direcao-de-arte/references/artefato-de-rotas.md",
+      "target": "plugins/hermes/shared/skills/direcao-de-arte/references/artefato-de-rotas.md"
+    },
+    {
+      "source": "plugins/hermes/skills/direcao-de-arte/references/composicao-e-producao.md",
+      "target": "plugins/hermes/shared/skills/direcao-de-arte/references/composicao-e-producao.md"
+    },
+    {
       "source": "plugins/hermes/skills/evoluir-vencedor/SKILL.md",
       "target": "plugins/hermes/shared/skills/evoluir-vencedor/CONTRATO.md"
     },
@@ -213,6 +229,14 @@
       "target": "plugins/hermes/shared/skills/regua-decisao/CONTRATO.md"
     },
     {
+      "source": "plugins/hermes/skills/regua-decisao/references/parametros-e-lucro.md",
+      "target": "plugins/hermes/shared/skills/regua-decisao/references/parametros-e-lucro.md"
+    },
+    {
+      "source": "plugins/hermes/skills/regua-decisao/references/arvore.md",
+      "target": "plugins/hermes/shared/skills/regua-decisao/references/arvore.md"
+    },
+    {
       "source": "plugins/hermes/skills/regua-decisao/scripts/regua-decisao.mjs",
       "target": "plugins/hermes/shared/skills/regua-decisao/scripts/regua-decisao.mjs"
     },
@@ -229,6 +253,10 @@
       "target": "plugins/hermes/shared/skills/sugerir-criativos/CONTRATO.md"
     },
     {
+      "source": "plugins/hermes/skills/sugerir-criativos/references/conceito-e-gravacao.md",
+      "target": "plugins/hermes/shared/skills/sugerir-criativos/references/conceito-e-gravacao.md"
+    },
+    {
       "source": "plugins/hermes/skills/unit-economics/scripts/conferir_conta.py",
       "target": "plugins/hermes/shared/skills/unit-economics/scripts/conferir_conta.py"
     },
@@ -241,8 +269,16 @@
       "target": "plugins/hermes/shared/skills/unit-economics/CONTRATO.md"
     },
     {
+      "source": "plugins/hermes/skills/unit-economics/references/conferencia-da-conta.md",
+      "target": "plugins/hermes/shared/skills/unit-economics/references/conferencia-da-conta.md"
+    },
+    {
       "source": "plugins/hermes/skills/validar-criativo/SKILL.md",
       "target": "plugins/hermes/shared/skills/validar-criativo/CONTRATO.md"
+    },
+    {
+      "source": "plugins/hermes/skills/validar-criativo/references/contrato-da-critica.md",
+      "target": "plugins/hermes/shared/skills/validar-criativo/references/contrato-da-critica.md"
     },
     {
       "source": "plugins/hermes/CONNECTORS.md",
@@ -293,6 +329,10 @@
       "target": "plugins/hermes/runtime/schema.mjs"
     },
     {
+      "source": "plugins/hestia/scripts/abertura.py",
+      "target": "plugins/hestia/shared/scripts/abertura.py"
+    },
+    {
       "source": "plugins/hestia/scripts/brl.py",
       "target": "plugins/hestia/shared/scripts/brl.py"
     },
@@ -311,6 +351,10 @@
     {
       "source": "plugins/hestia/scripts/gastos.py",
       "target": "plugins/hestia/shared/scripts/gastos.py"
+    },
+    {
+      "source": "plugins/hestia/scripts/gravacao.py",
+      "target": "plugins/hestia/shared/scripts/gravacao.py"
     },
     {
       "source": "plugins/hestia/scripts/ir.py",
@@ -357,6 +401,14 @@
       "target": "plugins/hestia/shared/skills/analisar-investimentos/CONTRATO.md"
     },
     {
+      "source": "plugins/hestia/skills/analisar-investimentos/references/metas.md",
+      "target": "plugins/hestia/shared/skills/analisar-investimentos/references/metas.md"
+    },
+    {
+      "source": "plugins/hestia/skills/analisar-investimentos/references/simular-e-tributar.md",
+      "target": "plugins/hestia/shared/skills/analisar-investimentos/references/simular-e-tributar.md"
+    },
+    {
       "source": "plugins/hestia/skills/analisar-mercado/SKILL.md",
       "target": "plugins/hestia/shared/skills/analisar-mercado/CONTRATO.md"
     },
@@ -365,8 +417,24 @@
       "target": "plugins/hestia/shared/skills/investimentos/CONTRATO.md"
     },
     {
+      "source": "plugins/hestia/skills/investimentos/references/atualizar-posicoes.md",
+      "target": "plugins/hestia/shared/skills/investimentos/references/atualizar-posicoes.md"
+    },
+    {
       "source": "plugins/hestia/skills/mercado/SKILL.md",
       "target": "plugins/hestia/shared/skills/mercado/CONTRATO.md"
+    },
+    {
+      "source": "plugins/hestia/skills/mercado/references/itens-e-catalogo.md",
+      "target": "plugins/hestia/shared/skills/mercado/references/itens-e-catalogo.md"
+    },
+    {
+      "source": "plugins/hestia/skills/mercado/references/lancar-no-orcamento.md",
+      "target": "plugins/hestia/shared/skills/mercado/references/lancar-no-orcamento.md"
+    },
+    {
+      "source": "plugins/hestia/skills/mercado/references/registrar-nota.md",
+      "target": "plugins/hestia/shared/skills/mercado/references/registrar-nota.md"
     },
     {
       "source": "plugins/hestia/skills/orcamento/SKILL.md",
@@ -377,8 +445,24 @@
       "target": "plugins/hestia/shared/skills/orcamento/references/abertura-mes-segura.md"
     },
     {
+      "source": "plugins/hestia/skills/orcamento/references/arquivos-e-formatos.md",
+      "target": "plugins/hestia/shared/skills/orcamento/references/arquivos-e-formatos.md"
+    },
+    {
       "source": "plugins/hestia/skills/orcamento/references/defaults.md",
       "target": "plugins/hestia/shared/skills/orcamento/references/defaults.md"
+    },
+    {
+      "source": "plugins/hestia/skills/orcamento/references/gravacao-segura.md",
+      "target": "plugins/hestia/shared/skills/orcamento/references/gravacao-segura.md"
+    },
+    {
+      "source": "plugins/hestia/skills/orcamento/references/lancar-e-corrigir.md",
+      "target": "plugins/hestia/shared/skills/orcamento/references/lancar-e-corrigir.md"
+    },
+    {
+      "source": "plugins/hestia/skills/orcamento/references/status-e-fechamento.md",
+      "target": "plugins/hestia/shared/skills/orcamento/references/status-e-fechamento.md"
     },
     {
       "source": "plugins/hestia/tabelas/iof_regressivo.json",
@@ -475,6 +559,34 @@
     {
       "source": "plugins/mimyr/skills/gerar-curso/references/defaults.md",
       "target": "plugins/mimyr/shared/skills/gerar-curso/references/defaults.md"
+    },
+    {
+      "source": "plugins/mimyr/skills/gerar-curso/references/desfechos-e-retomada.md",
+      "target": "plugins/mimyr/shared/skills/gerar-curso/references/desfechos-e-retomada.md"
+    },
+    {
+      "source": "plugins/mimyr/skills/gerar-curso/references/fallback-sequencial.md",
+      "target": "plugins/mimyr/shared/skills/gerar-curso/references/fallback-sequencial.md"
+    },
+    {
+      "source": "plugins/mimyr/skills/gerar-curso/references/invocar-harness.md",
+      "target": "plugins/mimyr/shared/skills/gerar-curso/references/invocar-harness.md"
+    },
+    {
+      "source": "plugins/mimyr/skills/gerar-curso/references/plano-de-custo.md",
+      "target": "plugins/mimyr/shared/skills/gerar-curso/references/plano-de-custo.md"
+    },
+    {
+      "source": "plugins/mimyr/skills/gerar-curso/references/portao-de-estrutura.md",
+      "target": "plugins/mimyr/shared/skills/gerar-curso/references/portao-de-estrutura.md"
+    },
+    {
+      "source": "plugins/mimyr/skills/gerar-curso/references/pos-verde.md",
+      "target": "plugins/mimyr/shared/skills/gerar-curso/references/pos-verde.md"
+    },
+    {
+      "source": "plugins/mimyr/skills/gerar-curso/references/preparacao.md",
+      "target": "plugins/mimyr/shared/skills/gerar-curso/references/preparacao.md"
     },
     {
       "source": "plugins/mimyr/skills/gerar-modulo/SKILL.md",
@@ -693,6 +805,10 @@
       "target": "plugins/odin/shared/skills/dev-loop/scripts/reconhecer-base.mjs"
     },
     {
+      "source": "plugins/odin/skills/dev-loop/scripts/odin_procurado.py",
+      "target": "plugins/odin/shared/skills/dev-loop/scripts/odin_procurado.py"
+    },
+    {
       "source": "plugins/odin/skills/dev-loop/scripts/odin_pytest_recibo.py",
       "target": "plugins/odin/shared/skills/dev-loop/scripts/odin_pytest_recibo.py"
     },
@@ -757,10 +873,6 @@
       "target": "plugins/odin/shared/skills/entregar/references/planejamento-da-spec.md"
     },
     {
-      "source": "plugins/odin/skills/entregar/references/steps-detalhados.md",
-      "target": "plugins/odin/shared/skills/entregar/references/steps-detalhados.md"
-    },
-    {
       "source": "plugins/odin/skills/entregar/references/tipos-de-entrega.md",
       "target": "plugins/odin/shared/skills/entregar/references/tipos-de-entrega.md"
     },
@@ -785,24 +897,24 @@
       "target": "plugins/odin/runtime/schema.mjs"
     },
     {
-      "source": "codex/runtime/MODELOS.md",
-      "target": "plugins/hefesto/MODELOS.md"
-    },
-    {
-      "source": "codex/runtime/MODELOS.md",
-      "target": "plugins/bragir/MODELOS.md"
-    },
-    {
-      "source": "codex/runtime/MODELOS.md",
-      "target": "plugins/hestia/MODELOS.md"
+      "source": "codex/runtime/CONTROLADORES.md",
+      "target": "plugins/odin/CONTROLADORES.md"
     },
     {
       "source": "codex/runtime/MODELOS.md",
       "target": "plugins/odin/MODELOS.md"
     },
     {
+      "source": "codex/runtime/CONTROLADORES.md",
+      "target": "plugins/mimyr/CONTROLADORES.md"
+    },
+    {
       "source": "codex/runtime/MODELOS.md",
       "target": "plugins/mimyr/MODELOS.md"
+    },
+    {
+      "source": "codex/runtime/CONTROLADORES.md",
+      "target": "plugins/hermes/CONTROLADORES.md"
     },
     {
       "source": "codex/runtime/MODELOS.md",
@@ -1101,6 +1213,10 @@
       "target": "plugins/odin/shared/skills/dev-loop/references/quality-contract.md"
     },
     {
+      "source": "plugins/odin/skills/dev-loop/references/autoria-de-codigo.md",
+      "target": "plugins/odin/shared/skills/dev-loop/references/autoria-de-codigo.md"
+    },
+    {
       "source": "plugins/odin/skills/dev-loop/references/quality-typescript.md",
       "target": "plugins/odin/shared/skills/dev-loop/references/quality-typescript.md"
     },
@@ -1141,10 +1257,6 @@
       "target": "plugins/higeia/RUNTIME.md"
     },
     {
-      "source": "codex/runtime/MODELOS.md",
-      "target": "plugins/higeia/MODELOS.md"
-    },
-    {
       "source": "LICENSE",
       "target": "plugins/higeia/LICENSE"
     },
@@ -1161,8 +1273,20 @@
       "target": "plugins/higeia/shared/skills/revisar-residuos-ia/CONTRATO.md"
     },
     {
+      "source": "plugins/higeia/skills/revisar-residuos-ia/references/arquivar-selecao.md",
+      "target": "plugins/higeia/shared/skills/revisar-residuos-ia/references/arquivar-selecao.md"
+    },
+    {
+      "source": "plugins/higeia/skills/revisar-residuos-ia/references/conferir-execucao.md",
+      "target": "plugins/higeia/shared/skills/revisar-residuos-ia/references/conferir-execucao.md"
+    },
+    {
       "source": "plugins/higeia/scripts/ambiente.mjs",
       "target": "plugins/higeia/shared/scripts/ambiente.mjs"
+    },
+    {
+      "source": "plugins/higeia/scripts/componentes.mjs",
+      "target": "plugins/higeia/shared/scripts/componentes.mjs"
     },
     {
       "source": "plugins/higeia/scripts/residuos.mjs",
@@ -1181,6 +1305,10 @@
       "target": "plugins/higeia/shared/scripts/diagnostico.mjs"
     },
     {
+      "source": "plugins/higeia/scripts/resumo.mjs",
+      "target": "plugins/higeia/shared/scripts/resumo.mjs"
+    },
+    {
       "source": "plugins/higeia/scripts/memoria.mjs",
       "target": "plugins/higeia/shared/scripts/memoria.mjs"
     },
@@ -1193,6 +1321,14 @@
       "target": "plugins/higeia/shared/skills/limpar-desenvolvimento/CONTRATO.md"
     },
     {
+      "source": "plugins/higeia/skills/limpar-desenvolvimento/references/claude-mem-chroma.md",
+      "target": "plugins/higeia/shared/skills/limpar-desenvolvimento/references/claude-mem-chroma.md"
+    },
+    {
+      "source": "plugins/higeia/skills/limpar-desenvolvimento/references/retirar-simuladores.md",
+      "target": "plugins/higeia/shared/skills/limpar-desenvolvimento/references/retirar-simuladores.md"
+    },
+    {
       "source": "plugins/higeia/scripts/computador.mjs",
       "target": "plugins/higeia/shared/scripts/computador.mjs"
     },
@@ -1203,10 +1339,6 @@
     {
       "source": "plugins/higeia/scripts/ambientes-uv.mjs",
       "target": "plugins/higeia/shared/scripts/ambientes-uv.mjs"
-    },
-    {
-      "source": "plugins/higeia/scripts/limpar-ambiente-uv.py",
-      "target": "plugins/higeia/shared/scripts/limpar-ambiente-uv.py"
     },
     {
       "source": "plugins/higeia/scripts/plano-ios.mjs",

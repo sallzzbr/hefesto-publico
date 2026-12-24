@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 
 const eventos = { sessionStart: 'SessionStart', stop: 'Stop' };
 const confiancas = new Set(['trusted', 'untrusted', 'modified', 'managed']);
+const permissaoNegada = 'Permissão negada ao Codex neste ambiente. Rode a consulta fora do sandbox ou confira em /hooks no Codex.';
 
 function resumir(entry) {
   const origens = new Map();
@@ -36,9 +37,12 @@ function resumir(entry) {
 export function consultarHooksCodex(root) {
   const fonte = 'Codex CLI · hooks/list';
   return new Promise(resolveConsulta => {
-    const child = spawn('codex', ['app-server', '--stdio'], { cwd: root, stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn('codex', ['app-server', '--stdio'], { cwd: root, stdio: 'pipe' });
     let encerrado = false;
     let bytes = 0;
+    // Serve só para achar a causa. O texto traz caminhos do usuário e não vai para o resultado.
+    let erros = '';
+    child.stderr.setEncoding('utf8').on('data', texto => { erros = (erros + texto).slice(-65_536); });
     child.stdout.on('data', chunk => {
       bytes += chunk.length;
       if (bytes > 4 * 1024 * 1024) falha('Resposta acima do limite de leitura.');
@@ -61,9 +65,12 @@ export function consultarHooksCodex(root) {
     }
     function falha(motivo) { terminar({ estado: 'indisponível', motivo, hooks: [] }); }
     function enviar(msg) { child.stdin.write(JSON.stringify(msg) + '\n'); }
-    child.on('error', err => falha(err.code === 'ENOENT' ? 'Codex CLI ausente no PATH.' : 'Falha ao iniciar o Codex CLI.'));
-    child.on('close', () => falha('Codex encerrou antes de responder.'));
-    child.stdin.on('error', () => falha('Falha de comunicação com o Codex.'));
+    child.on('error', err => falha(err.code === 'ENOENT' ? 'Codex CLI ausente no PATH.'
+      : ['EACCES', 'EPERM'].includes(err.code) ? permissaoNegada : 'Falha ao iniciar o Codex CLI.'));
+    child.on('close', () => falha(/operation not permitted|permission denied|read-only file system/i.test(erros)
+      ? permissaoNegada : 'Codex encerrou antes de responder.'));
+    // Codex que sai antes de ler fecha a entrada. A causa está no stderr, e quem a lê é o 'close'.
+    child.stdin.on('error', () => {});
     reader.on('error', () => falha('Falha na leitura da resposta do Codex.'));
     reader.on('line', line => {
       if (encerrado) return;

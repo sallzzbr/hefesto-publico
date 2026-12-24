@@ -74,7 +74,6 @@ export function scaffold({ repo, kind, plugin, name, description, category = 'pr
       put(join(codex, '.codex-plugin/plugin.json'), json({ ...manifest, skills: './skills/', interface: { displayName: plugin, shortDescription: description.trim(), longDescription: description.trim(), developerName: market.owner.name, category: category[0].toUpperCase() + category.slice(1), capabilities: [], defaultPrompt: [`Ajude-me a usar ${plugin}.`] } }));
       put(join(codex, 'CHANGELOG.md'), '# Changelog\n\n## 0.1.0\n\n- Scaffold inicial.\n');
       resource('codex/runtime/RUNTIME.md', `plugins/${plugin}/RUNTIME.md`);
-      resource('codex/runtime/MODELOS.md', `plugins/${plugin}/MODELOS.md`);
       resource('LICENSE', `plugins/${plugin}/LICENSE`);
       resource(`plugins/${plugin}/README.md`, `plugins/${plugin}/shared/README.md`);
     }

@@ -27,7 +27,7 @@ const PLUGINS = join(RAIZ, 'plugins');
 
 // Pisos anti-regressão, não metas. Suba junto ao adicionar suíte.
 // Limpeza do dev-loop, odin 3.1.2 (2026-11-17): 50 arquivos públicos descobertos recursivamente.
-const PISO_ARQUIVOS = 66;
+const PISO_ARQUIVOS = 76;
 // Suítes da Forja e guards do repositório; arquivos complementam o piso de testes.
 const PISO_ARQUIVOS_HEFESTO = 8;
 // Contagem medida em 2026-11-14 (odin 3.0.2): 1171 testes públicos e 126 da publicação. Sobre 1158: +13 do harness do dev-loop (caminhos relatados por agente: arquivosTocados absoluto sob a raiz vira relativo e a falha funcional volta ao operário, arquivosTocados fora do workspace bloqueia na implementação, apoio fora do workspace bloqueia o TDD, apoio absoluto sob a raiz vira relativo, evidência de qualityReview absoluta normalizada e fora do workspace recusada nomeando o caminho, erro do inventário com o diagnóstico do script; relato que não fecha com a worktree: arquivo relatado inexistente e arquivo novo não relatado viram correção, relato persistente escala no teto, erro do script fora do relato segue erro, não relatado reincidente bloqueia como artefato e a correção nunca manda apagar).
@@ -54,10 +54,25 @@ const PISO_ARQUIVOS_HEFESTO = 8;
 // Iris 0.2.0 acrescenta oito casos de cobertura, vigência, integridade e CLI.
 // Bragir 2.0.2 acrescenta seis casos: limite do resumo, cadência, replanejamento, numeração e colunas, acionamento do escritor e gabaritos de agenda.
 // Forja 5.0.0, Odin 4.0.19 e Iris 0.2.4 acrescentam sete casos: comando com nome de skill e média das descrições no validador, três skills longas sem comando homônimo, prefixo nos comandos citados e atalhos da Iris fora da lista do modelo.
-const PISO_TESTES = 1849;
+// Forja 5.0.1 acrescenta 94 casos: 91 do validador (aspas, hooks e MCP, objeto JSON, owner, nomes e severidade fora do Hefesto) e três dos textos da forja e do README.
+// TitBits 0.3.0 acrescenta dez casos: chamada por symlink, bloco parecido, bloco citado em exemplo, campo desconhecido, documentos sem ID, extensão não lida, vários IDs por arquivo, endereços do modelo e referência que aponta para modelo copiado.
+// Bragir 2.0.3 acrescenta doze: regras de proteção por ação, ordem de leitura dos contratos e a prova da trava, carreira sem perfil de voz, alcance mínimo nas métricas e gabaritos dos casos 10 a 12.
+// Mimyr 1.3.0 acrescenta 35 casos: 30 do harness do gerar-curso (teto de rodadas, confirmação, retomada, checks só dos capítulos do run, relato por capítulo e posição no módulo) e cinco da gerar-curso na lista de skills longas.
+// Hestia 2.2.0 acrescenta dez casos: `orcamento` e `mercado` na lista das skills longas.
+// Higeia 0.18.0 acrescenta 196 casos em nove arquivos (um por recusa do arquivador e dos limpadores, formas de gravação dos rascunhos, componentes e resumo da auditoria e tamanho das skills) e perde os 6 da retirada de ambientes uv, que saiu.
+// Hermes 3.0.0 acrescenta vinte e dois casos: sete da analisar-produto (compra ausente, item com e sem anúncio fora do GA4, campo desconhecido e nome do GA4 fora do catálogo), cinco da régua (aumento não informado, evidência fraca, janela na saída e lucro do ledger) e dez de compactação da analise-diaria e da regua-decisao.
+// Odin 4.0.20 acrescenta 110 casos e uma suíte: portão e mutação em Python e monorepo, prova de cada comando, leitura do diff inteiro, relatório completo e conferência com os testes do projeto.
+// Odin 4.0.21 acrescenta 19 casos e uma suíte: caminho absoluto das referências, base local atrasada, consulta da base sem resposta, um protocolo por arquivo, frase única do ensaio, teto de bytes por caminho de leitura, seção sem quem a leia no Loop e no Codex e campos que o Loop exige do revisor.
+// Hermes 4.0.0 acrescenta 58 casos ao harness do criativo-fluxo: tetos de gasto, as 27 recusas sem teste, crítica vazia, severidade em código, parcial, troca de rota, imagem já paga, defeito sem conserto, rotas prontas e variação controlada.
+// Iris 0.2.5 acrescenta dois casos: par consultado sem guia no verificador e leitura do cartão pelo cabeçalho.
+// Higeia 0.18.1 acrescenta um caso: capítulo do Mimyr só é entrega no run verde.
+// Hermes 4.0.1 acrescenta um caso ao harness do criativo-fluxo: imagem paga com o nome da versão anterior.
+// Higeia 0.18.1 acrescenta outro caso: Codex que sai antes de o pedido ser escrito ainda diz a causa.
+// Higeia 0.18.2 acrescenta quatorze casos do arquivador: a mesma pasta por outro nome, três de segredo na recusa do envio, seis do endereço de envio, repositório e nome ilegível em pasta versionada, outra worktree dentro da pasta e worktree que não está dentro dela.
+const PISO_TESTES = 2428;
 // Publicador e suíte são privados. O package privado solicita a flag; o scrub a
 // remove do package público. Path literal ausente falha, sem skip por existência.
-const PISO_TESTES_PUBLICACAO = 157;
+const PISO_TESTES_PUBLICACAO = 170;
 const argumentos = process.argv.slice(2);
 if (argumentos.length > 1 || (argumentos.length === 1 && argumentos[0] !== '--publicacao')) await morrer('uso: testes-node.mjs [--publicacao]');
 const comPublicacao = argumentos.length === 1;

@@ -147,6 +147,7 @@ test('primeira mutação no teto envia o pedido a U1 e volta às fases normais u
   assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, 4);
   assert.equal(chamadas.filter(c => c.label === 'impl:U2').length, 3);
   assert.ok(chamadas.filter(c => c.label === 'impl:U1').at(-1).prompt.includes(confirmacao));
+  assert.doesNotMatch(chamadas.filter(c => c.label === 'impl:U1').at(-1).prompt, /a não ser que um teste do projeto/, 'a rodada restrita só aceita arquivo novo');
   assert.deepEqual(medidas.map(m => m.mutantes[0].mortoPor), [null, 'node --test a.test.js']);
   assert.equal(resultado.mutacao.reforcos[0].aceito, true);
   assert.deepEqual(execucoes, [['tdd:vermelho', 1], ['validar:i1', 0], ['validar:i2', 0], ['validar:i3', 0], ['validar:i4', 0]]);
@@ -222,7 +223,10 @@ for (const [nome, intervir, ultimaFase] of [
   if (nome === 'árvore alterada depois da medição') assert.equal(resultado.mutacao.reforcos[0].aceito, false);
   if (nome === 'controle vermelho') assert.deepEqual(medidas[1].controle.execucoes.map(e => e.exitCode), [0, 1]);
   if (nome === 'teste fraco') assert.equal(medidas[1].mutantes[0].resultado, 'sobrevivente');
-  if (nome === 'bloqueante funcional na revisão') assert.equal(resultado.historico.at(-1).findings[0].resumo, achadoFuncional.resumo);
+  if (nome === 'bloqueante funcional na revisão') {
+    assert.equal(resultado.historico.at(-1).findings[0].resumo, achadoFuncional.resumo);
+    assert.match(resultado.acao, /a rodada restrita de reforço não fechou, e ela é a última/);
+  }
 });
 
 test('um pedido de mutação e um bloqueante funcional no teto não abrem a rodada extra', async t => {
@@ -234,4 +238,26 @@ test('um pedido de mutação e um bloqueante funcional no teto não abrem a roda
   assert.equal(resultado.mutacao.sobreviventes.length, 1);
   assert.equal(resultado.historico.at(-1).findings[0].resumo, achadoFuncional.resumo);
   assert.ok(!chamadas.some(c => c.label.includes(':i4')));
+});
+
+// Issue 297: `pkg/a.test.js` já existia e falha com a troca que o teste da SPEC deixa passar.
+const antigo = 'node --test pkg/a.test.js';
+test('297: teste antigo do projeto que já percebe a troca evita o pedido de reforço', async t => {
+  const { resultado, medidas, chamadas } = await entrega(t, { validacoes: [validar, antigo] });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.deepEqual(medidas.map(m => m.mutantes[0].mortoPor), [antigo]);
+  assert.deepEqual(resultado.mutacao.mortosPeloProjeto.map(m => m.comando), [antigo]);
+  assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, 1);
+});
+
+test('297: teste antigo que a medição não rodou pode ser declarado como reforço', async t => {
+  const implementacao = ({ unidade, rodada, arquivosTocados, reforcos }) => {
+    if (unidade !== 'U1' || rodada !== 2) return;
+    arquivosTocados.push('pkg/a.test.js');
+    reforcos.push({ path: 'pkg/a.test.js', comando: antigo, mutante: 'src/a.js:1:comparacao:0' });
+  };
+  const { resultado, medidas } = await entrega(t, { reforcar: false, intervir: { implementacao } });
+  assert.equal(resultado.status, 'verde', JSON.stringify(resultado));
+  assert.deepEqual(medidas.map(m => m.mutantes[0].mortoPor), [null, antigo]);
+  assert.equal(resultado.mutacao.reforcos[0].aceito, true);
 });

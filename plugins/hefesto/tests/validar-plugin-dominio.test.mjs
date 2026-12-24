@@ -19,10 +19,12 @@ function writeFixture(rootDir, files) {
   }
 }
 
-function baseFixture(skillBody) {
+// A regra de paths de workspace reprova só no Hefesto; no marketplace de outra pessoa ela avisa.
+function baseFixture(skillBody, marketplace = 'hefesto') {
   return {
     '.claude-plugin/marketplace.json': JSON.stringify({
-      name: 'demo-marketplace',
+      name: marketplace,
+      owner: { name: 'Demo' },
       metadata: { version: '0.1.0' },
       plugins: [
         {
@@ -73,6 +75,33 @@ test('validar-plugin flags workspace domain paths without a resolution clause', 
     assert.match(result.stdout, /sem cláusula de resolução/);
   } finally {
     rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('path de workspace sem cláusula é erro no Hefesto e aviso no marketplace de outra pessoa', () => {
+  const alvos = ['skills/observe/SKILL.md', 'commands/status.md', 'agents/revisor.md', 'README.md'];
+  for (const [marketplace, status, prefixo, resumo] of [
+    ['hefesto', 1, 'ERRO  ', '4 erro(s), 0 aviso(s)'],
+    ['acme-plugins', 0, 'AVISO ', '0 erro(s), 4 aviso(s)'],
+  ]) {
+    const rootDir = mkdtempSync(resolve(tmpdir(), 'hefesto-validar-'));
+    try {
+      const fixture = baseFixture(['Leia `src/app.ts` antes de responder.'], marketplace);
+      fixture['plugins/demo/commands/status.md'] = '---\ndescription: Mostra o status.\n---\n\nLeia `src/app.ts` antes.\n';
+      fixture['plugins/demo/agents/revisor.md'] = '---\nname: revisor\ndescription: Revisa.\n---\n\nLeia `src/app.ts` antes.\n';
+      fixture['plugins/demo/README.md'] = '# Demo\n\n## Skills\n\n- `observe`\n\n## Commands\n\n- `status`\n\n## Agents\n\n- `revisor`\n\nLeia `src/app.ts` antes.\n';
+      writeFixture(rootDir, fixture);
+
+      const result = executarCli('node', [VALIDATOR, rootDir], { encoding: 'utf8' });
+
+      assert.equal(result.status, status, result.stdout + result.stderr);
+      for (const alvo of alvos) {
+        assert.ok(result.stdout.includes(`${prefixo}plugins/demo/${alvo}: assume estrutura de workspace (ex.: \`src/app.ts\`)`), result.stdout);
+      }
+      assert.ok(result.stdout.includes(resumo), result.stdout);
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true });
+    }
   }
 });
 

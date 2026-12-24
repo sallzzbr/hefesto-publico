@@ -14,11 +14,15 @@ entrypoint e o runtime prevalecem para paths, ferramentas e autorização.
 1. Resolva a subpasta `mercado/` e leia `AAAA-MM-itens.csv` e `produtos.csv`. Sem conector de
    leitura, devolva o bloqueio útil; não fabrique dados.
 2. Materialize temporários e execute
-   `python3 -B ../../shared/scripts/mercado.py --itens <arquivo> --catalogo <arquivo>` com os
-   filtros do pedido; `--itens` aceita um único CSV — para a janela de vários meses, concatene os
-   `AAAA-MM-itens.csv` (um cabeçalho) num temporário do workspace. Narre o JSON sem recalcular preços ou desvios.
+   `python3 -B ../../shared/scripts/mercado.py --itens <arquivos...> --catalogo <arquivo>` com os
+   filtros do pedido. Passe um `AAAA-MM-itens.csv` por mês da janela, cada um com o próprio
+   cabeçalho; o mesmo mês em dois arquivos para com erro. Narre o JSON sem recalcular preços ou desvios.
 3. Respeite as bases mínimas, conversões de unidade e seções omitidas do contrato. Mostre valores
-   e percentuais antes da interpretação.
+   e percentuais antes da interpretação. O preço é o pago, já com o desconto do item; quando a
+   etiqueta difere, mostre as duas (`preco_medio_etiqueta`, `etiqueta_*`). Pago menor é desconto, que pode
+   não se repetir. Pago maior não é: peça para conferir a linha na nota. Item em `sem_conversao`
+   fica fora das comparações de preço e de quantidade e da lista sugerida, e segue nos gastos: diga o
+   motivo e, se faltar `conteudo`, ofereça a `mercado`.
    Use as somas por semana ISO, `comparacao_marcas` por unidade base, `visao_mensal` e
    `ausencias_notaveis`. Explique períodos incompletos e possível estoque em casa.
 4. Pesquisa online ocorre só quando pedida e quando houver ferramenta disponível. Informe data,

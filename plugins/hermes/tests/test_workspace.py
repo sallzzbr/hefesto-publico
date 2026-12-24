@@ -531,3 +531,21 @@ def test_manifesto_ambiguo_interrompe_antes_da_producao(tmp_path):
         destino.write_text(json.dumps(manifesto))
         r = run_preflight(tmp_path)
         assert r.returncode == 1 and "scripts.manifesto" in codigos(r), campo
+
+
+def test_compositor_que_nao_regrava_vira_aviso_antes_de_gastar(tmp_path):
+    create_complete_workspace(tmp_path)
+    destino = tmp_path / "scripts/manifesto-scripts.json"
+    manifesto = json.loads(destino.read_text())
+    script = manifesto["scripts"][0]
+
+    def conferir(**campos):
+        destino.write_text(json.dumps({"scripts": [{**{k: v for k, v in script.items() if k != "sobrescrever"}, **campos}]}))
+        r = run_preflight(tmp_path)
+        return r.returncode, [a["effect"] for a in json.loads(r.stdout)["warnings"] if a["code"] == "scripts.sobrescrever"]
+
+    codigo, avisos = conferir()
+    assert codigo == 0 and len(avisos) == 1 and script["nome"] in avisos[0]
+    assert conferir(sobrescrever="--sobrescrever") == (0, [])
+    assert conferir(sobrescrever=True) == (0, []), "true: o script sempre regrava, sem flag"
+    assert conferir(sobrescrever=False)[0] == 1

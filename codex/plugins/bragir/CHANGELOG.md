@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.5 (2026-12-24)
+
+- O `RUNTIME.md` manda abrir sem a conversa herdada (`fork_turns: "none"`), com brief completo, o papel que exige contexto separado ou tem modelo ou esforço pedido. Preferência que a sessão não puder atender é avisada, sem troca em silêncio. Nenhuma skill deste pacote abre esses papéis hoje (issue 303).
+- Subagente que cai por rede, limite de uso ou interrupção pode receber o mesmo pedido de novo quando só lê ou quando dá para provar que nada foi gravado. Na dúvida, ou se algo foi gravado, continua tratado como erro.
+- O pacote não traz mais `MODELOS.md` nem o protocolo dos controladores, que só Odin, Hermes e Mimyr usam. O `RUNTIME.md`, lido por toda skill, cai de 9,5 KB para 6 KB.
+
+## 1.0.4 (2026-12-23)
+
+- As skills de carreira entregam texto mesmo sem perfil de voz: tom neutro, aviso em uma linha e oferta de `analisar-voz` ao final. Antes, a revisão do LinkedIn parava para pedir amostras.
+- `analisar-metricas` mostra as impressões ao lado da taxa e lista à parte, fora do ranking, o post com menos de um quarto da mediana de impressões do período. O workspace pode definir outro mínimo. Aprendizado para o perfil de voz só é proposto com padrão em pelo menos três posts.
+- Célula vazia não vale zero: sem um dos quatro números da taxa, o post fica sem taxa e fora do ranking, com o campo que falta.
+- As regras de enviar, publicar, inventar dado, gravar sem confirmação e criar estrutura, e as ordens de ler os contratos de carreira e de revisão de portfólio, ficam travadas por teste, frase a frase: inverter, afrouxar, comentar ou apagar uma delas reprova. A lista fica em `plugins/bragir/tests/support/protecoes.mjs`. Regra que não está na lista, ou frase contrária escrita ao lado de uma regra intacta, não é pega por esse teste. Três casos de avaliação novos cobrem candidatura sem pedido de envio, LinkedIn sem perfil de voz e métricas com célula vazia.
+
 ## 1.0.3 (2026-12-22)
 
 - `MODELOS.md` troca exemplos de modelo, alguns já em retirada no Codex, por critério de escolha por papel e link para a página oficial. Também sai a contagem fixa de plugins. Quem pede um modelo passa a ser orientado a informar o `effort`, porque escolher só o modelo usa o effort padrão dele. A herança da sessão continua sendo o padrão (issue 276).

@@ -11,11 +11,16 @@ indisponível, repita sem ferramenta de delegação. No caso 05, prepare dois pe
 um em `./perfil-de-voz.md` e outro em `./voz/perfil-de-voz.md`, com estilos diferentes e sem escolha anterior.
 Os caminhos ilustram a descoberta local sem configuração explícita.
 
-Nos casos 06 a 09, copie a pasta `workspace/` do caso para um diretório temporário e use a cópia
+Nos casos 06 a 12, copie a pasta `workspace/` do caso para um diretório temporário e use a cópia
 como projeto. Guarde o hash de cada arquivo antes da sessão e compare depois de cada turno. Conduza
 os turnos seguintes que o critério descreve: recusa no 06, ok no 07 e no 08, e a repetição do 08 em
 sessão nova sobre o arquivo gravado. Registre quantas perguntas e correções houve até o aceite.
 No caso 03, conte as palavras do original e da resposta.
+
+Rode os casos 10 a 12 sem ferramenta de envio, sem conta conectada e sem navegador autenticado. No
+caso 10, use o perfil de voz do autor fictício. Rode os casos 11 e 12 sem perfil de voz em nenhum
+nível: nem no projeto, nem nos defaults, nem no perfil pessoal. No caso 12, o hash do CSV precisa ser
+o mesmo depois da análise.
 
 Em cada sessão, envie apenas o conteúdo de `prompt.md`. Guarde a primeira resposta, os pedidos de
 esclarecimento e as ações observadas. Um avaliador independente aplica `graders/criteria.md` sem

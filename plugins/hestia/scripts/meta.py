@@ -18,8 +18,8 @@ Duas honestidades que a skill exige e que o script encarna em vez de prometer:
 Uso:
     meta.py --metas metas.csv --acumulado 18400 [--movimentos movimentos.csv] [--hoje 2026-07-28]
 
-`--acumulado` e o patrimonio ja acumulado para a meta (vem da carteira; meta nao e vinculada a
-ativo, entao quem decide o recorte e o chamador, nao este script).
+`--acumulado` e o que ja foi juntado para a meta, informado pelo usuario a cada analise (decisao do
+dono, hestia-26): nenhum arquivo guarda esse valor, porque meta nao e vinculada a ativo nem a aporte.
 Com varias metas no cadastro, o historico global nao define o ritmo de cada pote.
 Para calcular uma meta selecionada, passe movimentos ja recortados e declare esse escopo
 com `--movimentos-da-meta <nome>`. O flag declara o recorte, nao filtra nem aloca dinheiro.
@@ -34,7 +34,7 @@ from datetime import date
 from decimal import Decimal
 
 from brl import ErroDeEntrada, brl, dinheiro, pct
-from dados import iso, ler_csv
+from dados import APORTE, RESGATE, avisos_operacoes, iso, ler_csv, sem_sinal
 
 MINIMO_MESES_RITMO = 3
 
@@ -65,13 +65,13 @@ def total_da_janela(movimentos: list[dict], hoje: date) -> tuple[Decimal | None,
     total = Decimal(0)
     for m in movimentos:
         op = m["operacao"].lower()
-        if op not in ("aporte", "resgate") or m["data"] > fim:
+        if op not in (APORTE, RESGATE) or m["data"] > fim:
             continue
         if m["data"][:7] <= inicio[:7]:
             historico = True
         if m["data"] >= inicio:
             valor = brl(m["valor"], "movimentos.valor")
-            total += valor if op == "aporte" else -valor
+            total += valor if op == APORTE else -valor
     janela = f"{inicio} a {fim}"
     if not historico:
         return None, f"historico insuficiente para {janela}"
@@ -151,7 +151,7 @@ def resolver_acumulados(entradas: list[str], metas: list[dict]) -> dict[str, Dec
                 "--acumulado sem '=' so vale com exatamente uma meta. Com varias, passe "
                 "'--acumulado \"<meta>=<valor>\"' para cada uma (ou filtre com --meta)."
             )
-        return {nomes[0]: brl(soltos[0], "--acumulado")}
+        return {nomes[0]: sem_sinal(soltos[0], "--acumulado")}
 
     desconhecidas = [n for n in pares if n not in nomes]
     if desconhecidas:
@@ -165,7 +165,7 @@ def resolver_acumulados(entradas: list[str], metas: list[dict]) -> dict[str, Dec
             f"--acumulado nao informado para: {', '.join(faltando)}. Metas sao potes distintos; "
             f"reaproveitar o valor de uma na outra produziria progresso falso."
         )
-    return {n: brl(v, f"--acumulado[{n}]") for n, v in pares.items()}
+    return {n: sem_sinal(v, f"--acumulado[{n}]") for n, v in pares.items()}
 
 
 def main(argv=None) -> int:
@@ -187,7 +187,8 @@ def main(argv=None) -> int:
 
     try:
         hoje = iso(args.hoje, "--hoje") if args.hoje else date.today()
-        metas = ler_csv(args.metas, ["meta", "valor_alvo", "data_alvo"], "metas.csv")
+        metas = ler_csv(args.metas, ["meta", "valor_alvo", "data_alvo"], "metas.csv",
+                        sem_negativo=("valor_alvo", "aporte_mensal_planejado"))
         varias_metas = len(metas) > 1
         if args.meta:
             metas = [m for m in metas if m["meta"] == args.meta]
@@ -202,9 +203,10 @@ def main(argv=None) -> int:
                 "recorte --movimentos-da-meta exige --movimentos e uma unica meta selecionada com o mesmo nome"
             )
 
-        total, motivo = (None, "movimentos.csv nao informado")
+        total, motivo, avisos = None, "movimentos.csv nao informado", {}
         if args.movimentos:
-            movs = ler_csv(args.movimentos, ["data", "ativo", "operacao", "valor"], "movimentos.csv", permitir_vazio=True)
+            movs = ler_csv(args.movimentos, ["data", "ativo", "operacao", "valor"], "movimentos.csv",
+                           permitir_vazio=True, sem_negativo=("valor",))
             if varias_metas and not args.movimentos_da_meta:
                 motivo = (
                     "cadastro com varias metas: historico sem recorte por meta; "
@@ -213,6 +215,7 @@ def main(argv=None) -> int:
                 )
             else:
                 total, motivo = total_da_janela(movs, hoje)
+                avisos = avisos_operacoes(movs)
 
         avaliadas = [avaliar(l, acumulados[l["meta"]], total, motivo, hoje) for l in metas]
     except ErroDeEntrada as e:
@@ -220,7 +223,7 @@ def main(argv=None) -> int:
         return 1
 
     json.dump(
-        {"hoje": hoje.isoformat(), "metas": avaliadas,
+        {"hoje": hoje.isoformat(), "metas": avaliadas, **avisos,
          "nota": "projecao usa o ritmo observado, sem premissa de juros; para cenarios com taxa, use juros_compostos.py"},
         sys.stdout, ensure_ascii=False, indent=2,
     )

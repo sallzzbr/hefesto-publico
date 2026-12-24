@@ -99,12 +99,79 @@
   ],
   "criterios": {
     "ausente_do_print": "mantido na carteira proposta com saldo E data antigos, e SEM snapshot — snapshot com saldo velho na data de hoje faria o rendimento.py reportar 'estavel' onde a verdade e 'nao sei'",
-    "formato": "os valores saem com PONTO decimal, que e o padrao do JSON no hestia. Ao GRAVAR no CSV converta para virgula (tabela BRL <-> cru da skill): planilha em pt-BR le '312.40' como 31240, e a carteira apareceria inflada no Drive",
+    "formato": "os valores saem com PONTO decimal, que e o padrao do JSON no hestia. `mudancas` entra direto no gravacao.py, que grava com virgula: planilha em pt-BR le '312.40' como 31240, e a carteira apareceria inflada no Drive",
     "novo_no_print": "sai fora da carteira proposta, com os campos de cadastro que faltam nomeados; a skill manda propor cadastrar, e o print nao tem esses dados",
     "quantidade_mudou": "bandeira, nao conta: com a quantidade mudando, a variacao de saldo mistura aporte com rendimento, e separar os dois e o rendimento.py",
     "variacao": "saldo_depois - saldo_antes, e o percentual sobre o saldo ANTERIOR; saldo anterior zero devolve null com motivo, nunca 0%"
   },
   "data_do_print": "2026-06-30",
+  "mudancas": {
+    "carteira": {
+      "trocar": [
+        {
+          "de": {
+            "ativo": "CDB Sintetico A"
+          },
+          "para": {
+            "atualizado_em": "2026-06-30",
+            "saldo": "1100.00"
+          }
+        },
+        {
+          "de": {
+            "ativo": "ETF SINTETICO B"
+          },
+          "para": {
+            "atualizado_em": "2026-06-30",
+            "quantidade": "12",
+            "saldo": "1800.00"
+          }
+        },
+        {
+          "de": {
+            "ativo": "Fundo Sintetico D"
+          },
+          "para": {
+            "atualizado_em": "2026-06-30",
+            "saldo": "500.00"
+          }
+        },
+        {
+          "de": {
+            "ativo": "Titulo Sintetico C"
+          },
+          "para": {
+            "atualizado_em": "2026-06-30",
+            "saldo": "3300.00"
+          }
+        }
+      ]
+    },
+    "snapshots": {
+      "acrescentar": [
+        {
+          "ativo": "CDB Sintetico A",
+          "data": "2026-06-30",
+          "saldo": "1100.00"
+        },
+        {
+          "ativo": "ETF SINTETICO B",
+          "data": "2026-06-30",
+          "saldo": "1800.00"
+        },
+        {
+          "ativo": "Fundo Sintetico D",
+          "data": "2026-06-30",
+          "saldo": "500.00"
+        },
+        {
+          "ativo": "Titulo Sintetico C",
+          "data": "2026-06-30",
+          "saldo": "3300.00"
+        }
+      ]
+    }
+  },
   "novos_no_print": [
     {
       "ativo": "Fundo Sintetico F",
@@ -116,7 +183,12 @@
       ],
       "motivo": "ativo novo no print — a skill manda propor cadastrar, e estes campos nao estao no print. Sem eles a linha nao entra na carteira proposta: montar uma com `classe` chutada gravaria dado inventado",
       "quantidade": null,
-      "saldo": "600.00"
+      "saldo": "600.00",
+      "snapshot_se_cadastrar": {
+        "ativo": "Fundo Sintetico F",
+        "data": "2026-06-30",
+        "saldo": "600.00"
+      }
     }
   ],
   "patrimonio_antes": "10000.00",
@@ -124,7 +196,7 @@
   "patrimonio_variacao": "1300.00",
   "simplificacoes": [
     "`patrimonio_depois` inclui as posicoes ausentes do print pelo saldo ANTIGO (porque nao sao removidas) — ou seja, mistura conferido com nao conferido. Para o numero limpo do que de fato mexeu, use `variacao_das_posicoes_confirmadas`",
-    "o casamento de ativo e por texto exato, sem normalizar acento nem caixa: 'ivvb11' nao casa com 'IVVB11' e apareceria como ativo novo"
+    "o casamento de ativo ignora caixa, acento e espaco a mais (`grafias_unidas` mostra o que foi juntado); nome escrito de outro jeito aparece como ativo novo e ausente ao mesmo tempo, e so vira pergunta quando as palavras de um cabem no outro"
   ],
   "snapshots_propostos": [
     {

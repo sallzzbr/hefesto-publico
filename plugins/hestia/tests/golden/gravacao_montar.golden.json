@@ -1,0 +1,36 @@
+{
+  "acrescentadas": [
+    "2026-06-20;despesa;Cartão;Fatura do cartão;352,90;pix"
+  ],
+  "base": {
+    "bytes": 496,
+    "linhas": 8,
+    "sha256": "3365efd9d17ff49e955aba14b62e98575459bf56749e7c0222d19fa1aef0a22b"
+  },
+  "conferir": [
+    {
+      "linhas": [
+        "2026-06-20;despesa;Cartão;Fatura do cartão;352,90;pix"
+      ],
+      "motivo": "fatura do cartao: as compras dela ja podem estar lancadas uma a uma",
+      "parecidas": []
+    }
+  ],
+  "removidas": [],
+  "saida": {
+    "bytes": 552,
+    "caminho": "novo.csv",
+    "linhas": 9,
+    "sha256": "971277e31c189a46f7bf63e74b71742d958b22230f9f283481d4d427fcb89ce7"
+  },
+  "trocadas": [
+    {
+      "antes": "2026-06-10;despesa;Moradia;Conta de luz;187,45;pix",
+      "depois": "2026-06-10;despesa;Moradia;Conta de luz;213,40;pix"
+    },
+    {
+      "antes": "2026-06-05;despesa;Transporte;Gasolina;200,00;débito",
+      "depois": "2026-06-05;despesa;Transporte;Gasolina;150,00;débito"
+    }
+  ]
+}

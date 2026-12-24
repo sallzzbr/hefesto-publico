@@ -15,9 +15,12 @@ para paths, ferramentas e autorização.
 1. Resolva a base do Hestia e leia os livros do período e `recorrencias.csv` quando existir. Sem
    leitura do Drive, informe o bloqueio e peça conexão; não invente números.
 2. Materialize cópias temporárias fora do pacote e execute:
-   `python3 -B ../../shared/scripts/gastos.py --livros <arquivos...> [--mes AAAA-MM] [--recorrencias <arquivo>]`.
+   `python3 -B ../../shared/scripts/gastos.py --livros <arquivos...> [--mes AAAA-MM] [--hoje AAAA-MM-DD] [--recorrencias <arquivo>]`.
 3. Narre o JSON, inclusive `criterios`, `simplificacoes`, `secoes_puladas`, categorias novas e
-   base esparsa. Não refaça somas, médias ou desvios mentalmente.
+   base esparsa. Não refaça somas, médias ou desvios mentalmente. Com `mes_em_curso` na visão do
+   mês, comece dizendo que o mês ainda não fechou e que os números são tudo o que já está no livro,
+   inclusive conta com data que ainda não chegou; não aponte queda de categoria e ofereça o último
+   mês fechado, com `--mes`.
 4. Apresente visão do mês, evolução, variações, mudanças mês a mês e recorrências versus realidade
    na ordem e com os limiares do contrato. Descreva; não prescreva cortes. Aporte (despesa na
    categoria `Investimentos`) não é gasto: fica fora da análise por categoria e aparece em

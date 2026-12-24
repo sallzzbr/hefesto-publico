@@ -10,7 +10,8 @@ Período (opcional, padrão = últimos 6 meses): $ARGUMENTS
 
 1. Use a skill `analisar-gastos` (100% leitura; a skill `orcamento` é só para lançar/abrir/fechar).
 2. Leia os livros mensais da pasta de orçamento resolvida pela skill na janela pedida, degradando com aviso
-   se a base for curta (comparação pede 2+ meses; média/desvio, 3+).
+   se a base for curta (comparação pede 2+ meses; média/desvio, 3+). Mês em curso: diga primeiro
+   que ele ainda não fechou e não aponte queda de categoria.
 3. Produza, em BRL e com números na frente: visão do mês (poupança do mês e taxa de poupança,
    com o aporte contado como poupança e o resgate fora das receitas; investido no mês, resgatado
    no mês e saldo em caixa em linhas próprias), evolução por categoria, variações fora do padrão

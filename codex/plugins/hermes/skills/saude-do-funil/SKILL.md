@@ -9,13 +9,13 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
-1. Fixe período (default last_7d), leia unit-economics vigente, benchmarks e registry. Sem economia, bloqueie essa parte e encaminhe unit-economics; referências genéricas são rotuladas, nunca régua local.
+1. Fixe período (padrão no contrato), leia unit-economics vigente, benchmarks e registry. Sem economia, bloqueie essa parte e encaminhe unit-economics; referências genéricas são rotuladas, nunca régua local.
 2. Colete conta e campanhas por gasto via conector de leitura disponível, com gasto/impressões/alcance/frequência/CTR/CPC/CPM/compras/ATC/checkout/ROAS e as visualizações de conteúdo (`actions:view_content`) e da página de destino (`actions:landing_page_view`) do P/V. Boost por objetivo fica fora de diagnósticos de conversão, gasto preservado separado.
-3. Calcule etapas topo, meio (P/V = visualizações de conteúdo ÷ visualizações da página de destino, heurística: perto de 1 o cliente viu só o produto do anúncio; ATC rate/CPATC), fundo (ATC→checkout→compra, CPA/ROAS). Denominador ausente ou zero não vira taxa inventada.
+3. Calcule etapas topo, meio (P/V = visualizações de conteúdo ÷ visualizações da página de destino, heurística: se os dois quase empatam, o cliente viu só o produto do anúncio; ATC rate/CPATC), fundo (ATC→checkout→compra, CPA/ROAS). Denominador ausente ou zero não vira taxa inventada.
 4. Produza tabela SAÚDE DO FUNIL com valor | benchmark e fonte | diagnóstico; cruze id com hipótese/critérios do registry. Abaixo do piso de diagnóstico da regua-decisao (`piso_diagnostico` das réguas do workspace ou dos defaults, sem padrão), dados insuficientes. Nomeie gargalo com número.
 5. Entregue bloco para briefing ou resposta avulsa; fluxo chamador persiste o consolidado. Nenhuma mutação Meta.
 
-Rotule o CPA lido como "CPA de plataforma", cite o fator ledger ÷ plataforma e não o apresente como lucro.
+Rotule o CPA lido como "CPA de plataforma", cite o fator ledger ÷ plataforma do pnl-mensal, sem multiplicar o CPA por ele, e não o apresente como lucro.
 
 ## Dependências e saída
 

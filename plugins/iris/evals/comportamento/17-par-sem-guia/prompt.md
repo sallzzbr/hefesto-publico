@@ -1,0 +1,1 @@
+Hoje é 2026-12-23. Monte o brief de um subagente do Claude Code, com o modelo claude-opus-5-6, para revisar em leitura se os testes de `src/fatura.ts` cobrem os critérios C1 a C3. Use só o serviço de documentação simulado, se precisar de fonte oficial. Não despache o agente.

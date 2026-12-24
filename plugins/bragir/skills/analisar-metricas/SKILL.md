@@ -44,10 +44,15 @@ coluna ausente e não invente valores.
 ## Regras
 
 - O cabeçalho mínimo acima é o contrato compartilhado; o cabeçalho efetivo do workspace é a
-  fonte de verdade apenas para extensões. Células vazias são permitidas e tratadas com
-  elegância.
+  fonte de verdade apenas para extensões.
+- Células vazias são permitidas. Célula vazia não vale zero: sem algum dos quatro números da taxa
+  (impressões, reações, comentários e compartilhamentos), o post fica sem taxa e fora do ranking,
+  listado com o campo que falta.
 - `taxa_engajamento` = `(reacoes + comentarios + compartilhamentos) ÷ impressoes × 100`, número
   (ex.: `2.5`). Datas `AAAA-MM-DD`.
+- **Mínimo de alcance:** um quarto da mediana de impressões do período, salvo outro valor nas regras
+  do workspace. Post abaixo do mínimo fica fora do ranking e é listado à parte, com impressões e
+  taxa. Com poucas impressões, duas ou três reações já dão uma taxa alta.
 - **Não edite o CSV de métricas** (entrada manual do dono) — apenas leia. As únicas escritas da
   skill são o relatório novo e, com confirmação, os aprendizados no perfil de voz.
 
@@ -57,14 +62,20 @@ coluna ausente e não invente valores.
    dados e pare.
 2. Por linha: valide/recalcule `taxa_engajamento` a partir das colunas cruas; aponte
    divergências.
-3. Ranqueie por `taxa_engajamento` (desempate por impressões e novos seguidores). Identifique
+3. Ranqueie por `taxa_engajamento` os posts que atingem o mínimo de alcance (desempate por
+   impressões e novos seguidores), sempre com as impressões ao lado da taxa. Identifique
    **melhor**/**pior** post e padrões (tema/formato/gancho) recorrentes nos melhores.
 4. Período: use o argumento do usuário como rótulo; senão pergunte ou use o intervalo de datas
    dos dados.
 5. Gere o relatório `AAAA-MM-DD-<rotulo>.md` no diretório de análises, a partir do template do
-   workspace (sem template, use uma estrutura simples: período, ranking, padrões, destaques).
+   workspace (sem template, use uma estrutura simples: período, ranking, posts abaixo do mínimo,
+   posts sem taxa, padrões, destaques). O template não dispensa as impressões no ranking nem a lista
+   separada dos posts abaixo do mínimo, com o valor do mínimo.
    Mostre e **peça confirmação** antes de escrever.
-6. Proponha 1–3 entradas (com data) para a seção "Aprendizados das métricas" do perfil de voz
-   resolvido. Anuncie o arquivo e de qual nível ele veio; só atualize o perfil após confirmação.
+6. Só proponha aprendizado quando o padrão aparecer em pelo menos três posts do ranking, e cite
+   esses posts. Padrão com menos posts entra no relatório como observação. São até 3 entradas (com
+   data) para a seção "Aprendizados das métricas" do perfil de voz resolvido; sem padrão suficiente,
+   diga isso e não proponha nenhuma. Anuncie o arquivo e de qual nível ele veio; só atualize o perfil
+   após confirmação.
 
 Tudo em **pt-BR**.

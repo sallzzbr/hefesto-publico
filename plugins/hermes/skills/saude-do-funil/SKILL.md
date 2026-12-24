@@ -60,8 +60,8 @@ tabela + cruzamento + gargalo. Quem grava o arquivo consolidado é o fluxo chama
 ## Regras
 **CPA de plataforma ≠ CPA de ledger.** O CPA/ROAS lidos na plataforma de ads incluem pedidos
 internos e podem incluir evento duplicado; rotule sempre como "CPA de plataforma" e cite o
-fator ledger ÷ plataforma do `pnl-mensal` mais recente com seu período, se disponível.
-Com o mesmo gasto e denominadores positivos, CPA do ledger ÷ CPA da plataforma equivale a compras atribuídas ÷ pedidos pagos externos. Não multiplique o CPA por um fator histórico nem o apresente como lucro.
+fator ledger ÷ plataforma do `pnl-mensal` mais recente com seu período, se disponível. A definição e
+o limite de uso dele vivem lá: não multiplique o CPA por ele nem o apresente como lucro.
 
 - Somente leitura no Meta. Entidade abaixo do piso de diagnóstico (`piso_diagnostico` da
   `hermes:regua-decisao`; parâmetro das réguas do workspace ou dos defaults, na moeda do perfil) sai como "dados

@@ -68,9 +68,9 @@ Antes de concluir no repositório dual:
 
 ## After
 
-1. Se o pedido inclui a primeira skill, invoque `criar-skill` e conclua sua autochecagem obrigatória. Toda skill criada precisa de `name` igual ao diretório; não encerre com apenas a descrição no frontmatter.
-2. Execute `node "${CLAUDE_PLUGIN_ROOT}/skills/validar-plugin/scripts/validar.mjs" "<raiz-do-marketplace>" --plugin "<plugin-criado>" e corrija todos os erros antes de anunciar pronto. Use o arquivo desta cópia, não uma instalação global.
-3. Atualize a tabela de plugins/skills do `README.md` da raiz do marketplace.
+1. Atualize o inventário da raiz do marketplace: a tabela de plugins/skills e a frase de inventário do `README.md`, e a frase do `AGENTS.md`, quando existirem. O formato da frase está no layout canônico. Comece por aqui: o validador confere os dois arquivos e já roda na autochecagem do próximo passo.
+2. Se o pedido inclui a primeira skill, invoque `criar-skill` e conclua sua autochecagem obrigatória. Toda skill criada precisa de `name` igual ao diretório; não encerre com apenas a descrição no frontmatter.
+3. Execute `node "${CLAUDE_PLUGIN_ROOT}/skills/validar-plugin/scripts/validar.mjs" "<raiz-do-marketplace>" --plugin "<plugin-criado>"` e corrija todos os erros antes de anunciar pronto. Use o arquivo desta cópia, não uma instalação global.
 4. Sugira commit: `feat: novo plugin <nome>`.
 
 ## Important

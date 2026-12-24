@@ -29,7 +29,12 @@ Regras que vem da skill e ficam travadas por golden test:
   BASE" — e e assim que o minimo esta escrito no codigo.
 - **Fora do padrao = acima de media + 1 desvio OU mais de 30% acima da media**, e o simetrico
   para baixo, que a skill pede em separado ("pode ser conta que nao chegou, nao economia").
-- **Tendencia pelos ultimos 3 meses da janela.**
+- **Tendencia pelos ultimos 3 meses fechados da janela.**
+- **Mes em curso nao e mes fechado.** O livro nasce no dia 1, e no dia 3 so tem salario e aluguel: a
+  poupanca parece subir e toda conta que ainda nao venceu parece cair 100%. `--hoje` (padrao: a data
+  do sistema) marca a visao do mes com `mes_em_curso`, e nesse caso nenhuma queda por categoria e
+  apontada e o mes fica fora da media e da tendencia. Estouro continua valendo: o que ja passou da
+  media nao volta. Sem `--mes`, livro de mes que ainda nao comecou fica para depois.
 - **Recorrencias x realidade**: divergencia de valor e recorrencia que nao apareceu.
 
 Tres decisoes que a skill NAO fecha, decididas com o dono em 2026-07-29 e escritas aqui para o
@@ -65,11 +70,13 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from statistics import median
 
 from brl import ErroDeEntrada, brl, dinheiro, pct
-from dados import grafias_de_despesa, casar_recorrencias, conferencia_proventos, CATEGORIA_APORTE, eh_aporte, eh_resgate, ler_csv
+from dados import (grafias_de_despesa, casar_recorrencias, conferencia_proventos, CATEGORIA_APORTE, eh_aporte, eh_resgate,
+                   iso, ler_csv, ler_por_mes)
 from estatistica import desvio_amostral, media
 
 # Meses de BASE (meses anteriores ao analisado). 2 de base = 3 de dados, que e onde a skill
@@ -97,6 +104,10 @@ def mes_de(linha: dict) -> str:
     return linha["data"][:7]  # ISO validada na leitura.
 
 
+def em_aberto(mes: str, hoje: date) -> bool:
+    return mes >= hoje.isoformat()[:7]
+
+
 def classificar(linha: dict) -> str:
     tipo = linha.get("tipo", "despesa").strip().lower()
     if tipo not in ("despesa", "receita"):
@@ -117,29 +128,15 @@ def carregar(caminhos: list[str]) -> tuple[list[dict], list[str]]:
     da janela, e a serie por categoria sairia errada sem nenhum sintoma.
     """
     linhas, legados = [], []
-    # mes -> (posicao do arquivo em --livros, caminho). A chave e a POSICAO, e nao o caminho:
-    # o erro mais provavel aqui e o mesmo livro entrar duas vezes na lista, e comparar caminho
-    # com caminho da igual e deixa passar exatamente esse caso — que dobra o mes inteiro em
-    # silencio, com um total que passa perfeitamente por gasto real. Um mes pode se repetir
-    # DENTRO de um arquivo (livro concatenado), nunca entre duas entradas da lista.
-    dono: dict[str, tuple[int, str]] = {}
-    for posicao, caminho in enumerate(caminhos):
-        do_arquivo = ler_csv(caminho, ["data", "categoria", "valor"], f"livro {caminho}", lancamentos=True)
+    arquivos = ler_por_mes(caminhos, ["data", "categoria", "valor"], "livro", "--livros", lancamentos=True)
+    for caminho, do_arquivo in zip(caminhos, arquivos):
         legado = "tipo" not in do_arquivo[0]
         if legado:
             legados.append(caminho)
         for linha in do_arquivo:
             if legado:
                 linha["tipo"] = "despesa"
-            mes = mes_de(linha)
-            antes = dono.setdefault(mes, (posicao, caminho))
-            if antes[0] != posicao:
-                raise ErroDeEntrada(
-                    f"o mes {mes} vem de duas entradas de --livros ({antes[1]} e {caminho}). "
-                    f"Somar as duas dobraria o mes; escolher uma exigiria adivinhar qual e o "
-                    f"livro bom."
-                )
-            linha["_mes"] = mes
+            linha["_mes"] = mes_de(linha)
             linhas.append(linha)
     return linhas, legados
 
@@ -183,9 +180,14 @@ MOTIVO_SEM_RECEITA = (
 )
 
 
+MOTIVO_MES_ABERTO = (
+    "o mes analisado nao fechou: conta que ainda nao venceu ou nao foi lancada pareceria queda"
+)
+
+
 def visao_do_mes(
     mes: str, anterior: str | None, receitas: dict, despesas: dict, aportes: dict,
-    resgates: dict,
+    resgates: dict, hoje: date,
 ) -> dict:
     r, d, a, g = receitas[mes], despesas[mes], aportes[mes], resgates[mes]
     caixa = r + g - d - a
@@ -200,6 +202,13 @@ def visao_do_mes(
         "poupanca_do_mes": dinheiro(poupanca),
         "taxa_de_poupanca_pct": pct(poupanca / r) if r > 0 else None,
     }
+    if em_aberto(mes, hoje):
+        visao["mes_em_curso"] = {
+            "hoje": hoje.isoformat(),
+            "aviso": "o mes nao fechou: receitas, despesas, saldo, poupanca, taxa e a comparacao com o mes "
+                     "anterior sao parciais. Somam tudo o que ja esta no livro, inclusive o que tem data depois "
+                     "de hoje, e recorrencia que nao apareceu pode so nao ter vencido",
+        }
     if r <= 0:
         visao["taxa_de_poupanca_motivo"] = MOTIVO_SEM_RECEITA
     if anterior is None:
@@ -239,9 +248,9 @@ def tendencia(valores: list[Decimal]) -> str:
     return "estavel"
 
 
-def evolucao_por_categoria(janela: list[str], categorias: set, por_categoria: dict) -> list[dict]:
+def evolucao_por_categoria(janela: list[str], fechados: list[str], categorias: set, por_categoria: dict) -> list[dict]:
     itens = []
-    ultimos = janela[-MESES_DA_TENDENCIA:]
+    ultimos = fechados[-MESES_DA_TENDENCIA:]
     for categoria in sorted(categorias):
         serie = [por_categoria[(m, categoria)] for m in janela]
         item = {
@@ -251,10 +260,10 @@ def evolucao_por_categoria(janela: list[str], categorias: set, por_categoria: di
             ],
             "total_na_janela": dinheiro(sum(serie, Decimal(0))),
         }
-        if len(janela) < MESES_DA_TENDENCIA:
+        if len(fechados) < MESES_DA_TENDENCIA:
             item["tendencia"] = None
             item["tendencia_motivo"] = (
-                f"tendencia exige {MESES_DA_TENDENCIA} meses de janela; ha {len(janela)}"
+                f"tendencia exige {MESES_DA_TENDENCIA} meses fechados na janela; ha {len(fechados)}"
             )
         else:
             item["tendencia"] = tendencia([por_categoria[(m, categoria)] for m in ultimos])
@@ -354,7 +363,7 @@ def maiores_mudancas(mes: str, anterior: str, categorias: set, por_categoria: di
 def recorrencias_x_realidade(linhas_do_mes: list[dict], recorrencias: list[dict]) -> dict:
     """Mesmo tipo e descricao integral. Compara precos depois de reservar os pares exatos."""
     conferem, divergencias, nao_apareceram = [], [], []
-    for r, par, possiveis in casar_recorrencias(linhas_do_mes, recorrencias, aceitar_divergencia=True):
+    for r, par, possiveis in casar_recorrencias(linhas_do_mes, recorrencias):
         nome = r["nome"]
         cadastrado = brl(r["valor"], f"recorrencias.valor ({nome})")
         ficha = {
@@ -387,10 +396,12 @@ def recorrencias_x_realidade(linhas_do_mes: list[dict], recorrencias: list[dict]
     }
 
 
-def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list[dict] | None, sugerir=False) -> dict:
+def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list[dict] | None, hoje: date,
+             sugerir=False) -> dict:
     grafias, avisos = grafias_de_despesa(linhas)
     receitas, despesas, aportes, resgates, por_categoria, categorias = agregar(linhas, grafias)
-    base = janela[:-1]
+    fechados = [m for m in janela if not em_aberto(m, hoje)]
+    base = [m for m in fechados if m < mes]
     anterior = base[-1] if base else None
     puladas: dict[str, str] = {}
 
@@ -398,8 +409,8 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
         "mes": mes,
         "janela": janela,
         "meses_de_base": base,
-        "visao_do_mes": visao_do_mes(mes, anterior, receitas, despesas, aportes, resgates),
-        "evolucao_por_categoria": evolucao_por_categoria(janela, categorias, por_categoria),
+        "visao_do_mes": visao_do_mes(mes, anterior, receitas, despesas, aportes, resgates, hoje),
+        "evolucao_por_categoria": evolucao_por_categoria(janela, fechados, categorias, por_categoria),
         "aportes_por_mes": [{"mes": m, "valor": dinheiro(aportes[m])} for m in janela],
         "resgates_por_mes": [{"mes": m, "valor": dinheiro(resgates[m])} for m in janela],
     }
@@ -417,7 +428,7 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
         resultado["avisos"] = avisos
     if anterior is None:
         puladas["visao_do_mes.comparacao_com_mes_anterior"] = (
-            "so 1 mes na janela — comparacao mes a mes exige pelo menos 2"
+            "nao ha mes fechado antes do analisado: comparacao mes a mes exige pelo menos 2 meses na janela"
         )
 
     if len(base) >= MINIMO_MESES_DE_BASE:
@@ -428,8 +439,8 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
         resultado["variacoes_fora_do_padrao"] = None
         resultado["categorias_novas_no_mes"] = None
         puladas["variacoes_fora_do_padrao"] = (
-            f"a media historica exige {MINIMO_MESES_DE_BASE} meses ANTERIORES ao analisado "
-            f"({MINIMO_MESES_DE_BASE + 1} meses de dados); a janela tem {len(janela)}"
+            f"a media historica exige {MINIMO_MESES_DE_BASE} meses ANTERIORES ao analisado, ja fechados "
+            f"({MINIMO_MESES_DE_BASE + 1} meses de dados); a janela tem {len(base)}"
         )
 
     if anterior is None:
@@ -439,6 +450,16 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
         resultado["maiores_mudancas"] = maiores_mudancas(
             mes, anterior, categorias, por_categoria
         )
+
+    if em_aberto(mes, hoje):
+        if resultado["variacoes_fora_do_padrao"]:
+            resultado["variacoes_fora_do_padrao"] = [
+                v for v in resultado["variacoes_fora_do_padrao"] if v["direcao"] == "acima"]
+        if resultado["variacoes_fora_do_padrao"] is not None:
+            puladas["variacoes_fora_do_padrao (abaixo)"] = MOTIVO_MES_ABERTO
+        if resultado["maiores_mudancas"]:
+            resultado["maiores_mudancas"]["mais_cairam"] = None
+            puladas["maiores_mudancas.mais_cairam"] = MOTIVO_MES_ABERTO
 
     if recorrencias is None:
         resultado["recorrencias_x_realidade"] = None
@@ -470,7 +491,7 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
             "ao limite exibido e ainda assim ter cruzado o limite real"
         ),
         "tendencia": (
-            f"monotonicidade estrita nos ultimos {MESES_DA_TENDENCIA} meses da janela; "
+            f"monotonicidade estrita nos ultimos {MESES_DA_TENDENCIA} meses fechados da janela; "
             f"qualquer zigue-zague e 'estavel'"
         ),
         "limitrofe": (
@@ -480,12 +501,12 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
         ),
         "categorias": "a quebra por categoria e so de DESPESA; receita entra so na visao do mes",
         "aporte": (
-            f"despesa na categoria '{CATEGORIA_APORTE}' (sem caixa nem acento) e aporte: "
+            f"despesa na categoria '{CATEGORIA_APORTE}' (ou no singular; sem caixa nem acento) e aporte: "
             f"transferencia para o proprio patrimonio, fora das despesas e de toda a analise "
             f"por categoria; aparece em `investido_no_mes` e em `aportes_por_mes`"
         ),
         "resgate": (
-            f"receita na categoria '{CATEGORIA_APORTE}' (sem caixa nem acento) e resgate: "
+            f"receita na categoria '{CATEGORIA_APORTE}' (ou no singular; sem caixa nem acento) e resgate: "
             f"transferencia de volta do proprio patrimonio, fora das receitas e da taxa de "
             f"poupanca; aparece em `resgatado_no_mes` e em `resgates_por_mes`"
         ),
@@ -516,17 +537,20 @@ def analisar(linhas: list[dict], mes: str, janela: list[str], recorrencias: list
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--livros", required=True, nargs="+",
-                   help="um ou mais AAAA-MM.csv (ou - para stdin)")
-    p.add_argument("--mes", help="AAAA-MM a analisar (default: o mais recente nos livros)")
+    # `extend`: com a acao padrao, a opcao repetida ficava so com a ultima lista, sem aviso.
+    p.add_argument("--livros", required=True, nargs="+", action="extend",
+                   help="um ou mais AAAA-MM.csv, um por mes (ou - para stdin)")
+    p.add_argument("--mes", help="AAAA-MM a analisar (default: o mais recente nos livros que ja comecou)")
+    p.add_argument("--hoje", help="AAAA-MM-DD; default = data do sistema. Mes que nao fechou ate aqui sai como em curso")
     p.add_argument("--recorrencias", help="recorrencias.csv, para a secao recorrencias x realidade")
     p.add_argument("--sugerir-orcamento", action="store_true")
     args = p.parse_args(argv)
 
     try:
+        hoje = iso(args.hoje, "--hoje") if args.hoje else date.today()
         linhas, legados = carregar(args.livros)
         presentes = sorted({l["_mes"] for l in linhas})
-        mes = args.mes or presentes[-1]
+        mes = args.mes or max((m for m in presentes if m <= hoje.isoformat()[:7]), default=presentes[-1])
         if mes not in presentes:
             raise ErroDeEntrada(
                 f"--mes {mes} nao tem nenhum lancamento nos livros informados (meses presentes: "
@@ -540,7 +564,7 @@ def main(argv=None) -> int:
             if args.recorrencias else None
         )
         resultado = analisar(
-            [l for l in linhas if l["_mes"] in set(janela)], mes, janela, recorrencias, args.sugerir_orcamento
+            [l for l in linhas if l["_mes"] in set(janela)], mes, janela, recorrencias, hoje, args.sugerir_orcamento
         )
     except ErroDeEntrada as e:
         print(f"ERRO: {e}", file=sys.stderr)

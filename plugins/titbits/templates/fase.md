@@ -1,5 +1,7 @@
 # FAS-<id> — <nome>
 
+Uma ficha por fase, em gdd/fases/ (exemplo: gdd/fases/FAS-001.md), com o bloco de relações da referência local de continuidade.
+
 - versão do GDD e estado: pendentes
 - responsável/aprovação: pendentes
 - papel na progressão e objetivo do jogador:

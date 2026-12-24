@@ -1,6 +1,6 @@
 ---
 name: acompanhar
-description: "Review desafio ou missão em andamento: como está a missão, o placar andou, em que fase estamos, did the metric move, re-medir KPI, post-mortem, perseverar/pivotar/encerrar. Analisa resultados do experimento ou A/B que rodou. Não use para desafio novo/sintoma isolado (descobrir/definir), executar entrega ou construir dashboard/alerta/automação/configurar experimento (entregar), status de uma entrega isolada, nem revisar documento/apresentação ou workshop SOBRE missão."
+description: "Review an ongoing challenge against its scoreboard. Não use para desafio novo ou sintoma isolado (descobrir), construir dashboard, automação ou experimento (entregar), status de uma entrega nem apresentação ou workshop SOBRE a missão. Use when perguntarem 'como está a missão?', 'o placar andou?', 'em que fase estamos?', 'did the metric move?', ou pedirem post-mortem, resultados do experimento que rodou, perseverar, pivotar ou encerrar."
 ---
 
 # acompanhar

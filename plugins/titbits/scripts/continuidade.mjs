@@ -76,9 +76,9 @@ export function read(root, relative, deadline=Infinity) {
 function relationBlocks(text,deadline) {
   const blocks=[], listIndents=[];
   const columns=(prefix,start=0)=>[...prefix].reduce((n,c)=>c==='\t'?n+4-n%4:n+1,start);
-  let fence, body=[], paragraph=false;
+  let fence, body=[], paragraph=false, number=0;
   for(const line of text.split(/\r?\n/)) {
-    withinDeadline(deadline);
+    withinDeadline(deadline);number++;
     const indent=columns(/^[ \t]*/.exec(line)[0]);
     // Uma cerca dentro de lista não continua fora do seu contêiner.
     if(fence?.scope && line.trim() && indent<fence.scope) {fence=undefined;body=[];paragraph=false;}
@@ -115,14 +115,21 @@ function relationBlocks(text,deadline) {
     const open=/^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(content);
     if(!open) {paragraph=!!content.trim() && !interrupts && contentIndent<scope+4;continue;}
     paragraph=false;
-    const relations=/^[ \t]*titbits-relacoes/.test(open[3]);
-    if(relations && !/^```titbits-relacoes[ \t]*$/.test(line)) throw Error('bloco de relações fora do formato');
+    // Crase no texto da cerca é código em linha, e quatro colunas a mais é código indentado: nenhum abre bloco.
+    const inline=open[2][0]==='`' && open[3].includes('`'), literal=inline || contentIndent-scope>3;
+    // Nome exato indentado é recusado, porque costuma ser declaração torta. Nome parecido (acento, singular,
+    // sublinhado) é erro de quem escreveu: ignorar esconderia a dependência.
+    const relations=(!inline && /^[ \t]*titbits-relacoes/.test(open[3])) || (!literal && /^[ \t]*titbit/i.test(open[3]));
+    if(relations && !/^```titbits-relacoes[ \t]*$/.test(line)) throw Error(`bloco de relações fora do formato na linha ${number}: a cerca é \`\`\`titbits-relacoes, na primeira coluna e sem outro texto`);
     // Cercas de exemplos seguem o delimitador externo; seu conteúdo é literal.
-    if(!relations && (contentIndent-scope>3 || (open[2][0]==='`' && open[3].includes('`')))) continue;
+    if(!relations && literal) continue;
     fence={char:open[2][0],length:open[2].length,relations,scope};
   }
   if(fence?.relations) throw Error('bloco de relações incompleto');
   return blocks;
+}
+function unknownFields(value,fields) {
+  return value && typeof value==='object' && !Array.isArray(value) ? Object.keys(value).filter(key=>!fields.includes(key)) : [];
 }
 export function normalizeLocal(local) {
   return typeof local === 'string' ? local.replace(/^\.\//, '').replace(/\/$/, '') : local;
@@ -132,7 +139,7 @@ export function scan(workspace, local, deadline=Date.now()+1700) {
   withinDeadline(deadline);
   const root=pinRoot(workspace), game=safePath(root,local);
   inDirectory(root,local,()=>{});
-  const arquivos={}, nos=[]; let entries=0, bytes=0;
+  const arquivos={}, nos=[], avisos=[]; let entries=0, bytes=0;
   function walk(relative='') {
     withinDeadline(deadline);
     const entriesHere=inDirectory(root,local+(relative?'/'+relative:''),()=>fs.readdirSync('.',{withFileTypes:true}));
@@ -151,18 +158,23 @@ export function scan(workspace, local, deadline=Date.now()+1700) {
         arquivos[p]=hash(text);
         if(p.startsWith('gdd/propostas/')) throw Error(`proposta legada em ${p}: orientar migração para propostas/ com autorização do dono; nenhum arquivo foi movido`);
         if(!p.startsWith('gdd/') && !p.startsWith('producao/')) continue;
-        for(const block of relationBlocks(text,deadline)) {
-          const values=JSON.parse(block);
-          if(!Array.isArray(values)) throw Error('relações devem ser lista');
-          for(const n of values) {
-            withinDeadline(deadline);
-            if(!n || !ID.test(n.id) || !Array.isArray(n.relacoes) || n.relacoes.some(r=>!r || !ID.test(r.alvo) || !TYPES.has(r.tipo))) throw Error('nó/relação inválido');
-            const anterior=nos.find(v=>v.id===n.id);
-            if(anterior) throw Error(`ID duplicado ${n.id} em ${anterior.path} e ${p}; se for proposta, orientar migração para propostas/ com autorização do dono; se for requisito vigente, resolver a duplicação sem excluir arquivos silenciosamente`);
-            nos.push({id:n.id,path:p,relacoes:n.relacoes.map(r=>({alvo:r.alvo,tipo:r.tipo})).sort((a,b)=>(a.alvo+a.tipo).localeCompare(b.alvo+b.tipo))});
+        try {
+          for(const block of relationBlocks(text,deadline)) {
+            const values=JSON.parse(block);
+            if(!Array.isArray(values)) throw Error('relações devem ser lista');
+            for(const n of values) {
+              withinDeadline(deadline);
+              // Relação escrita como campo do nó seria descartada, e a dependência sumiria da conferência.
+              const extras=[...unknownFields(n,['id','relacoes']),...(Array.isArray(n?.relacoes)?n.relacoes:[]).flatMap(r=>unknownFields(r,['alvo','tipo']))];
+              if(extras.length) throw Error(`campo desconhecido em ${n.id??'nó sem id'}: ${extras.join(', ')}; o nó aceita id e relacoes, e cada relação aceita alvo e tipo`);
+              if(!n || !ID.test(n.id) || !Array.isArray(n.relacoes) || n.relacoes.some(r=>!r || !ID.test(r.alvo) || !TYPES.has(r.tipo))) throw Error('nó/relação inválido');
+              const anterior=nos.find(v=>v.id===n.id);
+              if(anterior) throw Error(`ID duplicado ${n.id} em ${anterior.path} e ${p}; se for proposta, orientar migração para propostas/ com autorização do dono; se for requisito vigente, resolver a duplicação sem excluir arquivos silenciosamente`);
+              nos.push({id:n.id,path:p,relacoes:n.relacoes.map(r=>({alvo:r.alvo,tipo:r.tipo})).sort((a,b)=>(a.alvo+a.tipo).localeCompare(b.alvo+b.tipo))});
+            }
           }
-        }
-      }
+        } catch(e) {throw Error(p+': '+e.message);}
+      } else if(/\.(md|markdown)$/i.test(e.name)) avisos.push(`${p} não foi lido: a conferência só lê a extensão .md em minúsculas; renomear o arquivo`);
     }
   }
   walk();
@@ -172,8 +184,11 @@ export function scan(workspace, local, deadline=Date.now()+1700) {
   const draft=!version && !/^\s*[-*+]?\s*vers[ãa]o\s*:/im.test(readme) && /^- estado: rascunho\s*$/m.test(readme.split(/^## /m)[0]);
   if(!version && !draft) throw Error('versão central ausente ou inválida');
   nos.sort((a,b)=>a.id.localeCompare(b.id));
+  // Mudança em documento sem ID não aponta requisito afetado: mostrar sempre o que fica fora da cobertura.
+  const comId=new Set(nos.map(n=>n.path));
+  const sem_id=Object.keys(arquivos).filter(p=>/^(gdd|producao)\//.test(p)&&!comId.has(p));
   withinDeadline(deadline);
-  return {root,game,local,deadline,formato:1,gdd_versao:version?Number(version[1]):null,arquivos,nos};
+  return {root,game,local,deadline,formato:1,gdd_versao:version?Number(version[1]):null,arquivos,nos,sem_id,avisos};
 }
 export function candidate(s) {
   withinDeadline(s.deadline);
@@ -226,7 +241,7 @@ export function inspect(s) {
   const incomplete=novos.length>0||removidos.length>0||unknown.length>0||dangling;
   const version=b.gdd_versao!==s.gdd_versao;
   withinDeadline(s.deadline);
-  return {estado:changed.size||version?'revisao_necessaria':'sem_alteracoes',cobertura:incomplete?'incompleta':'declarada',gdd_versao:s.gdd_versao,versao_divergente:version,alterados,novos,removidos,afetados:[...affected].sort(),nao_mapeados:unknown};
+  return {estado:changed.size||version?'revisao_necessaria':'sem_alteracoes',cobertura:incomplete?'incompleta':'declarada',gdd_versao:s.gdd_versao,versao_divergente:version,alterados,novos,removidos,afetados:[...affected].sort(),nao_mapeados:unknown,sem_id:s.sem_id,avisos:s.avisos};
 }
 // Afetado em documento não alterado: a reconciliação apagaria o sinal sem revisão.
 export function pending(s,confirmed=[]) {
@@ -249,13 +264,20 @@ export function check(workspace,local) {
   try {return inspect(scan(workspace,local));}
   catch {return {estado:'nao_avaliado',cobertura:'incompleta',motivo:'Não foi possível conferir fontes e baseline. Execute verificar e revise configuração, limites e índice.'};}
 }
-if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+// Chamado por symlink, o caminho recebido difere do caminho do módulo: comparar os destinos reais.
+function calledDirectly() {
+  try {return fs.realpathSync(process.argv[1])===fs.realpathSync(fileURLToPath(import.meta.url));}
+  catch {return false;}
+}
+if(calledDirectly()) {
   try {
     const [action,a,workspace,b,local,...rest]=process.argv.slice(2);
     const confirm=action==='reconciliar'&&rest.length===2&&rest[0]==='--confirmar'&&rest[1].split(',').every(id=>ID.test(id));
     if(!['verificar','reconciliar'].includes(action)||a!=='--workspace'||b!=='--jogo'||!local||(rest.length&&!confirm)) throw Error('uso: verificar --workspace <dir> --jogo <path relativo> | reconciliar --workspace <dir> --jogo <path relativo> [--confirmar ID,ID]');
     const s=scan(workspace,local,Infinity);
     if(action==='reconciliar') {
+      for(const aviso of s.avisos) process.stderr.write('aviso: '+aviso+'\n');
+      if(s.sem_id.length) process.stderr.write('aviso: documentos sem ID, fora do cálculo de afetados: '+s.sem_id.join(', ')+'\n');
       const pendentes=pending(s,confirm?rest[1].split(','):[]);
       if(pendentes.length) {
         process.stdout.write(JSON.stringify({estado:'revisao_necessaria',pendentes,motivo:'Afetados em documentos não alterados. Revisar e marcar tarefas/evidências, ou confirmar explicitamente com --confirmar.'},null,2)+'\n');

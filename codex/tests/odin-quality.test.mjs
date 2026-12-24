@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { iniciar, responder, proximo } from '../runtime/bridge.mjs';
 import { validarDefinicao } from '../runtime/schema.mjs';
+import { rotaCodex } from '../../plugins/odin/tests/support/skill-completa.mjs';
 import { args, contract, executions, responses, assertQualityReport } from '../../plugins/odin/tests/support/quality-fixtures.mjs';
 const packagePath = fileURLToPath(new URL('../plugins/odin', import.meta.url));
 // 3.0.4: o pedido `recoleta:<campo>:<escopo>` devolve só o campo pedido. Com `recoleta: 'repete'` o replay
@@ -105,7 +106,7 @@ test('304-A28: qualityExecutions incompleto em validar:i1 vira o pedido recoleta
 test('A5 both distributions contain byte-identical canonical quality resources', () => {
   const source = new URL('../../plugins/odin/skills/dev-loop/', import.meta.url);
   const target = new URL('../plugins/odin/shared/skills/dev-loop/', import.meta.url);
-  const resources = ['references/quality-contract.md', 'scripts/quality-contract.mjs', 'scripts/quality-rules.json'];
+  const resources = ['references/quality-contract.md', 'references/autoria-de-codigo.md', 'scripts/quality-contract.mjs', 'scripts/quality-rules.json'];
   for (const path of resources) {
     assert.ok(existsSync(new URL(path, source)), `Missing source ${path}`);
     assert.ok(existsSync(new URL(path, target)), `Missing Codex resource ${path}`);
@@ -116,7 +117,7 @@ test('A5 both distributions contain byte-identical canonical quality resources',
   for (const name of references) assert.equal(readFileSync(new URL('references/' + name, source), 'utf8'), readFileSync(new URL('references/' + name, target), 'utf8'));
 });
 test('Native Solo entry points keep independent review pending for the delivered diff', () => {
-  for (const reference of ['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md', 'skills/dev-loop/references/execucao.md']) {
+  for (const reference of ['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md', 'skills/dev-loop/references/desfecho-e-solo.md']) {
     const solo = readFileSync(join(packagePath, reference), 'utf8').replace(/\s+/g, ' ');
     assert.match(solo, /revisão independente pendente/i, reference);
     assert.match(solo, /revisão humana no PR/i, reference);
@@ -189,7 +190,7 @@ test('A11 runs the packaged mutation meter and preserves the original tree on su
   assert.deepEqual(readFileSync(join(root, '.git/index')), indice);
 });
 test('A11 the Codex execution reference describes the Mutar phase and its report fields', () => {
-  const execution = readFileSync(new URL('../plugins/odin/skills/dev-loop/references/execucao.md', import.meta.url), 'utf8');
-  for (const term of ['Mutar', 'mutantes.mjs', 'mutar:medir', 'confirmar:mutante', 'reforcos', 'nao-medida', 'paraConferir', 'numeros']) assert.ok(execution.includes(term), `execucao.md without "${term}"`);
-  assert.match(execution, /econ[oô]mico[^\n]*n[aã]o[^\n]*(roda|mede|chama)|(roda|mede|chama)[^\n]*balanceado[^\n]*m[aá]ximo/i, 'execucao.md does not say which profiles run the phase');
+  const execution = rotaCodex(packagePath);
+  for (const term of ['Mutar', 'mutantes.mjs', 'mutar:medir', 'confirmar:mutante', 'reforcos', 'nao-medida', 'paraConferir', 'numeros']) assert.ok(execution.includes(term), `Codex route without "${term}"`);
+  assert.match(execution, /econ[oô]mico[^\n]*n[aã]o[^\n]*(roda|mede|chama)|(roda|mede|chama)[^\n]*balanceado[^\n]*m[aá]ximo/i, 'The Codex route does not say which profiles run the phase');
 });

@@ -6,8 +6,8 @@ fixo.
 
 ## Doutrina
 
-- Receita e lucro de ledger prevalecem sobre atribuição de plataforma; a diferença vira o fator
-  ledger ÷ plataforma do `pnl-mensal`.
+- Receita e lucro de ledger prevalecem sobre atribuição de plataforma. O fator ledger ÷ plataforma
+  compara CPA, não receita nem lucro; a definição dele vive só no `pnl-mensal`.
 - Vendas internas (teste, amigos, reposição) saem pela regra de exclusão declarada no perfil do
   negócio; nenhuma skill assume a regra.
 - O path do ledger resolve pela regra única de path do plugin (campo `local_*` do workspace),

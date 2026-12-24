@@ -14,9 +14,12 @@ Nota (anexo ou ditado; pode vir vazio — aí peça): $ARGUMENTS
    dúvidas que mudam o lançamento; o resto segue pronto.
 3. Case cada item com o catálogo (`produtos.csv`) por apelido e semelhança; item novo vira
    proposta de entrada; nome cru novo vira apelido.
-4. Mostre a tabela final (itens com o identificador `nota` da compra + mudanças de catálogo),
-   peça a comparação de nome e valor com o cupom e grave tudo com UMA confirmação em `AAAA-MM-itens.csv` + `produtos.csv`, na pasta de mercado
-   resolvida pela skill. Arquivo do mês sem a coluna `nota`: siga a compatibilidade da skill
-   (migrar só com confirmação; mesmo mercado e dia sem identificador, pare e pergunte).
-5. Siga para o fluxo "Lançar no livro": ofereça o lançamento no orçamento agrupado por categoria
-   (uma linha por categoria, uma confirmação), sem duplicar nota já lançada.
+4. Veja se é nota repetida (mesmo mercado, dia e total) e pergunte antes de seguir. Mostre a tabela
+   final (itens com o identificador `nota` da compra + mudanças de catálogo), peça a comparação de
+   nome e valor com o cupom e grave tudo com UMA confirmação em `AAAA-MM-itens.csv` + `produtos.csv`,
+   na pasta de mercado resolvida pela skill. Arquivo do mês sem a coluna `nota`: siga a
+   compatibilidade da skill (migrar só com confirmação; mesmo mercado e dia sem identificador, pare e
+   pergunte).
+5. Siga para o fluxo "Lançar no livro". Procure antes, no livro, a compra já ditada: mesma nota, ou o
+   mesmo total em dia próximo. Se achar, pergunte. Só então ofereça o lançamento no orçamento agrupado
+   por categoria (uma linha por categoria, uma confirmação).

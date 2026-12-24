@@ -29,6 +29,9 @@ export const meta = {
 //   scriptsDir:    string — ${CLAUDE_PLUGIN_ROOT}/scripts JÁ EXPANDIDO pela skill. Este script
 //                  não tem filesystem nem env — quem resolve paths e lê defaults é a sessão.
 //   templatesDir: string — diretório resolvido pela skill; default ./templates.
+//   proibirTravessao?: boolean — a skill lê o perfil de voz e decide; o mecânico não o recebe.
+//                  Ausente: o check não roda e o relatório diz isso em `avisos`.
+//   palavrasConferidas?: [string] — palavras que o corretor de acentos deve ignorar (--ignorar).
 //   python:        string — python do venv do workspace (ex.: .venv/bin/python). A skill valida
 //                  o venv ANTES de invocar: sem venv os checks quebrariam por defeito de setup,
 //                  não do conteúdo, e o run "falharia" mentindo (lição da Fase 5 do megaplano).
@@ -95,6 +98,9 @@ const ESTRUTURA_SCHEMA = { type: 'object', additionalProperties: false, required
     reescrever: { type: 'boolean' },
   } } },
   capitulosComArquivoExistente: { type: 'array', items: { type: 'string' } },  // todos os ids cujo arquivo já existe
+  paginasDosModulos: { type: 'array', items: { type: 'object', required: ['arquivo', 'titulo'], properties: {
+    arquivo: { type: 'string' }, titulo: { type: 'string' },   // relativo ao cursoDir, na ordem do índice do módulo
+  } } },
 } }
 
 const ESCREVER_SCHEMA = { type: 'object', additionalProperties: false, required: ['status', 'resumo', 'arquivosTocados'], properties: {
@@ -192,7 +198,8 @@ const registrarExec = (step, modelo) => { execucoesPorStep[step] = modelo }
 // LANÇAR. Exceção vira null: todo call site trata null como desfecho estruturado, e um throw
 // sem rede mataria o workflow sem status, sem fallbacks e sem modelos. Morrer sem relatório
 // não é opção (invariante herdado do odin 2.3.1).
-const tentar = async (prompt, opts) => { try { return await agent(prompt, opts) } catch (e) { return null } }
+let entregarRelato = () => {}
+const tentar = async (prompt, opts) => { entregarRelato(); try { return await agent(prompt, opts) } catch (e) { return null } }
 
 // Fallbacks nas DUAS pontas do tiering, espelhando o odin: step rebaixado pra haiku roda no
 // mecânico e, se a chamada não retornar, repete UMA vez no piso do papel (escritor/sonnet),
@@ -252,6 +259,16 @@ if (ARGS.perfilDeVozPath !== undefined && (typeof ARGS.perfilDeVozPath !== 'stri
 const voz = ARGS.perfilDeVozPath
   ? 'Use o perfil de voz já resolvido em ' + JSON.stringify(ARGS.perfilDeVozPath) + '. Não substitua por outro.'
   : 'Resolva a voz pela cadeia de bragir:escrever-como-autor. Pare se não houver escolha inequívoca.'
+if (ARGS.proibirTravessao != null && typeof ARGS.proibirTravessao !== 'boolean') {
+  return { status: 'erro', fase: 'Args', detalhe: 'proibirTravessao deve ser true ou false', acao: 'ler o perfil de voz na skill e reinvocar com o booleano' }
+}
+const palavrasConferidas = ARGS.palavrasConferidas ?? []
+if (!Array.isArray(palavrasConferidas) || !palavrasConferidas.every(p => typeof p === 'string' && /^[\p{L}-]+$/u.test(p))) {
+  return { status: 'erro', fase: 'Args', detalhe: 'palavrasConferidas deve ser uma lista de palavras, sem espaço nem pontuação' }
+}
+// O que este run deixou de conferir. Check pulado em silêncio pareceria check aprovado.
+const avisos = []
+if (ARGS.proibirTravessao == null) avisos.push('check de travessão não rodou: a skill não informou proibirTravessao (true ou false)')
 const retomadas = new Map()
 if (ARGS.retomarCapitulos !== undefined) {
   if (!Array.isArray(ARGS.retomarCapitulos)) return { status: 'erro', fase: 'Args', detalhe: 'retomarCapitulos deve ser uma lista de pares id e arquivo' }
@@ -363,6 +380,9 @@ const est = await chamarEscritor('estrutura',
   - capitulosComArquivoExistente: ids de TODOS os capítulos cujo arquivo JÁ existe
     em ${ARGS.cursoDir} (confira no disco), mesmo com reescrever:true. Só extraia
     reescrever:true se a autorização explícita constar na estrutura.
+  - paginasDosModulos: para cada pasta de módulo dos capítulos, abra o index.html dela e
+    liste, na ordem do índice, as páginas que ele aponta e que já existem no disco ou estão
+    na estrutura (arquivo relativo a ${ARGS.cursoDir}, titulo). Módulo sem índice fica fora.
   Retorne o objeto estruturado.`,
   { label: 'estrutura:validar', schema: ESTRUTURA_SCHEMA }
 )
@@ -399,14 +419,91 @@ const shq = value => "'" + String(value).replace(/'/g, "'\"'\"'") + "'"
 const comandoScript = nome => `${shq(ARGS.python)} ${shq(`${ARGS.scriptsDir}/${nome}`)} ${shq(ARGS.cursoDir)}`
 const capitulos = est.capitulos.map(c => ({ ...c, id: c.id.trim(), arquivo: arquivoRelativo(c.arquivo) }))
 const existentes = new Set(est.capitulosComArquivoExistente.map(id => id.trim()))
+
+// ── relato por capítulo ──────────────────────────────────────────────────────
+// Vai em TODO desfecho daqui em diante. Run que parava no meio não dizia o que já estava escrito
+// nem o que a revisão, já paga, tinha achado: só olhando o disco dava para montar a retomada.
+let iteracao = 0
+let checksFinais = null              // os últimos checks que responderam
+let achados = []                     // em aberto: {capitulo, iteracao, f}. Saem só com a reescrita do capítulo
+const historicoFalhas = []
+const findingsJulgados = []          // com o veredito de cada um, não só a alegação
+const ultimaEscrita = new Map()      // só escrita concluída: a bloqueada não troca o texto do disco
+const vezesEscrito = new Map()
+const revisados = new Set()          // o texto atual passou pelos checks e por todas as lentes
+const registrarAchado = (f, capitulo) => {
+  const igual = a => a.capitulo === capitulo && ['lente', 'comando', 'arquivo', 'linha', 'resumo', 'cenario', 'severidade'].every(k => a.f[k] === f[k])
+  achados = [...achados.filter(a => !igual(a)), { capitulo, iteracao, f }]
+}
+const listarAchados = filtro => achados.filter(filtro).map(a => ({ iteracao: a.iteracao, ...a.f }))
+const relato = () => ({
+  capitulos: capitulos.map(c => {
+    const r = ultimaEscrita.get(c.id) || {}
+    const retomado = retomadas.get(c.id) === c.arquivo
+    return {
+      id: c.id, titulo: c.titulo, arquivo: `${ARGS.cursoDir}/${c.arquivo}`,
+      escrito: vezesEscrito.has(c.id) || (retomado && existentes.has(c.id)),
+      revisado: revisados.has(c.id),   // sem isto, `achados` vazio pareceria capítulo aprovado
+      achados: listarAchados(a => a.capitulo === c.id),
+      objetivo: c.objetivo, criterios: c.criterios,
+      criteriosAtendidosDeclarados: r.criteriosAtendidos || null,
+      tempoLeituraMin: r.tempoLeituraMin ?? null,
+      retomado,
+      vezesEscrito: vezesEscrito.get(c.id) || 0,
+    }
+  }),
+  achadosSemCapitulo: listarAchados(a => !a.capitulo),
+  checks: checksFinais,
+  avisos,
+  findingsJulgados,                  // confirmados E refutados, com o porquê de cada veredito
+  historico: historicoFalhas,
+})
+const desfecho = campos => ({ ...campos, ...relato(), fallbacks: fallbacksModelo, modelos: relatorioModelos() })
+// No Codex, agente que cai encerra o run no bridge, sem voltar para cá: ele devolve a última entrega.
+if (typeof registrarContinuacao === 'function') entregarRelato = () => registrarContinuacao(relato())
+
+// Página e vizinhas contam dentro do módulo (a pasta do capítulo), na ordem do índice dele, de
+// onde também sai a sidebar. Contar o run numerava errado o segundo módulo e o run parcial.
+const paginas = new Map()
+for (const pagina of est.paginasDosModulos || []) {
+  const arquivo = arquivoRelativo(pagina.arquivo)
+  if (arquivo && !/(^|\/)index\.html$/.test(arquivo) && !paginas.has(arquivo)) paginas.set(arquivo, pagina.titulo)
+}
+const pasta = arquivo => arquivo.slice(0, arquivo.lastIndexOf('/') + 1)
+const doModulo = (arquivos, modulo) => arquivos.filter(arquivo => pasta(arquivo) === modulo)
+const aprovados = capitulos.map(c => c.arquivo)
+const foraDoIndice = aprovados.filter(arquivo => !paginas.has(arquivo))
+if (foraDoIndice.length) avisos.push(`capítulo(s) que o índice do módulo não lista: ${foraDoIndice.join(', ')} — confira o index.html e a numeração`)
+const noIndice = [...paginas.keys()].filter(arquivo => aprovados.includes(arquivo))
+for (const modulo of new Set(aprovados.map(pasta))) {
+  const naEstrutura = doModulo(aprovados, modulo).filter(arquivo => paginas.has(arquivo))
+  if (naEstrutura.join() !== doModulo(noIndice, modulo).join()) avisos.push(`o índice de ${modulo || './'} lista os capítulos em outra ordem que a estrutura aprovada — confira o index.html e a numeração`)
+}
+for (const c of capitulos) paginas.set(c.arquivo, c.titulo)   // Map mantém a posição de quem já estava
+const navegacao = cap => {
+  // Run que cobre o módulo inteiro segue a ordem aprovada. No parcial, só o índice sabe onde a página entra.
+  const [aprovadas, todas] = [aprovados, [...paginas.keys()]].map(arquivos => doModulo(arquivos, pasta(cap.arquivo)))
+  const ordem = aprovadas.length === todas.length ? aprovadas : todas
+  const i = ordem.indexOf(cap.arquivo)
+  const link = (rotulo, arquivo) => arquivo ? `, ${rotulo} "${paginas.get(arquivo)}" (${arquivo})` : ''
+  return `página ${i + 1} de ${ordem.length} do módulo${link('anterior', ordem[i - 1])}${link('próxima', ordem[i + 1])}`
+}
+// Os scripts reprovam só estes capítulos. Problema em página antiga sai no JSON como aviso: cobrar
+// dela aqui travava o run depois de escrever tudo.
+const lote = capitulos.map(c => '--arquivo=' + shq(c.arquivo)).join(' ')
+const comandosDeCheck = [
+  `${comandoScript('corrigir_acentos.py')} --dry-run --check ${palavrasConferidas.length ? `--ignorar=${shq(palavrasConferidas.join(','))} ` : ''}${lote}`,
+  ...(ARGS.proibirTravessao ? [`${comandoScript('remover_travessao.py')} --dry-run --check ${lote}`] : []),
+  `${comandoScript('checar_svg_overflow.py')} ${lote}`,
+]
 for (const [id, arquivo] of retomadas) {
   if (!existentes.has(id) || !capitulos.some(c => c.id === id && c.arquivo === arquivo)) {
-    return { status: 'bloqueado', fase: 'Estrutura', detalhe: `retomada sem arquivo existente correspondente à estrutura: ${id} (${arquivo})`, acao: 'conferir o relato anterior e os arquivos no disco', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+    return desfecho({ status: 'bloqueado', fase: 'Estrutura', detalhe: `retomada sem arquivo existente correspondente à estrutura: ${id} (${arquivo})`, acao: 'conferir o relato anterior e os arquivos no disco' })
   }
 }
 const protegidos = [...existentes].filter(id => !retomadas.has(id) && !capitulos.some(c => c.id === id && c.reescrever === true))
 if (protegidos.length) {
-  return { status: 'bloqueado', fase: 'Estrutura', detalhe: `capítulo(s) com arquivo já existente sem reescrever:true — ${protegidos.join(', ')}`, acao: 'conferir capítulos a retomar, marcar reescrever: true na estrutura com aprovação humana ou retirar do escopo', fallbacks: fallbacksModelo, modelos: relatorioModelos() }
+  return desfecho({ status: 'bloqueado', fase: 'Estrutura', detalhe: `capítulo(s) com arquivo já existente sem reescrever:true — ${protegidos.join(', ')}`, acao: 'conferir capítulos a retomar, marcar reescrever: true na estrutura com aprovação humana ou retirar do escopo' })
 }
 // Compare o path inteiro, removendo somente a localização reportada pelo check.
 const mapearCapitulo = (f, base) => {
@@ -421,22 +518,15 @@ const mapearCapitulo = (f, base) => {
   if (candidatos.length !== 1 || (f.capitulo && f.capitulo !== candidatos[0].id)) return undefined
   return candidatos[0].id
 }
-// O JSON de acentos sempre usa a raiz do curso. Ignore eventuais ids extras
-// do mecânico e use a mesma base na triagem, na escolha do alvo e na reescrita.
-const mapearCheck = f => mapearCapitulo({ arquivo: f.arquivo },
-  /\bcorrigir_acentos(?:\.py)?\b/.test(f.comando) ? 'curso' : undefined)
+// O JSON dos scripts usa a raiz do curso, então essa leitura vem primeiro. Ignore eventuais ids
+// extras do mecânico e use a mesma base na triagem, na escolha do alvo e na reescrita.
+const SCRIPT_DE_CHECK = /\b(?:corrigir_acentos|remover_travessao|checar_svg_overflow)(?:\.py)?\b/
+const mapearCheck = f => (SCRIPT_DE_CHECK.test(f.comando) && mapearCapitulo({ arquivo: f.arquivo }, 'curso')) ||
+  mapearCapitulo({ arquivo: f.arquivo })
 log(`Portão de estrutura fechado: ${capitulos.length} capítulo(s) com critérios — nada foi escrito antes disso`)
 
 // ── Fases 2-4: loop escrever → checks → revisar ──────────────────────────────
-const historicoFalhas = []
-const findingsJulgados = []          // com o veredito de cada um, não só a alegação
-let iteracao = 0
 let verde = false
-let findingsAbertos = []
-let checksFinais = null
-const reescritasPorCapitulo = new Map()
-const ultimoResultado = new Map()
-
 // Capítulos retomados já participam de todos os checks e lentes na primeira iteração.
 let alvos = capitulos.filter(c => !retomadas.has(c.id)).map(c => c.id)
 
@@ -445,19 +535,16 @@ while (iteracao < MAX_ITERACOES && !verde) {
   if (alvos.length) phase('Escrever')
   log(`Iteração ${iteracao}/${MAX_ITERACOES} — ${alvos.length} capítulo(s), ${perfil.paralelo ? 'paralelo' : 'sequencial'}`)
 
-
+  const bloqueantesAutomaticos = []
   const escreverCapitulo = async (cap) => {
     const anteriorFalhas = historicoFalhas[historicoFalhas.length - 1]
     const correcoes = !anteriorFalhas ? '' : `\nCORREÇÕES DESTE CAPÍTULO (obrigatórias): ${JSON.stringify({ checks: anteriorFalhas.checks.filter(f => mapearCheck(f) === cap.id), findings: anteriorFalhas.findings.filter(f => mapearCapitulo(f) === cap.id) })}`
     try {
       const i = capitulos.findIndex(c => c.id === cap.id)
-      const anterior = i > 0 ? capitulos[i - 1] : null
-      const proximo = i < capitulos.length - 1 ? capitulos[i + 1] : null
       // O escritor recebe os OBJETIVOS dos capítulos anteriores, não a prosa: os vizinhos podem
       // estar sendo escritos em paralelo agora. A coerência de progressão é julgada pela lente
       // didática depois — não presumida durante.
       const contexto = capitulos.slice(0, i).map(c => `${c.id}: ${c.objetivo}`).join(' | ') || '(primeiro capítulo)'
-      reescritasPorCapitulo.set(cap.id, (reescritasPorCapitulo.get(cap.id) || 0) + 1)
       const r = await chamarEscritor('escrever',
         `Escreva o capítulo ${cap.id} — "${cap.titulo}" do curso em ${ARGS.cursoDir} (estrutura: ${ARGS.estruturaPath}).
         Arquivo do capítulo (o ÚNICO que você toca): ${ARGS.cursoDir}/${cap.arquivo}
@@ -466,13 +553,13 @@ while (iteracao < MAX_ITERACOES && !verde) {
         Contrato — assume ensinado antes: ${cap.preRequisitos || 'nada'} | NÃO cobre: ${cap.naoCobre || 'n/a'}
         Tom: ${cap.tom || 'padrão do perfil de voz'} | Personas: ${cap.personas || 'as do manifesto do curso'} | Fontes: ${cap.fontes || 'n/a'}
         O que os capítulos anteriores ensinam (objetivos, não prosa — podem estar sendo escritos agora): ${contexto}
-        Navegação: página ${i + 1} de ${capitulos.length}${anterior ? `, anterior "${anterior.titulo}" (${anterior.arquivo})` : ''}${proximo ? `, próxima "${proximo.titulo}" (${proximo.arquivo})` : ''}.
+        Navegação: ${navegacao(cap)}.
         ${voz}
         Siga o padrão de conteúdo da skill mimyr:escrever-capitulo (template ${templatesDir}/subpage.html,
         hook → conceito → exemplo → mini-exercício → checagem rápida) e a prosa final na voz do
         autor via bragir:escrever-como-autor. NUNCA toque em outro capítulo, shell, template,
         sidebar ou styles — sidebar/índice/SEO rodam fora do harness, depois do verde.
-        Se houver SVG, confira com ${comandoScript('checar_svg_overflow.py')}.
+        Se houver SVG, confira com ${comandoScript('checar_svg_overflow.py')} --arquivo=${shq(cap.arquivo)}.
         Em arquivosTocados, informe o destino gravado. Lista vazia é erro. Use paths absolutos ou relativos ao cwd do workspace (padrão).
         Para paths relativos AO CURSO, declare baseArquivosTocados="curso". Não use traversal
         nem apenas o nome final. Absolutos precisam da mesma base de cursoDir/workspaceRoot.
@@ -494,33 +581,46 @@ while (iteracao < MAX_ITERACOES && !verde) {
     }
   }
 
-  const capitulosAlvo = capitulos.filter(c => alvos.includes(c.id))
-  // parallel() devolve null pro thunk que lançou — null vira erro nomeado, não silêncio: um
-  // capítulo sumido fecharia verde sem nunca ter sido escrito.
-  const resultados = perfil.paralelo
-    ? await emLotes(capitulosAlvo, escreverCapitulo, (c) => ({ capitulo: c.id, status: 'erro', motivo: 'a escrita lançou exceção — nenhum resultado' }))
-    : await emSequencia(capitulosAlvo, escreverCapitulo)
-  for (const r of resultados) ultimoResultado.set(r.capitulo, r)
-
-  const problemas = resultados.filter(r => r.status === 'bloqueado' || r.status === 'erro')
-  if (problemas.length > 0) {
-    return { status: 'escalado', fase: 'Escrever', iteracao, detalhe: problemas, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'decisão humana necessária (fonte ausente, contrato impossível) — o harness não improvisa' }
-  }
-
-  // ESCOPO ESTRITO do relato, decidido em código: path fora do capítulo autorizado é
-  // bloqueante sem confirmação. O controlador não verifica efeitos omitidos nem symlinks.
-  const bloqueantesAutomaticos = []
-  for (const r of resultados) {
-    const cap = capitulos.find(c => c.id === r.capitulo)
-    const foraDoEscopo = (r.arquivosTocados || []).filter(a => !arquivoDoCapitulo(a, cap, r.baseArquivosTocados))
+  // Cada escrita entra no relato quando volta, porque outra do mesmo lote pode bloquear ou cair.
+  const escreverERegistrar = async (cap) => {
+    const estavaRevisado = revisados.delete(cap.id)   // sem resposta, o texto do disco pode ter mudado
+    const r = await escreverCapitulo(cap)
+    const tocados = r.arquivosTocados || []
+    const foraDoEscopo = tocados.filter(a => !arquivoDoCapitulo(a, cap, r.baseArquivosTocados))
+    if (estavaRevisado && r.status === 'bloqueado' && !tocados.length) revisados.add(cap.id)
+    for (const c of capitulos) if (foraDoEscopo.some(a => arquivoDoCapitulo(a, c, r.baseArquivosTocados))) revisados.delete(c.id)
+    // Quem não declara o destino gravou em outro lugar: no do capítulo continua o que havia.
+    if (r.status === 'concluido' && foraDoEscopo.length < tocados.length) {
+      ultimaEscrita.set(cap.id, r)
+      vezesEscrito.set(cap.id, (vezesEscrito.get(cap.id) || 0) + 1)
+      achados = achados.filter(a => a.capitulo !== cap.id)   // eram do texto que saiu
+    }
+    // ESCOPO ESTRITO do relato, decidido em código: path fora do capítulo autorizado é
+    // bloqueante sem confirmação. O controlador não verifica efeitos omitidos nem symlinks.
     if (foraDoEscopo.length > 0) {
-      bloqueantesAutomaticos.push({
+      const f = {
         capitulo: cap.id, arquivo: foraDoEscopo.join(', '),
         resumo: `escopo estrito violado: o escritor de ${cap.id} relatou arquivo(s) fora do seu capítulo ou sem base inequívoca`,
         cenario: `Paths declarados que não identificam ${destinoDoCapitulo(cap)}: ${foraDoEscopo.join(', ')}. A disjunção por capítulo é o que permite escritores em paralelo sem conflito; a correção é reverter o que está fora e reescrever só o próprio arquivo.`,
         severidade: 'bloqueante', confianca: 'confirmado', origem: 'escopo-estrito',
-      })
+      }
+      bloqueantesAutomaticos.push(f)
+      registrarAchado(f, cap.id)
     }
+    entregarRelato()
+    return r
+  }
+
+  const capitulosAlvo = capitulos.filter(c => alvos.includes(c.id))
+  // parallel() devolve null pro thunk que lançou — null vira erro nomeado, não silêncio: um
+  // capítulo sumido fecharia verde sem nunca ter sido escrito.
+  const resultados = perfil.paralelo
+    ? await emLotes(capitulosAlvo, escreverERegistrar, (c) => ({ capitulo: c.id, status: 'erro', motivo: 'a escrita lançou exceção — nenhum resultado' }))
+    : await emSequencia(capitulosAlvo, escreverERegistrar)
+
+  const problemas = resultados.filter(r => r.status === 'bloqueado' || r.status === 'erro')
+  if (problemas.length > 0) {
+    return desfecho({ status: 'escalado', fase: 'Escrever', iteracao, detalhe: problemas, acao: 'decisão humana necessária (fonte ausente, contrato impossível) — o harness não improvisa' })
   }
 
   // ── Checks mecânicos (todos os perfis) — finding barato antes do julgamento caro ──
@@ -528,50 +628,48 @@ while (iteracao < MAX_ITERACOES && !verde) {
   const arquivosCapitulos = capitulos.map(c => `${ARGS.cursoDir}/${c.arquivo}`)
   const chk = await chamarEscritor('checks',
     `Rode os checks mecânicos do curso ${ARGS.cursoDir} e reporte — NÃO corrija nada:
-    1. ${comandoScript('corrigir_acentos.py')} --dry-run --check ${capitulos.map(c => '--arquivo=' + shq(c.arquivo)).join(' ')}
-       Leia o JSON em exit 0 (sem achados) e 1 (com achados). Para cada falha use comando="corrigir_acentos.py",
-       copie arquivo (relativo ao curso) e resuma linhas e de/para.
-       Registre os avisos de páginas fora do run em avisos (strings), sem falha nem reescrita.
-       Erro de execução ou saída ausente é falha de setup, sem arquivo.
-    2. SOMENTE se o perfil local selecionado proibir travessões ou o usuário pedir explicitamente:
-       ${comandoScript('remover_travessao.py')} --dry-run
-       Caso contrário, não execute esse check nem classifique travessões como falha.
-    3. SOMENTE se algum arquivo de capítulo contém "<svg" (confira com grep):
-       ${comandoScript('checar_svg_overflow.py')}
-       (o script exige fontes do curso em fonts/ — curso sem diagrama SVG não paga esse check).
-    4. Nos arquivos de capítulo (${arquivosCapitulos.join(', ')}): todo href relativo resolve a
+    ${[...comandosDeCheck, `Nos arquivos de capítulo (${arquivosCapitulos.join(', ')}): todo href relativo resolve a
        partir do próprio arquivo? Sobrou placeholder de template não resolvido ({{...}},
-       PAGE_NUMBER, TOTAL_PAGES etc.)?
-    verde=true SOMENTE se nada falhou. Cada falha com o comando/checagem, o arquivo e um resumo.
-    arquivosAnalisados = quantidade de capítulos distintos examinados por TODOS os checks
-    aplicáveis. Confira os arquivos e a contagem arquivosAnalisados do JSON de acentos.
-    Não some páginas externas nem conte um capítulo por script. Informe falhas de setup.`,
+       PAGE_NUMBER, TOTAL_PAGES etc.)?`].map((passo, i) => `${i + 1}. ${passo}`).join('\n    ')}
+    Cada script responde em JSON, com exit 0 (sem falhas) ou 1 (com falhas). Para cada item de
+    "falhas", use comando=<nome do script>, copie arquivo (relativo ao curso) e resuma o resto.
+    Cada item de "avisos" (página fora do run, palavra que existe com e sem acento, travessão que
+    ficou para decisão humana) vira uma linha em avisos, com o motivo e os arquivos, sem falha nem
+    reescrita.
+    Outro código de saída ou saída ausente é falha de setup, sem arquivo: copie a mensagem.
+    verde=true SOMENTE se nada falhou; aviso não é falha. Cada falha com o comando/checagem, o
+    arquivo e um resumo.
+    arquivosAnalisados = quantidade de capítulos distintos examinados por TODOS os checks.
+    Confira os arquivos e a contagem arquivosAnalisados de cada JSON. Não some páginas externas
+    nem conte um capítulo por script.`,
     { label: `checks:i${iteracao}`, phase: 'Checks', schema: CHECKS_SCHEMA }
   )
   // Checks que não retornam ABORTAM (erro reinvocável), não viram "nada encontrado" — portão
   // que falha aberto não é portão (invariante herdado do odin 2.3.1).
-  if (!chk) return { status: 'erro', fase: 'Checks', iteracao, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'o agente de checks não retornou — sem ele não há como afirmar verde mecânico; reinvocar com resumeFromRunId' }
+  if (!chk) return desfecho({ status: 'erro', fase: 'Checks', iteracao, acao: 'o agente de checks não retornou — sem ele não há como afirmar verde mecânico; reinvocar com resumeFromRunId' })
+  checksFinais = chk
+  // Antes de conferir a contagem: medição parcial encerra o run, e a falha que ela achou é real.
+  for (const f of Array.isArray(chk.falhas) ? chk.falhas : []) registrarAchado({ ...f, severidade: 'bloqueante' }, mapearCheck(f))
   // A resposta já foi persistida. Repetir o replay devolveria a mesma medição incompleta.
   if (chk.arquivosAnalisados !== capitulos.length || !Array.isArray(chk.falhas) ||
       typeof chk.verde !== 'boolean' || (!chk.verde && !chk.falhas.length)) {
     const detalhe = chk.arquivosAnalisados !== capitulos.length
       ? `checks examinaram ${chk.arquivosAnalisados} de ${capitulos.length} capítulos`
       : 'resultado de checks incoerente ou negativo sem falhas descritas'
-    return { status: 'erro', fase: 'Checks', iteracao, detalhe, checks: chk, fallbacks: fallbacksModelo, modelos: relatorioModelos(), requerRunNovo: true, acao: 'checks voltaram cegos ou incompletos: preserve os capítulos escritos, confira os caminhos e o venv e repita os checks em novo run com retomarCapitulos' }
+    return desfecho({ status: 'erro', fase: 'Checks', iteracao, detalhe, requerRunNovo: true, acao: 'checks voltaram cegos ou incompletos: preserve os capítulos escritos, confira os caminhos e o venv e repita os checks em novo run com retomarCapitulos' })
   }
-  checksFinais = chk
 
   // Falha de check que NÃO aponta pra arquivo de capítulo (shell, asset do workspace, ou falha
   // sem arquivo — venv/fonte/script) não é dos escritores — corrigir fora do escopo quebraria a
   // disjunção, e iterar sem alvo só queimaria o teto. Escala pro humano.
-  const falhasForaDosCapitulos = (chk.falhas || []).filter(f => !mapearCheck(f))
+  const falhasForaDosCapitulos = chk.falhas.filter(f => !mapearCheck(f))
   if (falhasForaDosCapitulos.length > 0) {
-    return { status: 'escalado', fase: 'Checks', iteracao, detalhe: falhasForaDosCapitulos, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'checks falharam fora dos capítulos do run (shell/asset do workspace, ou falha de setup sem arquivo) — os escritores não podem corrigir isso; correção é decisão humana na skill' }
+    return desfecho({ status: 'escalado', fase: 'Checks', iteracao, detalhe: falhasForaDosCapitulos, acao: 'checks falharam fora dos capítulos do run (shell/asset do workspace, ou falha de setup sem arquivo) — os escritores não podem corrigir isso; correção é decisão humana na skill' })
   }
 
   // ── Revisão adversarial: lentes sequenciais, fail-closed ─────────────────────
   phase('Revisar')
-  findingsAbertos = []
+  const findingsAbertos = []
   for (const lente of perfil.lentes) {
     const rev = await chamarRevisor('lente',
       `${LENTE_PROMPT[lente]}
@@ -584,9 +682,13 @@ while (iteracao < MAX_ITERACOES && !verde) {
     )
     // Lente que não retorna ABORTA o run: no perfil econômico (1 lente) um null aqui fecharia
     // verde sem NENHUMA revisão adversarial.
-    if (!rev) return { status: 'erro', fase: 'Revisar', iteracao, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: `a lente ${lente} não retornou — sem ela a revisão adversarial do perfil não aconteceu e o verde seria mentira; reinvocar com resumeFromRunId` }
-    findingsAbertos.push(...rev.findings.map(f => ({ ...f, lente })))
+    if (!rev) return desfecho({ status: 'erro', fase: 'Revisar', iteracao, acao: `a lente ${lente} não retornou — sem ela a revisão adversarial do perfil não aconteceu e o verde seria mentira; reinvocar com resumeFromRunId` })
+    for (const f of rev.findings.map(f => ({ ...f, lente }))) {
+      findingsAbertos.push(f)
+      registrarAchado(f, mapearCapitulo(f))
+    }
   }
+  for (const c of capitulos) revisados.add(c.id)
 
   // Bloqueantes automáticos entram SEM confirmação — a regra já foi decidida em código.
   const bloqueantes = [...bloqueantesAutomaticos]
@@ -599,18 +701,19 @@ while (iteracao < MAX_ITERACOES && !verde) {
       { label: `confirmar:i${iteracao}`, phase: 'Revisar', schema: VEREDITO_SCHEMA }
     )
     // Confirmador que não retorna ABORTA: um null descartaria o bloqueante plausível em silêncio.
-    if (!v) return { status: 'erro', fase: 'Revisar', iteracao, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: `o confirmador do finding "${f.resumo}" não retornou — sem veredito não há como decidir reescrita nem verde; reinvocar com resumeFromRunId` }
+    if (!v) return desfecho({ status: 'erro', fase: 'Revisar', iteracao, acao: `o confirmador do finding "${f.resumo}" não retornou — sem veredito não há como decidir reescrita nem verde; reinvocar com resumeFromRunId` })
     if (v.real) bloqueantes.push(f)
+    else achados = achados.filter(a => a.f !== f)
     findingsJulgados.push({ iteracao, ...f, confirmado: !!v.real, porqueVeredito: v.porque })
   }
 
-  const falhasDeCheck = (chk.falhas || [])
+  const falhasDeCheck = chk.falhas
   if (chk.verde && falhasDeCheck.length === 0 && bloqueantes.length === 0) { verde = true; break }
 
   // Sem destino inequívoco, confira a evidência da lente e a estrutura antes de reescrever.
   const semMapa = bloqueantes.filter(f => !mapearCapitulo(f))
   if (semMapa.length > 0) {
-    return { status: 'escalado', fase: 'Revisar', iteracao, detalhe: semMapa, historico: historicoFalhas, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'finding bloqueante confirmado sem capítulo mapeável — conferir id e arquivo da revisão contra a ESTRUTURA com o humano e reinvocar' }
+    return desfecho({ status: 'escalado', fase: 'Revisar', iteracao, detalhe: semMapa, acao: 'finding bloqueante confirmado sem capítulo mapeável — conferir id e arquivo da revisão contra a ESTRUTURA com o humano e reinvocar' })
   }
   alvos = [...new Set([
     ...bloqueantes.map(f => mapearCapitulo(f)),
@@ -619,38 +722,23 @@ while (iteracao < MAX_ITERACOES && !verde) {
   historicoFalhas.push({ iteracao, checks: falhasDeCheck, findings: bloqueantes, capitulosParaReescrever: alvos })
   const semAutorizacao = capitulos.filter(c => alvos.includes(c.id) && retomadas.has(c.id) && c.reescrever !== true)
   if (semAutorizacao.length) {
-    return { status: 'escalado', fase: 'Revisar', iteracao, detalhe: semAutorizacao.map(c => c.id), historico: historicoFalhas, findingsJulgados, fallbacks: fallbacksModelo, modelos: relatorioModelos(), acao: 'capítulo retomado precisa de correção. Preservar o arquivo até autorização humana de reescrever: true na estrutura' }
+    return desfecho({ status: 'escalado', fase: 'Revisar', iteracao, detalhe: semAutorizacao.map(c => c.id), acao: 'capítulo retomado precisa de correção. Preservar o arquivo até autorização humana de reescrever: true na estrutura' })
   }
   log(`Iteração ${iteracao} não fechou: ${falhasDeCheck.length} falha(s) de check, ${bloqueantes.length} finding(s) bloqueante(s) — reescrevendo ${alvos.length} capítulo(s)`)
 }
 
 // ── relatório final ──────────────────────────────────────────────────────────
 if (!verde) {
-  return {
+  return desfecho({
     status: 'escalado', fase: 'Loop', detalhe: `${MAX_ITERACOES} iterações sem fechar`,
-    historico: historicoFalhas, findingsJulgados, fallbacks: fallbacksModelo, modelos: relatorioModelos(),
-    acao: 'diagnóstico pro humano: loop que não converge é sinal de estrutura ruim, não de falta de força bruta',
-  }
+    acao: 'diagnóstico pro humano: loop que não converge é sinal de estrutura ruim, não de falta de força bruta. Se o que sobra é palavra certa que o corretor de acentos reprova, passe-a em palavrasConferidas',
+  })
 }
 
-return {
+return desfecho({
   status: 'verde',
   data: ARGS.hoje,
   iteracoes: iteracao,
-  capitulos: capitulos.map(c => {
-    const r = ultimoResultado.get(c.id) || {}
-    return {
-      id: c.id, titulo: c.titulo, arquivo: `${ARGS.cursoDir}/${c.arquivo}`,
-      objetivo: c.objetivo, criterios: c.criterios,
-      criteriosAtendidosDeclarados: r.criteriosAtendidos || null,
-      tempoLeituraMin: r.tempoLeituraMin ?? null,
-      retomado: retomadas.has(c.id),
-      vezesEscrito: reescritasPorCapitulo.get(c.id) || 0,
-    }
-  }),
-  checks: checksFinais,
-  findingsJulgados,                    // confirmados E refutados, com o porquê de cada veredito
-  findingsNaoBloqueantes: findingsAbertos.filter(f => f.severidade === 'nao-bloqueante'),
-  fallbacks: fallbacksModelo, modelos: relatorioModelos(),
+  findingsNaoBloqueantes: listarAchados(a => a.f.severidade === 'nao-bloqueante'),
   proximo: 'a skill gerar-curso retoma pós-verde: sidebar/índice (injetar_sidebar.py, atualizar_indice_curso.py), SEO (atualizar_seo.py), revisão humana dos findings não-bloqueantes, e persiste este relatório em <cursoDir>/relatorio-geracao.md — o harness nunca commita',
-}
+})

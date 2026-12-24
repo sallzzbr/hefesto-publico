@@ -10,9 +10,9 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Confirme templates/subpage.html e diretório do curso resolvidos; faltando, pare. Leia perfil-de-voz.md, personas.md do curso, perfis, styles.css e capítulo vizinho. Descubra bragir:escrever-como-autor; indisponível bloqueia a etapa que exige essa dependência, sem fingir execução.
-2. Fixe módulo, slug, posição X/Y, navegação, objetivo, fontes e profundidade. Escreva Hook → Conceito (afirmação, expansão, exemplo) → analogia concreta → cross-ref útil → mini-exercício seguro sem instalação. Capítulo conceitual pode ter 2–3 checagens em details/summary antes da navegação, zero JS.
-3. Preserve shell canônico, seções semânticas e classes reais. Use o tratamento e a pontuação definidos no perfil local; traduza jargão na primeira ocorrência. Tempo = ceil(palavras/200); progresso = X/Y. Voz e restrições das personas calibram exemplos.
-4. Grave modulo-N/<slug>.html no curso e confira hrefs relativos, anterior/próximo, placeholders e exercício. SVG modificado exige shared/scripts/checar_svg_overflow.py com fontes reais e Python do workspace, sem estimativa por caracteres.
+2. Fixe módulo, slug, posição X/Y, navegação, objetivo, fontes e profundidade. Escreva Hook → Conceito (afirmação, expansão, exemplo) → analogia concreta → cross-ref útil → mini-exercício seguro sem instalação. Capítulo conceitual pode ter checagens rápidas em details/summary antes da navegação, na quantidade do contrato e com zero JS.
+3. Preserve shell canônico, seções semânticas e classes reais. Use o tratamento e a pontuação definidos no perfil local; traduza jargão na primeira ocorrência. Tempo de leitura pela conta do contrato; progresso = X/Y. Voz e restrições das personas calibram exemplos.
+4. Grave modulo-N/<slug>.html no curso e confira hrefs relativos, anterior/próximo, placeholders e exercício. SVG modificado exige shared/scripts/checar_svg_overflow.py <curso> --arquivo modulo-N/<slug>.html com fontes reais e Python do workspace, sem estimativa por caracteres. Tamanho, peso e âncora ficam no próprio elemento: o que vem de regra de <style>, textPath ou foreignObject sai como "não medido" e reprova.
 5. Entregue arquivo, links checados, tempo e escolhas de persona. Não publique.
 
 ## Dependências e saída

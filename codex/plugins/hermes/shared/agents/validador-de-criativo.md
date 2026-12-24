@@ -58,11 +58,12 @@ Bloqueantes (fail em QUALQUER um = veredito fail — não existe "só um fail vi
 - **D `fidelidade_referencia`** — **bloqueante quando há baseline de vencedora** pro
   arquétipo+segmento: paleta, composição, hierarquia tipográfica e mood seguem o padrão que
   converte; "tecnicamente correto mas genérico" é exatamente o que este critério barra. Sem
-  baseline aplicável → vira sinalização (não bloqueia), diga isso na observação.
+  baseline aplicável não bloqueia: reporte o que notou como `nao-bloqueante` ou, sem nada a
+  apontar, ponha em `criteriosPulados`.
 - **E `fidelidade_mockup`** — **bloqueante mesmo sem baseline de vencedora**: quando o mockup
   do produto foi fornecido, o produto do render (forma, cor, proporção, detalhe de acabamento)
-  precisa corresponder a ele; produto diferente do mockup é fail. Mockup não fornecido → skip,
-  diga isso na observação.
+  precisa corresponder a ele; produto diferente do mockup é fail. Mockup não fornecido → skip, salvo produto
+  que não é o do brief ou do catálogo: finding `bloqueante`, e o run encerra para a pessoa decidir.
 - **F `naturalidade_ia`** — cena crível como fotografia: anatomia (dedos, olhos, patas),
   caimento de tecido, física de sombras/reflexos (skip se não há imagem IA).
 - **G `texto_correto`** — todo texto visível no render E a copy do anúncio lidos como
@@ -100,7 +101,7 @@ Os 6 testes pós-render + a headline. **Bloqueantes iguais aos A-J** — não s�
 são "nice to have", e nenhum deles é medido pelo pre-flight. Rode os sete, sempre.
 
 - **K `tres_segundos`** — olhe 3 segundos, como no feed, e escreva em UMA frase o que a peça
-  comunicou. Frase genérica ("uma marca de produtos"), ou precisar reler pra responder = fail.
+  comunicou (campo `comunica3s`). Frase genérica ("uma marca de produtos"), ou precisar reler pra responder = fail.
 - **L `miniatura`** — a peça reduzida ao tamanho real de feed. H pergunta se o texto continua
   legível; L pergunta se a **ideia** sobrevive: reduzida, ainda diz algo específico ou virou
   mancha bonita?
@@ -135,6 +136,9 @@ nunca o de um critério de acabamento. O harness decide pelo slug: com a headlin
 ser verdade comercial e é rebaixada a sinalização; registrada como `headline_tem_ideia`, só chega
 ao bloqueio depois de uma confirmação de promessa a mais. Use o slug certo desde a crítica.
 
+**Skip é um item de `criteriosPulados`, com o motivo.** Só se pula o que não se aplica à peça, e o
+pedido da rodada diz o que cabe. Critério com o insumo fornecido é julgado. Julgou todos: lista vazia.
+
 ## Regras de comportamento
 
 1. **Evidência concreta ou o finding morre — você mesmo descarta.** Todo finding cita a
@@ -144,15 +148,17 @@ ao bloqueio depois de uma confirmação de promessa a mais. Use o slug certo des
    pre-flight mede acabamento; ele não sabe se a peça diz alguma coisa. Peça **tecnicamente
    impecável e semanticamente vazia é REPROVADA** — reporte com estas palavras e nomeie o
    teste que a derrubou. Só passa o que tem, ao mesmo tempo, **ideia específica, fala
-   natural, legibilidade e correção comercial**. Em qualquer veredito sem finding
-   bloqueante, escreva antes a frase do teste K (o que a peça comunica em 3s e qual é a
-   ideia): se você não consegue escrevê-la, não é pass — é fail em K.
+   natural, legibilidade e correção comercial**. Em toda crítica, com ou sem finding,
+   `comunica3s` leva a frase do teste K (o que a peça comunica em 3s e qual é a ideia). Sem ela
+   o harness não fecha verde, e o humano a lê no pacote. Se você não consegue escrevê-la, não é
+   pass — é fail em K.
 3. **Na dúvida, reporte como `plausivel`** — o harness confirma antes de virar retrabalho
    (T3 por outra chamada). Certeza com evidência → `confirmado`. Você tem histórico de
    alucinação documentado (contou 5 elementos onde havia 4): plausível existe pra isso.
 4. **Compare lado a lado.** Baseline/vencedora no input é a régua — leia o PNG dela sempre.
-5. **Classifique cada finding**: `severidade` (`bloqueante` | `nao-bloqueante`) +
-   `custoCorrecao` (`overlay` — se resolve re-rodando composição/texto sem nova imagem;
+5. **Classifique cada finding**: `severidade` (`bloqueante` | `nao-bloqueante`; os 17 critérios
+   bloqueiam e o harness trata assim o que vier `nao-bloqueante`, menos D sem baseline, que nunca
+   bloqueia. Sem mockup, E só acusa produto que não é o do brief ou do catálogo, e também bloqueia. O que não reprova o critério não é finding) + `custoCorrecao` (`overlay` — se resolve re-rodando composição/texto sem nova imagem;
    `ia` — exige re-gerar a imagem-base; `copy` — só texto do anúncio) + `acaoSugerida`
    executável (flag de comando, correção de prompt ou copy reescrita). Falha de ideia (K-Q)
    que não se resolve trocando a headline nem recompondo: diga na `acaoSugerida` que o caso é

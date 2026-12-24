@@ -1,7 +1,7 @@
 ---
 name: otimizar-verba
 description: "Score campaign efficiency and propose a budget reallocation plan. Use when the user wants to redistribute ad spend, decide what to scale or cut, or check monthly pacing — otimizar verba, realocação de orçamento, efficiency score, pacing do mês, onde colocar o dinheiro."
-allowed-tools: Read, Grep, Glob
+allowed-tools: Read, Grep, Glob, Bash(python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/analise-diaria/scripts/diaria.py" consultar *)
 ---
 
 # Otimizar Verba
@@ -17,7 +17,9 @@ aplica**: mudança de verba é decisão humana.
 
 ## Efficiency Score
 
-Por campanha (período: mês corrente, level=campaign, leitura pura):
+Por campanha (level=campaign, leitura pura), em janela móvel que termina no último dia fechado. A
+tabela compara todas na mesma janela: o teto da janela padrão da `hermes:regua-decisao`. O gasto do
+mês corrente serve só ao pacing.
 
 - Com CPA disponível: `score = (CAC alvo ÷ CPA real) × 100`
 - Sem compras (topo de funil): variante por ROAS: `score = (ROAS real ÷ ROAS alvo) × 100`
@@ -37,7 +39,7 @@ Por campanha (período: mês corrente, level=campaign, leitura pura):
 | < 60 | queimando margem | **pausar** (candidata; vira recomendação só com veredito `pausar` da `regua-decisao`) |
 
 O score ordena a prioridade de revisão; não é veredito. Pausar, manter, escalar e reverter vêm
-da `hermes:regua-decisao`, uma chamada por campanha: quando a faixa e a régua divergem (score
+da `hermes:regua-decisao`, uma campanha por chamada: quando a faixa e a régua divergem (score
 "saudável" com CPA acima do CAC breakeven, por exemplo), o veredito da regua-decisao prevalece e
 o relatório mostra os dois.
 
@@ -45,7 +47,9 @@ o relatório mostra os dois.
 
 - **Aprendizado e veredito** pela `hermes:regua-decisao` (fonte única): 7 dias desde a última
   edição significativa + piso de gasto, limiar de eventos só se o workspace configurar. Gatilho
-  `aprendizado-*` → não mexe (mexer reseta o aprendizado).
+  `aprendizado-*` → não mexe (mexer reseta o aprendizado). A régua exige a data da última edição e a
+  do último aumento de verba de cada campanha, contando os conjuntos dela: desconhecida, não há veredito nem
+  proposta para ela.
 - **Escala com sinal**: escalar só com veredito `escalar` da `regua-decisao` (conversões mínimas e
   intervalo entre degraus vivem lá).
 - **Incrementos** (heurística de mercado, não regra de plataforma): subir em passos pequenos ou
@@ -59,12 +63,12 @@ o relatório mostra os dois.
 - Campanha abaixo do piso de diagnóstico (`piso_diagnostico` da `regua-decisao`, sobrescrevível
   pelo workspace) → "dados insuficientes".
 - **Lucro absoluto antes de reduzir ou realocar**: o lucro do período e o lucro por real investido
-  de cada campanha saem da `regua-decisao` (`lucro`, de plataforma, com o fator ledger ÷
-  plataforma do `pnl-mensal` citado). Mostre os dois antes de reduzir, cortar ou mover verba:
-  campanha com retorno menor por real pode dar lucro total maior, e cortá-la só pelo score
-  derruba o lucro do mês. A comparação de lucro entre campanhas usa a mesma janela para todas (a
-  do relatório); quando a régua pede janela menor para uma delas (edição ou degrau), o veredito
-  dela usa a janela da régua e o relatório diz isso.
+  de cada campanha saem da `regua-decisao` (`lucro`, de plataforma). Mostre os dois antes de reduzir,
+  cortar ou mover verba: campanha com retorno menor por real pode dar lucro total maior, e cortá-la
+  só pelo score derruba o lucro da conta. A comparação de lucro entre campanhas usa a mesma janela
+  para todas (a da tabela); o veredito de cada uma usa a janela padrão dela, que fica menor depois
+  de edição ou aumento. Quando as duas diferem, são duas chamadas: a da tabela serve só ao lucro, e a da
+  janela padrão decide. O relatório cita a janela usada em cada caso.
 
 ## Pacing do mês
 

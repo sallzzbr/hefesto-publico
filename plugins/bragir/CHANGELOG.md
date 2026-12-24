@@ -1,5 +1,12 @@
 # Changelog — bragir
 
+## 2.0.3 (2026-12-23)
+
+- As skills de carreira entregam texto mesmo sem perfil de voz: tom neutro, aviso em uma linha e oferta de `analisar-voz` ao final. Antes, a revisão do LinkedIn parava para pedir amostras.
+- `analisar-metricas` mostra as impressões ao lado da taxa e lista à parte, fora do ranking, o post com menos de um quarto da mediana de impressões do período. O workspace pode definir outro mínimo. Aprendizado para o perfil de voz só é proposto com padrão em pelo menos três posts.
+- Célula vazia não vale zero: sem um dos quatro números da taxa, o post fica sem taxa e fora do ranking, com o campo que falta.
+- As regras de enviar, publicar, inventar dado, gravar sem confirmação e criar estrutura, e as ordens de ler os contratos de carreira e de revisão de portfólio, ficam travadas por teste, frase a frase: inverter, afrouxar, comentar ou apagar uma delas reprova. A lista fica em `plugins/bragir/tests/support/protecoes.mjs`. Regra que não está na lista, ou frase contrária escrita ao lado de uma regra intacta, não é pega por esse teste. Três casos de avaliação novos cobrem candidatura sem pedido de envio, LinkedIn sem perfil de voz e métricas com célula vazia.
+
 ## 2.0.2 (2026-12-22)
 
 - `planejar-agenda` resolve cadência, duração e início pelo pedido, pelas regras do projeto e pelo calendário. Seg/qua/sex por quatro semanas passa a ser só o padrão na falta de regra. O início só é perguntado quando nada o define.

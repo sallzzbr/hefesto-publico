@@ -35,6 +35,10 @@ para cada regra aplicada; esta tabela é a lista completa e é conferida pelo co
 | `faixa-lucro` | heurística | `lucro_por_real_referencia_min` e `lucro_por_real_referencia_max` (informa, não decide) |
 | `piso_opiniao_fadiga` | heurística | `piso_opiniao_fadiga` (abaixo dele a fadiga não opina) |
 
+Duas decisões da metodologia não são gatilho e não mudam a árvore: a janela padrão (definida só na
+skill) e o aviso de evidência fraca no motivo da `pausa`, que sai quando um anúncio no CAC breakeven teria
+5% de chance ou mais de ficar com essas vendas ou menos por acaso (vendas independentes, Poisson).
+
 ## Sinais do `analisar-produto` (`skills/analisar-produto`)
 
 | Regra | Origem | Parâmetro |

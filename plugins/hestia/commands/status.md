@@ -16,7 +16,8 @@ Mês (opcional, padrão = mês atual): $ARGUMENTS
    linha própria e fora das despesas), **resgatado no mês** (resgate em `Investimentos`, em linha
    própria e fora das receitas), **saldo em caixa** (soma o resgate e desconta o aporte) e a
    quebra de despesas por categoria (maior → menor, com % do total).
-4. Se houver `recorrencias.csv`, mostre o **comprometido restante** (recorrências ainda não
-   lançadas) e o saldo projetado.
+4. Se houver `recorrencias.csv`, mostre o **comprometido restante** (contas ainda não lançadas) e os
+   dois saldos projetados: sem e com a receita cadastrada que ainda não caiu, como o salário. Conta
+   lançada com outro valor conta como paga: mostre a diferença.
 5. Se houver categorias redundantes, sugira consolidação — sem alterar nada sozinho. Para análise
    histórica, ofereça a skill `analisar-gastos`.

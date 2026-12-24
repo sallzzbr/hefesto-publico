@@ -44,7 +44,7 @@ for (const [id, path] of [['F1R1', 'archive/{draft}.txt'], ['F1R2', 'archive/nam
 }
 test('F1P1 ordinary inventory retains exact measurements and target path restrictions', t => {
   const workspace = fixture(t); workspace.commit();
-  assert.deepEqual(inventory(workspace.inspect()), { files: [{ path: 'src/a.js', lines: 1, bytes: 24, status: 'text' }], uninspected: [], errors: [] });
+  assert.deepEqual(inventory(workspace.inspect()), { files: [{ path: 'src/a.js', lines: 1, bytes: 24, status: 'text' }], uninspected: [], errors: [], inalterados: ['src/a.js'] });
   for (const path of ['../outside.js', 'src/{draft}.js', 'src/a:b.js', '.git/config']) {
     const execution = workspace.inspect([path]);
     assert.notEqual(execution.status, 0, path);

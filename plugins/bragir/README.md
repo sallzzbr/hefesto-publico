@@ -18,7 +18,7 @@ Até a v2.x do marketplace, as skills de voz viviam no plugin `hefesto`. Migrara
 | `revisar-naturalidade` | Revisa um rascunho quanto a ritmo, clareza e fidelidade à voz, preservando fatos e incertezas. Pode ser chamada isoladamente e integra a escrita de artigos e posts. Sem perfil do autor, anuncia o limite da calibração. |
 | `gerenciar-personas` | Cria, lista e edita personas de audiência em `./personas/` do projeto atual. |
 | `planejar-agenda` | Planeja o ciclo do calendário editorial na cadência do projeto (padrão seg/qua/sex por 4 semanas), a partir de ideias e rascunhos. O replanejamento preserva o que já foi publicado, agendado ou aprovado e mostra o que mudou antes de gravar. Opera sobre `./agenda/calendario.md` do workspace; sem a estrutura, PARA. |
-| `analisar-metricas` | Analisa o CSV de métricas do workspace, ranqueia posts, aponta padrões e gera relatório datado; propõe aprendizados para o perfil de voz. Só leitura no CSV; sem a estrutura, PARA. |
+| `analisar-metricas` | Analisa o CSV de métricas do workspace, ranqueia posts com as impressões ao lado da taxa, separa os de alcance baixo e gera relatório datado; propõe aprendizado para o perfil de voz só com padrão visto em pelo menos três posts. Só leitura no CSV; sem a estrutura, PARA. |
 | `mapear-perfil-profissional` | Organiza experiências, realizações e evidências em um perfil profissional reutilizável. |
 | `avaliar-vagas` | Compara requisitos das vagas com o perfil, identifica lacunas e recomenda quais candidaturas priorizar. |
 | `revisar-linkedin` | Revisa título, resumo e experiências do LinkedIn de acordo com o posicionamento profissional desejado. |
@@ -34,7 +34,7 @@ Até a v2.x do marketplace, as skills de voz viviam no plugin `hefesto`. Migrara
 ## Contratos
 
 - **Personas são do projeto**, nunca do plugin: `./personas/<nome>.md` (preferido) ou `./personas.md` (fallback).
-- **Configuração explícita de voz** tem prioridade sobre a descoberta local. Os nomes locais têm a mesma prioridade. Scaffold vazio não conta para leitura. Sem perfil preenchido, a escrita para e oferece `analisar-voz`.
+- **Configuração explícita de voz** tem prioridade sobre a descoberta local. Os nomes locais têm a mesma prioridade. Scaffold vazio não conta para leitura. Sem perfil preenchido, `escrever-como-autor` para e oferece `analisar-voz`; as skills de carreira entregam em tom neutro, com aviso.
 - **O pacote não contém perfil de voz.** A cópia instalada é substituída a cada atualização, então nenhuma skill grava nela. `analisar-voz` grava no `local_voz` resolvido e, sem nenhum nível anterior, no perfil pessoal `~/.claude/bragir/perfil-de-voz.md`, que as skills de escrita leem sem registro nos defaults; a skill não registra `local_voz` nos defaults, porque ele prevaleceria sobre o perfil de todo projeto. Em sessão de nuvem, `~/.claude` não persiste entre sessões: só o perfil gravado no projeto sobrevive.
 - Projetos com `./voice-profile.md` legado continuam funcionando; as skills oferecem renomear, nunca renomeiam sozinhas.
 
@@ -45,7 +45,7 @@ Até a v2.x do marketplace, as skills de voz viviam no plugin `hefesto`. Migrara
 
 ## Carreira e comunicação
 
-Comece pela entrega necessária: retomar LinkedIn não exige vaga nem perfil completo. `mapear-perfil-profissional` organiza contexto quando útil; as demais skills funcionam independentemente. O workspace guarda fontes, propostas e continuidade; o plugin não distribui experiências ou candidaturas pessoais. Portfólios externos permanecem em seus repositórios canônicos.
+Comece pela entrega necessária: retomar LinkedIn não exige vaga nem perfil completo. `mapear-perfil-profissional` organiza contexto quando útil; as demais skills funcionam independentemente. Sem perfil de voz, LinkedIn, currículo e cases saem em tom neutro, com aviso em uma linha e oferta de `analisar-voz`. O workspace guarda fontes, propostas e continuidade; o plugin não distribui experiências ou candidaturas pessoais. Portfólios externos permanecem em seus repositórios canônicos.
 
 Exemplos: “retome a revisão do meu LinkedIn”, “avalie esta vaga contra meu perfil”, “selecione cases para esta oportunidade”, “prepare minha candidatura sem enviar”, “defina a direção visual desta apresentação”. Busca depende de acesso à web; alterações em plataformas e produção visual dependem das ferramentas do executor. Ausência dessas ferramentas não impede entregar conteúdo revisável.
 

@@ -10,7 +10,7 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Exija templates resolvidos; leia module-index.html, subpage.html, styles.css, módulos existentes e diagnósticos. Confirme curso, número/título, escopo, fontes, voz e personas. Bragir fornece voz final e perfis ausentes quando disponível.
-2. Defina lista de capítulos antes de prosa: um learning job por capítulo, leitura de 4–8 min, pré-requisitos e exclusões do diagnóstico atual, sem copiar currículo de outro curso.
+2. Defina lista de capítulos antes de prosa: um learning job por capítulo, leitura no tempo do contrato, pré-requisitos e exclusões do diagnóstico atual, sem copiar currículo de outro curso.
 3. Crie modulo-N/index.html pelo template e capítulos via escrever-capitulo. Encadeie navegação entre módulos e dentro do módulo. Redirect legado é opcional e nunca conteúdo canônico.
 4. Depois de criar/remover/reordenar capítulos, execute shared/scripts/injetar_sidebar.py e atualizar_indice_curso.py com Python do workspace; preserve aria-current, contagem e tempos. Dependência ausente bloqueia o passo, sem instalar silenciosamente.
 5. Confira arquivos e links. Relate índice, capítulos, redirect, lacunas e encaminhe revisar-capitulo. Sem publicação automática.

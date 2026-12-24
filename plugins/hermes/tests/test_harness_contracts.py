@@ -93,8 +93,9 @@ def test_harness_whitelists_every_step_with_closed_allowlist() -> None:
 
 def test_harness_hard_invariants_in_code() -> None:
     text = HARNESS.read_text(encoding="utf-8")
-    assert "const MAX_ITERACOES = 3" in text, "iteration cap must be code, not prose"
-    assert "const MAX_RODADAS_IA = 3" in text, "image-generation guard must be code"
+    # linha inteira: "= 30" contém "= 3" e passava por aqui
+    assert re.search(r"^const MAX_ITERACOES = 3$", text, re.MULTILINE), "iteration cap must be code, not prose"
+    assert re.search(r"^const MAX_RODADAS_IA = 3$", text, re.MULTILINE), "image-generation guard must be code"
     assert "coincide com o de itera" in text, "the derived IA cap must be documented honestly"
     assert "rota_aprovada" in text, "the route gate is the core invariant"
     assert text.count("resumeFromRunId") >= 3, "fail-closed aborts must be reinvocable"
@@ -255,6 +256,10 @@ def _prosa(texto: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[*`]", "", texto))
 
 
+def _referencia(nome: str) -> str:
+    return (PLUGIN_DIR / "skills" / "criativo-fluxo" / "references" / f"{nome}.md").read_text(encoding="utf-8")
+
+
 def test_q_sends_the_commercial_truth_test_to_p() -> None:
     """O 4º teste de copy de Q (verdade comercial) é julgado e reportado em P.
 
@@ -397,3 +402,164 @@ def test_18c_docs_describe_the_promise_confirmation_and_17a() -> None:
         assert "confirmação de promessa" in texto, f"{nome} must describe the promise confirmation"
         assert "produto, variação, serviço ou condição" in texto, f"{nome} must state the promise question"
         assert "refutação sem porque" in texto, f"{nome} must say a refutation without porque is refused"
+
+
+def test_critic_writes_the_3s_phrase_and_the_skips_where_the_harness_reads_them() -> None:
+    """O agente era mandado escrever "na observação", campo que a resposta não tem."""
+    agent = (AGENTS_DIR / "validador-de-criativo.md").read_text(encoding="utf-8")
+    validar = (PLUGIN_DIR / "skills" / "validar-criativo" / "SKILL.md").read_text(encoding="utf-8")
+    for nome, texto in (("agente", agent), ("validar-criativo", validar), ("criativo-fluxo", criativo_fluxo_completo())):
+        assert "`comunica3s`" in texto and "`criteriosPulados`" in texto, nome
+    apresentacao = _prosa(_referencia("pos-verde-e-fallback"))
+    assert "a frase do que a peça comunica em 3 segundos, os critérios pulados com o motivo" in apresentacao, "a pessoa aprova vendo os dois"
+    assert "na observação" not in agent
+
+
+def test_wrong_product_without_mockup_blocks_in_every_copy() -> None:
+    """Sem mockup, produto errado virava observação e a peça saía recomendada para aprovação."""
+    contrato = PLUGIN_DIR / "skills" / "validar-criativo" / "references" / "contrato-da-critica.md"
+    for nome, texto in (("agente", (AGENTS_DIR / "validador-de-criativo.md").read_text(encoding="utf-8")), ("contrato-da-critica", contrato.read_text(encoding="utf-8")),
+                        ("validar-criativo", _skill("validar-criativo")), ("estagio-produzir", _referencia("estagio-produzir"))):
+        assert "produto que não é o do brief ou do catálogo" in _prosa(texto), nome
+    agente = _prosa((AGENTS_DIR / "validador-de-criativo.md").read_text(encoding="utf-8"))
+    assert "menos D sem baseline, que nunca bloqueia. Sem mockup, E só acusa produto que não é o do brief ou do catálogo, e também bloqueia" in agente, "a severidade declarada não decide: produto errado fechava verde"
+
+
+def test_new_workspace_learns_what_its_scripts_need_before_paying() -> None:
+    """Sem estes avisos, quem monta um projeto novo só descobre a falta depois das imagens pagas."""
+    preflight = _prosa(_referencia("workspace-e-preflight"))
+    minimo = _prosa(_referencia("workspace-minimo"))
+    for texto, regras in ((preflight, (
+        "componha um exemplo fora de renders/ e valide com --texto-esperado e --log-render, sem custo",
+        "Só siga para imagem IA se o validador imprimir checks com texto_fiel em pass")), (minimo, (
+        "sobrescrever: a flag com que o script regrava um render que já existe",
+        "já antes do rascunho, quando a rota paga imagem, e no portão, quando a peça já existe",
+        "logRender: o arquivo em que o script registra o texto que desenhou. Sem ele, arte com texto não passa",
+        "o check texto_fiel compara o texto com o log do compositor e precisa sair em pass ou warn"))):
+        assert [r for r in regras if r not in texto] == []
+
+
+# ── o que foi pago não se perde (hermes-25, 26 e 27) ─────────────────────────
+
+def test_rough_savings_never_reach_the_paid_image() -> None:
+    """O diretor era mandado baratear a ação gerar, a mesma de onde saem as imagens finais."""
+    diretor = _prosa((AGENTS_DIR / "diretor-de-arte.md").read_text(encoding="utf-8"))
+    contrato = _prosa(_referencia("contrato-de-acoes"))
+    custo = _prosa(_referencia("plano-de-custo"))
+    assert "deve ser a mais barata" not in diretor
+    for nome, texto in (("diretor-de-arte.md", diretor), ("contrato-de-acoes.md", contrato), ("plano-de-custo.md", custo)):
+        assert "gerar.rough" in texto, nome
+    for nome, texto in (("diretor-de-arte.md", diretor), ("contrato-de-acoes.md", contrato)):
+        assert "mesmo texto de gerar.prompt" in texto, nome
+
+
+def test_partial_report_fields_are_the_documented_ones() -> None:
+    """Quem recebe um erro só acha as imagens pagas se o texto usar os nomes que o harness devolve."""
+    montador = re.search(r"const parcialDoRun = \(\) => \(\{(.*?)\n\}\)", HARNESS.read_text(encoding="utf-8"), re.DOTALL)
+    assert montador
+    campos = {c.split(":")[0].strip() for c in montador.group(1).split(",")} - {""}
+    assert {"candidatos", "selecao", "render", "historico", "findingsJulgados", "emCurso"} <= campos
+    documentado = _referencia("estagio-produzir")
+    assert [c for c in sorted(campos) if f"`{c}`" not in documentado] == []
+    assert "`parcial.geracao`" in documentado
+
+
+def test_reports_carry_the_route_in_every_copy() -> None:
+    """Rota 1 e rota 2 do mesmo slug gravavam os mesmos nomes, e o CSV não dizia de qual era a linha."""
+    harness = HARNESS.read_text(encoding="utf-8")
+    header = re.search(r"slug,iteracao,[a-z_,]+", harness).group(0)
+    assert header == "slug,iteracao,veredito,criterios_falhos,criado_em,rota"
+    validar = (PLUGIN_DIR / "skills" / "validar-criativo" / "SKILL.md").read_text(encoding="utf-8")
+    assert re.findall(r"slug,iteracao,[a-z_,]+", validar) == [header]
+    for nome, texto in (("validar-criativo", validar), ("workspace-e-preflight", _referencia("workspace-e-preflight"))):
+        assert "__rota<n>__validacao_iter<N>.md" in texto, nome
+    for nome in ("estagio-produzir", "pos-verde-e-fallback"):
+        assert "`<slug>__rota<n>__cand<k>_iter<N>.png`" in _referencia(nome), f"{nome}: sem harness, a rota 2 regravaria a imagem paga da 1"
+        assert "`<slug>__cand*`" in _referencia(nome), f"{nome}: imagem paga com o nome da versão anterior seria paga outra vez"
+    produzir = _prosa(_referencia("estagio-produzir"))
+    assert "o caminho dela em compor.base, com semGeracao: true, promptIa: null e sem a ação gerar" in produzir, "aproveitar a imagem já paga da mesma rota"
+    assert "Voltar a uma rota que já foi paga é refazer: chame primeiro sem args.reproduzir" in produzir, "a mesma opção libera o render e o gasto"
+    assert produzir.count("Em rota com imagem isso paga outra rodada") == 2, "headline nova e headline travada"
+
+
+# ── rotas avulsas e variação controlada (hermes-29 e 30) ─────────────────────
+
+def _skill(nome: str) -> str:
+    return (PLUGIN_DIR / "skills" / nome / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_standalone_routes_ask_for_what_the_gate_reads() -> None:
+    """A skill avulsa pedia comando pronto em texto; o portão exige segmento e acoes e recusava o arquivo dela."""
+    skill = _skill("direcao-de-arte")
+    for antigo in ("prompt_ia", "comando de rough", "comando de overlay"):
+        assert antigo not in _prosa(skill), antigo
+    for campo in ("`segmento`", "`acoes`", "`textoEsperado`", "`rotasPath`", "references/artefato-de-rotas.md"):
+        assert campo in skill, campo
+    assert "`rotasPath`" in _referencia("estagio-rotas") and "`roughAnterior: true`" in _referencia("estagio-rotas")
+    assert "rotasPath no lugar de briefPath" in _prosa(_skill("criativo-fluxo"))
+    artefato = (PLUGIN_DIR / "skills" / "direcao-de-arte" / "references" / "artefato-de-rotas.md").read_text(encoding="utf-8")
+    assert "Se o prompt mudou depois dele, dê outro nome a gerar.saida" in _prosa(artefato), "o rough antigo não é refeito com o mesmo nome"
+
+
+def test_controlled_variation_has_one_list_of_variables() -> None:
+    """Variável oferecida pela skill e desconhecida pelo harness mata o brief pronto na porta do fluxo."""
+    tabela = re.search(r"const VARIAVEIS = \{\n(.*?)\n\}", HARNESS.read_text(encoding="utf-8"), re.DOTALL).group(1)
+    no_harness = re.findall(r"^  (\w+):", tabela, re.MULTILINE)
+    evoluir = _skill("evoluir-vencedor")
+    assert re.findall(r"^\s*\| `(\w+)` \|", evoluir, re.MULTILINE) == no_harness
+    for nome, texto in (("evoluir-vencedor", evoluir), ("estagio-rotas", _referencia("estagio-rotas"))):
+        for campo in ("`baseado_em`", "`variavel`", "`rotasPathPai`", "`imagemBase`", "`variacao.mudancas`"):
+            assert campo in texto, f"{nome}: {campo}"
+    for aviso in ("Pai feito fora do fluxo não tem artefato de rotas", "peça o registro da peça que foi ao ar antes de escrever o brief"):
+        assert aviso in _prosa(evoluir), "sem o pai não há com o que comparar"
+    diretor = _prosa((AGENTS_DIR / "diretor-de-arte.md").read_text(encoding="utf-8"))
+    for modo in ("Rotas já escritas", "Variação controlada"):
+        assert modo in diretor, f"diretor-de-arte.md: {modo}"
+    assert "acrescente variacao" in _prosa(_skill("criativo-fluxo"))
+    ideia = _prosa(_referencia("aprovacao-da-ideia"))
+    assert "entra a headline do pai, idêntica" in ideia and "Promessa falsa não passa em caso nenhum" in ideia
+    assert "leve a ação compor da peça final" in _prosa(_referencia("pos-verde-e-fallback")), "a próxima variação parte do que foi ao ar"
+    assert "composicao_final: true" in _referencia("estagio-rotas") and "composicao_final: true" in HARNESS.read_text(encoding="utf-8"), "saída para o vencedor antigo"
+    assert "uma rota só, igual à do pai menos a variável" in _prosa(_referencia("pos-verde-e-fallback")), "sem harness, a variação virava duas ou três ideias"
+    assert "não entra na ficha. Exceção: em variação controlada" in _prosa(_referencia("portao-de-ideia")), "o portão proibia a headline que a variação manda manter"
+    assert "`variavel`" in _skill("direcao-de-arte"), "brief de variação não vira rotas distintas"
+    assert "compor.base fica como veio na rota do pai" in diretor, "a regra do {{BASE}} fazia o harness recusar a variação"
+
+
+# ── skills longas (conjunto-2, issue 302) ────────────────────────────────────
+
+# Depois de resumir a conversa, o Claude Code devolve os primeiros 5.000 tokens da skill: cerca de 12.000 bytes na medida
+# de plugins/odin/tests/skills-longas-compactacao.test.mjs. Com o arquivo inteiro abaixo disso, nenhuma regra se perde.
+CORTE_DA_COMPACTACAO = 12_000
+
+# O que saiu do SKILL.md tem de continuar escrito no arquivo que ele manda ler.
+REGRAS_LEVADAS = {
+    "direcao-de-arte": ("composicao-e-producao.md", (
+        "caixa ajustada ao conteúdo", "Margem de segurança se mede da BANDA", "Sombra de contato obrigatória",
+        "Mockup vem da fonte oficial", "Posição medida no produto real", "duas peças não argumentam a mesma coisa")),
+    "sugerir-criativos": ("conceito-e-gravacao.md", (
+        "Sem ela o conceito não é escrito", "nunca copiar texto", "exatamente UMA", "nunca números de memória",
+        "observacao_humana", "banner no topo do backlog")),
+    "validar-criativo": ("contrato-da-critica.md", (
+        "O schema recusa qualquer campo extra", "no mínimo 20 caracteres", "não libere a entrega",
+        "Ficam de fora fidelidade_referencia sem baseline e a redação da headline travada",
+        "Sem mockup, fidelidade_mockup só acusa produto que não é o do brief ou do catálogo, e também bloqueia",
+        "Sem calibração verde, a mudança não entra")),
+}
+
+
+def test_long_creative_skills_survive_a_conversation_summary() -> None:
+    for nome, (arquivo, regras) in REGRAS_LEVADAS.items():
+        skill = _skill(nome)
+        tamanho = len(skill.encode("utf-8"))
+        assert tamanho <= CORTE_DA_COMPACTACAO, f"{nome}: {tamanho} bytes; leve detalhe de uma etapa para references/"
+        assert "exige autorização" in skill, f"{nome}: perdeu o pedido de autorização"
+        assert "Depois de um resumo automático da conversa, leia de novo" in _prosa(skill), f"{nome}: ninguém manda reler a reference"
+        pasta = PLUGIN_DIR / "skills" / nome / "references"
+        for path in pasta.glob("*.md"):
+            assert f"`references/{path.name}`" in skill, f"{nome}: ninguém manda ler {path.name}"
+        levado = _prosa((pasta / arquivo).read_text(encoding="utf-8"))
+        assert [r for r in regras if r not in levado] == [], f"{arquivo}: regra perdida"
+    validar = _skill("validar-criativo").lower()
+    assert validar.index("contrato-da-critica.md") < validar.index("invoque o agent"), "a ordem de ler vem antes da etapa que usa"
+    assert "Se o produto físico aparece" in _skill("direcao-de-arte"), "peça só de texto não precisa de mockup"

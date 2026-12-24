@@ -8,7 +8,7 @@ Filosofia da fase atual: **entender antes de controlar**. O plugin registra bem 
 
 | Skill | O que faz |
 |---|---|
-| `orcamento` | O livro: lançar despesa/receita, abrir o mês (recorrências em lote), gerenciar recorrências, status com saldo, fechar o mês. Toda escrita é confirmada antes. |
+| `orcamento` | O livro: lançar despesa/receita, corrigir ou estornar um lançamento, abrir o mês (recorrências em lote), gerenciar recorrências, status com saldo, fechar o mês. Toda escrita é confirmada antes. |
 | `analisar-gastos` | O entendimento do orçamento: evolução por categoria, médias e variações fora do padrão, recorrências × realidade. 100% leitura; descreve, não prescreve. |
 | `mercado` | A ingestão do supermercado: registra notas (foto do cupom, PDF/print ou ditado), confere cada linha contra o trecho de onde ela saiu, casa itens com o catálogo vivo de produtos e oferece lançar no orçamento agrupado por categoria. |
 | `analisar-mercado` | O entendimento item a item: evolução de preço unitário por produto/marca, quantidades fora do teu padrão semanal, e pesquisa de preço online sob demanda. 100% leitura. |
@@ -21,11 +21,13 @@ Atalhos que abrem um fluxo dentro de uma skill. As seis skills também podem ser
 `/hestia:<skill>`. Só você aciona os atalhos: se um `CLAUDE.md` ou um agente manda o Claude usar um
 deles, troque pelo nome da skill, como `hestia:orcamento`.
 
-- `/hestia:lancar` — registra despesa ou receita ("352,90 mercado crédito", "receita 5000 salário").
-- `/hestia:abrir-mes` — lança as recorrências em lote com confirmação única do efeito completo,
-  journal e reconciliação após falhas.
+- `/hestia:lancar` — registra despesa ou receita ("352,90 mercado crédito", "receita 5000 salário") ou
+  corrige uma já lançada ("a luz veio 213,40").
+- `/hestia:abrir-mes` — lança as contas do mês em lote, com uma confirmação só. Pergunta da que já parece
+  lançada e retoma a abertura que parou no meio.
 - `/hestia:recorrencias` — lista/adiciona/edita/remove contas fixas, assinaturas e parcelamentos.
-- `/hestia:status` — receitas, despesas, saldo do mês, quebra por categoria e comprometido restante.
+- `/hestia:status` — receitas, despesas, saldo do mês, quebra por categoria, contas que faltam e o
+  saldo projetado com e sem a receita que ainda vai cair.
 - `/hestia:analisar` — análise histórica do orçamento (evolução, variações fora do padrão). Só leitura.
 - `/hestia:fechar-mes` — fechamento do mês com saldo e taxa de poupança. Só leitura.
 - `/hestia:nota` — registra uma nota de supermercado (foto/PDF/ditado) e oferece o lançamento agrupado no orçamento.
@@ -40,7 +42,9 @@ está em `/hestia:analisar-mercado` e `/hestia:analisar-investimentos`.
 
 ## Pré-requisito
 
-Um **conector do Google Drive** ativo (Cowork ou Claude Code). É ele quem lê e escreve os arquivos; este plugin é só o conjunto de instruções de como organizar os dados.
+Um **conector do Google Drive** ativo (Cowork ou Claude Code). É ele quem lê e escreve os arquivos; o plugin traz as instruções e os scripts que fazem as contas.
+
+O conector não muda um arquivo que já existe. A cada gravação, a skill cria a versão nova, confere se ela chegou inteira e manda a anterior para a lixeira do Drive. Um CSV feito à mão ou por outro aplicativo pode não aceitar isso: a skill avisa e pede que você apague o antigo.
 
 ## Instalação
 
@@ -76,6 +80,8 @@ Sofá 6x;despesa;Casa;Parcela do sofá;416,67;10;crédito;4
 Salário;receita;Salário;Salário mensal;8500,00;1;transferência;
 ```
 
+Cada abertura de mês deixa ao lado um arquivo pequeno, `abertura-AAAA-MM.json`, com o que foi lançado. Ele só serve para retomar uma abertura interrompida ou abrir o mesmo mês de novo: os de meses fechados podem ser apagados.
+
 **Mercado & itens** — em `Financas/hestia/mercado/`: itens por mês (`AAAA-MM-itens.csv`) e o catálogo vivo (`produtos.csv`):
 
 ```
@@ -84,20 +90,22 @@ data;mercado;produto;quantidade;unidade;valor_unitario;valor_total;nota
 ```
 
 ```
-produto;tipo;marca;categoria;unidade_base;apelidos
-Arroz Camil 5kg;arroz;Camil;Alimentação;kg;ARROZ AGULH CAMIL T1 5KG
+produto;tipo;marca;categoria;unidade_base;apelidos;conteudo
+Arroz Camil 5kg;arroz;Camil;Alimentação;kg;ARROZ AGULH CAMIL T1 5KG;5 kg
 ```
 
-O `produto` dos itens é sempre o nome canônico do catálogo; os `apelidos` acumulam os nomes crus das notas para os próximos casamentos serem automáticos. A `categoria` de cada produto é a do orçamento — é ela que agrupa o lançamento da nota no livro.
+O `produto` dos itens é sempre o nome canônico do catálogo; os `apelidos` acumulam os nomes crus das notas para os próximos casamentos serem automáticos. A `categoria` de cada produto é a do orçamento — é ela que agrupa o lançamento da nota no livro. O `conteudo` diz quanto vem na embalagem: com ele, `1 un` de arroz de 5 kg vira preço por quilo.
 
 A coluna `nota` (`AAAA-MM-DD-N`) identifica cada compra, mesmo duas no mesmo mercado e dia; é ela que vai na descrição do lançamento no livro.
 
-**Investimentos** — em `Financas/hestia/investimentos/`: `carteira.csv` (estado atual por ativo), `movimentos.csv` (aportes/resgates/proventos, append-only), `snapshots.csv` (série histórica de saldos, append-only) e `metas.csv` (metas declaradas por você):
+**Investimentos** — em `Financas/hestia/investimentos/`: `carteira.csv` (estado atual por ativo), `movimentos.csv` (aportes/resgates/proventos), `snapshots.csv` (série histórica de saldos) e `metas.csv` (metas declaradas por você):
 
 ```
 ativo;classe;instituicao;indexador;vencimento;quantidade;saldo;atualizado_em
 meta;valor_alvo;data_alvo;aporte_mensal_planejado;criada_em;observacao
 ```
+
+O valor do movimento é sempre positivo: quem diz o sentido é `operacao`. O print da corretora não traz horário: com aporte ou resgate no mesmo dia, a skill pergunta se o saldo já o trazia e guarda a resposta em `snapshots.csv`, porque sem ela o rendimento não tem cálculo. Com mais de uma meta, ritmo e previsão de chegada só saem com os movimentos de cada uma separados, porque nenhum arquivo guarda essa ligação; sem isso, a análise mostra o progresso. Ela também pergunta quanto já foi juntado em cada meta, a cada análise.
 
 ### Guardrail de investimentos
 
@@ -109,7 +117,15 @@ Nas skills de investimento, a IA **educa, registra, calcula e simula** — e opi
 
 - **Cabeçalho antigo (0.2.0, sem `tipo`)**: a skill lê como só-despesas e oferece atualizar o arquivo — com confirmação, nunca sozinha.
 - **Itens de mercado sem a coluna `nota` (antes da 0.13.0)**: continuam lidos pela identidade antiga (data, mercado), sem identificador inventado; o lançamento de uma seleção assim só sai depois de você confirmar que ela é uma nota só. Para gravar nota nova no arquivo, a skill oferece acrescentar a coluna, com confirmação.
+- **Catálogo sem a coluna `conteudo`**: continua lido. O produto comprado por unidade e comparado por quilo ou litro fica fora das comparações de preço e de quantidade, com o motivo, até a skill `mercado` preencher a coluna, com confirmação.
 - **Caminho antigo (`economia-domestica`)**: quem tem dados no caminho legado (`local_dados_legado`, default `Financas/economia-domestica/budget/`) é lido por fallback, com oferta de migração por cópia confirmada (nunca apaga os originais). Escritas novas vão sempre para a pasta resolvida.
+
+### Fatura, estorno e correção
+
+- **Fatura do cartão**: se as compras já foram lançadas uma a uma, pagar a fatura não entra de novo. Juros, multa e anuidade entram.
+- **Estorno**: reduz ou apaga a compra original, com o teu ok. Não vira receita.
+- **Lançamento errado, ou conta que veio com outro valor**: peça a correção. A skill mostra o antes e o depois e grava só com o ok.
+- **Compra ditada e depois a nota**: a skill pergunta se é a mesma compra antes de lançar.
 
 ## Sugestões e lembretes
 

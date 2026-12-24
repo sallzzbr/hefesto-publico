@@ -7,8 +7,17 @@ Usage:
 Outputs a Markdown file with timestamped transcript.
 """
 import argparse
+import os
 import sys
+from contextlib import suppress
+from itertools import count
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 
 def format_time(seconds: float) -> str:
@@ -58,6 +67,50 @@ def transcribe(audio_path: str, model_name: str = "large-v3") -> dict:
     return result
 
 
+def travar(arquivo) -> None:
+    """Trava o arquivo sem esperar. O sistema solta quando ele fecha ou o processo morre."""
+    if fcntl:
+        fcntl.flock(arquivo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        msvcrt.locking(arquivo.fileno(), msvcrt.LK_NBLCK, 1)
+
+
+def vazio(arquivo) -> bool:
+    return not os.fstat(arquivo.fileno()).st_size
+
+
+def no_lugar(arquivo) -> bool:
+    """True se o caminho ainda leva ao arquivo aberto. Alguém pode ter apagado, movido ou posto outro ali."""
+    if not fcntl:
+        return True  # o Windows não deixa apagar nem mover arquivo aberto
+    try:
+        return os.path.samestat(os.fstat(arquivo.fileno()), os.stat(arquivo.name))
+    except OSError:
+        return False
+
+
+def reservar(destino) -> bool:
+    """Trava o destino recém-aberto. False se outra transcrição está com ele."""
+    try:
+        travar(destino)
+    except (BlockingIOError, PermissionError):  # ocupado, no flock e no msvcrt
+        return False
+    except OSError:
+        return True  # disco sem suporte a trava: segue sem ela
+    return no_lugar(destino)  # entre abrir e travar, a outra pode ter falhado e apagado o arquivo
+
+
+def recriar(caminho):
+    """Cria o destino de novo. Se outro arquivo ocupou o lugar, não toca nele e cria um ao lado."""
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    novo = caminho
+    for n in count(1):
+        try:
+            return novo.open("x", encoding="utf-8")
+        except FileExistsError:
+            novo = caminho.with_name(f"{caminho.stem}-transcricao-{n}{caminho.suffix}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Transcribe audio with Whisper")
     parser.add_argument("audio_path", help="Path to audio file")
@@ -65,17 +118,47 @@ if __name__ == "__main__":
     parser.add_argument("--model", default="large-v3", help="Whisper model (default: large-v3)")
     args = parser.parse_args()
 
-    output = args.output_path or str(Path(args.audio_path).with_suffix(".md"))
+    output = Path(args.output_path or Path(args.audio_path).with_suffix(".md"))
 
-    if Path(output).exists():
-        sys.exit(f"Destino já existe: {output}. Escolha outro arquivo.")
+    if not Path(args.audio_path).is_file():
+        sys.exit(f"Áudio não encontrado: {args.audio_path}")
+    criou = not output.exists()
+    # O destino abre antes do modelo: uma aula leva horas, e falhar só no fim perderia tudo.
     try:
-        result = transcribe(args.audio_path, args.model)
-        transcript = format_transcript(result, model_name=args.model)
-        with Path(output).open("x", encoding="utf-8") as destino:
-            destino.write(transcript)
-    except ImportError:
-        sys.exit("Whisper indisponível. Confira o ambiente de requirements-transcricao.txt.")
-    except (OSError, RuntimeError, ValueError) as exc:
-        sys.exit(f"Falha na transcrição: {exc}")
-    print(f"Transcript saved: {output}")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        destino = output.open("a", encoding="utf-8")
+    except OSError as exc:
+        sys.exit(f"Não foi possível criar o destino {output}: {exc}")
+    if not reservar(destino):
+        sys.exit(f"Outra transcrição já está rodando para {output}. O texto só entra no arquivo quando "
+                 "ela terminar: espere, ou escolha outro destino.")
+    # Vazio é o que sobra de uma transcrição que o sistema matou no meio: pode usar.
+    if not vazio(destino):
+        sys.exit(f"Destino já existe: {output}. Escolha outro arquivo.")
+    gravando = False
+    try:
+        texto = format_transcript(transcribe(args.audio_path, args.model), model_name=args.model)
+        if not (no_lugar(destino) and vazio(destino)):  # alguém mexeu ali enquanto o modelo rodava
+            destino = recriar(output)
+        gravando = True
+        destino.write(texto)
+        destino.flush()
+    except BaseException as exc:
+        # Só apaga o que é desta execução: o texto pela metade ou o vazio que ela criou, que pareceria pronto.
+        if (gravando or (criou and vazio(destino))) and no_lugar(destino):
+            # Antes de soltar a trava: depois, outra transcrição já poderia estar com o arquivo.
+            if not fcntl:  # o Windows não apaga arquivo aberto
+                with suppress(OSError):
+                    destino.close()
+            with suppress(OSError):
+                Path(destino.name).unlink()
+        if isinstance(exc, ImportError):
+            sys.exit("Whisper indisponível. Confira o ambiente de requirements-transcricao.txt.")
+        if isinstance(exc, (OSError, RuntimeError, ValueError)):
+            sys.exit(f"Falha na transcrição: {exc}")
+        raise
+    destino.close()
+    if destino.name != str(output):
+        print(f"Outro conteúdo ocupou {output} durante a transcrição e ficou como estava. "
+              f"O texto foi para {destino.name}.")
+    print(f"Transcript saved: {destino.name}")

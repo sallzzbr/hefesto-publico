@@ -1,6 +1,6 @@
 # Perfil TypeScript
 
-Acrescente `typescript` ao perfil `base` de `quality-contract.md` quando tocar TypeScript.
+Acrescente `typescript` ao perfil `base` de `autoria-de-codigo.md` quando tocar TypeScript.
 Preencha os três checks no contrato antes da implementação; use a configuração do projeto.
 
 | ID | Aplicação e evidência |

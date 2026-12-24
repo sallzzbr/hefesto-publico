@@ -25,7 +25,7 @@ function descobrir(root, limites, recuperacoes) {
     const dados = join(path, 'dados');
     if (existsSync(marcador) && lstatSync(marcador).isFile() && existsSync(dados) && lstatSync(dados).isDirectory()) {
       recuperacoes.push({ caminho: path, origem: 'recuperação Higeia',
-        situacao: 'preservar dados e índice da worktree arquivada' });
+        situacao: 'preservar os arquivos guardados de uma worktree' });
       return;
     }
     if (existsSync(join(path, '.git')) || (existsSync(join(path, 'HEAD')) && existsSync(join(path, 'objects')))) {

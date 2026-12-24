@@ -6,8 +6,8 @@
 // foram revertidos depois; a janela mínima de 7 dias e o piso que nunca fica abaixo de um
 // CAC breakeven são as travas que impedem isso de voltar por configuração.
 //
-// Uso: node regua-decisao.mjs --entrada <entrada.json>
-// stdout: JSON com { decisao, gatilho, motivo, rotulo, metricas, pisos_atingidos,
+// Uso: node regua-decisao.mjs --entrada <entrada.json>   (ou --entrada - para ler o JSON do stdin)
+// stdout: JSON com { decisao, gatilho, motivo, rotulo, janela_dias, metricas, pisos_atingidos,
 // piso_veredito_pausa_efetivo, reguas, config, entidade, moeda, regras_aplicadas }; exit 0.
 // Métricas na moeda do perfil e ROAS com 2 casas: os mesmos números que decidiram.
 // Heurística não tem valor aqui: `config` a traz das réguas do workspace (a skill injeta) e a
@@ -49,6 +49,12 @@ const DIAS_PARA_REVERTER = 7;
 // nunca recebia pausar, só reverter. O teto acompanha a janela mínima configurada, senão uma
 // janela mínima de 14 dias tornaria a reversão impossível.
 const diasParaAvaliarDegrau = (config) => Math.max(DIAS_PARA_REVERTER, config.janela_minima_veredito_dias);
+// O piso de pausa deixa passar resultado que cabe no acaso: com CAC breakeven 100 e gasto 200, um
+// anúncio que custa 80 por venda fica com 0 ou 1 venda em 29% das vezes. A decisão continua a mesma
+// (escolha do dono, issue 294); a partir deste corte o motivo avisa que a evidência é fraca. A chance é
+// a de um anúncio no breakeven, o mais caro que ainda não dá prejuízo: medida pelo CAC alvo, o aviso
+// sumia quando o alvo ficava bem abaixo dele.
+const CHANCE_DE_EVIDENCIA_FRACA = 0.05;
 
 const ROTULO = {
   'aprendizado-edicao': 'regra de plataforma',
@@ -110,7 +116,7 @@ const ORIGENS_DOS_NUMEROS = new Set(['plataforma', 'ledger']);
 
 function lerArgs(argv) {
   const i = argv.indexOf('--entrada');
-  if (i < 0 || !argv[i + 1]) recusar('uso: regua-decisao.mjs --entrada <entrada.json>');
+  if (i < 0 || !argv[i + 1]) recusar('uso: regua-decisao.mjs --entrada <entrada.json> (ou - para ler do stdin)');
   return argv[i + 1];
 }
 
@@ -126,6 +132,7 @@ function validar(e) {
   if (!inteiro(e.dias_desde_ultima_edicao) || e.dias_desde_ultima_edicao < 0) recusar('campo "dias_desde_ultima_edicao" é obrigatório: inteiro >= 0 (sem ele não há como saber se o aprendizado acabou)');
   for (const k of ['receita', 'roas']) if (e[k] != null && (!numero(e[k]) || e[k] < 0)) recusar(`campo "${k}" deve ser número >= 0`);
   if (e.numeros != null && !ORIGENS_DOS_NUMEROS.has(e.numeros)) recusar('campo "numeros" aceita "plataforma" (padrão: atribuição da plataforma de anúncios) ou "ledger"');
+  if (e.dias_desde_ultimo_degrau === undefined) recusar('campo "dias_desde_ultimo_degrau" é obrigatório: dias desde o último aumento de verba ainda não revertido, ou null quando a fonte confirma que não houve aumento (com a data desconhecida, não peça veredito)');
   for (const k of ['dias_desde_ultimo_degrau', 'eventos_otimizacao']) if (e[k] != null && (!inteiro(e[k]) || e[k] < 0)) recusar(`campo "${k}" deve ser inteiro >= 0`);
 
   // Régua decorada não entra: CAC e ROAS vêm do unit-economics citado, com a fonte. Lista
@@ -231,7 +238,7 @@ function lucro(e, config, m) {
   }[base];
   const nome = numeros === 'ledger' ? 'operacional' : 'de plataforma';
   const valorTexto = periodo < 0 ? `prejuízo ${nome} do período ${din(-periodo)}` : `lucro ${nome} do período ${din(periodo)}`;
-  const ressalva = numeros === 'ledger' ? '' : ' (atribuição da plataforma, não é lucro de ledger: aplique o fator ledger ÷ plataforma do pnl-mensal)';
+  const ressalva = numeros === 'ledger' ? '' : ' (atribuição da plataforma, não é lucro de ledger; para o lucro real, rode de novo com os pedidos do ledger e "numeros": "ledger", se o ledger disser quais pedidos vieram desta entidade; sem isso, o lucro real só existe para a conta)';
   const porRealTexto = porReal === null
     ? 'sem gasto, sem lucro por real investido'
     : `${din(porReal)} por unidade de moeda investida (referência de mercado ${din(min)} a ${din(max)}: ${leitura})`;
@@ -248,8 +255,27 @@ function lucro(e, config, m) {
   };
 }
 
+// Chance de um anúncio no CAC breakeven ficar com estas vendas ou menos nesse gasto (Poisson:
+// vendas independentes). Soma em log para não zerar quando são esperadas centenas de vendas.
+function chanceDeAcaso(m, vendas) {
+  const esperadas = m.gasto / m.be;
+  let soma = 0;
+  let log = -esperadas;
+  for (let k = 1; k <= vendas + 1; k += 1) {
+    soma += Math.exp(log);
+    log += Math.log(esperadas / k);
+  }
+  return soma;
+}
+
+function avisoDeEvidencia(m, vendas) {
+  const chance = chanceDeAcaso(m, vendas);
+  if (!(chance >= CHANCE_DE_EVIDENCIA_FRACA)) return '';
+  return `; evidência fraca: ${vendas} venda${vendas === 1 ? '' : 's'} (um anúncio no CAC breakeven de ${din(m.be)} fica com isso ou menos em ${Math.round(chance * 100)}% das vezes, por acaso)`;
+}
+
 function decidir(e, config, m) {
-  const degrau = e.dias_desde_ultimo_degrau ?? null;
+  const degrau = e.dias_desde_ultimo_degrau;
   const paraAvaliar = diasParaAvaliarDegrau(config);
   const emAvaliacao = degrau !== null && degrau < m.tetoDegrau;
   // com uma janela mínima inteira depois do degrau já disponível, qualquer veredito usa só ela
@@ -299,7 +325,7 @@ function decidir(e, config, m) {
     }
     const consolidado = degrau !== null ? ` (último degrau há ${degrau} dias, consolidado)` : '';
     if (m.gasto >= m.pausa) {
-      return resultado('pausar', 'pausa', `${ruim}, com gasto ${din(m.gasto)} no piso de veredito de pausa ${din(m.pausa)} ou acima em ${e.janela_dias} dias${consolidado}`);
+      return resultado('pausar', 'pausa', `${ruim}, com gasto ${din(m.gasto)} no piso de veredito de pausa ${din(m.pausa)} ou acima em ${e.janela_dias} dias${consolidado}${avisoDeEvidencia(m, e.conversoes)}`);
     }
     return resultado('manter', 'piso-pausa', `desempenho ruim (${ruim}), mas gasto ${din(m.gasto)} abaixo do piso de veredito de pausa ${din(m.pausa)}: ainda sem veredito${consolidado}`);
   }
@@ -344,7 +370,7 @@ function pisoEfetivoDaRegra(regra, m, config) {
 function principal() {
   let entrada;
   const arquivo = lerArgs(process.argv.slice(2));
-  try { entrada = JSON.parse(readFileSync(arquivo, 'utf8')); }
+  try { entrada = JSON.parse(readFileSync(arquivo === '-' ? 0 : arquivo, 'utf8')); }
   catch (err) { recusar(`não foi possível ler a entrada como JSON: ${err.message}`); }
   const config = validar(entrada);
   MOEDA = entrada.moeda;
@@ -358,6 +384,7 @@ function principal() {
     gatilho: d.gatilho,
     motivo: d.motivo,
     rotulo: ROTULO[d.gatilho],
+    janela_dias: entrada.janela_dias,
     metricas: { gasto: valor(m.gasto), conversoes: entrada.conversoes, cpa: valor(m.cpa), roas: valor(m.roas) },
     pisos_atingidos: {
       diagnostico: m.gasto >= m.diagnostico,

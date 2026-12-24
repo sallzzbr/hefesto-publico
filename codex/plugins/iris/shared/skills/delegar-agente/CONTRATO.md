@@ -28,8 +28,11 @@ Prompt avulso para um modelo, sem delegação → `iris:escrever-prompt`.
 2. **Cobertura.** Para todo destino, inclusive versão nova de família conhecida, leia e
    aplique `${CLAUDE_PLUGIN_ROOT}/references/destinos/desconhecido.md` antes de ajustar o
    brief. Use a mesma regra de consulta oficial ou saída portátil para cada papel.
-   Leia `${CLAUDE_PLUGIN_ROOT}/references/principios.md` e o cartão, se existir, em
-   `${CLAUDE_PLUGIN_ROOT}/references/destinos/`.
+   Leia `${CLAUDE_PLUGIN_ROOT}/references/principios.md`. Do cartão da família em
+   `${CLAUDE_PLUGIN_ROOT}/references/destinos/` (`claude.md`, `openai.md` ou `gemini.md`), se
+   existir, leia primeiro só o cabeçalho (as 12 primeiras linhas). O corpo do cartão e a
+   consulta à documentação dependem da decisão de cobertura: não os adiante, nem na mesma
+   chamada. Do corpo, leia só o que ela mandar usar.
 3. **Roteamento.** Se a pergunta é qual agente ou modelo deve receber a tarefa, decida pelo papel
    (quem julga não executa o que julga; mecânico para coleta/execução prescrita; modelo mais
    capaz para julgamento e arquitetura) e pelo que o ambiente oferece; diga o critério.

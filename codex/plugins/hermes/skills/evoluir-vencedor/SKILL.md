@@ -1,6 +1,6 @@
 ---
 name: evoluir-vencedor
-description: "Use para propor três variações controladas de criativo vencedor sustentado, isolando uma variável por teste."
+description: "Use para propor variações controladas de criativo vencedor sustentado, isolando uma variável por teste."
 ---
 
 # evoluir-vencedor
@@ -10,10 +10,10 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Exija vencedor sustentado pela janela mínima do contrato com registry ou confirmação numérica do usuário. Sem isso, explique cedo demais e a evidência faltante.
-2. Leia hipótese, métricas, arquétipo/copy e narrativa do pai; diagnostique mecanismo. Passe headline pelos quatro testes canônicos de sugerir-criativos, incluindo categoria hook/afirmação direta e lookup de catálogo/claims/frases banidas.
+2. Leia hipótese, métricas, arquétipo/copy e narrativa do pai; diagnostique mecanismo. Passe headline pelos testes de copy canônicos de sugerir-criativos, incluindo categoria hook/afirmação direta e lookup de catálogo/claims/frases banidas.
 3. Vencedor como peça não aprova frase. Headline reprovada não se herda: uma variação pode testar verdade específica mantendo imagem/público. Preserve mecanismo diagnosticado.
-4. Proponha exatamente três variações, cada uma com UMA variável declarada, hipótese, critério de sucesso/pausa pelo CAC alvo vigente e slug versionado. Herde literalmente o resto, inclusive headline quando não for variável, e documente baseado_em.
-5. Grave evolucoes/vencedores/<pai>-evolucao-<data>.md sob marketing resolvido. Próximo passo é brief escolhido→criativo-fluxo, sem gerar arte nem chamar API de ads.
+4. Proponha exatamente a quantidade de variações do contrato, cada uma com UMA variável declarada, hipótese, critério de sucesso/pausa pelo CAC alvo vigente e slug versionado. A variável é `copy`, `oferta`, `imagem`, `paleta` ou `formato`; só `imagem` gasta imagem. Público também se testa, com o mesmo render em outro conjunto e fora do fluxo criativo. Herde literalmente o resto, inclusive headline quando não for variável; se ela reprovou nos testes de copy, só fica com a decisão do humano escrita no brief, e promessa falsa não fica.
+5. Grave evolucoes/vencedores/<pai>-evolucao-<data>.md sob marketing resolvido. Próximo passo é brief escolhido→criativo-fluxo, em modo de variação controlada, sem gerar arte nem chamar API de ads. O frontmatter do brief traz `baseado_em` (slug do pai) e `variavel`. Passe também `rotasPathPai` (o artefato de rotas do pai, com a rota aprovada) e, quando o pai tem imagem gerada e a variável não é `imagem`, `imagemBase` (o candidato que o pai usou, marcado no grid.md do pacote dele). O controlador compara a arte campo a campo, recusa a rota que muda outra coisa e lista as diferenças em `variacao.mudancas`. Pai sem artefato de rotas: diga que não há com o que comparar e peça o registro da peça que foi ao ar.
 
 ## Dependências e saída
 

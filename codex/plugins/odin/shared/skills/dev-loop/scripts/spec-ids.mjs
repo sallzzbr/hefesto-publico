@@ -123,7 +123,7 @@ try {
     }
   }
   if (secoesUnidades.length > 1) erros.push('Unidades de trabalho: seção duplicada');
-  else if (secoesUnidades.length) unidades = lerUnidades(secoesUnidades[0], celulas, identidade);
+  else if (secoesUnidades.length) unidades = lerUnidades(secoesUnidades[0], celulas, identidade, JSON.stringify(tabelas));
   if (!ids.length) erros.push('tabela de critérios vazia ou ausente');
   for (const id of new Set(ids)) if (ids.filter(x => x === id).length > 1) erros.push(`ID repetido: ${id}`);
 } catch (e) { erros.push(e.message); }
@@ -135,7 +135,7 @@ if (erros.length) process.exitCode = 1;
 // legada em prosa ou com outro cabeçalho), nada é devolvido e o harness decide. Com tabela, a célula precisa ser inequívoca: caminhos
 // entre crases, ou todos sem crase separados por vírgula, ponto e vírgula ou espaço. Texto fora
 // das crases só é aceito quando não parece caminho, para um caminho solto não sumir em silêncio.
-function lerUnidades(linhasDaSecao, celulas, identidade) {
+function lerUnidades(linhasDaSecao, celulas, identidade, criterios) {
   const titulo = 'Unidades de trabalho';
   const tabelasDaSecao = [];
   let atual = null;
@@ -156,6 +156,8 @@ function lerUnidades(linhasDaSecao, celulas, identidade) {
   if (colunasDeArquivo.length > 1) { erros.push(`${titulo}: o cabeçalho tem mais de uma coluna de arquivos; deixe só Arquivos/área`); return undefined; }
   if (separador?.length !== cabecalho.length || !separador.every(c => /^:?-+:?$/.test(c))) { erros.push(`${titulo}: separador Markdown inválido na tabela`); return undefined; }
   const coluna = colunasDeArquivo[0][1];
+  const colunaDoContrato = cabecalho.findIndex(c => /contrato|interface/.test(semAcento(c)));
+  const comContrato = new Set();
   const resultado = [];
   for (const linha of linhas) {
     const id = identidade(linha[0] ?? '');
@@ -166,6 +168,15 @@ function lerUnidades(linhasDaSecao, celulas, identidade) {
     const lido = arquivosDaCelula(celula);
     if (lido.erro) { erros.push(`${titulo}: célula de arquivos da unidade ${id} ${lido.erro}: ${celula || '(vazia)'}`); continue; }
     resultado.push({ id, arquivos: lido.arquivos });
+    if (!/^(?:n\/?a|nenhuma?|nao (?:ha|se aplica)|sem contrato)?[^a-z0-9]*$/.test(semAcento(linha[colunaDoContrato] ?? ''))) comContrato.add(id);
+  }
+  // Dois operários no mesmo arquivo podem desfazer um o trabalho do outro (issue 297). Com contrato, o harness os põe em
+  // sequência. Diretório pode ser só vizinhança, e teste citado nos critérios fica congelado pelo portão.
+  for (const path of new Set(resultado.flatMap(u => u.arquivos))) {
+    const donas = resultado.filter(u => u.arquivos.includes(path)).map(u => u.id);
+    if (donas.length > 1 && !path.endsWith('/') && !criterios.includes(path) && !donas.some(id => comContrato.has(id))) {
+      erros.push(`${titulo}: ${path} está em ${donas.join(' e ')} sem contrato; junte as unidades ou escreva na coluna Contrato quem cria e quem consome`);
+    }
   }
   if (!linhas.length) erros.push(`${titulo}: tabela sem unidades`);
   return resultado;

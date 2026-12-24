@@ -17,7 +17,7 @@ const teste = (nome, expressao) => `require('node:test')('${nome}', () => { ${ex
 const forte = (nome, prefixo) => teste(nome, `require('node:assert/strict').equal(require('${prefixo}src/a.js')(0), true)`);
 export const confirmacao = 'A entrada zero deve ser aceita e a troca passa a recusá-la.';
 
-export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U1', area1 = './src/a.js', area2 = 'src/b.js', manual = false, correcaoExtra = false, equivalencia, reforcar = true, tardia = false, duasTrocas = false, intervir = {}, transporte, diretorioScripts = scripts } = {}) {
+export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U1', area1 = './src/a.js', area2 = 'src/b.js', manual = false, correcaoExtra = false, equivalencia, reforcar = true, tardia = false, duasTrocas = false, intervir = {}, transporte, diretorioScripts = scripts, validacoes = [validar] } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'odin-entrega-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const escrever = (path, valor) => writeFileSync(join(root, path), valor);
@@ -36,7 +36,7 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
   exec('git', ['add', '.']);
   exec('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base']);
   const baseRef = exec('git', ['rev-parse', 'HEAD']).trim();
-  const args = { ...ARGS, origemBase: { step5: baseRef }, workspaceRoot: root, scriptsDir: diretorioScripts, validacoes: [validar] };
+  const args = { ...ARGS, origemBase: { step5: baseRef }, workspaceRoot: root, scriptsDir: diretorioScripts, validacoes };
   const medidas = [];
   const execucoes = [];
   const julgamentos = [];
@@ -52,7 +52,7 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
     'spec:ids': () => ({ ...defaults['spec:ids'](), ...(manual && { ids: ['C1', 'C2'], tipos: { C1: 'reproducao', C2: 'reproducao' }, verificacoesComplementares: { C2: 'conferir contraste no preview' } }) }),
     'spec:validar': () => {
       const spec = defaults['spec:validar']();
-      spec.validacoesDaSpec = [validar];
+      spec.validacoesDaSpec = validacoes;
       if (manual) spec.criterios.push({ id: 'C2', texto: 'contraste legível' });
       spec.unidades = [{ ...spec.unidades[0], arquivos: area1, criterios: spec.criterios.map(c => c.id) }, { id: 'U2', titulo: 'segunda', arquivos: area2, criterios: ['C1'] }];
       return spec;
@@ -89,7 +89,7 @@ export async function entrega(t, { comando = 'node --test a.test.js', autor = 'U
         arquivosTocados.push(raiz);
         reforcos.push({ path: raiz, comando, mutante: medidas[0].mutantes[0].id });
       }
-      intervir.implementacao?.({ unidade: id, rodada, escrever, arquivosTocados });
+      intervir.implementacao?.({ unidade: id, rodada, escrever, arquivosTocados, reforcos });
       if (o.label === 'impl:U1' && rodada === 4) intervir.autoria?.({ escrever, arquivosTocados, reforcos, exec });
       return { ...defaults['impl:'](), arquivosTocados, reforcos };
     },

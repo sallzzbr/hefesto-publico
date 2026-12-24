@@ -1,6 +1,6 @@
 ---
 name: sintese-semanal
-description: "Use para fechar briefing semanal de ads e selecionar três ações por impacto a partir de análises existentes."
+description: "Use para fechar briefing semanal de ads e selecionar as ações de maior impacto a partir de análises existentes."
 ---
 
 # sintese-semanal
@@ -10,9 +10,9 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Leia saídas do mesmo período de saude-do-funil, fadiga-criativa e otimizar-verba. Fonte ausente deve ser declarada, com perda de cobertura; não invente números para completar estrutura.
-2. Produza exatamente três ações: #1 maior impacto, #2 médio, #3 quick win no prazo do contrato. Cada bloco contém Ação, Por quê com número/fonte, Como em 3–5 passos e próximo passo concreto.
-3. KILL, escala e reversão só com o veredito da regua-decisao (fonte única da árvore), citado com motivo e o lucro do período (de plataforma, absoluto e por real investido). Tudo é recomendação.
-4. Com o humano, proponha atualização de resultado/classificação/Histórico no registry local; vencedor confirmado alimenta narrativa, teste alimenta backlog. Antes de promover regra, documente número de casos/variância, variantes cobertas e contraexemplo checado; sem isso registre OBSERVAÇÃO.
+2. Produza exatamente as ações do contrato: #1 maior impacto, #2 médio, #3 quick win no prazo do contrato. Cada bloco contém Ação, Por quê com número/fonte, Como em passos práticos, na quantidade do contrato, e próximo passo concreto.
+3. KILL, escala e reversão só com o veredito da regua-decisao (fonte única da árvore), citado com motivo e o lucro do período (de plataforma, absoluto e por real investido). O veredito vale na janela padrão da régua, não na semana do briefing: cite a janela usada. Tudo é recomendação.
+4. Com o humano, proponha atualização de resultado/classificação/Histórico no registry local, com o mesmo valor na linha do `_indice.csv` e no cabeçalho da ficha (só num deles, a análise diária desse anúncio para); vencedor confirmado alimenta narrativa, teste alimenta backlog. Antes de promover regra, documente número de casos/variância, variantes cobertas e contraexemplo checado; sem isso registre OBSERVAÇÃO.
 5. Grave briefing em inteligencia/briefings-semanais/<data>.md com fases, síntese e apêndices de lookup/updates reais. Plataforma permanece somente leitura.
 
 ## Dependências e saída

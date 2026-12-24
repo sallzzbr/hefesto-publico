@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmdirSync, statfsSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, statfsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { setTimeout as esperar } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const prefixo = 'com.apple.CoreSimulator.SimRuntime.iOS-';
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -325,7 +325,7 @@ export async function executarCli([modo, ...argumentos], { simctl, pastaUsuario 
   throw Error('Use prever --manter UUID [--dispositivo UUID] [--imagem UUID] ou aplicar com a prévia JSON na entrada padrão.');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     if (process.platform !== 'darwin') throw Error('A operação requer macOS e Xcode.');
     const simctl = (args, timeout = 30_000) => execFileSync('/usr/bin/xcrun', ['simctl', ...args], {

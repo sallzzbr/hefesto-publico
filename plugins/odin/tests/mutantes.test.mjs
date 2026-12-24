@@ -5,7 +5,7 @@
 // `support/mutar-fixtures.mjs`) bate com a que o harness recalcula. Nenhuma conta, remoto ou hook.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -351,18 +351,205 @@ test('312-R4: --pai inexistente sai com a mensagem de copia-base, com a origem, 
   assert.match(p.stderr, /diretório pai da cópia não existe: .*nao-existe \(--pai\)\. Crie-o ou passe --pai <dir gravável>\./);
 });
 
-test('uma falha de identidade apenas no mutante invalida a medição e preserva a árvore', t => {
+test('296: mutante que quebra a carga conta como morto, e saída sem prova descarta só aquele mutante', t => {
   const r = repo(t);
-  const original = 'module.exports = n => n >= 0;\n';
+  const original = ["const app = 2 >= 1;", "if (!app) throw new Error('não carrega');", 'exports.prova = () => 3 >= 1;', 'exports.maior = n => n >= 0;', 'exports.livre = n => n === 9;', ''].join('\n');
   r.escrever('src/regra.js', original);
-  for (const [codigo, motivo] of [[85, /falha de carga/], [86, /sem prova do arquivo executado/]]) {
-    r.escrever('check/recibo.js', `process.exit(require('../src/regra')(0) ? 0 : ${codigo});\n`);
-    const p = medir(r.root, 'HEAD', ['check/recibo.js'], ['node check/recibo.js']);
-    assert.notEqual(p.status, 0);
-    assert.match(p.stderr, motivo);
-    assert.equal(p.stdout, '');
+  // Mesmos códigos do recibo-runner: 85 é falha de carga com o arquivo identificado, 86 é medição sem prova.
+  r.escrever('check/recibo.js', "let m;\ntry { m = require('../src/regra'); } catch { process.exit(85); }\nif (!m.prova()) process.exit(86);\nprocess.exit(m.maior(0) ? 0 : 1);\n");
+  r.escrever('check/outro.js', "process.exit(require('../src/regra').prova() ? 0 : 1);\n");
+  const excluidos = ['check/recibo.js', 'check/outro.js'];
+  const recibo = 'node check/recibo.js';
+  const out = saida(medir(r.root, 'HEAD', excluidos, [recibo]));
+  assert.equal(out.controle.ok, true);
+  assert.deepEqual(out.mutantes.map(m => [m.linha, m.resultado, m.mortoPor]), [
+    [1, 'morto', recibo], [3, 'nao-medido', null], [4, 'morto', recibo], [5, 'sobrevivente', null],
+  ], 'os outros mutantes seguem medidos');
+  assert.match(out.mutantes[1].motivo, /sem prova.*node check\/recibo\.js/);
+  // Outro comando que derruba o mutante prova a morte, apesar da medição sem prova do primeiro.
+  const dois = saida(medir(r.root, 'HEAD', excluidos, [recibo, 'node check/outro.js']));
+  const prova = dois.mutantes.find(m => m.linha === 3);
+  assert.deepEqual([prova.resultado, prova.mortoPor, prova.motivo], ['morto', 'node check/outro.js', undefined]);
+  // A parada total fica para o controle: sem ele verde, nenhum mutante roda.
+  r.escrever('src/regra.js', original.replace('2 >= 1', '0 >= 1'));
+  const semControle = saida(medir(r.root, 'HEAD', excluidos, [recibo]));
+  assert.deepEqual([semControle.controle.ok, semControle.controle.execucoes[0].exitCode, semControle.mutantes], [false, 85, []]);
+});
+
+test('296: arquivo movido conta só as linhas acrescentadas contra a origem, sem gravar nada no repositório', t => {
+  const antigo = SEQUENCIA('x');
+  const linhas = antigo.split('\n');
+  linhas.splice(12, 0, 'const extra = n >= 999;');
+  const movido = linhas.join('\n');
+  const montar = () => {
+    const r = repo(t);
+    r.escrever('src/antigo.js', antigo); r.escrever('src/n.js', SEQUENCIA('y'));
+    r.git('add', '.'); r.commit('antes da mudança');
+    return { ...r, base: r.git('rev-parse', 'HEAD') };
+  };
+  const tirar = r => rmSync(join(r.root, 'src/antigo.js'));
+  const objetos = r => readdirSync(join(r.root, '.git'), { recursive: true }).sort();
+  for (const [nome, preparar] of [
+    ['fora do índice, como no Loop', r => { tirar(r); r.escrever('src/novo.js', movido); }],
+    // Configuração do projeto que desligaria a detecção ou gravaria índice compartilhado no .git.
+    ['com diff.renames=false e core.splitIndex=true', r => { r.git('config', 'diff.renames', 'false'); r.git('config', 'core.splitIndex', 'true'); tirar(r); r.escrever('src/novo.js', movido); }],
+    ['com git mv', r => { r.git('mv', 'src/antigo.js', 'src/novo.js'); r.escrever('src/novo.js', movido); }],
+    ['já commitado', r => { r.git('mv', 'src/antigo.js', 'src/novo.js'); r.escrever('src/novo.js', movido); r.git('add', '.'); r.commit('move'); }],
+  ]) {
+    const r = montar(); preparar(r);
+    const pai = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-mut-pai-')));
+    t.after(() => rmSync(pai, { recursive: true, force: true }));
+    const antes = [readFileSync(join(r.root, '.git/index')), objetos(r)];
+    const out = saida(medir(r.root, r.base, [], ['node -v'], '--pai', pai));
+    assert.deepEqual(readdirSync(pai), [], `${nome}: nada fica no diretório das cópias`);
+    assert.deepEqual(out.linhasAcrescentadas, { 'src/novo.js': 1 }, nome);
+    assert.deepEqual(out.mutantes.map(m => [m.path, m.linha, m.trecho]), [['src/novo.js', 13, 'const extra = n >= 999;']], nome);
+    assert.deepEqual([readFileSync(join(r.root, '.git/index')), objetos(r)], antes, `${nome}: índice e objetos do projeto intactos`);
+    assert.equal(out.worktreeIntacta, true);
   }
-  assert.equal(readFileSync(join(r.root, 'src/regra.js'), 'utf8'), original);
+  // Nome com colchetes é caminho, não padrão: as linhas de src/n.js não entram na conta de src/[n].js.
+  const r = montar(); tirar(r);
+  r.escrever('src/[n].js', movido); r.escrever('src/n.js', SEQUENCIA('y') + 'const a = n >= 77;\nconst b = n >= 78;\n');
+  assert.deepEqual(saida(medir(r.root, r.base, [], ['node -v'])).linhasAcrescentadas, { 'src/[n].js': 1, 'src/n.js': 2 });
+  // Cópia de um arquivo que continua no projeto não é mudança, mesmo quando a entrega apaga um terceiro.
+  const c = montar();
+  c.escrever('src/novo.js', movido); rmSync(join(c.root, 'src/n.js'));
+  assert.deepEqual(saida(medir(c.root, c.base, [], ['node -v'])).linhasAcrescentadas, { 'src/novo.js': movido.split('\n').length });
+  // Mudança sem linha nova não tem o que medir.
+  r.escrever('src/[n].js', antigo); r.escrever('src/n.js', SEQUENCIA('y'));
+  const pura = saida(medir(r.root, r.base, [], ['node -v']));
+  assert.deepEqual([pura.linhasAcrescentadas, pura.candidatos], [{}, 0]);
+});
+
+test('296: a sobra de um comando não derruba o mutante seguinte, e arquivo só leitura também recebe mutante', t => {
+  const r = repo(t);
+  r.escrever('src/regra.js', 'exports.maior = (a, b) => a >= b;\nexports.livre = n => n >= 9;\n');
+  chmodSync(join(r.root, 'src/regra.js'), 0o444);
+  // Falha antes da limpeza (banco ou pasta que fica no disco) e comando verde que não limpa: os dois recusam a sobra.
+  r.escrever('check/falha.js', "const fs = require('fs');\nfs.mkdirSync('saida');\nif (!require('../src/regra').maior(3, 3)) process.exit(1);\nfs.rmdirSync('saida');\n");
+  r.escrever('check/deixa.js', "require('../src/regra');\nrequire('fs').mkdirSync('banco');\n");
+  const comandos = ['node check/deixa.js', 'node check/falha.js'];
+  const out = saida(medir(r.root, 'HEAD', ['check/falha.js', 'check/deixa.js'], comandos));
+  assert.equal(out.controle.ok, true);
+  assert.deepEqual(out.mutantes.map(m => [m.linha, m.resultado, m.mortoPor]), [[1, 'morto', comandos[1]], [2, 'sobrevivente', null]]);
+});
+
+test('296: crase ou aspa em regex e template dentro de template não escondem código nem criam mutante', t => {
+  const r = repo(t);
+  const casos = [
+    ['crase na regex', "const s = t.replace(/`/g, '_');", []],
+    ['crase na regex, com código na mesma linha', 'const s = /`/.test(t) && n >= 3;', ['&&', '>=']],
+    ['aspa na regex', "const s = /'/.test(t) && n >= 3;", ['&&', '>=']],
+    ['barra e aspa dentro de classe', "const s = /[/']/.test(t) && n >= 3;", ['&&', '>=']],
+    ['barra escapada na regex', "const s = /\\/'/.test(t) && n >= 3;", ['&&', '>=']],
+    ['regex depois de seta e de palavra-chave', "const s = t => /`/.test(t), k = typeof /'/ === n;", ['===']],
+    ['regex depois do parêntese de if', "if (t) /'/.exec(t) && f(n);", ['&&']],
+    ['operador dentro da regex não é código', 'const s = /a && b >= c/.test(t);', []],
+    ['template com aspa dentro de template', "const s = `a ${t ? `it's` : ''} b`;", []],
+    ['texto do template de dentro', 'const s = `a ${t ? `n >= 10 && true` : 0} b`;', []],
+    ['objeto antes do template de dentro', 'const s = `a ${f({ b: 1 }, `n >= 10`)} b`;', []],
+    ['comentário e regex dentro de ${}', 'const s = `a ${t /* ` */ + /`/.source} n >= 10`;', []],
+    ['divisão não é regex', 'const s = a / b, k = n >= 3 && c / d;', ['&&', '>=']],
+    ['divisão depois de parêntese, colchete e incremento', 'const s = (a + b) / 2 >= v[0] / 3 && i++ / 4 >= k / 5;', ['&&', '>=', '>=']],
+    ['fechamento de tag não é regex', 'const s = <p>{t && <b>x</b>} {n >= 3 && <i>y</i>}</p>;', ['&&', '&&', '>=']],
+    ['texto de JSX que começa com barra', 'const s = <p>{v}<small>/mês {t && b} / ano</small></p>;', ['&&']],
+    ['texto de JSX fechado por tag com nome de flag', 'const s = <i>valor: /mês {t && b}</i>;', ['&&']],
+    ['texto de JSX com duas barras', 'const s = <p>valor: /mês {t && b} ou /ano</p>;', ['&&']],
+    ['crase solta que nunca fecha', 'const s = <p>crase ` solta</p>;', []],
+    ['crase solta com ${ depois', 'const s = <p>crase ` solta ${n}</p>;', []],
+    ['crase solta com ${ que o apóstrofo deixa aberto', "const s = <p>crase ` solta ${n ? <b>don't</b> : null}</p>;", []],
+    ['crase escapada dentro do template', 'const s = `a \\` n >= 10`;', []],
+  ];
+  // Um arquivo por caso, em lotes que cabem no teto da amostra. A linha seguinte mostra se o caso escondeu o resto.
+  for (let i = 0; i < casos.length; i += 6) {
+    const lote = casos.slice(i, i + 6).map((c, k) => [`src/m${i + k}.jsx`, ...c]);
+    for (const [path, , linha] of lote) r.escrever(path, `${linha}\nconst fim = n >= 1;\n`);
+    const out = saida(medir(r.root, 'HEAD', [], ['node -v']));
+    assert.equal(out.amostrados, out.candidatos, 'o lote inteiro cabe na amostra');
+    for (const [path, nome, linha, trocas] of lote) {
+      const de = n => out.mutantes.filter(m => m.path === path && m.linha === n).map(m => m.de).sort();
+      assert.deepEqual([de(1), de(2)], [trocas, ['>=']], `${nome}: ${linha}`);
+      rmSync(join(r.root, path));
+    }
+  }
+});
+
+test('296: o que vem antes da barra diz se ela abre regex ou divide', t => {
+  const r = repo(t);
+  // Aspa tomada por texto, ou divisão tomada por regex, esconderia o `&&` da mesma linha.
+  const linhas = [
+    ...['return', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await'].map(palavra => `x = ${palavra} /'/.test(t) && n;`),
+    "while (t) /'/.exec(t) && f(n);", "x = t => /'/.test(t) && n;", "x = !/'/.test(t) && n;", "x = [.../'/.exec(t)] && n;", 'x = t! / b && c / d;',
+    "x = 'a' / b && c / d;", 'x = /a/ / b && c / d;', 'x = `a` / b && c / d;', 'x = { a: 1 } / b && c / d;', 'x = i-- / b && c / d;', 'x = t.return / b && c / d;',
+  ];
+  for (let i = 0; i < linhas.length; i += 20) {
+    const lote = linhas.slice(i, i + 20);
+    r.escrever('src/barra.js', lote.join('\n') + '\n');
+    const out = saida(medir(r.root, 'HEAD', [], ['node -v']));
+    assert.equal(out.amostrados, out.candidatos, 'todas as linhas do lote cabem na amostra');
+    assert.deepEqual(out.mutantes.map(m => [m.linha, m.de]), lote.map((_, k) => [k + 1, '&&']), JSON.stringify(out.mutantes.map(m => m.trecho)));
+  }
+});
+
+test('296: a medição acusa a worktree alterada por um comando, no conteúdo ou com arquivo novo', t => {
+  for (const [nome, path, texto] of [['conteúdo de arquivo que já existia', 'src/velho.js', 'export const trocado = 1;\n'], ['arquivo novo', 'src/surgiu.js', 'x\n']]) {
+    const r = repo(t); r.escrever('src/regra.js', 'module.exports = n => n >= 0;\n');
+    r.escrever('check/grava.js', `require('fs').writeFileSync(${JSON.stringify(join(r.root, path))}, ${JSON.stringify(texto)});\n`);
+    const out = saida(medir(r.root, 'HEAD', ['check/grava.js'], ['node check/grava.js']));
+    assert.equal(readFileSync(join(r.root, path), 'utf8'), texto);
+    assert.equal(out.worktreeIntacta, false, nome);
+  }
+});
+
+test('296: no timeout morre também o processo que o comando abriu', { skip: process.platform === 'win32' }, async t => {
+  const r = repo(t); r.escrever('src/regra.js', 'module.exports = n => n >= 0;\n');
+  const pasta = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-mut-neto-')));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pidf = join(pasta, 'pid');
+  r.escrever('check/pai.js', `const neto = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });\nrequire('fs').writeFileSync(${JSON.stringify(pidf)}, String(neto.pid));\nsetTimeout(() => {}, 60000);\n`);
+  const out = saida(medir(r.root, 'HEAD', ['check/pai.js'], ['node check/pai.js'], '--timeout', '2'));
+  assert.deepEqual([out.controle.ok, out.controle.execucoes[0].exitCode], [false, -1]);
+  const neto = Number(readFileSync(pidf, 'utf8'));
+  t.after(() => { if (vivo(neto)) process.kill(neto, 'SIGKILL'); });
+  for (let i = 0; i < 20 && vivo(neto); i++) await pausa(50);
+  assert.equal(vivo(neto), false, 'o neto não fica órfão');
+});
+
+test('296: pasta trocada por link depois de indexada não deixa o mutante sair da cópia', t => {
+  const r = repo(t);
+  r.escrever('src/regra.js', 'module.exports = n => n >= 0;\n');
+  r.git('add', 'src/regra.js');
+  const fora = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-mut-pasta-')));
+  t.after(() => rmSync(fora, { recursive: true, force: true }));
+  const real = join(fora, 'regra.js');
+  writeFileSync(real, 'module.exports = n => n >= 0;\n');
+  rmSync(join(r.root, 'src'), { recursive: true }); symlinkSync(fora, join(r.root, 'src'));
+  r.escrever('check/olha.js', `const fs = require('fs');\nfs.appendFileSync(${JSON.stringify(join(fora, 'visto.txt'))}, fs.readFileSync(${JSON.stringify(real)}, 'utf8'));\n`);
+  const p = medir(r.root, 'HEAD', ['check/olha.js'], ['node check/olha.js']);
+  assert.notEqual(p.status, 0, p.stdout);
+  assert.match(p.stderr, /alvo do mutante fora da cópia: src\/regra\.js/);
+  assert.ok(!readFileSync(join(fora, 'visto.txt'), 'utf8').includes('n < 0'), 'o arquivo de fora nunca recebe o mutante');
+});
+
+test('296: configuração de diff do repositório não roda programa nem esconde as linhas da entrega', { skip: process.platform === 'win32' }, t => {
+  for (const [nome, configurar] of [
+    ['diff.external', (r, programa) => r.git('config', 'diff.external', programa)],
+    ['textconv', (r, programa) => { r.escrever('.gitattributes', '*.js diff=meu\n'); r.git('config', 'diff.meu.textconv', programa); }],
+    ['cor sempre ligada', r => r.git('config', 'color.ui', 'always')],
+    ['trechos juntados', r => r.git('config', 'diff.interHunkContext', '50')],
+    ['contexto pelo ambiente', () => { env.GIT_DIFF_OPTS = '-u10'; t.after(() => { delete env.GIT_DIFF_OPTS; }); }],
+  ]) {
+    const r = repo(t);
+    r.escrever('src/velho.js', 'export const antes = a => a === 1;\n' + VELHO + 'export const novo = a => a === 3;\n');
+    const pasta = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-mut-diff-')));
+    t.after(() => rmSync(pasta, { recursive: true, force: true }));
+    const programa = join(pasta, 'programa.sh'), marca = join(pasta, 'rodou');
+    writeFileSync(programa, `#!/bin/sh\necho x >> '${marca}'\necho fixo\n`, { mode: 0o755 });
+    configurar(r, programa);
+    const out = saida(medir(r.root, 'HEAD', [], ['node -v']));
+    assert.deepEqual(out.linhasAcrescentadas, { 'src/velho.js': 2 }, nome);
+    assert.equal(existsSync(marca), false, `${nome}: o programa configurado não roda`);
+  }
 });
 
 test('o recibo do Vitest vincula o resultado ao arquivo e aos casos que realmente executaram', t => {
@@ -389,6 +576,8 @@ test('o recibo do Vitest vincula o resultado ao arquivo e aos casos que realment
     const p = spawnSync(process.execPath, [medidor, 'vitest', protegido, 'node check/runner.js', String(status)], { cwd: r.root, encoding: 'utf8' });
     assert.equal(p.status, esperado, p.stderr);
     if (esperado === 85) assert.match(p.stderr, /Cannot find novo\.js/);
+    // Casos verdes com saída diferente de zero: a mensagem diz que foi um limite global e como desligá-lo (issue 296).
+    if (status === 1 && suites[0].assertionResults[0]?.status === 'passed') assert.match(p.stderr, /passaram e o runner saiu 1.*limite global.*cobertura mínima.*--coverage\.enabled=false/);
     const criado = readFileSync(join(r.root, 'destino.txt'), 'utf8');
     assert.ok(!criado.startsWith(r.root + '/') && !existsSync(dirname(criado)), 'o recibo externo e seu diretório devem ser removidos');
   }
@@ -433,4 +622,62 @@ test('um vínculo ou um link externo permite medir, mas deixa a árvore sem impr
   assert.equal(medirArvore('--vincular', '["node_modules"]'), null);
   symlinkSync(join(r.root, 'src/a.js'), join(r.root, 'src/link.js'));
   assert.equal(medirArvore(), null, 'o link absoluto na cópia lê os bytes da worktree');
+});
+
+// ── Issue 297: --projeto, os testes que já existiam ─────────────────────────────────────────────────────────────────
+const REGRA_297 = ['exports.spec = n => n >= 0;', 'exports.antigo = n => n >= 1;', 'exports.livre = n => n === 9;', ''].join('\n');
+const SPEC_297 = 'node check/spec.js', SUITE_297 = 'node check/suite.js';
+// A suíte do projeto deixa um rastro fora da cópia a cada execução. `seCair` é o que ela faz quando percebe a troca.
+function comSuite(t, seCair = 'process.exit(1)') {
+  const r = repo(t), rastro = realpathSync(mkdtempSync(resolve(tmpdir(), 'odin-mut-rastro-')));
+  t.after(() => rmSync(rastro, { recursive: true, force: true }));
+  r.escrever('src/regra.js', REGRA_297);
+  r.escrever('check/spec.js', "process.exit(require('../src/regra').spec(0) ? 0 : 1);\n");
+  r.escrever('check/suite.js', `require('fs').appendFileSync(${JSON.stringify(join(rastro, 'vezes'))}, 'x');\nif (!require('../src/regra').antigo(1)) ${seCair};\n`);
+  const vezes = () => existsSync(join(rastro, 'vezes')) ? readFileSync(join(rastro, 'vezes'), 'utf8').length : 0;
+  return { r, vezes, medirCom: (projeto, ...extra) => medir(r.root, 'HEAD', ['check/spec.js', 'check/suite.js'], [SPEC_297], '--projeto', JSON.stringify(projeto), ...extra) };
+}
+const desfechos = out => out.mutantes.map(m => [m.linha, m.resultado, m.mortoPor, m.vivoEm]);
+
+test('297: o sobrevivente roda contra os testes do projeto, e a troca que um deles percebe sai morta', t => {
+  const { r, vezes, medirCom } = comSuite(t);
+  const out = saida(medirCom([SUITE_297]));
+  assert.deepEqual(desfechos(out), [[1, 'morto', SPEC_297, undefined], [2, 'morto', SUITE_297, undefined], [3, 'sobrevivente', null, [SUITE_297]]]);
+  assert.deepEqual(out.testesDoProjeto, [{ comando: SUITE_297, exitCode: 0 }]);
+  assert.equal(vezes(), 3, 'o controle e os dois sobreviventes: quem a SPEC já derrubou não roda de novo');
+  assert.equal(out.conferencia, conferenciaDe(out));
+  // Quem já morreu num comando do projeto não segue para o próximo.
+  assert.deepEqual(desfechos(saida(medirCom([SUITE_297, 'node -v']))), [[1, 'morto', SPEC_297, undefined], [2, 'morto', SUITE_297, undefined], [3, 'sobrevivente', null, [SUITE_297, 'node -v']]]);
+  // Sem sobrevivente não há o que conferir: a suíte do projeto nem roda.
+  r.escrever('src/regra.js', REGRA_297.split('\n')[0] + '\nexports.antigo = () => 1;\n');
+  const semVivos = saida(medirCom([SUITE_297]));
+  assert.deepEqual([desfechos(semVivos), semVivos.testesDoProjeto, vezes()], [[[1, 'morto', SPEC_297, undefined]], [], 6]);
+  assert.deepEqual(saida(medir(r.root, 'HEAD', [], ['node -v'])).testesDoProjeto, [], 'sem --projeto o campo segue presente');
+});
+
+test('297: suíte do projeto que não passa sem a troca, some sem prova ou estoura o tempo não prova proteção', t => {
+  const vermelha = comSuite(t);
+  vermelha.r.escrever('src/regra.js', REGRA_297.replace('n >= 1', 'n >= 2'));
+  const semControle = saida(vermelha.medirCom([SUITE_297]));
+  assert.deepEqual(desfechos(semControle).slice(1), [[2, 'sobrevivente', null, []], [3, 'sobrevivente', null, []]]);
+  assert.deepEqual(semControle.testesDoProjeto, [{ comando: SUITE_297, exitCode: 1 }]);
+  assert.equal(semControle.controle.ok, true, 'o controle da medição é só dos testes da SPEC');
+  assert.equal(vermelha.vezes(), 1, 'sem controle verde ela não roda contra mutante');
+  for (const [nome, seCair, extra] of [['sem prova', 'process.exit(86)', []], ['tempo esgotado', 'setInterval(() => {}, 1000)', ['--timeout', '3']]]) {
+    const out = saida(comSuite(t, seCair).medirCom([SUITE_297], ...extra));
+    assert.deepEqual(desfechos(out)[1], [2, 'sobrevivente', null, []], nome);
+  }
+  const doisComandos = saida(comSuite(t, 'process.exit(86)').medirCom([SUITE_297, 'node -e "process.exit(require(\'./src/regra\').antigo(1) ? 0 : 1)"']));
+  assert.equal(desfechos(doisComandos)[1][1], 'morto', 'o comando seguinte ainda pode provar');
+});
+
+test('297: a conferência com os testes do projeto tem prazo total, e o que não coube fica de fora da lista', t => {
+  const { r, vezes, medirCom: _medirCom } = comSuite(t);
+  r.escrever('src/regra.js', REGRA_297 + Array.from({ length: 6 }, (_, i) => `exports.livre${i} = n => n === ${i};\n`).join(''));
+  // Relógio que anda 200 s por consulta: com o prazo de 5 vezes o timeout padrão (600 s), cabem três execuções.
+  r.escrever('check/relogio.mjs', 'let agora = 0;\nDate.now = () => (agora += 200_000);\n');
+  const p = spawnSync(process.execPath, ['--import', join(r.root, 'check/relogio.mjs'), SCRIPT, 'medir', 'HEAD', JSON.stringify(['check/spec.js', 'check/suite.js', 'check/relogio.mjs']), JSON.stringify([SPEC_297]), '--projeto', JSON.stringify([SUITE_297])], { cwd: r.root, env, encoding: 'utf8', timeout: 120000 });
+  const vivos = saida(p).mutantes.filter(m => m.linha > 1);
+  assert.equal(vezes(), 4, 'o controle e três sobreviventes');
+  assert.deepEqual(vivos.map(m => [m.resultado, m.vivoEm?.length]), [['morto', undefined], ['sobrevivente', 1], ['sobrevivente', 1], ...Array(5).fill(['sobrevivente', 0])]);
 });

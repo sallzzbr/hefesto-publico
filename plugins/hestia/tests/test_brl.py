@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from brl import ErroDeEntrada, brl, centavos_exatos, dinheiro, taxa  # noqa: E402
+from brl import ErroDeEntrada, brl, centavos_exatos, dinheiro, pct, taxa  # noqa: E402
 
 
 @pytest.mark.parametrize("texto,esperado", [
@@ -34,6 +34,11 @@ from brl import ErroDeEntrada, brl, centavos_exatos, dinheiro, taxa  # noqa: E40
     ("0.500", "0.500"),            # grupo inicial zero nao e milhar: e quantidade (0,5 kg)
     ("1500", "1500"),
     ("-42,10", "-42.10"),
+    ("R$1.234,56", "1234.56"),
+    ("R$\u00a01.234,56", "1234.56"),  # espaco inseparavel, como sai de PDF e planilha
+    ("-R$ 42,10", "-42.10"),
+    ("R$ -42,10", "-42.10"),
+    ("5,899", "5.899"),            # unitario de combustivel
 ])
 def test_brl_le_as_formas_reais(texto: str, esperado: str) -> None:
     assert brl(texto) == Decimal(esperado)
@@ -45,6 +50,21 @@ def test_brl_recusa_o_que_nao_reconhece(texto: str) -> None:
     # como 1234,56 por acidente da ordem dos replaces. Melhor parar do que inventar.
     with pytest.raises(ErroDeEntrada):
         brl(texto)
+
+
+@pytest.mark.parametrize("texto", [
+    "18 90",                       # virgula que sumiu na leitura do cupom: virava 1.890,00
+    "1 234,56", "1.5,00", "1.23,45", "100.0,00", "1.25,80", "0.500,00", "1234.567,00", "1,2,3",
+    "R$ 1 R$ 2", "10,00 R$", "1R$0", "--1", "-R$ -1",
+])
+def test_brl_recusa_numero_malformado_em_vez_de_inventar(texto: str) -> None:
+    with pytest.raises(ErroDeEntrada):
+        brl(texto)
+
+
+def test_zero_negativo_e_zero() -> None:
+    assert str(brl("-0,00")) == "0.00"
+    assert dinheiro(Decimal("-0.004")) == pct(Decimal("-0.00001")) == "0.00"
 
 
 def test_brl_aceita_decimal_e_int_sem_reconverter() -> None:

@@ -1,0 +1,9 @@
+post_id,titulo,data_publicacao,impressoes,reacoes,comentarios,compartilhamentos,cliques,novos_seguidores,taxa_engajamento,observacoes
+2027-03-01-erro-no-corte,Erro comum no corte do papel,2027-03-01,6000,150,20,10,40,6,3.0,
+2027-03-03-erro-na-cola,Erro comum na hora de colar,2027-03-03,5000,140,25,10,35,5,3.5,
+2027-03-05-cola-caseira,Minha cola caseira,2027-03-05,20,2,1,0,1,0,15.0,
+2027-03-08-erro-na-costura,Erro comum na costura,2027-03-08,4000,100,8,4,22,3,2.8,
+2027-03-10-agenda-da-oficina,Agenda da oficina,2027-03-10,5200,45,5,2,60,1,1.0,
+2027-03-12-prensa-antiga,A prensa antiga da oficina,2027-03-12,4800,60,,4,12,2,,
+2027-03-15-tres-papeis,Três papéis para começar,2027-03-15,4500,60,9,3,30,4,1.6,
+2027-03-17-tres-linhas,Três linhas para costurar,2027-03-17,4400,50,11,5,28,2,1.5,

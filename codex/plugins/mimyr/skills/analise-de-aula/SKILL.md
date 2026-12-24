@@ -10,9 +10,9 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Resolva curso, fontes docx/transcrição e materiais de apoio. Leia tudo antes do diagnóstico; preserve timestamps úteis. Leia manifesto de personas do curso e perfis referidos, mais diagnósticos existentes.
-2. Fonte bruta: extract_docx.py é standalone; extrair_audio.py exige ffmpeg; transcrever.py exige ambiente de transcrição/Whisper. Use scripts em shared/scripts com Python do workspace; não instale nada por inferência. Personas ausentes: encaminhe bragir:gerenciar-personas quando disponível ou declare a limitação/manifesto pendente.
-3. Avalie objetivos mensuráveis para 5–7 min, coerência docx↔vídeo, desatualização, pré-requisitos/jargão, melhorias, personas e mapeamento de microcapítulos.
-4. Escreva no diretório de diagnósticos resolvido <slug-da-unidade>.md com Resumo, Evidências usadas, as sete dimensões e três recomendações prioritárias. Separe fonte e recomendação; cite trechos curtos e timestamps, sem inventar conteúdo.
+2. Fonte bruta: extract_docx.py é standalone e traz as notas de rodapé e de fim; extrair_audio.py exige ffmpeg; transcrever.py exige ambiente de transcrição/Whisper. Use scripts em shared/scripts com Python do workspace; não instale nada por inferência. Personas ausentes: encaminhe bragir:gerenciar-personas quando disponível ou declare a limitação/manifesto pendente.
+3. Avalie objetivos mensuráveis para o tempo de leitura do contrato, coerência docx↔vídeo, desatualização, pré-requisitos/jargão, melhorias, personas e mapeamento de microcapítulos.
+4. Escreva no diretório de diagnósticos resolvido <slug-da-unidade>.md com Resumo, Evidências usadas, uma seção por dimensão e as recomendações prioritárias, no modelo do contrato. Separe fonte e recomendação; cite trechos curtos e timestamps, sem inventar conteúdo.
 
 ## Dependências e saída
 

@@ -14,7 +14,7 @@ Leia `${CLAUDE_PLUGIN_ROOT}/skills/entregar/SKILL.md` na raiz deste plugin. Se o
 a consultar aprendizados, aplique o protocolo em
 `${CLAUDE_PLUGIN_ROOT}/skills/entregar/references/aprendizados.md` e conclua a consulta no chat.
 
-Para uma SPEC solicitada, siga o fluxo de `entregar` até a aprovação da SPEC (Step 4), com a preparação local descrita em `${CLAUDE_PLUGIN_ROOT}/skills/entregar/references/steps-detalhados.md`, seção "Branch local no planejamento /spec". Antes de gravar a SPEC, detectar `branchBase`. Escolher a base não autoriza criar ou trocar de branch. Com a base definida, propor `branchTrabalho` pelo nome da entrega e obter OK para criar e entrar na branch local. Carregar o template canônico `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/references/spec-template.md`.
+Para uma SPEC solicitada, siga o fluxo de `entregar` até a aprovação da SPEC (Step 4), com a preparação local descrita em `${CLAUDE_PLUGIN_ROOT}/skills/entregar/references/planejamento-da-spec.md`, seção "Branch local no planejamento /spec". Antes de gravar a SPEC, detectar `branchBase`. Escolher a base não autoriza criar ou trocar de branch. Com a base definida, propor `branchTrabalho` pelo nome da entrega e obter OK para criar e entrar na branch local. Carregar o template canônico `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/references/spec-template.md`.
 
 Pedido inicial: $ARGUMENTS
 

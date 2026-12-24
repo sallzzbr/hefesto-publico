@@ -20,14 +20,14 @@ Consulte primeiro URL, objetivo e senioridade nas fontes do workspace; pergunte 
 1. Inventarie cases e materiais existentes, curadoria aprovada, lacunas e restrições de divulgação. Não migre ou recrie o site para começar uma revisão. Repositório inacessível permite curadoria sobre materiais fornecidos, não alegação de inspeção do site.
 2. Selecione cases pelo objetivo atual: competências demonstradas, contribuição individual, decisões, contexto e resultados sustentados. Vaga é opcional. Não confunda prestígio do cliente com qualidade da evidência.
 3. Proponha narrativa por case: problema/contexto, papel e equipe, alternativas/decisões, execução, resultado e aprendizado. Não exija a mesma estrutura para todo projeto; sinalize dados ausentes e mantenha atribuições corretas.
-4. Redija usando `bragir:escrever-como-autor`. Para direção visual, use `bragir:direcionar-comunicacao-visual`. Não transforme material privado em público por estar no repo: valide permissão de uso, preserve áreas privadas, anonimizações e créditos.
+4. Redija usando `bragir:escrever-como-autor`. Sem perfil de voz preenchido, não pare: siga `Texto sem perfil de voz` do contrato de carreira, com tom neutro, aviso em uma linha e oferta de `bragir:analisar-voz` ao final. Para direção visual, use `bragir:direcionar-comunicacao-visual`. Não transforme material privado em público por estar no repo: valide permissão de uso, preserve áreas privadas, anonimizações e créditos.
 5. Quando houver pedido de implementação, edite no repositório canônico, respeite seus contratos de build/testes e verifique a apresentação. Curadoria sozinha não autoriza deploy. Se ferramenta de implementação faltar, entregue pacote de conteúdo, estrutura e critérios de aceite.
 
 ## Output
 
 Registre `portfolio/curadoria.md` com objetivo, seleção/ordem, evidências, lacunas e referências aos arquivos canônicos do projeto. Conteúdo e código pertencentes ao site permanecem nele; carreira guarda referências e decisões, não uma segunda cópia do site. Conclusão distingue texto preparado, alteração implementada, verificação e publicação.
 
-No modo de revisão, salve `portfolio/revisoes/YYYY-MM-DD-dominio.md` com cobertura, evidências, pontuação quando sustentada e até cinco melhorias verificáveis. Em nova rodada no mesmo dia, use sufixo `-02`, `-03`; preserve relatórios anteriores. Atualize o estado do workspace com o resultado e o próximo passo. Não reescreva cases sem pedido; para redação autorizada, aplique `bragir:escrever-como-autor`.
+No modo de revisão, salve `portfolio/revisoes/YYYY-MM-DD-dominio.md` com cobertura, evidências, pontuação quando sustentada e até cinco melhorias verificáveis. Em nova rodada no mesmo dia, use sufixo `-02`, `-03`; preserve relatórios anteriores. Atualize o estado do workspace com o resultado e o próximo passo. Não reescreva cases sem pedido; a redação autorizada segue o passo 4 do fluxo.
 
 ## Resolução de paths
 

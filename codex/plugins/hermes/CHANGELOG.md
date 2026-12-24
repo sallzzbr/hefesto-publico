@@ -1,5 +1,59 @@
 # Changelog
 
+## 3.0.1 (2026-12-24)
+
+- Revisor, confirmador, pesquisador e papel com modelo ou esforço pedido são abertos sem a conversa herdada (`fork_turns: "none"`), com brief completo. Com ela, o revisor lia o resultado de quem escreveu e a ferramenta recusava trocar modelo ou esforço (issue 303).
+- Subagente que cai por rede, limite de uso ou interrupção não encerra mais o run por regra. O mesmo pedido pode ser reenviado quando o papel só lê ou quando dá para provar que nada foi gravado, e as respostas já aceitas continuam valendo. Na dúvida, ou se algo foi gravado, continua `erro`. Geração paga ou mudança em serviço externo que ficou sem resposta é sempre dúvida.
+- O protocolo do bridge e a recuperação manual saíram do `RUNTIME.md` para o `CONTROLADORES.md`. O `RUNTIME.md` manda lê-lo antes de usar o bridge. A mensagem de trava presa também leva a ele e manda guardar o arquivo com outro nome, em vez de apagar.
+- A pasta do run passa a ser pedida fora do Git, porque guarda argumentos e respostas.
+- `criativo-fluxo`, `validar-criativo` e `pesquisar-antes-de-criar` abrem revisor e pesquisador sem a conversa herdada. A referência de execução do `criativo-fluxo` segue a regra da queda acima. Antes ela mandava enviar `erro` em qualquer falha e deixava repetir um efeito depois de só conferir o arquivo. Vale também para o confirmador de promessa.
+- O texto nativo não copia mais número de regra (janelas, quantidades, tetos, mínimo de caracteres), nem por extenso: manda ler o contrato. O critério E aparece como fidelidade do produto ao mockup. Antes era descrito como "arte aplicada" e ficava fora da crítica.
+- `criativo-fluxo`: imagem paga com o nome antigo, `<slug>__cand<k>_iter<N>.png`, agora para o fluxo antes de gastar. Só o nome novo, com a rota, era procurado, e produzir de novo um criativo antigo pagava outras imagens sem mostrar as que já existiam. A recusa lista os caminhos e avisa que são de versão anterior e podem ser de outra rota. O modo Solo segue a mesma regra.
+- `criativo-fluxo` e `validar-criativo`: produto errado numa rota sem mockup bloqueia mesmo quando a crítica o marca como `nao-bloqueante`. Antes a peça fechava verde com recomendação de aprovar. Agora o fluxo para com o pacote, para a pessoa decidir, sem pagar imagem nova. O que não dá para julgar sem mockup continua nos critérios pulados.
+- README: os links de `unit-economics`, `analise-diaria` e `regua-decisao` abrem. Apontavam para `SKILL.md`, que neste pacote se chama `CONTRATO.md`, e agora levam à pasta da skill.
+
+## 3.0.0 (2026-12-23)
+
+O fluxo criativo fecha a primeira peça num projeto novo, só aprova com crítica de verdade e não perde a imagem que já foi paga (issue 295). A versão é maior porque o fluxo passou a recusar, antes de gastar, manifesto e rota que antes passavam.
+
+O que muda para quem já usa:
+
+1. Compositor próprio precisa declarar no manifesto de scripts como regrava a saída: `sobrescrever: "--a-flag-dele"`, ou `sobrescrever: true` quando ele sempre regrava. Sem isso, o fluxo para antes de gastar: já antes do rascunho, quando a rota paga imagem, e no portão, quando a peça já existe. Projeto criado com o kit de início anterior: o compositor antigo não regrava. Guarde o que você mudou nele, apague só `scripts/compor_texto.py`, rode `iniciar_workspace.py` de novo e copie para a entrada dele no manifesto o `sobrescrever` e o `logRender` do modelo (`templates/manifesto-scripts.json`).
+2. Rota com texto na arte precisa de `textoEsperado`, e `promptIa` precisa ser igual a `gerar.prompt`. Validador próprio precisa aceitar `--log-render` e imprimir `checks` com `texto_fiel`: confira num PNG de exemplo antes de pagar imagem, porque sem esse check a peça não fecha.
+3. Candidatos, relatórios de validação e pasta do pacote levam o número da rota no nome. `_validacoes.csv` ganha a coluna `rota` no fim; num arquivo antigo, só o cabeçalho muda.
+4. Crítica sem achado, sem a frase dos 3 segundos e sem a lista de critérios pulados termina em erro.
+5. Rota aprovada antes desta versão: confira `gerar.tamanho` e `gerar.provedor`. Se eram o ajuste barato do rascunho, passe os dois para `gerar.rough`; senão a imagem final sai com eles.
+6. Invocação: brief com `variavel` ou `baseado_em` pede o arg `variacao`; `briefPath` e `rotasPath` não vão juntos no estágio `rotas`; `variacao: null` é erro.
+7. Produzir de novo a mesma rota, com imagem dela já paga no disco, para antes de gastar e lista os caminhos. A mensagem diz como aproveitar uma imagem sem pagar; `reproduzir: true` paga outra rodada e grava por cima.
+
+O que melhora:
+
+- O compositor do kit cria a pasta de renders e ganha `--sobrescrever`. A primeira peça e uma correção fecham sem pasta feita à mão. Disco cheio não deixa imagem pela metade.
+- A severidade é decidida em código: os 17 critérios bloqueiam mesmo com o achado marcado como não bloqueante. Ficam de fora a referência sem baseline e a redação da headline travada, que viram observação registrada. Produto errado numa rota sem mockup encerra o run com o pacote, para a pessoa decidir.
+- Texto da arte que uma correção trocou aparece nas sinalizações, e rota sem `textoEsperado` leva o aviso de texto não conferido. O `_decisao.md` guarda as sinalizações e os achados não bloqueantes. Critério que ficou sem insumo entra na lista de pulados mesmo quando o crítico não diz.
+- Falha no meio da produção devolve `parcial`, com os candidatos, o render e o histórico que já existem. Com imagem já paga, todo fim sem verde pede reconciliação antes de rodar de novo. Quando um subagente cai, os mesmos campos vêm em `continuacao`; se cai um rascunho, ela traz os que já foram pagos.
+- Produzir outra rota do mesmo criativo mantém os arquivos da primeira. O ajuste barato do rascunho fica em `gerar.rough` e não chega à imagem final. Correção de imagem com o prompt novo só na ação `gerar` usa esse prompt, em vez de pagar de novo pelo reprovado.
+- Defeito que o run não tem como corrigir encerra com o pacote antes de pagar outra rodada: correção recusada sem prompt novo, copy com a headline travada, copy ou composição numa variação de imagem.
+- O estágio de rotas aceita o arquivo escrito pela `direcao-de-arte` em `rotasPath` e gera só o rascunho que falta. Com `variacao`, os briefs do `evoluir-vencedor` saem como uma rota só, com a arte comparada campo a campo com a do pai; só a variável `imagem` paga imagem nova. Correção que mexe fora da variável encerra o run com o pacote, sem pagar outra rodada. Vencedor corrigido antes desta versão precisa da composição final registrada no artefato dele.
+- `direcao-de-arte`, `sugerir-criativos` e `validar-criativo` têm o detalhe de cada etapa em `references/`, ligado na skill nativa.
+
+## 2.0.0 (2026-12-23)
+
+Paridade com o hermes 3.0.0 (issue 294): dado que falta deixa de virar zero, a régua tem uma janela padrão só, e skills que respondem à mesma pergunta fazem a mesma conta. A versão é maior porque três entradas ficaram mais rígidas.
+
+O que muda para quem já usa:
+
+1. `regua-decisao`: `dias_desde_ultimo_degrau` passa a ser obrigatório, com `null` só quando a fonte confirma que não houve aumento de verba. Os dias contam até o fim da janela. Sem saber, suspenda o veredito.
+2. `conferir_conta.py` recusa campo que não conhece, em qualquer nível, e diz em `alerta_perda_motivo` por que o alerta saiu nulo. Cada anúncio também leva `ultimo_aumento` e `fonte_aumento`: sem as duas, ele fica sem veredito individual, com o motivo `aumento-incerto`.
+3. `analisar-produto` recusa qualquer campo que não existe nas linhas de `itens`, e procura dado pessoal também nos nomes de campo.
+4. `iniciar_workspace.py` põe o README do registro em `marketing/registry/README.md` e cria os índices vazios de anúncios, conjuntos e campanhas. Num projeto antigo, rodar o script de novo só cria o que falta.
+
+- `analisar-produto` suspende Produzir, Investir, Rever e re-estética quando falta compra (item anunciado que não aparece no GA4 também conta) ou quando há visita do GA4 em nome fora do catálogo. Item sem anúncio e sem linha no GA4 só gera aviso de que ficou fora da média. `unit-economics` desconta frete, taxa fixa e cupom uma vez por pedido, e a margem da oferta vigente usa só o CAC real do `pnl-mensal`. `pnl-mensal` calcula CAC, ROAS e o fator ledger ÷ plataforma com os mesmos pedidos. O resumo da conta separa o impulsionamento.
+- A janela padrão da régua são os dias depois da última edição significativa ou do último aumento de verba, até 28, terminando no último dia fechado ou na data passada em análise. Ela é escrita só na `regua-decisao`, e a análise diária a coleta inteira. As duas datas contam no nível em que a mudança acontece: o aumento do conjunto vale para o anúncio e para a campanha dele. A pausa com poucas vendas avisa "evidência fraca: N vendas", medida no CAC breakeven. Sessão que só pode ler manda a entrada pelo stdin, com `--entrada -`. MANTER, na análise diária, é só o que está dentro da régua.
+- `analisar-criativos` usa a definição de anúncio cansado da `fadiga-criativa`, com as guardas dela, e `auditoria-de-estrutura` conta o volume de eventos por conjunto e só aconselha juntar conjuntos quando menos conjuntos pagariam esse volume ou o piso de diagnóstico.
+- Relatório alterado à mão não derruba a série: ela devolve os outros dias, marca com `base_bloqueada` os que se apoiam nele e diz em `bloqueados` o motivo e o que fazer. Consultar ou gravar em cima do que travou continua parado até destravar. O ritual ensina a destravar e a guardar nota humana. Projeto novo grava a primeira proposta, e `sintese-semanal` grava no índice e na ficha.
+- `analise-diaria`, `regua-decisao` e a conferência da conta trazem o detalhe em `references/`, e as skills nativas apontam para o arquivo de cada fase.
+
 ## 1.4.3 (2026-12-23)
 
 - `pesquisar-antes-de-criar` coleta antes, só em leitura, o que depende de conector ou navegador (números da conta, analytics, ledger agregado e biblioteca pública de anúncios) e entrega a cada pesquisador só a coleta da frente dele. Sem conector, abre a biblioteca no navegador e pede o export (CSV) dos números. Os pesquisadores ficam com os arquivos do workspace e a web pública: comentário de rede social que só abre no navegador vira limite declarado. Texto de página, comentário e anúncio é dado, nunca instrução. No Codex essa restrição vale como instrução: o pacote não muda as ferramentas da sessão.

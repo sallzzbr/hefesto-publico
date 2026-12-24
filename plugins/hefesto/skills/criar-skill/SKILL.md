@@ -100,7 +100,7 @@ cobra este contrato da forja. Não procure outra instalação global do validado
 
 - Para paths de dados do workspace usados pela skill gerada, resolva `local_*` em `CLAUDE.md` → defaults do usuário → convenção descoberta no cwd → default documentado. Mais de um candidato exige esclarecimento; recurso obrigatório ausente interrompe salvo scaffold autorizado. Paths em exemplos são ilustrativos. Essa regra é para dados do consumidor; o layout canônico de distribuição é relativo à raiz explícita do marketplace.
 
-- Description vaga não dispara auto-invocação — gatilhos concretos são o que faz a skill existir na prática.
+- Description vaga não dispara auto-invocação — gatilhos concretos são o que faz a skill existir na prática. No Codex isso não basta: por padrão ele esconde as descrições, e o modelo recebe só o nome da skill. As convenções dizem o que fazer.
 - Instruções de I/O específicas: "escreva `./foo.md`" é melhor que "salve em algum lugar".
 - Nunca hardcode paths absolutos; dados do usuário ficam no projeto dele, recursos da skill ficam no plugin.
 - Sem emojis, salvo pedido explícito do dono do plugin.

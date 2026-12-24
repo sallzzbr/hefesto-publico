@@ -190,14 +190,88 @@ def test_desconto_geral_nao_e_rateado_sozinho(extrair):
     assert aceito["duvidas"] == [] and "aceita pelo usuario" in aceito["avisos"][0]
 
 
+def test_desconto_geral_com_total_igual_a_soma_cheia_tambem_pergunta(extrair):
+    """O total lido era o de antes do desconto: a soma batia, e o livro ficava com 5,00 a mais."""
+    dados = cupom(arroz(produto="Arroz"), leite(produto="Leite"), total="48,24", desconto_da_nota="5,00")
+    r = extrair(dados, "--sem-nota")
+    assert tipos(r) == ["desconto_geral"] and r["linhas_csv"] is None
+    assert "desconto geral 5.00" in r["duvidas"][0]["casos"][0]["detalhe"]
+    aceito = extrair({**dados, "total_divergente_aceito": True})
+    assert aceito["duvidas"] == [] and "aceita pelo usuario" in aceito["avisos"][0]
+    # O usuario confirma que pagou 48,24: o desconto ja estava no preco das linhas.
+    pago = {"situacao": "confirmado", "valor": "48,24"}
+    assert extrair({**dados, "total_da_nota": pago})["duvidas"] == []
+
+
+@pytest.mark.parametrize("total", ["43,24", AUSENTE])
+def test_desconto_distribuido_em_item_sem_quantidade_encerra_com_o_total_confirmado(extrair, total):
+    """Sem quantidade nao ha conta que mostre a distribuicao: quem fecha a duvida e o total pago."""
+    pago = lambda v: {"situacao": "confirmado", "valor": v}
+    a = {**arroz(), "quantidade": ILEGIVEL, "valor_unitario": ILEGIVEL, "valor_total": pago("13,90")}
+    assert extrair(cupom(a, leite(), total=pago("43,24"), desconto_da_nota="5,00"))["duvidas"] == []
+    # O total lido, sozinho, pode ser o de antes do desconto.
+    r = extrair(cupom(a, leite(), total=total, desconto_da_nota="5,00"))
+    assert tipos(r) == ["desconto_geral" if total == "43,24" else "total_da_nota"]
+
+
+@pytest.mark.parametrize("total", ["43,24", AUSENTE])
+def test_desconto_geral_distribuido_pelo_usuario_encerra_a_duvida(extrair, total):
+    a = {**arroz(), "valor_total": {"situacao": "confirmado", "valor": "16,90"}}
+    b = {**leite(), "valor_total": {"situacao": "confirmado", "valor": "26,34"}}
+    r = extrair(cupom(a, b, total=total, desconto_da_nota="5,00"))
+    assert r["duvidas"] == [] and not any("desconto geral" in aviso for aviso in r["avisos"])
+    # Distribuir so uma parte nao encerra.
+    r = extrair(cupom(a, leite(), total="46,24", desconto_da_nota="5,00"))
+    assert tipos(r) == ["desconto_geral"]
+
+
+@pytest.mark.parametrize("geral, tipo", [("2,00", []), ("2,02", ["desconto_geral"])])
+def test_distribuicao_tolera_so_o_centavo_da_balanca(extrair, geral, tipo):
+    """0,850 kg x 24,90 da 21,165, e o cupom imprime 21,17."""
+    frango = linha(1, "FRANGO TESTE", "0,850", "kg", "24,90", "21,17")
+    frango["valor_total"] = {"situacao": "confirmado", "valor": "19,17"}
+    assert tipos(extrair(cupom(frango, total="19,17", desconto_da_nota=geral))) == tipo
+
+
+def test_centavo_exato_entre_a_conta_e_o_valor_confirmado_nao_e_desconto(extrair):
+    """1 x 12,45 confirmado em 12,44 e arredondamento: o desconto de 0,01 do rodape segue sem lugar."""
+    l = linha(1, "SUCO TESTE", "1", "un", "12,45", "12,45")
+    l["valor_total"] = {"situacao": "confirmado", "valor": "12,44"}
+    assert tipos(extrair(cupom(l, total="12,44", desconto_da_nota="0,01"))) == ["desconto_geral"]
+
+
+@pytest.mark.parametrize("geral", ["0,03", "0,01"])
+def test_desconto_geral_de_centavos_nao_se_esconde_na_folga_dos_itens(extrair, geral):
+    """A folga e do arredondamento da conta. Desconto impresso e exato e nao da folga nenhuma."""
+    linhas = [linha(n, f"ITEM {'ABC'[n - 1]}", "1", "un", "10,00", "9,00", desconto="1,00",
+                    trecho=f"ITEM {'ABC'[n - 1]} 1 un x 10,00 desc 1,00 9,00") for n in (1, 2, 3)]
+    assert tipos(extrair(cupom(*linhas, total="27,00", desconto_da_nota=geral))) == ["desconto_geral"]
+
+
+def test_desconto_geral_que_so_soma_os_das_linhas_nao_pergunta(extrair):
+    """Muito cupom imprime no rodape 'descontos: 3,00' com o que ja saiu em cada linha."""
+    r = extrair(cupom(com_desconto("20,00"), leite(), total="46,34", desconto_da_nota="3,00"))
+    assert r["duvidas"] == []
+    # E uma leitura, nao uma prova: sai dita.
+    assert any("desconto geral de 3.00 lido como a soma dos descontos das linhas" in a for a in r["avisos"])
+    r = extrair(cupom(com_desconto("20,00"), leite(), total="46,34", desconto_da_nota="5,00"))
+    assert tipos(r) == ["desconto_geral"]
+    # O desconto da linha e o geral, um em cima do outro, com o geral ja distribuido.
+    l = com_desconto("20,00", valor_total={"situacao": "confirmado", "valor": "12,00"})
+    assert extrair(cupom(l, leite(), total="41,34", desconto_da_nota="5,00"))["duvidas"] == []
+
+
 def test_desconto_geral_sem_total_legivel_tambem_pergunta(extrair):
     r = extrair(cupom(arroz(), total=ILEGIVEL, desconto_da_nota="5,00"))
     assert tipos(r) == ["total_da_nota"]
 
 
-def test_desconto_geral_ilegivel_e_avisado(extrair):
-    r = extrair(cupom(arroz(), total="18,90", desconto_da_nota=ILEGIVEL))
+@pytest.mark.parametrize("geral", [ILEGIVEL, {"situacao": "divergente", "leituras": ["5,00", "6,00"]}])
+def test_desconto_geral_ilegivel_e_avisado(extrair, geral):
+    r = extrair(cupom(arroz(), total="18,90", desconto_da_nota=geral))
     assert any("desconto geral" in a for a in r["avisos"])
+    # Ha desconto impresso, a soma esta cheia e ninguem sabe quanto foi pago: tambem pergunta.
+    assert tipos(r) == ["desconto_geral"]
 
 
 # --- linha duplicada --------------------------------------------------------------------------
@@ -286,7 +360,8 @@ def test_valor_cortado_pergunta_e_mostra_a_conta_sem_preencher(extrair):
 @pytest.mark.parametrize("cortado, palpite", [
     ("29,", "29,00"), ("29,3", "29,30"), ("29", "29,00"), ("29,3?", "29,30"), ("2?,34", "2,34"),
     ("29,34?", "29,34"), ("?9,34", "9,34"), ("2?9,34", "9,34"), ("?.234,56", "234,56"),
-    ("1.234,", "1234,00"), ("1.234,5?", "1234,00"), ("1.234,?", "1234,00")])
+    ("1.234,", "1234,00"), ("1.234,5?", "1234,00"), ("1.234,?", "1234,00"),
+    ("1.25,80", "125,80"), ("1.25,80", "25,80")])
 def test_palpite_sobre_valor_cortado_nao_passa(extrair, cortado, palpite):
     l = leite(trecho=f"LEITE TESTE 1L {cortado}")
     l.update(quantidade=AUSENTE, valor_unitario=AUSENTE, valor_total=palpite)
@@ -378,6 +453,34 @@ def test_conta_que_nao_fecha_vira_pergunta(extrair):
     assert tipos(r) == ["conta"]
 
 
+@pytest.mark.parametrize("total, fecha", [
+    ("29,34", True), ("29,35", True), ("29,33", True), ("29,36", False), ("29,32", False)])
+def test_conta_aceita_um_centavo_e_pergunta_com_dois(extrair, total, fecha):
+    r = extrair(cupom(linha(1, "LEITE TESTE", "6", "un", "4,89", total), total=total))
+    assert tipos(r) == ([] if fecha else ["conta"])
+    # Valor confirmado vale; a diferenca de dois centavos so e avisada.
+    l = {**linha(1, "LEITE TESTE", "6", "un", "4,89", total), "valor_total": {"situacao": "confirmado", "valor": total}}
+    assert extrair(cupom(l, total=total))["avisos"] == ([] if fecha else [
+        f"L1: valor confirmado {total.replace(',', '.')}; a conta quantidade x unitario daria 29.34"])
+
+
+@pytest.mark.parametrize("impresso, pago", [
+    ("20,01", "17,01"), ("19,99", "16,99"), ("20,02", None), ("19,98", None),   # total cheio
+    ("17,01", "17,01"), ("16,99", "16,99"), ("17,02", None), ("16,98", None)])  # total ja liquido
+def test_desconto_da_linha_aceita_um_centavo_e_pergunta_com_dois(extrair, impresso, pago):
+    r = extrair(cupom(com_desconto(impresso), total=pago or "17,00"))
+    assert tipos(r) == ([] if pago else ["desconto"])
+    assert [i["valor_total"] for i in r["itens_prontos"]] == ([pago.replace(",", ".")] if pago else [])
+
+
+@pytest.mark.parametrize("total, estado", [("48,24", "confere"), ("48,25", "diverge"), ("48,23", "diverge")])
+def test_total_da_nota_nao_tem_tolerancia(extrair, total, estado):
+    """Item arredonda; total impresso, nao. Um centavo de diferenca e linha mal lida."""
+    r = extrair(cupom(arroz(), leite(), total=total))
+    assert r["conferencia_do_total"]["estado"] == estado
+    assert tipos(r) == ([] if estado == "confere" else ["total_da_nota"])
+
+
 def test_total_nao_positivo_vira_pergunta(extrair):
     r = extrair(cupom({**arroz(), "valor_total": {"situacao": "confirmado", "valor": "-18,90"}}))
     assert "cancelamento" in r["duvidas"][0]["casos"][0]["detalhe"]
@@ -453,6 +556,44 @@ def test_csv_preserva_colunas_e_passa_no_nota_py(extrair, tmp_path):
     n = rodar("nota.py", "--itens", str(itens), "--catalogo", str(catalogo), "--nota", "2026-07-12-1",
               "--total-da-nota", "69,41")
     assert n["divergencias_de_extracao"] == [] and n["conferencia_do_total_da_nota"]["confere"]
+
+
+def test_da_extracao_ate_a_analise_de_mercado(extrair, tmp_path):
+    """O caminho inteiro do cupom, sem redigitar nada: extracao.py, nota.py e mercado.py leem o
+    mesmo arquivo. Cada um passava sozinho enquanto `1 un` de 5 kg derrubava a analise."""
+    dados = cupom(
+        arroz(produto="Arroz 5kg"),
+        linha(2, "CAFE UM 500G", "2", "un", "20,00", "40,00", desconto="10,00", produto="Café Um 500g",
+              trecho="CAFE UM 500G 2 un x 20,00 40,00 DESCONTO -10,00"),
+        linha(3, "CAFE DOIS 500G", "1", "un", "17,50", "17,50", produto="Café Dois 500g"),
+        linha(4, "FRANGO TESTE", "0,850", "kg", "24,90", "21,17", produto="Frango"),
+        linha(5, "LEITE TESTE 1L", ILEGIVEL, "un", "4,89", "29,34", produto="Leite 1l",
+              trecho="LEITE TESTE 1L ? un x 4,89 29,34"),
+        total="116,91")
+    r = extrair(dados, "--nota", "2026-07-12-1")
+    itens, catalogo = tmp_path / "2026-07-itens.csv", tmp_path / "produtos.csv"
+    itens.write_text("data;mercado;produto;quantidade;unidade;valor_unitario;valor_total;nota\n"
+                     + r["linhas_csv"], encoding="utf-8")
+    catalogo.write_text(
+        "produto;tipo;marca;categoria;unidade_base;apelidos;conteudo\n"
+        "Arroz 5kg;arroz;Teste;Alimentação;kg;;5 kg\nCafé Um 500g;café;Um;Alimentação;kg;;500 g\n"
+        "Café Dois 500g;café;Dois;Alimentação;kg;;500 g\nFrango;frango;;Alimentação;kg;;\n"
+        "Leite 1l;leite;Teste;Alimentação;l;;1 l\n", encoding="utf-8")
+    arquivos = ("--itens", str(itens), "--catalogo", str(catalogo))
+
+    n = rodar("nota.py", *arquivos, "--nota", "2026-07-12-1", "--total-da-nota", "116,91")
+    assert n["conferencia_do_total_da_nota"]["confere"] and n["lancamento_proposto"]["total"] == "116.91"
+    # So o desconto aparece como divergencia, e com o valor dele: e o que a skill manda explicar.
+    assert [(d["produto"], d["diferenca"]) for d in n["divergencias_de_extracao"]] == [("Café Um 500g", "-10.00")]
+
+    m = rodar("mercado.py", *arquivos)
+    assert {e["produto"]: e["preco_ultimo"] for e in m["evolucao_de_preco"]} == {
+        "Arroz 5kg": "3.78", "Café Um 500g": "30.00", "Café Dois 500g": "35.00", "Frango": "24.90"}
+    assert m["comparacao_marcas"] == [{"tipo": "café", "unidade_base": "kg", "marcas": [
+        {"marca": "Dois", "preco_medio": "35.00", "compras": 1},
+        {"marca": "Um", "preco_medio": "30.00", "compras": 1, "preco_medio_etiqueta": "40.00"}]}]
+    assert [s["produto"] for s in m["sem_comparacao"]] == ["Leite 1l"] and "sem_conversao" not in m
+    assert m["visao_mensal"][0]["total"] == "116.91"
 
 
 def test_csv_formato_anterior_e_campos_vazios(extrair):

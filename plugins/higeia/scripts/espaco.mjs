@@ -8,7 +8,8 @@ export function candidatosAmbiente(dados) {
     if (grupo.tipo !== 'conteúdo idêntico') continue;
     const copias = grupo.caminhos.map(p => porCaminho.get(p));
     // Conserva a fonte de projeto/usuário quando há uma cópia fornecida por plugin.
-    copias.sort((a, b) => Number(Boolean(a.plugin)) - Number(Boolean(b.plugin)) || a.caminho.localeCompare(b.caminho));
+    const dePacote = s => Number(Boolean(s.plugin) && !s.plugin.endsWith('@skills-dir'));
+    copias.sort((a, b) => dePacote(a) - dePacote(b) || a.caminho.localeCompare(b.caminho));
     const vistos = new Set([copias[0].real]);
     for (const copia of copias.slice(1)) {
       if (vistos.has(copia.real)) continue;

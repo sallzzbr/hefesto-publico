@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from skill_completa import criativo_fluxo_completo
+from skill_completa import skill_completa
 
 
 PLUGIN_DIR = Path(__file__).parent.parent
@@ -139,7 +139,7 @@ def test_inference_clause_guards_measurement_to_rule_promotion() -> None:
 
 
 def test_analise_diaria_preserves_the_snapshot_contract() -> None:
-    text = (PLUGIN_DIR / "skills" / "analise-diaria" / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill("analise-diaria")
     for marker in (
         "modo snapshot",
         "level=account",
@@ -189,9 +189,7 @@ def test_analisar_produto_is_in_both_readmes() -> None:
 # --- hermes 1.4.1: custo fixo, reconciliação plataforma x ledger, regra de rampa ---
 
 def _skill(name: str) -> str:
-    if name == "criativo-fluxo":
-        return criativo_fluxo_completo()
-    return (PLUGIN_DIR / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+    return skill_completa(name)
 
 
 def test_pnl_e_unit_economics_tratam_custos_fixos() -> None:

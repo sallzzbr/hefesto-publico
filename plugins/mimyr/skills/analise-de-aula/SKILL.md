@@ -30,7 +30,7 @@ Se a fonte ainda estiver em vídeo ou docx bruto, os scripts do plugin preparam 
 (requerem o venv do workspace — bootstrap no README do plugin; transcrição usa
 `requirements-transcricao.txt` e `ffmpeg`):
 
-- `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/extract_docx.py" "<arquivo.docx>"` — extrai o texto do docx (sem deps);
+- `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/extract_docx.py" "<arquivo.docx>"` — extrai o texto do docx, com as notas de rodapé e de fim (sem deps);
 - `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/extrair_audio.py" "<video>"` — extrai áudio 16kHz mono WAV;
 - `"<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/transcrever.py" "<audio>" "<arquivo-md-na-pasta-de-transcrições-resolvida>"` — transcreve com Whisper local, gerando `.md` com timestamps.
 
@@ -94,4 +94,4 @@ Use this structure:
 Para os comandos acima, resolva `<python-do-venv-resolvido>` no venv do workspace
 (`.venv/bin/python` em POSIX ou `.venv/Scripts/python.exe` no Windows). Verifique o
 interpretador e as dependências de `requirements.txt` antes de executar; se faltarem,
-pare com mensagem de ambiente e indique o bootstrap de `gerar-curso`, sem instalar sozinho.
+pare com mensagem de ambiente e indique o bootstrap de `../gerar-curso/references/preparacao.md`, sem instalar sozinho.

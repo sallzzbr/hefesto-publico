@@ -34,7 +34,7 @@ Troque o texto entre `<` e `>` por um identificador real: o bridge recusa o exem
 
 O bridge valida estrutura, papel existente, formato de identificador OpenAI (`gpt-*` ou `o` seguido de número) e valores de effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`). Isso não prova que um identificador existe, que a conta tem acesso ou que o modelo suporta o effort. Esses formatos delimitam a configuração desta versão; novos formatos exigem atualização explícita.
 
-Cada solicitação inclui `modeloSolicitado` e `effort`, `null` quando não informados. São preferências a aplicar no executor, não mecanismos de execução: o bridge não inicia sessões. Verifique suporte e autorização antes do despacho. Se não puder atender uma preferência explícita, registre `{"erro":"causa observada"}` e encerre esse run; não substitua silenciosamente o modelo ou reduza o esforço. A alternativa depende de nova decisão do usuário. Não instale modelos, CLI ou conectores para contornar a ausência.
+Cada solicitação inclui `modeloSolicitado` e `effort`, `null` quando não informados. São preferências a aplicar no executor, não mecanismos de execução: o bridge não inicia sessões. Verifique suporte e autorização antes do despacho. Papel com modelo ou esforço pedido é despachado com `fork_turns: "none"` quando o campo existir e com brief completo: com a conversa herdada, a ferramenta não aceita trocar nenhum dos dois. Se não puder atender uma preferência explícita, registre `{"erro":"causa observada"}` e encerre esse run; não substitua silenciosamente o modelo ou reduza o esforço. A alternativa depende de nova decisão do usuário. Não instale modelos, CLI ou conectores para contornar a ausência.
 
 ## Identidade e revisão
 
@@ -44,7 +44,9 @@ Revisão independente exige outro contexto e acesso às evidências. Pode usar o
 
 ## Falha operacional e retomada
 
-Um envelope `erro` encerra o run Codex com `status: concluido` e `resultado.status: erro`. Isso vale para toda falha operacional, inclusive acesso, execução interrompida e resposta incerta; nenhum fallback histórico é tentado. O relatório preserva `falhasOperacionais`, execuções conhecidas e `solicitacoesInterrompidas`. Respostas já persistidas continuam em `state.json`.
+Subagente que caiu por rede, limite de uso ou interrupção não encerra o run por si só. O mesmo pedido pode ser reenviado quando o papel só lê ou quando dá para provar que nada foi gravado. Na dúvida, ou se algo foi gravado, envie `erro`. Os passos do reenvio estão em CONTROLADORES.md.
+
+Um envelope `erro` encerra o run Codex com `status: concluido` e `resultado.status: erro`; no Odin, `escalado` quando uma unidade já exigia decisão do dono. Vale para falta de acesso e para execução interrompida ou resposta incerta com efeito possível. Nenhum fallback histórico é tentado. O relatório preserva `falhasOperacionais`, execuções conhecidas e `solicitacoesInterrompidas`. Respostas já persistidas continuam em `state.json`.
 
 Uma solicitação interrompida pode já ter produzido efeito fora do bridge. Não a classifique como cancelada, não executada ou revertida sem verificar. Preserve as respostas que chegarem depois do encerramento como evidência externa; não as injete no run terminal. Reconcilie todos os ramos e artefatos antes de iniciar outro run. O bridge não desfaz efeitos nem oferece rollback.
 

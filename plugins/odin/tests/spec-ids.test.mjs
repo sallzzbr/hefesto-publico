@@ -155,3 +155,26 @@ test('formas comuns em SPEC de projeto real seguem válidas: ID numérico, rota 
   assert.equal(ambiguo.status, 1);
   assert.match(ambiguo.json.erros.join(' '), /U1 ambígua.*package\.json/);
 });
+
+test('297: arquivo repetido em duas unidades sem contrato bloqueia com as unidades e o caminho', t => {
+  const linha = (id, arquivos, contrato) => `| ${id} | x | ${arquivos} | ${contrato} | C1 |\n`;
+  const com = (...linhas) => runTabela(t, TABELA_C.replace('| novo |', '| `tests/a.test.js` |') + UNIDADES + linhas.join(''));
+  for (const vazio of ['', 'n/a', '-', '—', 'Nenhuma', 'não há', 'Não se aplica', 'Sem contrato.']) {
+    const r = com(linha('U1', '`src/a.js`, `src/x.js`', vazio), linha('U2', '`src/b.js`, `./src/a.js`', vazio));
+    assert.equal(r.status, 1, vazio);
+    assert.match(r.json.erros.join(' '), /src\/a\.js.*U1.*U2.*contrato/, vazio);
+    assert.doesNotMatch(r.json.erros.join(' '), /src\/[bx]\.js/, vazio);
+  }
+  for (const [nome, ...linhas] of [
+    ['contrato numa das unidades', linha('U1', '`src/a.js`', 'n/a'), linha('U2', '`src/a.js`', 'consome soma() que a U1 cria')],
+    ['mesmo diretório', linha('U1', '`src/a.js`, `src/telas/`', ''), linha('U2', '`src/b.js`, `src/telas/`', '')],
+    ['teste citado nos critérios, que o portão congela', linha('U1', '`src/a.js`, `tests/a.test.js`', ''), linha('U2', '`src/b.js`, `tests/a.test.js`', '')],
+    ['arquivo repetido na mesma unidade', linha('U1', '`src/a.js`, `src/a.js`', ''), linha('U2', '`src/b.js`', '')],
+  ]) {
+    const r = com(...linhas);
+    assert.equal(r.status, 0, nome + ': ' + r.json.erros.join(' '));
+  }
+  // Tabela sem a coluna de contrato: não há onde ele estar escrito.
+  const semColuna = runTabela(t, TABELA_C + '\n## Unidades de trabalho\n| # | Unidade | Arquivos/área | Critérios |\n|---|---|---|---|\n| U1 | a | `src/a.js` | C1 |\n| U2 | b | `src/a.js` | C1 |\n');
+  assert.equal(semColuna.status, 1);
+});

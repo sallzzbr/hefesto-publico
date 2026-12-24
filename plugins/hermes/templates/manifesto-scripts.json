@@ -15,7 +15,9 @@
             "flag": "--titulo"
           }
         }
-      }
+      },
+      "sobrescrever": "--sobrescrever",
+      "logRender": "marketing/criativos/renders/{segmento}/{slug}.png.json"
     }
   ]
 }

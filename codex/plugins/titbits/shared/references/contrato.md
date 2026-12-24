@@ -5,6 +5,13 @@ Leia esta referência antes de qualquer operação. Dados pertencem ao workspace
 
 Resolva `local_jogo` nesta ordem: pedido explícito do usuário; campo em `## Paths do workspace` do CLAUDE.md; defaults pessoais `~/.claude/titbits/defaults.md`; exatamente um candidato descoberto entre `docs/jogo/` e `design/jogo/`; default `docs/jogo/`. Múltiplos candidatos exigem esclarecimento. No Codex, o RUNTIME.md nativo traduz configuração para AGENTS.md e defaults Codex. Path relativo é relativo ao workspace; não escreva paths pessoais absolutos em conteúdo versionado. Não siga um destino que resolva para dentro do plugin instalado. Recurso obrigatório ausente bloqueia só a operação dependente; `preparar-jogo` é o scaffold explícito.
 
+Endereços fixos na base resolvida:
+
+- `producao/assets.md`: inventário de assets, uma lista só, comum a arte, áudio, UX e produção.
+- `gdd/fases/<id>.md`: ficha de cada fase, uma por arquivo, como `gdd/fases/FAS-001.md`.
+
+Antes de criar, procurar a lista ou a ficha que o jogo já tenha em outro lugar. Se houver, continuar nela, apontar a diferença e mover só com autorização. Nunca abrir uma segunda lista.
+
 `local_acervo_jogos` é opcional e só existe quando configurado explicitamente pelo responsável, via pedido, configuração local ou defaults pessoais. Não descubra acervos buscando fora do workspace nem escolha o checkout Hefesto automaticamente. Não criar/mudar defaults pessoais sem solicitação. Sem configuração ou acesso, trabalhar localmente e registrar consolidação pendente. Não inscrever projeto no Munin, mudar ACL, instalar, publicar, fazer commit ou push por efeito destas skills. Munin só complementa recuperação de contexto se disponível e autorizado; documentos do jogo são suficientes.
 
 ## Leitura e entrega

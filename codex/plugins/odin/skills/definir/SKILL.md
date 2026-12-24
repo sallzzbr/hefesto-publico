@@ -1,6 +1,6 @@
 ---
 name: definir
-description: "Define problema, placar e hipóteses com descobertas em mãos: fecha o problema, fixa o placar, escreve as hipóteses. Também solução técnica pronta sem placar: implementar BFF, refatorar arquitetura, criar design system, plataforma, observabilidade. Transforme missão técnica em problema e métrica ponte. Não use para investigar do zero (descobrir), priorizar alavancas (desenvolver), implementar entrega definida (entregar) ou re-medir desafio (acompanhar)."
+description: "Define the problem, scoreboard and hypotheses of a challenge. Não use para investigar do zero (descobrir), escolher alavancas (desenvolver), implementar entrega já definida (entregar) nem re-medir desafio (acompanhar). Use when houver descobertas em mãos ('fecha o problema', 'fixa o placar', 'escreve as hipóteses') ou pedirem solução técnica sem placar: BFF, refatorar a arquitetura, design system, plataforma, observabilidade."
 ---
 
 # definir

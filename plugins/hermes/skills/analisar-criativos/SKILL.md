@@ -45,8 +45,11 @@ teste**. É o alimento do ângulo exploratório de `hermes:sugerir-criativos`.
    (fallback CTR invertido); medianos = resto. Padrão dominante (moda) por tier em cada
    dimensão.
 5. **Diagnóstico dos perdedores** — distinga **fraqueza criativa** (concept ruim: CTR baixo
-   desde o dia 1) de **exaustão** (CTR caiu com frequência > 3,5 e impressões altas): fixes
-   diferentes; classifique cada um.
+   desde o dia 1) de **exaustão**, porque os fixes são diferentes. Classifique exaustão só pela
+   definição da `hermes:fadiga-criativa`: as três condições dela, medidas nas duas janelas iguais
+   dela, e não no período desta análise. Com uma ou duas, diga "observar". As guardas dela vêm antes: abaixo
+   do piso de opinião de fadiga (`piso_opiniao_fadiga`) ou em aprendizado, não chame de exaustão: diga
+   "dados insuficientes" ou "em aprendizado".
 6. **Ângulos não testados**: cruze `hook × framework × arquétipo` e liste as combinações com
    0 anúncios (≥ gasto mínimo). Só lacunas concretas — sem exotismo.
 7. **Saída**: relatório em `marketing/inteligencia/analises-criativas/AAAA-MM-DD.md` (tabela

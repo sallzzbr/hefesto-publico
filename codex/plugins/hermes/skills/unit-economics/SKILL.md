@@ -10,14 +10,14 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Leia catálogo/custos, taxas, frete, descontos e ledger/mix/ticket reais. Falta ou PREENCHER exige pergunta ou estimativa conservadora claramente sinalizada; toda premissa tem origem.
-2. Calcule preço − fornecedor − taxas − frete − desconto por produto (moeda do perfil e %); pondere mix e itens/pedido para margem de contribuição por pedido. CAC breakeven=margem; CAC alvo=margem−lucro desejado, cenários de margem líquida do contrato.
+2. Calcule a margem por item: preço − fornecedor − taxa percentual − desconto do item (moeda do perfil e %). Margem de contribuição por pedido = margem por item ponderada pelo mix × itens por pedido − custos do pedido (frete absorvido, taxa fixa, cupom), cada um descontado uma vez. CAC breakeven=margem do pedido; CAC alvo=margem−lucro desejado, cenários de margem líquida do contrato.
 3. ROAS breakeven=ticket/margem e ROAS alvo=ticket/CAC alvo; denominador não positivo deve ser explicado, sem fabricar número. Destaque CAC máximo e grave relatorios/unit-economics-AAAA-MM.md no financeiro resolvido, fonte canônica das réguas.
 4. Se pedida verba: vendas=verba/CAC por cenário; resultado=margem total−verba; compare volume necessário ao atual e recomende rampa com critério por degrau. Grave cenario-ads-AAAA-MM.md.
 5. Recalcule quando preço/custo/mix mudar. Moeda do perfil, premissas e limitações explícitas, sem executar gastos.
 
 Calcule também os pedidos por mês para cobrir os custos fixos, quando informados, sem mudar CAC/ROAS breakeven marginais por pedido.
 
-No modo **oferta vigente**, use [oferta.py](../../shared/skills/unit-economics/scripts/oferta.py) com o JSON em centavos definido pelo contrato. Registre a seção Oferta vigente com o desconto efetivo, eventuais empilhamentos, contribuição e margem após o CAC real. Se faltar informação, sinalize o item como não verificado para a auditoria CRO.
+No modo **oferta vigente**, use [oferta.py](../../shared/skills/unit-economics/scripts/oferta.py) com o JSON em centavos definido pelo contrato. Registre a seção Oferta vigente com o desconto efetivo, eventuais empilhamentos, contribuição e margem após o CAC real do `pnl-mensal` do mesmo período; CPA de plataforma e CAC alvo não entram no lugar dele. Se faltar informação, inclusive o CAC real, sinalize o item como não verificado para a auditoria CRO.
 
 ## Dependências e saída
 
@@ -33,4 +33,4 @@ Declare fonte e período dos dados usados. Sem conector, aceite CSV ou colagem c
 
 ## Conferência da conta
 
-Com Python 3.10 ou superior, execute [conferir_conta.py](../../shared/skills/unit-economics/scripts/conferir_conta.py) via stdin conforme o contrato de domínio. Compare CPA atribuído e custo por pedido pago externo no mesmo período. Registre as fontes, a janela de atribuição e as exclusões. Não extrapole a razão observada para outro período. `alerta_perda` exige revisão humana quando verdadeiro e fica indisponível quando nulo.
+Com Python 3.10 ou superior, execute [conferir_conta.py](../../shared/skills/unit-economics/scripts/conferir_conta.py) via stdin conforme a [conferência da conta](../../shared/skills/unit-economics/references/conferencia-da-conta.md). Compare CPA atribuído e custo por pedido pago externo no mesmo período. Registre as fontes, a janela de atribuição e as exclusões. Não extrapole a razão observada para outro período. `alerta_perda` exige revisão humana quando verdadeiro. Nulo significa indisponível: mostre o `alerta_perda_motivo`.

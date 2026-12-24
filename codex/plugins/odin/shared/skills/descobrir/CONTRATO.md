@@ -31,21 +31,18 @@ A PRIMEIRA coisa a fazer, antes de qualquer outra resposta:
 
 Na prática: **você (IA) NUNCA pede para o humano "levantar os dados"** — você levanta. E **você NUNCA decide sozinho o que é o problema** — você apresenta evidência e faz perguntas de arquiteto para o humano decidir.
 
-## 🗺️ O mapa: double diamond
+## NUNCA fazer
 
-```
-        DIAMANTE 1 — O PROBLEMA CERTO           DIAMANTE 2 — A SOLUÇÃO CERTA
-      ◇ DISCOVER ────────► DEFINE ◇           ◇ DEVELOP ────────► DELIVER ◇
-        divergir           convergir            divergir           convergir
-        dados in/out,      problema             alavancas,         plano da rodada →
-        funil, VOC,        reformulado +        opções, protó-     entrega a entrega
-        mercado, histórico placar (régua        tipos que testam   (skill `entregar`)
-        próprio            fixada) + hipóteses  hipóteses          → acompanhar
-             │                  │                    │                  │
-           GATE 1             GATE 2               GATE 3             GATE 4
-```
+- ❌ Aceitar entrega como ponto de partida sem rodar o diagnóstico de entrada
+- ❌ Pedir ao humano que "levante os dados"
+- ❌ Concluir qual é o problema (isso é do DEFINE, com o humano)
+- ❌ Mudar de fase sem imprimir o bloco 📍
+- ❌ Criar capa sem OK do usuário no slug
+- ❌ Abrir desafio novo sem oferecer o tier (expresso × completo) — nem escolher o tier pelo dono
 
-**Protocolo de transição (OBRIGATÓRIO):** a cada mudança de fase — e sempre que retomar o desafio — imprima o bloco de posição 📍, no formato definido em `references/capa-template.md`. Cada gate é um **checkpoint de arquiteto**: você apresenta o que encontrou + perguntas de decisão, e o humano decide. Não encadeie fases sem esse checkpoint.
+## Protocolo de transição (OBRIGATÓRIO)
+
+A cada mudança de fase — e sempre que retomar o desafio — imprima o bloco de posição 📍, no formato definido em `references/capa-template.md`. Cada gate é um **checkpoint de arquiteto**: você apresenta o que encontrou + perguntas de decisão, e o humano decide. Não encadeie fases sem esse checkpoint.
 
 ## Capa do desafio e régua de proporcionalidade (tier)
 
@@ -133,21 +130,14 @@ Se o humano insistir na entrega direta: registrar na tabela de Decisões da capa
 ## DISCOVER (divergir) — abrir o entendimento do problema
 
 > **Como investigar — duas camadas (carregue sob demanda):**
-> - `references/metodologias-investigacao.md` — as **fontes**: *onde* olhar (histórico próprio, funil/coorte, arqueologia de código, conteúdo & configuração, VOC, gaps de instrumentação) e as ferramentas MCP por sufixo. Os bullets abaixo dizem onde olhar; a reference diz como.
+> - `references/metodologias-investigacao.md` — as **fontes**: *onde* olhar (histórico próprio, funil/coorte, arqueologia de código, conteúdo & configuração, VOC, gaps de instrumentação) e as ferramentas MCP por sufixo. "Onde olhar", no fim deste arquivo, resume as fontes; a reference diz como.
 > - `references/metodologias-pesquisa.md` — os **frameworks de pensamento** sobre essas fontes: JTBD, VOC estruturado, análise dados/funil-coorte. **A IA é a guia, não o cardápio:** use o roteador do topo do arquivo pra escolher UM método, recomende-o com o porquê e deixe o humano confirmar — nunca liste os métodos como menu.
 
 **Comece pela decisão, não pelo método.** Antes de abrir qualquer fonte, pergunte ao arquiteto: **que decisão esse desafio precisa tomar — e qual o risco de tomá-la sem investigar mais?** A resposta dita quais lacunas importam e quanta investigação é proporcional (a cadeia completa decisão → lacuna → risco → método está no roteador de `references/metodologias-pesquisa.md`). A primeira pergunta da fase nunca é "qual metodologia você quer usar".
 
 **Materiais prontos primeiro.** Se o dono já chega com acervo (dados, métricas, dashboards, pesquisas, entrevistas, tickets, reclamações, documentos, gravações, relatórios, análises anteriores), catalogue antes de levantar do zero: liste cada material com fonte e confiabilidade, extraia padrões e contradições, separe evidência de interpretação, aponte lacunas e diga **quais decisões aquele acervo já sustenta** — e quais não. O catálogo entra no `descobertas.md`; só o que ele não cobre vira investigação nova.
 
-Execute em paralelo, você (IA) — não delegue ao humano:
-
-- **Histórico próprio (§1):** o que o diretório de desafios (resolução no contrato da capa), git e as notas do dono já sabem; alguém já mediu?
-- **Dentro do produto/dados (§2):** funil da jornada, quedas por etapa, cortes por plataforma/segmento, dados transacionais, coortes, instrumentação (o que NÃO está medido — gap é achado e às vezes vira entregável).
-- **Dentro do código (quando técnico) (§3):** p95/p99, logs, crash/erro, incidentes, acoplamentos, lead time, cadência de release.
-- **Conteúdo & configuração (§4):** o que está no ar sem deploy.
-- **Fora do produto (§5):** VOC, mercado/concorrência, regulatório/contexto.
-- **Perguntas ao arquiteto:** que decisão esse desafio precisa tomar; para quem é o problema (segmento/público); desde quando; o que acontece se ninguém resolver; o que já sabemos vs o que só acreditamos saber.
+Execute em paralelo, você (IA), as fontes de [Onde olhar](#onde-olhar-no-discover), no fim deste arquivo. Não delegue ao humano.
 
 ## Entregável: descobertas.md
 
@@ -159,11 +149,25 @@ Execute em paralelo, você (IA) — não delegue ao humano:
 
 Gate é checkpoint de arquiteto: você apresenta o que encontrou + perguntas de decisão; o humano decide. Fechado → marcar GATE 1 na capa, atualizar `Fase → DEFINE` e oferecer invocar a skill `definir`.
 
-## NUNCA fazer
+## Onde olhar no DISCOVER
 
-- ❌ Aceitar entrega como ponto de partida sem rodar o diagnóstico de entrada
-- ❌ Pedir ao humano que "levante os dados"
-- ❌ Concluir qual é o problema (isso é do DEFINE, com o humano)
-- ❌ Mudar de fase sem imprimir o bloco 📍
-- ❌ Criar capa sem OK do usuário no slug
-- ❌ Abrir desafio novo sem oferecer o tier (expresso × completo) — nem escolher o tier pelo dono
+- **Histórico próprio (§1):** o que o diretório de desafios (resolução no contrato da capa), git e as notas do dono já sabem; alguém já mediu?
+- **Dentro do produto/dados (§2):** funil da jornada, quedas por etapa, cortes por plataforma/segmento, dados transacionais, coortes, instrumentação (o que NÃO está medido — gap é achado e às vezes vira entregável).
+- **Dentro do código (quando técnico) (§3):** p95/p99, logs, crash/erro, incidentes, acoplamentos, lead time, cadência de release.
+- **Conteúdo & configuração (§4):** o que está no ar sem deploy.
+- **Fora do produto (§5):** VOC, mercado/concorrência, regulatório/contexto.
+- **Perguntas ao arquiteto:** que decisão esse desafio precisa tomar; para quem é o problema (segmento/público); desde quando; o que acontece se ninguém resolver; o que já sabemos vs o que só acreditamos saber.
+
+## 🗺️ O mapa: double diamond
+
+```
+        DIAMANTE 1 — O PROBLEMA CERTO           DIAMANTE 2 — A SOLUÇÃO CERTA
+      ◇ DISCOVER ────────► DEFINE ◇           ◇ DEVELOP ────────► DELIVER ◇
+        divergir           convergir            divergir           convergir
+        dados in/out,      problema             alavancas,         plano da rodada →
+        funil, VOC,        reformulado +        opções, protó-     entrega a entrega
+        mercado, histórico placar (régua        tipos que testam   (skill `entregar`)
+        próprio            fixada) + hipóteses  hipóteses          → acompanhar
+             │                  │                    │                  │
+           GATE 1             GATE 2               GATE 3             GATE 4
+```

@@ -52,7 +52,7 @@ Workflow({
     perfil: "economico" | "balanceado" | "maximo",
     orcamentoChamadas: 80,                  // exemplo, use o teto aprovado para este run
     rodadasExtras: 0,                       // opcional, 1 ou 2 somente sem orcamentoChamadas
-    validacoes: ["<comandos do projeto: lint, typecheck, test, build>"],
+    validacoes: ["<um comando do projeto por item: lint, typecheck, test, build>"],
     hoje: "<data ISO de hoje>",
     versaoPlugin: "<versão observada no preflight de instalação>",
     origemBase: { step5: "<SHA completo aprovado no Log>" }, // obrigatório: step5, branchSpec ou avulsa
@@ -69,7 +69,7 @@ Workflow({
     contratosPapeis: { revisor: "<conteúdo integral de agents/revisor.md>" }, // somente com papel remapeado
     vinculoExecucaoTdd: { /* Na retomada do TDD em cópia: observação do executor obtida do transcript original */ },
     recuperacaoInventarioSpec: { /* OPCIONAL: somente na retomada do inventário com stdout original conferido */ },
-    ensaio: true,                            // OPCIONAL: ensaio do portão (ou { testes, provasLegadas?, apoio? }); nunca abre o portão
+    ensaio: true,                            // só no run de ensaio do portão (ou { testes, provasLegadas?, apoio? }); nunca abre o portão
     rebaselineTdd: { /* OPCIONAL: retomada com a implementação na worktree e a base sem medição */ }
   }
 })
@@ -78,10 +78,12 @@ Workflow({
 **`perfil`** aceita `economico`, `balanceado` ou `maximo` sem diferença de caixa ou acento
 (`"Máximo"` vale `maximo`, o rótulo da tabela de perfis); perfil desconhecido é erro na fase `Args`,
 antes de qualquer agente, em vez de cair no econômico em silêncio. Os args são validados na fase
-`Args`, e também param ali, antes de qualquer agente: `pendenciasPath` fora do workspace e
+`Args`, e também param ali, antes de qualquer agente: nome de arg que não está na lista acima (um
+`orcamentoChamada` digitado errado deixaria o run sem o teto aprovado), `tiering` que não seja
+`{modelos, efforts}` com um objeto em cada, `pendenciasPath` fora do workspace e
 `origemBase` sem registro aprovado ou com registros divergentes. Copie os SHAs do Step 5
 (`step5`) ou de `[branch-spec]` (`branchSpec`) e a `baseRef` do Log, quando existir,
-conforme o [protocolo da base do Loop](../../entregar/references/steps-detalhados.md#base-da-entrega-no-loop).
+conforme o [protocolo da base do Loop](../../entregar/references/implementacao-e-validacao.md#base-da-entrega-no-loop).
 Ao entrar diretamente com SPEC avulsa, confirme o commit de origem com o dono e registre-o no
 relatório antes de invocar o Workflow. Transcreva o SHA aprovado em `origemBase.avulsa`.
 Em uma entrega nova o SHA aprovado pode ser o `HEAD` inicial da branch de trabalho.
@@ -104,7 +106,9 @@ na revisão. Steps: `spec`, `tdd`, `impl`, `consulta`, `validar`, `auditoria`, `
 ignorado e registrado em `modelos.recusados` — nunca rebaixa TDD/implementação/revisão, e isso
 é garantido por código, não por convenção. O **effort também tem piso** nos steps de julgamento
 (`consulta`, `auditoria`, `lente`, `confirmacao`: piso `high`) — pedido abaixo do piso é
-recusado com registro; a whitelist protege o rigor, não só o modelo. Fallbacks são do script: chamada fable que não
+recusado com registro; a whitelist protege o rigor, não só o modelo.
+
+Fallbacks são do script: chamada fable que não
 retorna cai pro piso opus e desliga o override pelo resto do run; chamada haiku que não retorna
 cai pro operário Sonnet e desliga o haiku — tudo registrado em `fallbacks`. **Não trate você o
 fallback**, não pergunte ao usuário, não faça probe de modelo. Ressalva honesta pra ler o

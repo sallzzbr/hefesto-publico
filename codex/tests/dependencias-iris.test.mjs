@@ -34,6 +34,27 @@ test('Iris exigida pela autoria integra o inventário de recursos, com seus cont
   }
 });
 
+// O Codex não instala dependência sozinho: quem copia só o exemplo do Hefesto fica com a forja parada
+// em "dependência ausente" (issue 303).
+test('os dois READMEs mandam instalar a dependência junto do plugin que precisa dela', () => {
+  const precisam = JSON.parse(read('resources.json')).arquivos
+    .filter(x => x.source === 'codex/runtime/DEPENDENCIAS-IRIS.md').map(x => x.target.split('/')[1]);
+  assert.ok(precisam.length > 0);
+  for (const [arquivo, titulo] of [['../README.md', '## Como instalar no Codex'], ['README.md', '## Instalação']]) {
+    const secao = read(arquivo).split(`\n${titulo}\n`)[1].split('\n## ')[0];
+    const exemplos = [...secao.matchAll(/```sh\n([\s\S]*?)```/g)].map(m => m[1])
+      .filter(bloco => precisam.some(p => bloco.includes(`codex plugin add ${p}@hefesto`)));
+    assert.ok(exemplos.length > 0, `${arquivo}: nenhum exemplo instala ${precisam.join(' ou ')}`);
+    for (const bloco of exemplos) assert.match(bloco, /^codex plugin add iris@hefesto(?: &&)?$/m, `${arquivo}: exemplo sem a Iris`);
+    const nomes = precisam.map(p => p[0].toUpperCase() + p.slice(1)).sort().join(' e ');
+    assert.ok(secao.includes(`. ${nomes} precisam da Iris. Mimyr precisa do Bragir: para ele, troque também \`iris\` por \`bragir\` na linha anterior. O Codex não instala a dependência sozinho`),
+      `${arquivo}: falta dizer quem precisa de quem, e que o Codex não instala sozinho`);
+  }
+  // Quem só atualiza também pode estar sem ela: a exigência chegou depois de Hefesto e Odin.
+  const atualizar = read('../README.md').split('\n## Atualizar\n')[1].split('\n## ')[0].split('\n### Codex\n')[1];
+  assert.match(atualizar, /`codex plugin add iris@hefesto`/, 'atualizar no Codex: falta mandar instalar a Iris');
+});
+
 test('runtime comum resolve defaults na mesma raiz de consulta e escrita de Odin', () => {
   const runtime = read('runtime/RUNTIME.md');
   assert.match(runtime, /CODEX_HOME.*definido e não vazio/);

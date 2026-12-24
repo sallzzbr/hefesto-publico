@@ -16,4 +16,6 @@ Pedido (pode vir vazio — aí liste as metas): $ARGUMENTS
    calcula o aporte mensal necessário em 3 cenários (premissas explícitas, aceitas pelo usuário);
    o valor escolhido vira o `aporte_mensal_planejado`.
 3. Pedido de acompanhamento (progresso, ritmo, projeção de chegada): siga com a skill
-   `analisar-investimentos` (`/hestia:analisar-investimentos`).
+   `analisar-investimentos` (`/hestia:analisar-investimentos`). Ela pergunta quanto já foi juntado em
+   cada meta, a cada análise, porque nenhum arquivo guarda esse valor. Com mais de uma meta, ritmo e
+   projeção só saem com os movimentos de cada uma separados; sem isso, sai o progresso.

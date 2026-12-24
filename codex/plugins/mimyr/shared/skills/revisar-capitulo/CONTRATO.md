@@ -42,10 +42,12 @@ Check:
 Para achados mecânicos em batch, os scripts em `${CLAUDE_PLUGIN_ROOT}/scripts/` complementam a revisão
 (requerem o venv do workspace — bootstrap no README do plugin):
 
-- `corrigir_acentos.py <dir> --dry-run` — palavras sem acento no texto visível;
-- `remover_travessao.py <dir> --dry-run` — somente se o perfil selecionado proibir travessões ou o usuário pedir explicitamente;
+- `corrigir_acentos.py <dir> --dry-run` — palavras sem acento no texto visível. As que existem das
+  duas formas (por/pôr, valida/válida) saem como aviso: decida pela frase, não troque em lote;
+- `remover_travessao.py <dir> --dry-run` — somente se o perfil selecionado proibir travessões ou o usuário pedir explicitamente.
+  O que não tem troca segura, como célula só com o travessão, aparece no fim para decisão humana;
 - `melhorar_a11y.py <arquivo> --dry-run` — diff proposto de aria-labels de navegação, scopes de tabela e table-wrap, sem gravar;
-- `checar_svg_overflow.py <dir-do-curso>` — texto de SVG estourando o viewBox.
+- `checar_svg_overflow.py <dir-do-curso>` — texto de SVG que estoura o viewBox, colide com outro ou ficou sem medida.
 
 Os dry-runs de correção retornam exit 0 mesmo quando encontram mudanças: leia o diagnóstico,
 não interprete o código como ausência de achados. Aplicar `melhorar_a11y.py <arquivo>` sem

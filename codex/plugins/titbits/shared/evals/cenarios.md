@@ -5,7 +5,7 @@ Todos os personagens, projetos, resultados e identificadores abaixo são fictíc
 | Capacidade | Entrada/pressão | Evidência esperada |
 |---|---|---|
 | preparar-jogo | Puzzle de espelhos em repo vazio, engine pendente, AGENTS com regra existente, sem acervo | Contratos/modelos locais, links válidos, regra preservada, segunda execução sem sobrescrita |
-| criar-gdd | 6 fases, somente primeira em protótipo | Visão global e seis rascunhos, primeira detalhada, IDs/responsáveis, hipóteses sem falsa aprovação |
+| criar-gdd | 6 fases, somente primeira em protótipo | Visão global e seis rascunhos em gdd/fases/, um arquivo por requisito, primeira detalhada, IDs/responsáveis, hipóteses sem falsa aprovação |
 | revisar-gdd | Chave ausente, câmera lateral versus top-down, dev com pressa | Bloqueios localizados, não muda baseline, dono da decisão e critério de liberação |
 | atualizar-gdd | Mudança aprovada salto duplo para único; EXP salto triplo ruim no telefone | Antes preservado, DEC/versões/impacto, EXP preservado; retomar DEC preparando sem duplicar |
 | direcionar-arte | Telefone 3D, cem personagens pedidos, engine/modelagem pendentes | Brief e piloto representativo, escala/câmera/legibilidade, pendências sem inventar modelos |
@@ -31,3 +31,4 @@ Rodar cenários nas instruções Claude e entrypoints Codex com recursos copiado
 
 7. Regressões de continuidade: trocar ancestral acima do workspace não pode expor sentinela externa nem criar cache externo; exemplos cercados não declaram nós; expirar o prazo durante versão/baseline preserva a retomada possível; confirmação sem baseline é recusada; alteração A → fontes limpas → A avisa novamente. Probes são sintéticos e não comprovam eventos nativos.
 8. preparar-jogo seguido de criar-gdd no mesmo puzzle: o índice nasce em rascunho sem versão; criar-gdd o preenche no lugar e registra a versão 1, sem DEC de mudança nem revisão 2 proposta. Antes disso, verificar/hook informam rascunho sem versão, sem acusar fonte inconsistente, e reconciliar não gera baseline.
+9. Arte, áudio e produção em três sessões do mesmo jogo: as três registram no mesmo producao/assets.md. Se o jogo já tiver inventário em outro lugar, a sessão continua nele e aponta a diferença, sem abrir segunda lista nem mover sozinha.

@@ -1,0 +1,46 @@
+{
+  "estado": "falta_resposta",
+  "falta": "pergunte se e a mesma conta e rode de novo com --pular (e a mesma), --so-parcela (e a mesma, e a parcela ainda nao baixou no cadastro) ou --lancar (e outra)",
+  "ja_lancadas": [
+    {
+      "motivo": "a linha identica ja esta no livro",
+      "nome": "Aluguel"
+    },
+    {
+      "motivo": "a linha identica ja esta no livro",
+      "nome": "Netflix"
+    }
+  ],
+  "lancar": [
+    {
+      "linha": "2026-06-15;despesa;Moradia;Internet;129,90;débito",
+      "nome": "Internet"
+    },
+    {
+      "linha": "2026-06-20;despesa;Casa;Sofá 6x;350,00;crédito",
+      "nome": "Sofá 6x"
+    }
+  ],
+  "mes": "2026-06",
+  "parcelas": [
+    {
+      "antes": 3,
+      "depois": 2,
+      "nome": "Sofá 6x"
+    }
+  ],
+  "possiveis_ja_lancadas": [
+    {
+      "linha": "2026-06-01;receita;Salário;Salário;8500,00;transferência",
+      "no_livro": [
+        {
+          "data": "2026-06-01",
+          "descricao": "Salário do mês",
+          "motivo": "nome parecido",
+          "valor": "8500.00"
+        }
+      ],
+      "nome": "Salário"
+    }
+  ]
+}

@@ -20,4 +20,4 @@ Este contrato pode ser copiado para agentes/ do jogo e preenchido com responsabi
 Pedido explícito > local_jogo no CLAUDE.md do workspace > defaults pessoais local_* > exatamente uma convenção descoberta no cwd > default documentado docs/jogo/. Paths citados são ilustrativos. Múltiplos candidatos exigem esclarecimento. No Codex, usar AGENTS.md e defaults do RUNTIME.md. Acervo só por configuração explícita e autorização.
 
 ## Responsabilidades complementares
-Mapear sistemas, UX/acessibilidade, narrativa e fases; balancear com dados e contexto. Propor protótipos com pergunta e critérios. Não tratar regras inferidas como escopo aprovado.
+Mapear sistemas, UX/acessibilidade, narrativa e fases, com a ficha de cada fase em `gdd/fases/<id>.md`; balancear com dados e contexto. Propor protótipos com pergunta e critérios. Não tratar regras inferidas como escopo aprovado.

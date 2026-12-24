@@ -30,6 +30,12 @@ citados em exemplos e templates são **ilustrativos do default, não hardcode**.
 por domínio são fixas relativamente à base resolvida: `orcamento/`, `mercado/`,
 `investimentos/`.
 
+## Dois arquivos com o mesmo nome
+
+O Drive permite. Se houver mais de um arquivo com o nome procurado, não escolha: mostre os dois e
+pergunte qual vale, mesmo que seja só para ler. Como resolver está em
+`${CLAUDE_PLUGIN_ROOT}/skills/orcamento/references/gravacao-segura.md`.
+
 ## Campos permitidos
 
 - `local_dados`: pasta-base dos dados no Google Drive (default: `Financas/hestia/`).

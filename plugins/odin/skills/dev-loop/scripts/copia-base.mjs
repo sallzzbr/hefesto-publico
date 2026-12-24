@@ -5,7 +5,7 @@
 // para um diretório fora do workspace (ou num diretório que o Git dele ignora), e os testes
 // atuais da SPEC e o apoio do portão são sobrepostos.
 //
-//   criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON de dirs>] [--apoio <array JSON>] [--recibo original]
+//   criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON de dirs>] [--uv sim|nao] [--apoio <array JSON>] [--recibo original]
 //   remover <dir>
 //
 // `--vincular` cria symlinks na cópia para diretórios de dependência do workspace (ex.:
@@ -13,10 +13,16 @@
 // dependência que aponta para o código do workspace (install editável, pacote de workspace)
 // faz a cópia importar a implementação; isso aparece como teste verde na base e bloqueia
 // (direção segura), nunca como vermelho falso.
+//
+// uv e pnpm 11 sincronizam a pasta antes do comando e, pelo link, regravariam a do projeto com o
+// caminho da cópia (issue 296). Com uv, o ambiente Python não é vinculado (`naoVinculados`): o
+// `uv run` cria outro na cópia. `--uv` diz se os comandos usam `uv run`; sem ele, vale o uv.lock ao
+// lado do ambiente. Com pnpm, a conferência é desligada no pnpm-workspace.yaml da cópia. `remover`
+// compara as pastas com o retrato tirado em `criar` e devolve `vinculosAlterados`.
 import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
-import { dentro, git, gitEnv, lstatExiste, parseOptionPairs, relativoSeguro as relativoSeguroComum, resolveCopyParent, writeGitBlocker } from './copia-descartavel.mjs';
+import { dentro, ehVenv, git, gitEnv, lstatExiste, parseOptionPairs, relativoSeguro as relativoSeguroComum, resolveCopyParent, retratoDosVinculos, uvInstalaProjeto, vinculosAlterados, writeGitBlocker } from './copia-descartavel.mjs';
 import { hashesDeTestes } from './hashes-testes.mjs';
 
 const MARCA = '.odin-copia-base';
@@ -82,6 +88,9 @@ async function materializarBlobs(entradas, gravar, processo) {
     if (erro || erroDeEnvio) throw erro ?? erroDeEnvio;
   } finally {
     clearTimeout(timeout);
+    // Saída por ler segura o `close` do processo: sem descartá-la, um erro no meio terminava o script com 13, sem
+    // mensagem e com a cópia pela metade para trás.
+    processo.stdout.destroy();
     if (processo.exitCode === null && processo.signalCode === null) processo.kill('SIGKILL');
     await fim;
   }
@@ -95,8 +104,9 @@ async function criar(ref, testesJson, resto) {
   if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`ref não resolve para commit: ${ref}`);
   const testes = JSON.parse(testesJson);
   if (!Array.isArray(testes) || !testes.length || !testes.every(relativoSeguro)) throw new Error('testes: array JSON não vazio de paths relativos');
-  const o = parseOptionPairs(resto, ['--pai', '--vincular', '--apoio', '--recibo']);
+  const o = parseOptionPairs(resto, ['--pai', '--vincular', '--uv', '--apoio', '--recibo']);
   if (o.recibo !== undefined && o.recibo !== 'original') throw new Error('--recibo exige original');
+  if (o.uv !== undefined && !['sim', 'nao'].includes(o.uv)) throw new Error('--uv: sim ou nao');
   const vincular = o.vincular === undefined ? [] : JSON.parse(o.vincular);
   if (!Array.isArray(vincular) || !vincular.every(relativoSeguro)) throw new Error('--vincular: array JSON de paths relativos');
   // Apoio do portão TDD (helpers, fixtures): sobreposto como os testes, sem hash de proteção.
@@ -172,18 +182,33 @@ async function criar(ref, testesJson, resto) {
       return destino;
     };
     for (const [p, origem] of origens) copyFileSync(origem, destinoSeguro(p));
-    const vinculados = [];
-    for (const p of vincular.map(x => posix.normalize(x))) {
+    const vinculados = [], naoVinculados = [];
+    const pastas = vincular.map(x => posix.normalize(x));
+    writeFileSync(join(dir, MARCA), JSON.stringify({ ref, sha, workspace: root, vincular: pastas, retrato: retratoDosVinculos(root, pastas) }) + '\n');
+    for (const p of pastas) {
       const origem = resolve(root, p);
       if (!existsSync(origem) || !lstatSync(origem).isDirectory() || lstatExiste(join(dir, p))) continue;
+      if (ehVenv(origem) && uvInstalaProjeto(dirname(origem)) && (o.uv === undefined ? existsSync(join(dirname(origem), 'uv.lock')) : o.uv === 'sim')) {
+        naoVinculados.push({ path: p, motivo: 'uv run cria o ambiente na cópia e, pelo link, regravaria o do projeto. Para usar o do projeto (runner que o uv não instala sozinho, por exemplo), rode uv run --no-sync ou o python do .venv, com --uv nao' });
+        continue;
+      }
       // Windows sem Modo de Desenvolvedor recusa symlink comum de diretório; junction não.
       symlinkSync(origem, destinoSeguro(p), process.platform === 'win32' ? 'junction' : undefined);
       vinculados.push(p);
     }
+    const configPnpm = 'pnpm-workspace.yaml';
+    // O pnpm lê a configuração mais próxima, subindo da pasta do pacote; sem nenhuma, a do lado do lock.
+    const subida = p => (p === '.' ? ['.'] : [p, ...subida(dirname(p))]);
+    const raizPnpm = p => [configPnpm, 'pnpm-lock.yaml'].map(nome => subida(dirname(p)).find(d => existsSync(join(root, d, nome)))).find(Boolean);
+    for (const raiz of new Set(vinculados.map(raizPnpm).filter(Boolean))) {
+      const config = join(raiz, configPnpm);
+      const texto = existsSync(join(dir, config)) ? readFileSync(join(dir, config), 'utf8') : 'packages:\n  - "."\n';
+      writeFileSync(destinoSeguro(config), texto.replace(/^verifyDepsBeforeRun:.*\n?/gm, '').trimEnd() + '\nverifyDepsBeforeRun: false\n');
+    }
     // O --pai pode ser um diretório ignorado dentro do workspace: sem o bloqueador, git na cópia subiria até ele.
     writeGitBlocker(dir);
     const out = {
-      dir, ref, sha, testes: copiados, apoio: apoioCopiado, vinculados,
+      dir, ref, sha, testes: copiados, apoio: apoioCopiado, vinculados, naoVinculados,
       hashesDosTestes: hashesDeTestes(copiados, dir),
       limites: 'sem repositório Git (git falha dentro da cópia), submódulos e arquivos LFS não materializados; dependências só via --vincular; nada instalado',
     };
@@ -205,8 +230,9 @@ function remover(alvo) {
   const dir = realpathSync(alvo);
   const marca = JSON.parse(readFileSync(join(dir, MARCA), 'utf8'));
   if (!marca || typeof marca.sha !== 'string') throw new Error('diretório sem marca de cópia da base; nada removido');
+  const alterados = marca.retrato ? vinculosAlterados(marca.retrato, retratoDosVinculos(marca.workspace, marca.vincular)) : [];
   rmSync(dir, { recursive: true, force: false });
-  return { removido: dir, sha: marca.sha };
+  return { removido: dir, sha: marca.sha, vinculosAlterados: alterados };
 }
 
 try {
@@ -214,7 +240,7 @@ try {
   let out;
   if (modo === 'criar' && a && b) out = await criar(a, b, resto);
   else if (modo === 'remover' && a && b === undefined) out = remover(a);
-  else throw new Error('uso: copia-base.mjs criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON>] [--apoio <array JSON>] [--recibo original] | remover <dir>');
+  else throw new Error('uso: copia-base.mjs criar <ref> <array JSON de testes> [--pai <dir>] [--vincular <array JSON>] [--uv sim|nao] [--apoio <array JSON>] [--recibo original] | remover <dir>');
   console.log(JSON.stringify(out));
 } catch (e) {
   console.error(`ERRO: ${e.message}`);

@@ -23,7 +23,7 @@ trabalha de contexto local + (opcionalmente) a análise de criativos mais recent
 4. **Prova social / UGC** — testimonial, review, momento autêntico, estética lo-fi.
 5. **Ângulo não testado** — combinação `hook × framework × arquétipo` identificada como
    ausente pela análise de criativos mais recente (`hermes:analisar-criativos`); sem análise
-   disponível, declare o default escolhido e o banner de aviso (abaixo).
+   disponível, declare o default escolhido e ponha o banner de aviso no backlog.
 
 ## Antes de gerar
 
@@ -147,38 +147,15 @@ doméstica reconhecível; a contradição (o que a pessoa diz × o que ela faz);
 que só quem convive nota. Nunca de adjetivo afetivo genérico — sentimento declarado no lugar
 de cena é o atalho que produz frase intercambiável.
 
-- **Frases banidas são camada de marca**: a lista específica vive no workspace (tom de voz
-  aplicado / princípios criativos) e se consulta **por lookup** a cada rodada, nunca de
-  memória. O padrão a reconhecer é sempre o mesmo: **fórmula afetiva genérica que caberia no
-  anúncio de qualquer concorrente trocando só o nome da marca** — se cabe, está banida por
-  definição, esteja ou não na lista.
+- **Frases banidas são camada de marca**, consultadas no workspace a cada rodada. O padrão a
+  reconhecer é sempre o mesmo: **fórmula afetiva genérica que caberia no anúncio de qualquer
+  concorrente trocando só o nome da marca** — se cabe, está banida, esteja ou não na lista.
 
-## Cada conceito (bloco completo)
+## Escrever e gravar os conceitos
 
-- **Hipótese**: "Apostamos que [público] vai responder a [ângulo] porque [razão ancorada em
-  dado/comportamento — cite a fonte]".
-- **Observação humana**: em 1 frase, a verdade específica observável que sustenta a headline.
-  Sem ela o conceito não é escrito — headline sem observação é template com palavra dentro.
-- **Arte**: arquétipo (slug canônico da marca), **estilo** (slug do cardápio de estilos do
-  workspace, quando existir, ex.: post-it, conversa de celular, foto de produto, nativo de
-  celular; sem cardápio, descreva o estilo em 2-3 palavras), formato, composição executável (plano
-  principal, ambiente, texto sobreposto exato ≤ ~5 palavras + posição, cor dominante),
-  orientação.
-- **Copy**: headline (≤125 chars) **aprovada nos 4 testes** — declare no brief o resultado do
-  teste de troca do termo definidor —, body (situação → desenvolvimento conforme framework →
-  CTA com oferta vigente), CTA button (valores da plataforma: `SHOP_NOW`, `LEARN_MORE`...),
-  URL destino. Copy **original** — inspirar em padrão de concorrente, nunca copiar texto.
-- **Teste**: variável isolada vs anúncio referência (**exatamente UMA**), sinal de sucesso e
-  critério de pausa **ancorados no CAC alvo do unit-economics mais recente** — nunca números
-  de memória; sem relatório disponível, declare faixa e marque "ajustar com o humano".
-
-## Gravação
-
-6 arquivos em `marketing/criativos/briefs/`: `AAAA-MM-DD-<tema>-c1.md` … `-c5.md` (um por
-conceito, frontmatter: tema, angulo, estilo, publico_alvo, objetivo, observacao_humana, criado_em,
-status: a-produzir, baseado_em_analise) + `-backlog.md` (tabela-resumo com prioridade 🔴 evidência / 🟡 clássico
-/ 🟢 exploração e links; registra também as headlines candidatas que o humano não escolheu,
-com o motivo, e o estado da voz de cliente).
+**Com as headlines escolhidas, leia `references/conceito-e-gravacao.md` antes de escrever**: o bloco
+completo de cada conceito, os 6 arquivos a gravar em `marketing/criativos/briefs/` e o banner de aviso.
+Depois de um resumo automático da conversa, leia de novo: só o começo desta skill volta sozinho.
 
 ## Regras
 
@@ -187,8 +164,6 @@ com o motivo, e o estado da voz de cliente).
 - Conceito com headline reprovada em qualquer um dos 4 testes **não entra no backlog**:
   reescreve ou cai. Ângulo obrigatório não é licença pra entregar frase vazia — se o ângulo
   não rendeu ideia, diga isso e proponha o que falta descobrir sobre o público.
-- Rodou sem análise de criativos recente (>30d ou inexistente) → banner no topo do backlog:
-  "⚠️ Conceitos baseados só em contexto da marca, não validados em padrões da conta".
 - Saída é briefing: esta skill não produz arte nem publica. Próximo passo:
   `hermes:criativo-fluxo` (fluxo completo com rotas) por brief aprovado — o portão de ideia de
   lá refaz os 4 testes antes de qualquer imagem; brief que já chega aprovado poupa uma volta.

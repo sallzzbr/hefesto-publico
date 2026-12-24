@@ -49,10 +49,11 @@ function responderFixture(pedido, tabela) {
 
 test('plano Odin escolhe por aptidão e esforço disponível sem abrir um run', t => {
   const { cli, pasta, arquivo } = ambiente(t);
-  const guia = readFileSync(join(pacote, 'skills/dev-loop/references/execucao.md'), 'utf8');
+  const nativa = nome => readFileSync(join(pacote, 'skills/dev-loop/references', nome), 'utf8');
+  const guia = nativa('plano-e-modelos.md');
   const entrega = readFileSync(join(pacote, 'skills/entregar/SKILL.md'), 'utf8');
-  assert.match(entrega, /Antes do opt-in do Loop, .*execucao\.md#plano-de-custo-e-instalação.*mapa opcional de modelos por papel/);
-  assert.match(guia, /fork_turns: "none"/);
+  assert.match(entrega, /Antes do opt-in do Loop, .*plano-e-modelos\.md#plano-de-custo-e-instalação.*mapa opcional de modelos por papel/);
+  assert.match(nativa('execucao.md'), /fork_turns: "none"/);
   const exemplo = JSON.parse(guia.split('### Propor o roteamento')[1].split('```json')[1].split('```')[0]);
   assert.deepEqual(cli('plano', arquivo('modelos.json', exemplo)), mapa);
   const entrada = arquivo('modelos.json', catalogo);

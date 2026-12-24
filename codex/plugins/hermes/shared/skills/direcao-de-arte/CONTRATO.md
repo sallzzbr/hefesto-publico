@@ -92,74 +92,18 @@ ação é reduzida ou removida — inclusive faixas, fundos e blocos decorativos
 — é o elemento visual principal. A oferta **não** pode ganhar mais atenção que ele: primeiro a
 pessoa deseja a peça, depois percebe a condição promocional.
 
-## Contraste sem painel
+## Composição e produção
 
-**Painel opaco grande não é estrutura automática.** Bloco chapado ocupando meia peça vira
-página de destino comprimida e rouba o protagonismo do produto. Quando o texto precisar de
-contraste, escolha e **declare** uma destas quatro:
+**Antes de escrever a composição de uma rota, leia `references/composicao-e-producao.md`**: os quatro
+recursos de contraste, o recorte do feed, foto de produto, arte aplicada, quadro montado e portfólio.
+Depois de um resumo automático da conversa, leia de novo: só o começo desta skill volta sozinho.
+O que vale em toda rota:
 
-1. **caixa ajustada ao conteúdo** (respira o texto, não a peça inteira);
-2. **gradiente localizado**, só sob o texto;
-3. **texto em área negativa da imagem** (céu, parede, fundo liso já existente na foto);
-4. **card pequeno sobreposto** à fotografia.
-
-**Recurso automático exige justificativa por rota:** caixa-alta, contorno, sombra, fonte
-inclinada e centralização são permitidos, nunca default. Cada um que a rota usar vem com o
-motivo escrito ("caixa-alta só na oferta, pra separar do corpo"). Sem motivo, não usa — efeito
-empilhado lê como amador e derruba a percepção de qualidade do produto.
-
-## Recorte de superfície (área de leitura 1:1)
-
-Superfícies de feed **recortam formato mais alto que quadrado para o quadrado central** — o
-que estiver fora dele simplesmente não é exibido. Regra de composição, não de revisão:
-
-- **Tudo que carrega a mensagem** — headline, produto, oferta, assinatura — mora na **banda
-  central** (em 4:5, o quadrado central do quadro). O que sobra acima e abaixo é respiro
-  descartável, nunca conteúdo.
-- **Margem de segurança se mede da BANDA, não da borda do quadro**: elemento "dentro da
-  margem" do quadro alto pode estar inteiro fora do quadrado que o feed exibe.
-- Formatos derivados (story, 1:1) são **recomposições**, não recortes da peça alta.
-
-## Produção sobre produto
-
-Princípios de estúdio para peça em que o produto físico aparece — cada um nasceu de defeito
-real que passou por composição "correta":
-
-**Fotografia de produto**
-
-- **Recorte de e-commerce é catálogo, não anúncio.** A foto de listagem serve pra escolher,
-  não pra desejar — anúncio pede tratamento (luz direcional, textura visível, enquadramento
-  decidido), não a foto da vitrine colada num fundo.
-- **Sombra de contato obrigatória** em produto sobre superfície ou fundo: é a ausência dela
-  que faz a peça parecer colada — não a qualidade do recorte.
-- **Mockup vem da fonte oficial do produto** (o canal onde ele é vendido), nunca de arquivo
-  solto em pasta local: se a peça não está na fonte oficial, ela não está à venda e não
-  entra em anúncio.
-- **Coleção usa template único**: mesmo tipo de foto, mesma escala, mesma direção de luz,
-  peças alinhadas pela base. Fotos de fontes misturadas não formam sistema — e nenhum ajuste
-  de layout conserta isso.
-- **Peça escura não sobrepõe peça escura** (nem fundo escuro): sem separação de valor o
-  produto some e sobra texto flutuando.
-
-**Arte aplicada sobre o produto**
-
-- **Geometria de aplicação da arte é atributo do PRODUTO, medida nele** — nunca média de loja.
-  Posição e proporção da arte variam por produto; um número médio erra em todos.
-- **Conteúdo ≠ canvas:** antes de escalar ou posicionar uma arte, recorte o bounding box do
-  conteúdo real — escalar o canvas inteiro (com as margens vazias junto) entorta toda a
-  conta de proporção.
-- **Textura modulada por luminância SUAVIZADA:** modular a arte pela luminância crua do
-  material serrilha traço fino; suavize o mapa antes de aplicar.
-- **Posição medida no produto real, nunca estimada:** estimar de olho erra o ponto de
-  aplicação — meça na foto do produto e grave a medida.
-
-**Quadro montado vence cena recortada.** Quando a cena gerada/fotografada não fecha o
-layout, recortar troca um defeito por outro. Monte a superfície no tamanho do quadro e
-posicione o produto onde a hierarquia pede — a peça nasce no formato, não é adaptada a ele.
-
-**Portfólio: duas peças não argumentam a mesma coisa.** Duas peças do mesmo conjunto com o
-mesmo argumento canibalizam o leilão e tornam o resultado inatribuível. Diferencie o
-**argumento**, não só a arte.
+- **Painel opaco grande não é estrutura automática.** Texto sobre imagem usa um dos quatro recursos,
+  declarado.
+- **Tudo que carrega a mensagem fica na banda central 1:1**: o feed corta o resto.
+- **Se o produto físico aparece, é com mockup da fonte oficial e sombra de contato.** Foto de vitrine colada num
+  fundo não é anúncio.
 
 ## Processo
 
@@ -168,7 +112,8 @@ mesmo argumento canibalizam o leilão e tornam o resultado inatribuível. Difere
    headline aprovada nos 4 testes de copy e hierarquia de leitura (contrato em
    `criativo-fluxo/references/portao-de-ideia.md`). Faltou o mínimo → devolva o que falta; não
    complete com suposição. **Brief sem ideia não vira rota**, inclusive neste caminho avulso —
-   as rotas daqui alimentam o estágio `produzir`, que não reabre a questão da ideia.
+   as rotas daqui alimentam o estágio `produzir`, que não reabre a questão da ideia. Brief com `variavel` no
+   frontmatter é variação de um vencedor, não rota nova: vai direto para `hermes:criativo-fluxo`, com `variacao`.
 2. **Prancheta** — leia a camada de marca do workspace (`branding/`,
    `contexto/identidade-visual.md`) e busque referências no banco visual
    (`marketing/referencias/banco-visual/_indice.csv`): **por estilo primeiro** (a coluna
@@ -194,18 +139,21 @@ mesmo argumento canibalizam o leilão e tornam o resultado inatribuível. Difere
    e por que ocupa o espaço que ocupa). Rota sem hierarquia declarada e sem justificativa por
    elemento é **entrega incompleta** — não apresente, complete. Além disso, por rota:
    estilo (slug do cardápio do workspace, ou descrição curta sem cardápio, e se a conta já o
-   rodou), arquétipo (slug canônico da marca), composição executável,
-   `prompt_ia` quando houver imagem gerada (fotografia realista, nunca ilustração; **sem
-   texto na imagem** — texto é overlay programático), comando de rough barato, comando de
-   overlay previsto completo, referência-âncora e porquê. Brief pedindo arquétipo diferente
-   do trilho vencedor → **sinalize o conflito**, não resolva sozinho.
-4. **Artefato auditável** — grave `marketing/registry/criativos/<slug>__rotas.md`
-   (frontmatter: slug, brief_path, prancheta, rotas completas, `rota_aprovada: null`,
-   criado_em) + seção legível com, por rota, estilo, ideia única, ordem de leitura, recurso de
-   contraste e a justificativa de cada elemento. Rota sem esses quatro não vai pro artefato.
-5. **Aprovação é humana e VISUAL** — apresente as rotas **lado a lado numa imagem só**
-   (com roughs quando existirem; rota só de overlay ganha uma prévia composta, de custo zero)
-   e espere a escolha. Nunca marque `rota_aprovada` sem decisão explícita do humano.
+   rodou), arquétipo (slug canônico da marca), `segmento`, composição executável,
+   `textoEsperado`, `acoes` (em campos, nunca como comando pronto), referência-âncora e porquê.
+   Imagem gerada é fotografia realista, nunca ilustração, e **sem texto na imagem**: texto é
+   overlay programático. Brief pedindo arquétipo diferente do trilho vencedor → **sinalize o
+   conflito**, não resolva sozinho.
+4. **Artefato auditável** — leia `references/artefato-de-rotas.md` (exemplo completo e o que decide
+   se a rota passa) e grave `marketing/registry/criativos/<slug>__rotas.md`, com
+   `rota_aprovada: null` e a seção legível por rota. Rota sem ideia única, ordem de leitura, recurso
+   de contraste e justificativas não vai pro artefato. Rota sem `segmento` ou sem `acoes` também não:
+   `hermes:criativo-fluxo` a recusa.
+5. **Aprovação é humana e VISUAL** — apresente as rotas **lado a lado numa imagem só** e espere a
+   escolha. Nunca marque `rota_aprovada` sem decisão explícita do humano. Rota com foto gerada
+   precisa do rough, que esta skill não faz: quem gera é `hermes:criativo-fluxo`, com `rotasPath`
+   apontando para o artefato, depois da ficha da ideia aprovada e do opt-in de custo. Rota só de
+   overlay ganha uma prévia composta, de custo zero.
 
 ## Regras
 

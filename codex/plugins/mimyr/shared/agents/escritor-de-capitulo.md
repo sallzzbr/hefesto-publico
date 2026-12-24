@@ -41,8 +41,9 @@ Regras inegociáveis:
    nada) → checagem rápida quando conceitual. Tempo de leitura = palavras ÷ 200, arredondado
    pra cima. Navegação/progresso conforme a posição informada no prompt.
 4. **Voz é do bragir:** a prosa final sai via `bragir:escrever-como-autor` (com o mesmo `perfilDeVozPath` usado pela revisão). Tratamento, pontuação e ritmo seguem o perfil local selecionado; jargão traduzido na primeira ocorrência.
-5. **Diagrama SVG criado/editado** → rode `checar_svg_overflow.py` (venv do workspace) antes de
-   reportar concluído; não estime largura por contagem de caracteres.
+5. **Diagrama SVG criado/editado** → rode `checar_svg_overflow.py` (venv do workspace) com
+   `--arquivo` do seu capítulo antes de reportar concluído; não estime largura por contagem de
+   caracteres. Aviso sobre outra página não é seu.
 6. **Impasse não se improvisa.** Fonte ausente, contrato impossível de cumprir, critério
    contraditório → `status: "bloqueado"` com o motivo; quem escala é o harness.
 7. **Nunca**: `git commit`, `git push`, tocar em template/build/deploy do workspace, inventar

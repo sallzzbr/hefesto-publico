@@ -19,7 +19,7 @@ estrutura relativa a cada base é fixa:
 - `contexto/identidade-visual.md` — cores/fontes/formatos da marca
 - `marketing/criativos/{briefs,base,renders}/` — briefs, imagens-base e renders finais
 - `marketing/referencias/banco-visual/_indice.csv` — referências visuais (vencedoras primeiro)
-- `marketing/registry/criativos/` — artefatos e reports (`__ideia.md`, `__rotas.md`, `__validacao_iterN.md`, `_validacoes.csv`)
+- `marketing/registry/criativos/` — artefatos e reports (`__ideia.md`, `__rotas.md`, `__rota<n>__validacao_iter<N>.md`, `_validacoes.csv`)
 - `marketing/producao/pacotes-aprovacao/` — pacotes de decisão humana
 - `scripts/` — `gerar_imagem.py` (somente para imagem IA), `compor_*.py`, `validar_criativo.py` (Pillow), com `.venv`
 
@@ -72,7 +72,11 @@ imagem fornecido pelo plugin.
 3. **Banco visual populado** — ao menos a vencedora principal em
    `marketing/referencias/banco-visual/`. Vazio não bloqueia, mas degrada a ancoragem
    (o diretor sinaliza `baselinePath: null` e o critério D vira sinalização).
-4. **Arquétipo com imagem IA** exige chave no `.env` do workspace (`OPENAI_API_KEY` ou
+4. **Compositor e validador testados num PNG de exemplo** — em workspace novo, ou quando um dos dois scripts
+   mudou, componha um exemplo fora de `renders/` e valide com `--texto-esperado` e `--log-render`, sem custo.
+   Só siga para imagem IA se o validador imprimir `checks` com `texto_fiel` em `pass`: sem isso a peça não
+   fecha, e a falha só apareceria depois das imagens pagas. O contrato está em `references/workspace-minimo.md`.
+5. **Arquétipo com imagem IA** exige chave no `.env` do workspace (`OPENAI_API_KEY` ou
    `GEMINI_API_KEY`). Arquétipo `texto` roda com **zero API de imagem**.
 
-Para um projeto novo, consulte [Comece aqui](${CLAUDE_PLUGIN_ROOT}/README.md) e confirme a criação do workspace. Sem motor de imagem, proponha `arquetipo: texto`, `semGeracao: true` e apenas `compor_texto` com `textos.titulo` e `validar`. Use o título em `textoEsperado` e o caminho do PNG seguido de `.json` em `logRender`. Preserve o portão de ideia e a aprovação da rota. Se foto for essencial, registre o bloqueio. Sem Pillow, indique o preparo manual do venv no guia de início e entregue o brief, sem simular render.
+Para um projeto novo, consulte [Comece aqui](${CLAUDE_PLUGIN_ROOT}/README.md) e confirme a criação do workspace. Sem motor de imagem, proponha `arquetipo: texto`, `semGeracao: true` e apenas `compor_texto` com `textos.titulo` e `validar`. Use o título em `textoEsperado` e o caminho do PNG seguido de `.json` em `logRender`. O compositor do kit só muda título e formato: defeito visual apontado na crítica termina em `escalado` até o script ganhar uma opção para corrigi-lo. Preserve o portão de ideia e a aprovação da rota. Se foto for essencial, registre o bloqueio. Sem Pillow, indique o preparo manual do venv no guia de início e entregue o brief, sem simular render.

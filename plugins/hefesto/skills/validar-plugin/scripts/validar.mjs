@@ -119,11 +119,43 @@ const SELF = resolve(process.argv[1] ?? '');
 function lerJson(caminho) {
   if (!existsSync(caminho)) { erro(rel(caminho), 'arquivo não existe'); return null; }
   try {
-    return JSON.parse(readFileSync(caminho, 'utf8'));
+    const valor = JSON.parse(readFileSync(caminho, 'utf8'));
+    if (valor !== null && typeof valor === 'object' && !Array.isArray(valor)) return valor;
+    erro(rel(caminho), 'o conteúdo precisa ser um objeto JSON');
   } catch (e) {
     erro(rel(caminho), 'JSON inválido — ' + e.message);
-    return null;
   }
+  return null;
+}
+
+// Aspa sem par quebra o YAML e o Claude Code descarta o frontmatter inteiro: a skill perde a
+// description, o agente perde model e disallowedTools. Confere só as aspas, não o resto do YAML:
+// tira os blocos de texto (> e |), tira os valores citados que fecham e procura aspa no que sobrou.
+const CHAVE_CITADA = String.raw`(?:"[^"\n]*"|'[^'\n]*')[ \t]*:(?:\s|$)`;
+// Antes, dois ajustes: o campo que abre um item de lista perde o traço e fica na coluna dos irmãos,
+// e o valor citado que começa na linha de baixo sobe para a linha do campo.
+const ITEM_COM_CAMPO = new RegExp(String.raw`^([ \t]*)-( +)(?=- |[\w.-]+:|${CHAVE_CITADA})`, 'gm');
+const VALOR_ABAIXO = new RegExp(String.raw`^([ \t]*[\w.-]+:)[ \t]*\n[ \t]+(?=["'])(?!${CHAVE_CITADA})`, 'gm');
+const BLOCO_DE_TEXTO = /^([ \t]*)((?:- +)*(?:(?:[^\s"':]+|"[^"\n]*"|'[^'\n]*'):[ \t]+|- +)[|>])[-+\d]*[ \t]*(?:#.*)?$(?:\n(?:\1[ \t]+.*|[ \t]*)$)*/gm;
+// O valor que fecha e continua numa linha mais recuada não sai: para o YAML é texto depois do fecho.
+const VALOR_CITADO = /^(?!["'])(([ \t]*)(?:- +)*(?:[\w.-]+:[ \t]+)?)(?:"(?:[^"\\\n]|\\(?:[\s0abefnrtvLNP_"/\\]|x[\da-fA-F]{2}|u[\da-fA-F]{4}|U[\da-fA-F]{8})|\n(?=\s))*"|'(?:[^'\n]|''|\n(?=\s))*')[ \t]*(?:[ \t]#.*)?$(?!\n\2[ \t]+[^\s#\]},])/gm;
+const ASPA_ABERTA = new RegExp(String.raw`^(?:(?!${CHAVE_CITADA})|[ \t]*(?:- +)*(?:- +|[\w.-]+:[ \t]+)(?:[|>][-+\d]*)?)["']`, 'm');
+// Em lista entre colchetes e mapa entre chaves pode vir vírgula depois do par, então só vale a aspa que não fechou.
+const MAPA_OU_LISTA = /^[\w.-]+:\s*[[{]|[[{][ \t]*$/m;
+const SIMPLES_FECHADA = /(^|[\s,[({=:])'(?:[^'\n]|''|\n(?=\s))*'(?=$|[\s,\])}:])/gm;
+// A mesma aspa simples sem fecho, abrindo um item no meio da linha.
+const SIMPLES_NA_LISTA = /^[ \t]*(?:- +)*[\w.-]+:\s*[[{](?:[^\]}]*[[{,:])?\s*'/m;
+// Aqui a aspa que sobra fora dos parênteses vira parte do nome, e a ferramenta deixa de ser liberada ou proibida.
+const FERRAMENTAS = /^(?:(?:dis)?allowed-?tools|tools):/i;
+function campoComAspaSolta(bloco) {
+  const resto = bloco.replace(/\r/g, '').replace(ITEM_COM_CAMPO, '$1 $2').replace(BLOCO_DE_TEXTO, '$1$2')
+    .replace(VALOR_ABAIXO, '$1 ').replace(VALOR_CITADO, '$1');
+  const campo = resto.split(/\n(?=[^\s#-])/).find((c) => {
+    const sobra = c.replace(/'"'/g, '').replace(SIMPLES_FECHADA, '$1').replace(/\\./g, '').replace(/"[^"]*"/g, '').replace(/(^|\s)#.*/g, '');
+    return ASPA_ABERTA.test(MAPA_OU_LISTA.test(c) ? sobra : c) || sobra.includes('"') || SIMPLES_NA_LISTA.test(sobra)
+      || (FERRAMENTAS.test(c) && sobra.replace(/\([^)]*\)/g, '').includes("'"));
+  });
+  return campo?.trim().split(':')[0];
 }
 
 function frontmatter(caminho) {
@@ -133,6 +165,8 @@ function frontmatter(caminho) {
   const fecho = texto.slice(3).match(/\r?\n---[ \t]*(\r?\n|$)/);
   if (!fecho) return { ok: false, motivo: 'frontmatter não fechado (falta linha com apenas ---)' };
   const bloco = texto.slice(3, 3 + fecho.index);
+  const solta = campoComAspaSolta(bloco);
+  if (solta) return { ok: false, aspas: true, motivo: `aspas sem par ou com escape inválido em "${solta}" — o Claude Code pode descartar o frontmatter inteiro; feche o par ou, se a aspa é do texto, ponha o valor todo entre aspas simples, com cada apóstrofo dobrado ('')` };
   // YAML exige espaço depois dos dois-pontos: "description:valor" não é o campo description
   const m = bloco.match(/^description:(?:[ \t]+(.*))?$/m);
   if (!m) return { ok: false, motivo: 'frontmatter sem campo description' };
@@ -176,28 +210,32 @@ function arquivosTextoRecursivos(dir) {
   return achados;
 }
 
-function extrairInventarioDeLinha(arquivo, texto, regex, rotulo) {
+function extrairInventarioDeLinha(arquivo, texto, regex, rotulo, marca) {
+  const formato = `escreva numa linha só, com todos os plugins: publica os plugins ${marca}nome${marca} (resumo), ${marca}outro${marca} (resumo)`;
   const linhas = texto.split(/\r?\n/);
-  const idx = linhas.findIndex((linha) => /publica\b.*plugins?\b/i.test(linha));
+  // Uma frase de abertura ("este repositório publica plugins...") não esconde a do inventário, que traz os nomes marcados.
+  const frase = (linha) => /publica\b.*plugins?\b/i.test(linha);
+  const comNomes = linhas.findIndex((linha) => frase(linha) && linha.search(regex) !== -1);
+  const idx = comNomes === -1 ? linhas.findIndex(frase) : comNomes;
   if (idx === -1) {
-    erro(rel(arquivo), `sem linha de inventário de plugins em ${rotulo}`);
+    convencao(rel(arquivo), `sem linha de inventário de plugins em ${rotulo} — ${formato}`);
     return null;
   }
   const nomes = [...linhas[idx].matchAll(regex)].map((m) => m[1]);
   if (!nomes.length) {
-    erro(rel(arquivo), `linha de inventário de plugins em ${rotulo} sem nomes reconhecíveis`);
+    convencao(rel(arquivo), `linha de inventário de plugins em ${rotulo} sem nomes reconhecíveis — ${formato}`);
     return null;
   }
   const unicos = [...new Set(nomes)];
   if (unicos.length !== nomes.length) {
-    erro(rel(arquivo), `linha de inventário de plugins em ${rotulo} repete nomes`);
+    convencao(rel(arquivo), `linha de inventário de plugins em ${rotulo} repete nomes`);
     return null;
   }
   return { nomes: unicos, linha: idx + 1 };
 }
 
-function compararInventarioDoDoc(arquivo, texto, regex, rotulo, esperados) {
-  const inventario = extrairInventarioDeLinha(arquivo, texto, regex, rotulo);
+function compararInventarioDoDoc(arquivo, texto, regex, rotulo, marca, esperados) {
+  const inventario = extrairInventarioDeLinha(arquivo, texto, regex, rotulo, marca);
   if (!inventario) return;
 
   const faltando = esperados.filter((nome) => !inventario.nomes.includes(nome));
@@ -206,7 +244,7 @@ function compararInventarioDoDoc(arquivo, texto, regex, rotulo, esperados) {
     const partes = [];
     if (faltando.length) partes.push(`faltando: ${faltando.join(', ')}`);
     if (extras.length) partes.push(`extras: ${extras.join(', ')}`);
-    erro(
+    convencao(
       rel(arquivo),
       `inventário de plugins difere do marketplace.json (linha ${inventario.linha}; ${partes.join('; ')})`,
     );
@@ -444,6 +482,9 @@ function compararEstruturaDoReadmePlugin(arquivo, texto, dirPlugin) {
 const mpCaminho = join(raiz, '.claude-plugin', 'marketplace.json');
 const mp = lerJson(mpCaminho);
 if (!mp) { imprimir(); process.exit(1); }
+// A frase de inventário e a regra de paths de workspace são convenções do Hefesto. No marketplace de
+// outra pessoa elas só avisam: o Claude Code carrega o plugin do mesmo jeito.
+const convencao = mp.name === 'hefesto' ? erro : aviso;
 
 const plugins = Array.isArray(mp.plugins) ? mp.plugins.map(p => p ?? {}) : [];
 const nomesPlugins = plugins.map(p => p.name).filter(Boolean);
@@ -457,17 +498,23 @@ for (const nome of nomesPlugins) {
 let internosDoEspelho = [];
 try { internosDoEspelho = JSON.parse(readFileSync(join(raiz, 'scripts', 'espelho-publico.json'), 'utf8')).internos ?? []; } catch { /* sem inventário do espelho: todo plugin é público */ }
 const nomesPublicos = nomesPlugins.filter((nome) => !internosDoEspelho.includes(`plugins/${nome}/`));
-for (const [arquivo, regex, rotulo] of [
-  [join(raiz, 'README.md'), /\*\*([a-z0-9-]+)\*\*\s*\(/gi, 'README.md'],
-  [join(raiz, 'AGENTS.md'), /`([a-z0-9-]+)`\s*\(/gi, 'AGENTS.md'],
+for (const [arquivo, regex, rotulo, marca] of [
+  [join(raiz, 'README.md'), /\*\*([\w.-]+)(?<!\.(?:json|md))\*\*\s*\(/g, 'README.md', '**'],
+  [join(raiz, 'AGENTS.md'), /`([\w.-]+)(?<!\.(?:json|md))`\s*\(/g, 'AGENTS.md', '`'],
 ]) {
   if (existsSync(arquivo)) {
     const texto = readFileSync(arquivo, 'utf8');
-    compararInventarioDoDoc(arquivo, texto, regex, rotulo, nomesPublicos);
+    compararInventarioDoDoc(arquivo, texto, regex, rotulo, marca, nomesPublicos);
   }
 }
 
+// O Claude Code instala por plugin@marketplace e recusa qualquer outro caractere nos dois lados.
+const NOME_INSTALAVEL = /^[A-Za-z0-9][\w.-]*$/;
+const nomeRuim = (nome) => `name "${nome}" não serve para instalar: use só letras sem acento, números, ".", "_" e "-", começando por letra ou número`;
+
 if (!mp.name) erro(rel(mpCaminho), 'marketplace sem name');
+else if (!NOME_INSTALAVEL.test(mp.name)) erro(rel(mpCaminho), nomeRuim(mp.name));
+if (typeof mp.owner?.name !== 'string' || !mp.owner.name.trim()) erro(rel(mpCaminho), 'marketplace sem owner.name');
 if (!mp.metadata?.version) erro(rel(mpCaminho), 'sem metadata.version');
 else if (!SEMVER.test(mp.metadata.version)) erro(rel(mpCaminho), `metadata.version "${mp.metadata.version}" não é semver X.Y.Z`);
 if (plugins.length === 0) erro(rel(mpCaminho), 'lista plugins[] vazia ou ausente');
@@ -560,6 +607,7 @@ function validarDependencias(arquivo, deps) {
 for (const entrada of entradas) {
   const ctx = `${rel(mpCaminho)} [${entrada.name ?? '?'}]`;
   if (!entrada.name) { erro(ctx, 'entrada sem name'); continue; }
+  if (!NOME_INSTALAVEL.test(entrada.name)) erro(ctx, nomeRuim(entrada.name));
   if (typeof entrada.source !== 'string' || !entrada.source.startsWith('./')) {
     erro(ctx, `source deve ser string relativa "./..." (atual: ${JSON.stringify(entrada.source)})`);
     continue;
@@ -596,6 +644,12 @@ for (const entrada of entradas) {
     if (!Array.isArray(pj.keywords) || pj.keywords.length === 0) aviso(rel(pjCaminho), 'sem keywords');
     if (!pj.homepage && !pj.repository) aviso(rel(pjCaminho), 'sem homepage nem repository');
     if (pj.dependencies !== undefined) validarDependencias(pjCaminho, pj.dependencies);
+  }
+
+  // hooks.json quebrado derruba a carga do plugin inteiro; .mcp.json quebrado sobe sem servidor nenhum.
+  for (const opcional of ['hooks/hooks.json', '.mcp.json']) {
+    const caminho = join(dirPlugin, opcional);
+    if (existsSync(caminho)) lerJson(caminho);
   }
 
   const inventarioEsperado = {
@@ -667,6 +721,10 @@ for (const entrada of entradas) {
     const texto = readFileSync(arquivo, 'utf8');
     if (WIN_PATH.test(texto)) erro(rel(arquivo), 'contém path absoluto de Windows (letra de unidade e separador)');
     if (UNIX_HOME.test(texto)) aviso(rel(arquivo), 'contém path absoluto de home Unix (raiz Users, home ou root) — confirme se é exemplo intencional');
+    // O Claude Code também carrega comando e agente de subpasta. Ali pode haver nota sem frontmatter, então só as aspas contam.
+    if (!/^(?:commands|agents)[\\/].+[\\/].+\.md$/.test(relative(dirPlugin, arquivo))) continue;
+    const fm = frontmatter(arquivo);
+    if (fm.aspas) erro(rel(arquivo), fm.motivo);
   }
 
   // Paths de domínio (estrutura de workspace assumida) sem cláusula completa de resolução.
@@ -681,7 +739,7 @@ for (const entrada of entradas) {
         const texto = readFileSync(arquivo, 'utf8');
         const achados = pathsDeDominio(texto);
         if (achados.length > 0 && !temClausulaResolucaoCompleta(texto)) {
-          erro(rel(arquivo), `assume estrutura de workspace (ex.: \`${achados[0]}\`) sem cláusula de resolução completa — declare CLAUDE.md do workspace → defaults local_* → convenção descoberta no cwd → default documentado e marque paths literais como ilustrativos`);
+          convencao(rel(arquivo), `assume estrutura de workspace (ex.: \`${achados[0]}\`) sem cláusula de resolução completa — declare CLAUDE.md do workspace → defaults local_* → convenção descoberta no cwd → default documentado e marque paths literais como ilustrativos`);
         }
       }
     }
@@ -692,7 +750,7 @@ for (const entrada of entradas) {
     const texto = readFileSync(readmeCaminho, 'utf8');
     const achados = pathsDeDominio(texto);
     if (achados.length > 0 && !temClausulaResolucaoCompleta(texto)) {
-      erro(rel(readmeCaminho), `assume estrutura de workspace (ex.: \`${achados[0]}\`) sem cláusula de resolução completa — declare CLAUDE.md do workspace → defaults local_* → convenção descoberta no cwd → default documentado e marque paths literais como ilustrativos`);
+      convencao(rel(readmeCaminho), `assume estrutura de workspace (ex.: \`${achados[0]}\`) sem cláusula de resolução completa — declare CLAUDE.md do workspace → defaults local_* → convenção descoberta no cwd → default documentado e marque paths literais como ilustrativos`);
     }
   }
   for (const sub of ['commands', 'agents']) {
@@ -702,7 +760,7 @@ for (const entrada of entradas) {
       const texto = readFileSync(join(dirSub, nome), 'utf8');
       const achados = pathsDeDominio(texto);
       if (achados.length > 0 && !temClausulaResolucaoCompleta(texto)) {
-        erro(rel(join(dirSub, nome)), `assume estrutura de workspace (ex.: \`${achados[0]}\`) sem cláusula de resolução completa — declare CLAUDE.md do workspace → defaults local_* → convenção descoberta no cwd → default documentado e marque paths literais como ilustrativos`);
+        convencao(rel(join(dirSub, nome)), `assume estrutura de workspace (ex.: \`${achados[0]}\`) sem cláusula de resolução completa — declare CLAUDE.md do workspace → defaults local_* → convenção descoberta no cwd → default documentado e marque paths literais como ilustrativos`);
       }
     }
   }

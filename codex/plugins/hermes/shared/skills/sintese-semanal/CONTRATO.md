@@ -47,13 +47,16 @@ Próximo passo concreto: [1 comando ou 1 ação manual]
 - **Não recomendar KILL, escala ou reversão sem o veredito da `hermes:regua-decisao`**
   (`pausar`, `escalar`, `reverter-degrau`, com motivo, rótulo e o lucro do período, de plataforma, absoluto
   e por real investido): ela é a fonte única da árvore
-  de decisão. Referencie o veredito, não copie a regra (regra copiada desatualiza).
+  de decisão. Referencie o veredito, não copie a regra (regra copiada desatualiza). O veredito vale
+  na janela padrão da régua, não na semana do briefing: cite a janela usada.
 
 ## Fechar o loop (junto com o humano)
 
 1. **Registry:** para cada anúncio com dados suficientes, propor `resultado_resumo` e
-   `classificacao` nos `_indice.csv` + espelhar em Resultado/Histórico dos `.md`. Se a
-   recomendação não virou linha no registry, ela não aconteceu para o painel de operação.
+   `classificacao`. Com o sim do humano, grave o mesmo valor nos dois lugares: na linha do anúncio
+   no `_indice.csv` e no cabeçalho (frontmatter) da ficha `.md`. Com o valor só num deles, a análise
+   diária desse anúncio para. Espelhe também em Resultado/Histórico da ficha. Se a recomendação
+   não virou linha no registry, ela não aconteceu para o painel de operação.
 2. **Memória narrativa:** vencedor confirmado → entrada no arquivo de vencedoras do
    workspace (`marketing/referencias/`); aprendizado de teste → `backlog-testes.md`.
    **Cláusula de inferência (bloqueante)** — antes de registrar uma medição como regra ou

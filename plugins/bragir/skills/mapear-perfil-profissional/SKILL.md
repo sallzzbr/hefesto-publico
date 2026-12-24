@@ -19,7 +19,7 @@ Leia `${CLAUDE_PLUGIN_ROOT}/skills/mapear-perfil-profissional/references/carreir
 
 ## Output
 
-Atualize `perfil.md` com objetivo, trajetória, competências/evidências, restrições confirmadas e lacunas. Registre origens em `fontes.md` e a próxima ação em `estado.md`, nos paths resolvidos. Um perfil incompleto mas verdadeiro é utilizável. Para escrever prosa pública, use `bragir:escrever-como-autor` com o perfil de voz resolvido; carreira não substitui voz.
+Atualize `perfil.md` com objetivo, trajetória, competências/evidências, restrições confirmadas e lacunas. Registre origens em `fontes.md` e a próxima ação em `estado.md`, nos paths resolvidos. Um perfil incompleto mas verdadeiro é utilizável. Para escrever prosa pública, use `bragir:escrever-como-autor` com o perfil de voz resolvido; carreira não substitui voz. Sem perfil de voz preenchido, não pare: siga `Texto sem perfil de voz` do contrato de carreira, com tom neutro, aviso em uma linha e oferta de `bragir:analisar-voz` ao final.
 
 ## Resolução de paths
 

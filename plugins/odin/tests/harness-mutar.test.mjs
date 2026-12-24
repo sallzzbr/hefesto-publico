@@ -10,10 +10,10 @@ import { SHA_ORIGEM_FIXTURE } from './support/fixtures-harness.mjs';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
+import { hashDeApoio, pathsDoComandoDeHashes } from './support/quality-fixtures.mjs';
 import { DEFAULTS as defaults } from './support/fixtures-harness.mjs';
 import {
-  ARGS, SHA_BASE, TESTE, argumentosDoComandoMutar, medicoes, mutante, numerosDe, qtd, rodarMutar,
+  ARGS, SHA_BASE, TESTE, argumentosDoComandoMutar, conferenciaDe, medicoes, mutante, numerosDe, qtd, rodarMutar,
 } from './support/mutar-fixtures.mjs';
 
 const COMANDO_SPEC = `node --test --test-name-pattern=C1 ${TESTE}`;
@@ -92,6 +92,7 @@ test('A4: sobrevivente real volta ao operário com path:linha, a troca e o pedid
   assert.equal(resultado.status, 'verde', textoDe(resultado));
   assert.equal(resultado.iteracoes, 2);
   assert.equal(resultado.mutacao.reforcos.find(r => r.path === REFORCO).aceito, true);
+  assert.deepEqual(resultado.arquivosForaDaUnidade, [], 'o reforço pedido não é arquivo alheio');
   const correcao = implDaChamada(chamadas, 1).prompt;
   assert.ok(correcao.includes('src/a.js:4'), 'path:linha do sobrevivente');
   assert.ok(correcao.includes('a >= b') && correcao.includes('a < b'), 'a troca feita');
@@ -249,7 +250,7 @@ test('o Workflow preserva o diagnóstico do processo de Mutar e recolhe mediçã
   }
 });
 
-test('A8: verde traz paraConferir com no máximo três linhas, na prioridade da SPEC, e numeros', async () => {
+test('A8: verde traz paraConferir na prioridade da SPEC, com até quatro linhas, e numeros', async () => {
   const { resultado } = await rodarMutar({
     overrides: { 'rev:': (o) => rev(o.label, 'falta checagem de nulo') },
     confirmarFinding: () => ({ real: false, porque: 'a entrada nula é validada antes' }),
@@ -481,13 +482,203 @@ test('4.0.10: reforço declarado a partir do pacote é recusado dizendo o caminh
   assert.ok(recusa, textoDe(resultado.historico));
   assert.match(recusa.resumo, /escrito a partir do pacote pkg; declare pkg\/tests\/reforco-a\.test\.js, o caminho a partir da raiz/);
   for (const c of medicoes(chamadas)) assert.ok(!argumentosDoComandoMutar(c.prompt).comandos.includes(comando));
-  // Sem -C, o motivo continua o de antes.
-  const semPacote = 'node --test tests/outro.test.js';
-  let vez = 0;
-  const outro = await rodarMutar({
-    overrides: { 'impl:': () => ++vez === 1 ? IMPL_OK : { ...IMPL_OK, reforcos: [{ path, comando: semPacote, mutante: SOBREVIVENTE.id }] } },
-    mutar: c => c.evidencia({ mutantes: [SOBREVIVENTE], candidatos: 1, amostrados: 1 }),
-    confirmarMutante: () => ({ real: true, porque: 'a igualdade muda o resultado' }),
+  // Sem -C, o motivo continua o de antes; opção recusada é dita como opção.
+  for (const [recusado, motivo] of [['node --test tests/outro.test.js', /não cita o path do reforço/], [`npx jest --onlyChanged ${path}`, /comando com opção ou prefixo que o portão não aceita: a opção --onlyChanged/]]) {
+    let vez = 0;
+    const outro = await rodarMutar({
+      overrides: { 'impl:': () => ++vez === 1 ? IMPL_OK : { ...IMPL_OK, reforcos: [{ path, comando: recusado, mutante: SOBREVIVENTE.id }] } },
+      mutar: c => c.evidencia({ mutantes: [SOBREVIVENTE], candidatos: 1, amostrados: 1 }),
+      confirmarMutante: () => ({ real: true, porque: 'a igualdade muda o resultado' }),
+    });
+    const recusas = outro.resultado.historico.flatMap(i => i.findings).filter(f => f.origem === 'reforco-recusado');
+    assert.ok(recusas.some(f => motivo.test(f.resumo)), textoDe(recusas));
+  }
+});
+
+// Issue 296: teste que importa o pacote do monorepo pelo nome, ou o pacote Python editável, lê a pasta real. O script
+// devolve esses mutantes como nao-medido; o harness não pode contá-los como mortos nem como falta de teste.
+const PACOTE = 'packages/shared/index.js';
+const MOTIVO = 'apps/app/node_modules/@x/shared leva à pasta real; com o arquivo quebrado de propósito na cópia, os testes seguem verdes';
+const semMedicao = n => mutante(n, 'nao-medido', { path: PACOTE, id: `${PACOTE}:${n + 2}:comparacao:0`, motivo: MOTIVO });
+
+test('296: mutante sem medição não conta como morto nem vai ao confirmador, e o relatório diz o motivo', async () => {
+  const { resultado, chamadas } = await rodarMutar({ mutar: c => c.evidencia({ mutantes: [mutante(1), semMedicao(2), semMedicao(3)] }) });
+  assert.equal(resultado.status, 'verde', textoDe(resultado));
+  assert.ok(!chamadas.some(c => c.label.startsWith('confirmar:mutante')));
+  assert.equal(resultado.mutacao.status, 'medida');
+  assert.equal(resultado.mutacao.mortos, 1);
+  assert.equal(qtd(resultado.mutacao.sobreviventes), 0);
+  assert.deepEqual(resultado.mutacao.naoMedidos, [{ path: PACOTE, motivo: MOTIVO, mutantes: 2 }]);
+  assert.match(resultado.paraConferir[0], /2 .*sem medição.*packages\/shared\/index\.js.*pasta real/);
+});
+
+test('296: a conferência rápida cita juntos o que ficou sem medição, por motivo, e o equivalente', async () => {
+  const { resultado } = await rodarMutar({
+    mutar: c => c.evidencia({ mutantes: [mutante(1), SOBREVIVENTE, semMedicao(2), { ...semMedicao(3), motivo: 'outro motivo' }] }),
+    confirmarMutante: () => ({ real: false, porque: 'só muda o log' }),
   });
-  assert.ok(outro.resultado.historico.flatMap(i => i.findings).some(f => f.origem === 'reforco-recusado' && /não cita o path do reforço/.test(f.resumo)));
+  assert.equal(resultado.status, 'verde', textoDe(resultado));
+  assert.deepEqual(resultado.mutacao.naoMedidos, [{ path: PACOTE, motivo: MOTIVO, mutantes: 1 }, { path: PACOTE, motivo: 'outro motivo', mutantes: 1 }]);
+  assert.match(resultado.paraConferir[0], /1 mutante\(s\) sem medição.*outro motivo.*1 sobrevivente\(s\) julgado\(s\) equivalente\(s\).*só muda o log/);
+});
+
+test('296: nenhum mutante medido deixa a mutação nao-medida com o motivo do script', async () => {
+  const { resultado } = await rodarMutar({ mutar: c => c.evidencia({ mutantes: [semMedicao(1), semMedicao(2)] }) });
+  assert.equal(resultado.status, 'verde', textoDe(resultado));
+  assert.equal(resultado.mutacao.status, 'nao-medida');
+  assert.ok(resultado.mutacao.causa.includes(`${PACOTE}: ${MOTIVO}`), resultado.mutacao.causa);
+  assert.equal(resultado.numeros.mutantes, null);
+});
+
+test('296: troca real pendente que volta sem medição continua bloqueando', async () => {
+  const { resultado } = await rodarMutar({
+    mutar: c => c.evidencia({ mutantes: [mutante(1), c.iteracao === 1 ? SOBREVIVENTE : { ...SOBREVIVENTE, resultado: 'nao-medido', motivo: MOTIVO }] }),
+    confirmarMutante: () => ({ real: true, porque: 'muda a saída' }),
+  });
+  assert.equal(resultado.status, 'escalado', textoDe(resultado));
+  const pendente = resultado.historico.at(-1).findings.find(f => f.origem === 'mutacao-pendente');
+  assert.match(pendente.resumo, /src\/a\.js:4.*ficou sem medição/);
+  assert.ok(pendente.cenario.includes(MOTIVO));
+});
+
+test('296: pasta de dependência que mudou durante a medição vira nao-medida com o path e o conserto', async () => {
+  const pth = '.venv/lib/python3.11/site-packages/loja.pth';
+  const { resultado } = await rodarMutar({ mutar: c => c.evidencia({ vinculosAlterados: [pth] }) });
+  assert.equal(resultado.status, 'verde', textoDe(resultado));
+  assert.equal(resultado.mutacao.status, 'nao-medida');
+  for (const trecho of [pth, 'uv sync', 'CI=true pnpm install']) assert.ok(resultado.mutacao.causa.includes(trecho), resultado.mutacao.causa);
+});
+
+test('296: nao-medido sem motivo ou com mortoPor, e evidência sem a lista de vínculos, são recusados', async () => {
+  const { motivo: _motivo, ...semMotivo } = semMedicao(2);
+  for (const [parcial, causa] of [
+    [{ mutantes: [mutante(1), semMotivo] }, /motivo/],
+    [{ mutantes: [mutante(1), { ...semMedicao(2), mortoPor: COMANDO_SPEC }] }, /mortoPor/],
+    [{ vinculosAlterados: undefined }, /vinculosAlterados/],
+  ]) {
+    const { resultado, chamadas } = await rodarMutar({ mutar: c => {
+      // `undefined` some no JSON: a chave ausente é o que o mecânico que esquece o campo devolveria.
+      const ev = JSON.parse(JSON.stringify(c.evidencia({ ...parcial, ...(Object.hasOwn(parcial, 'vinculosAlterados') ? { vinculosAlterados: null } : {}) })));
+      return ev;
+    } });
+    assert.equal(resultado.mutacao.status, 'nao-medida');
+    assert.match(resultado.mutacao.causa, causa);
+    assert.equal(medicoes(chamadas, 1).length, 2, 'uma recoleta');
+  }
+});
+
+test('296: o pedido da medição avisa do pacote lido da pasta real e manda copiar os campos novos', async () => {
+  const { chamadas } = await rodarMutar({});
+  const [medida] = medicoes(chamadas);
+  assert.match(medida.prompt, /só alcançaria pela pasta real.*nao-medido, com motivo.*Não troque o comando/s);
+  assert.match(medida.prompt, /worktreeIntacta, vinculosAlterados, conferencia/);
+  assert.deepEqual(medida.opts.schema.properties.mutantes.items.properties.resultado.enum, ['morto', 'sobrevivente', 'nao-medido']);
+  assert.ok(medida.opts.schema.properties.vinculosAlterados && medida.opts.schema.properties.mutantes.items.properties.motivo);
+});
+
+// ── Issue 297: antes de pedir teste novo, a fase confere os testes que o projeto já tinha ───────────────────────────
+test('297: a medição leva os comandos de teste do projeto para rodar só contra os sobreviventes', async () => {
+  const projetoDe = async validacoes => argumentosDoComandoMutar(medicoes((await rodarMutar({ args: { ...ARGS, validacoes } })).chamadas)[0].prompt);
+  const a = await projetoDe(['npm run lint', 'npm run build', 'npm test', COMANDO_SPEC, 'npx prettier --check tests', 'cd /workspace && npm test', 'pytest -q', 'npm test ']);
+  assert.deepEqual(a.comandos, [COMANDO_SPEC], 'a medição principal segue só com os testes da SPEC');
+  assert.deepEqual(a.projeto, ['npm test', 'pytest -q'], 'lint, build, formatação e comando preso à worktree real não dizem se um teste percebe a troca, e o da SPEC já foi medido');
+  const { chamadas } = await rodarMutar({ args: { ...ARGS, validacoes: ['npm run lint'] } });
+  assert.ok(!medicoes(chamadas)[0].prompt.includes('--projeto'));
+});
+
+test('297: troca que um teste antigo do projeto já percebe não vira pedido de teste novo', async () => {
+  const { resultado, chamadas } = await rodarMutar({
+    mutar: c => c.evidencia({ mutantes: [mutante(1), { ...MORTO_2, mortoPor: 'npm test' }] }),
+    confirmarMutante: () => ({ real: true, porque: 'muda a saída' }),
+  });
+  assert.equal(resultado.status, 'verde', textoDe(resultado));
+  assert.equal(resultado.iteracoes, 1);
+  assert.ok(!chamadas.some(c => c.label.startsWith('confirmar:mutante')));
+  assert.equal(resultado.mutacao.mortos, 2);
+  assert.deepEqual(resultado.mutacao.mortosPeloProjeto, [{ local: 'src/a.js:4', de: 'a >= b', para: 'a < b', comando: 'npm test' }]);
+  const { resultado: soSpec } = await rodarMutar({});
+  assert.ok(!Object.hasOwn(soSpec.mutacao, 'mortosPeloProjeto'), 'sem morte pelo projeto o relatório não muda');
+});
+
+test('297: o pedido de reforço cita só o que foi medido, sem dizer que nada protege a linha', async () => {
+  for (const [nome, parcial, rodaram] of [
+    ['suíte do projeto medida', {}, [COMANDO_SPEC, 'npm test']],
+    ['suíte que não passa na cópia', { mutantes: [mutante(1), { ...SOBREVIVENTE, vivoEm: [] }], testesDoProjeto: [{ comando: 'npm test', exitCode: 1 }] }, [COMANDO_SPEC]],
+    ['suíte que ficou sem tempo', { mutantes: [mutante(1), { ...SOBREVIVENTE, vivoEm: [] }] }, [COMANDO_SPEC]],
+  ]) {
+    const { resultado, chamadas } = await rodarMutar({
+      mutar: c => c.evidencia({ mutantes: [mutante(1), SOBREVIVENTE], ...parcial }),
+      confirmarMutante: () => ({ real: true, porque: 'com a igual a b a saída muda' }),
+    });
+    assert.equal(resultado.status, 'escalado', nome);
+    assert.deepEqual(resultado.mutacao.sobreviventes[0].testes, rodaram, nome);
+    const confirmacao = chamadas.find(c => c.label === 'confirmar:mutante:i1').prompt;
+    assert.ok(confirmacao.includes(JSON.stringify(rodaram)), nome);
+    assert.match(confirmacao, /[Nn]enhum outro teste do projeto foi medido/, nome);
+    const pedido = implDaChamada(chamadas, 1).prompt;
+    assert.doesNotMatch(pedido, /nada protege|não derruba nenhum teste/, nome);
+    assert.match(pedido, /nenhum dos testes medidos/, nome);
+    assert.ok(pedido.includes(`(${rodaram.join(' | ')})`), nome);
+    assert.match(pedido, /a não ser que um teste do projeto já falhe com a troca, e declare/, nome);
+    const [{ cenario }] = JSON.parse(/CORREÇÕES DESTA ITERAÇÃO \(obrigatórias\): (.*)$/m.exec(pedido)[1]).findings;
+    assert.match(cenario, /caso novo em ARQUIVO DE REFORÇO.*a não ser que um teste do projeto já falhe com a troca/, nome + ': a correção e o pedido dizem a mesma coisa');
+  }
+});
+
+test('297: evidência que não mostra a conferência com os testes do projeto é recusada', async () => {
+  const viva = { ...SOBREVIVENTE, vivoEm: ['npm test'] };
+  const semLista = { mutantes: [mutante(1), { ...SOBREVIVENTE, vivoEm: [] }] };
+  for (const [nome, parcial] of [
+    ['sem o campo', { testesDoProjeto: null }],
+    ['sobrevivente sem a conferência', { ...semLista, testesDoProjeto: [] }],
+    ['comando que ninguém pediu', { testesDoProjeto: [{ comando: 'npm test', exitCode: 0 }, { comando: 'outro', exitCode: 0 }] }],
+    ['sem código de saída', { ...semLista, testesDoProjeto: [{ comando: 'npm test' }] }],
+    ['vivo em comando que não passou sem a troca', { mutantes: [viva], testesDoProjeto: [{ comando: 'npm test', exitCode: 1 }] }],
+    ['vivo sem a lista', { mutantes: [{ ...SOBREVIVENTE, vivoEm: null }] }],
+    ['morto por comando que não passou sem a troca', { mutantes: [{ ...MORTO_2, mortoPor: 'npm test' }], testesDoProjeto: [{ comando: 'npm test', exitCode: 1 }] }],
+    ['tambemMortoPor do projeto', { mutantes: [{ ...MORTO_2, mortoPor: COMANDO_SPEC, tambemMortoPor: ['npm test'] }] }],
+  ]) {
+    const { resultado, chamadas } = await rodarMutar({ mutar: c => {
+      const ev = c.evidencia({ mutantes: [mutante(1), SOBREVIVENTE], ...parcial });
+      return parcial.testesDoProjeto === null ? c.evidencia({ mutantes: [mutante(1), SOBREVIVENTE], testesDoProjeto: 'ausente' }) : ev;
+    } });
+    assert.equal(resultado.mutacao.status, 'nao-medida', nome);
+    assert.match(resultado.mutacao.causa, /testesDoProjeto|vivoEm|mortoPor/i, nome);
+    assert.equal(medicoes(chamadas, 1).length, 2, nome + ': uma recoleta');
+  }
+});
+
+test('297: a decisão do arquiteto chega a quem confirma o sobrevivente', async () => {
+  let vez = 0;
+  const { chamadas } = await rodarMutar({ mutar: c => c.evidencia({ mutantes: [mutante(1), SOBREVIVENTE] }), overrides: {
+    'impl:': () => vez++ ? IMPL_OK : { status: 'bloqueada', resumo: 'parei', escada: [], consulta: { contexto: 'dois formatos', decisaoNecessaria: 'qual formato?', opcoes: ['A', 'B'] } },
+    'consulta:': () => ({ furoNaSpec: false, decisao: 'usar o formato A', porque: 'é o do consumidor atual', restricoes: [] }),
+  } });
+  const pedido = chamadas.find(c => c.label === 'confirmar:mutante:i1').prompt;
+  assert.ok(pedido.includes('usar o formato A') && pedido.includes('é o do consumidor atual'), pedido);
+});
+
+test('297: a parada antes da rodada restrita de reforço diz que o arquiteto não a aprovou', async () => {
+  const rodada = o => Number(o.label.split(':i')[1]);
+  const { resultado, chamadas } = await rodarMutar({
+    args: { ...ARGS, orcamentoChamadas: 80 },
+    overrides: {
+      'validar:': (o, c, p) => {
+        const falhas = Array.from({ length: Math.max(0, 5 - rodada(o)) }, (_, k) => ({ comando: 'npm test', caso: 'soma ' + k, resumo: 'soma errada', natureza: 'funcional', evidencia: `soma ${k}: AssertionError` }));
+        return { ...defaults['validar:'](o, c, p), verde: !falhas.length, falhas, impressaoWorktree: hashDeApoio('worktree', 'abcdef'[rodada(o)]) };
+      },
+      'ponytail:': (o, c, p) => ({ ...defaults['ponytail:'](o, c, p), poda: { antes: 'soma usada em a.js:1', depois: 'mesmo uso em a.js:1', candidatos: [] } }),
+      'estrategia:': () => ({ decisao: 'mudar', causa: 'teste fraco', dentroDaSpec: true, risco: 'baixo', estrategia: 'reescrever a soma', verificacao: 'rodar a suíte' }),
+    },
+    mutar: c => {
+      const { conferencia, ...ev } = c.evidencia({ mutantes: [mutante(1), SOBREVIVENTE] });
+      const medida = { ...ev, arvoreComIndice: hashDeApoio('worktree', 'a') };
+      return { ...medida, conferencia: conferenciaDe(medida) };
+    },
+    confirmarMutante: () => ({ real: true, porque: 'com a igual a b a saída muda' }),
+  });
+  assert.equal(resultado.status, 'escalado', textoDe(resultado));
+  assert.equal(resultado.quality.autonomia.parada, 'reforco-restrito');
+  assert.ok(!chamadas.some(c => c.label.endsWith(':i6')));
+  assert.match(resultado.acao, /o arquiteto não aprovou a rodada restrita de reforço.*\d+ de 80 chamadas/);
 });

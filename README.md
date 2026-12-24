@@ -8,7 +8,7 @@ O repo é um **marketplace** que publica plugins e descreve aqui o catálogo pú
 
 > **Migração v3**: as skills de voz (`escrever-como-autor`, `analisar-voz`, `gerenciar-personas`) saíram do plugin `hefesto` e agora vivem no plugin `bragir`. Se você as usava, rode `/plugin install bragir@hefesto`. O artefato de perfil de voz agora se chama `perfil-de-voz.md` (projetos com `voice-profile.md` legado continuam funcionando; a skill oferece renomear).
 
-> Snapshot 9.0.0: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.4. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). O Bragir usa `escrever-como-autor` e exige perfil preenchido fora do pacote.
+> Snapshot 9.0.11: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.5. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). No Bragir, `escrever-como-autor` exige um perfil de voz preenchido, que fica fora do pacote.
 
 ## Como instalar no Codex
 
@@ -16,6 +16,7 @@ A distribuição nativa Codex contém os mesmos plugins da distribuição Claude
 
 ```sh
 codex plugin marketplace add sallzzbr/hefesto-publico --ref master
+codex plugin add iris@hefesto
 codex plugin add hefesto@hefesto
 ```
 
@@ -24,13 +25,16 @@ Para atualizar depois, siga [Atualizar](#atualizar). O Codex lê o manifesto `.a
 Para fixar uma versão, escolha uma tag nas [releases publicadas](https://github.com/sallzzbr/hefesto-publico/releases). O exemplo usa a versão deste snapshot. Se ela ainda não constar na lista, substitua a tag após `--branch` pela que você escolheu antes de executar os comandos.
 
 ```sh
-git clone --branch v9.0.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
+git clone --branch v9.0.11 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
 cd hefesto-publico &&
 codex plugin marketplace add . &&
+codex plugin add iris@hefesto &&
 codex plugin add hefesto@hefesto
 ```
 
-Troque o nome antes de `@` para instalar outro plugin. Bragir é a dependência de voz de Mimyr. Abra uma nova sessão para carregar as skills. [Instalação, dependências e uso Codex](codex/README.md).
+Para instalar outro plugin, troque o nome antes de `@` na última linha. Hefesto e Odin precisam da Iris. Mimyr precisa do Bragir: para ele, troque também `iris` por `bragir` na linha anterior. O Codex não instala a dependência sozinho. Abra uma nova sessão para carregar as skills. [Instalação, dependências e uso Codex](codex/README.md).
+
+No Codex, comece a mensagem com `$plugin:skill`. Por padrão ele esconde do modelo as descrições das skills, e só descrever a tarefa pode não bastar. [Como chamar uma skill e mostrar as descrições](codex/README.md#uso-e-dependências).
 
 ## Como instalar no Claude Code
 
@@ -111,7 +115,7 @@ Mesma filosofia das personas. `escrever-como-autor` resolve o perfil nesta ordem
 
 Perfil que seja só scaffold (placeholders `<!-- -->`) conta como **ausente** e a cadeia segue para o próximo nível: um workspace recém-scaffoldado nunca escreve com perfil vazio.
 
-`analisar-voz` grava no `local_voz` que a mesma cadeia resolve, até o nível 4: sem `local_voz` configurado nem perfil no projeto, o destino é o perfil pessoal. Antes de sobrescrever um perfil existente, a skill anuncia o destino e de qual nível ele veio e pede ok. Para criar o perfil de um projeto que ainda não tem nenhum, peça explicitamente: a skill grava em `./perfil-de-voz.md`. Ela não registra `local_voz` nos defaults, porque esse registro prevaleceria sobre o perfil de todo projeto sem `local_voz` no `CLAUDE.md`. O pacote não contém perfil de voz. Sem perfil preenchido, a escrita para e oferece `analisar-voz`. Em sessão de nuvem, `~/.claude` não persiste entre sessões; lá só o perfil no projeto sobrevive.
+`analisar-voz` grava no `local_voz` que a mesma cadeia resolve, até o nível 4: sem `local_voz` configurado nem perfil no projeto, o destino é o perfil pessoal. Antes de sobrescrever um perfil existente, a skill anuncia o destino e de qual nível ele veio e pede ok. Para criar o perfil de um projeto que ainda não tem nenhum, peça explicitamente: a skill grava em `./perfil-de-voz.md`. Ela não registra `local_voz` nos defaults, porque esse registro prevaleceria sobre o perfil de todo projeto sem `local_voz` no `CLAUDE.md`. O pacote não contém perfil de voz. Sem perfil preenchido, `escrever-como-autor` para e oferece `analisar-voz`; as skills de carreira entregam em tom neutro, com aviso. Em sessão de nuvem, `~/.claude` não persiste entre sessões; lá só o perfil no projeto sobrevive.
 
 ## Plugin mimyr — cursos e didática
 
@@ -247,10 +251,10 @@ O [TitBits](plugins/titbits/README.md) reúne GDD vivo, papéis de produção e 
 
 | Skill | O que faz |
 |---|---|
-| `auditar-ambiente-ia` | Compara a origem, o escopo e os gatilhos de skills em dois projetos e indica onde corrigir ou reverter a configuração. |
-| `revisar-residuos-ia` | Inventaria branches, worktrees, arquivos locais e possíveis resíduos de execuções. |
+| `auditar-ambiente-ia` | Compara a origem, o escopo e os gatilhos de skills, comandos e agentes em um ou mais projetos, mostra quem esconde quem e indica onde corrigir ou reverter a configuração. |
+| `revisar-residuos-ia` | Inventaria branches, worktrees, rascunhos antigos e resíduos de execuções, e arquiva worktrees inativas com prova de merge ou de cópia remota. |
 | `limpar-computador` | Mede o espaço no Mac e limpa caches de Chrome, Claude e Slack com prévia e medição após reabertura. |
-| `limpar-desenvolvimento` | Mede caches e simuladores no macOS e limpa módulos recompiláveis do Clang e ambientes reconstruíveis do uv com verificação do espaço livre. |
+| `limpar-desenvolvimento` | Mede caches, simuladores e ambientes do uv no macOS, limpa módulos recompiláveis do Clang e retira simuladores iOS selecionados, com verificação do espaço livre. |
 
 Com o marketplace registrado, instale com `codex plugin add higeia@hefesto` no Codex ou `/plugin install higeia@hefesto` no Claude Code. Em uma nova sessão no Mac, peça:
 
@@ -286,7 +290,7 @@ Orientações datadas, com fontes e procedimento de atualização: [plugins/iris
 O CI também executa duas buscas de termos proibidos. O fluxo pode aproveitar testes já aprovados
 para a mesma árvore e base ou dispensar etapas caras em mudanças de documentação interna.
 A publicação continua exigindo CI verde na master. Consulte [AGENTS.md](AGENTS.md) para
-pré-requisitos, critérios de dispensa e detalhes das verificações.
+pré-requisitos e detalhes das verificações.
 
 ## Estrutura
 
@@ -316,9 +320,11 @@ pré-requisitos, critérios de dispensa e detalhes das verificações.
 
 Atualize o catálogo com `/plugin marketplace update hefesto`. Em instalação antiga, confira
 se `iris@hefesto` está instalada e habilitada antes de atualizar a forja ou o Odin. Se
-estiver ausente, execute `/plugin install iris@hefesto`. Rode
-`/plugin update odin@hefesto` ou `/plugin update hefesto@hefesto` para cada plugin instalado
-que deseja atualizar. Abra uma nova sessão e confira o estado em `/plugin`.
+estiver ausente, execute `/plugin install iris@hefesto`. Depois, no terminal, rode
+`claude plugin update odin@hefesto`, `claude plugin update hefesto@hefesto` e o mesmo comando
+para cada outro plugin instalado que deseja atualizar. A Iris não sobe junto com a forja e o
+Odin: atualize-a com `claude plugin update iris@hefesto`. Abra uma nova sessão e confira as
+versões em `/plugin`.
 
 ### Codex
 
@@ -330,13 +336,17 @@ marketplace aponta para um checkout local, atualize esse checkout ou registre a 
 da seção de instalação. Confira a versão do plugin instalada, atualize-o no gerenciador
 se necessário e abra uma nova sessão.
 
+Hefesto e Odin precisam da Iris, e o Codex não a instala sozinho. Em instalação antiga, confira
+com `codex plugin list --marketplace hefesto` se ela aparece. Se faltar, rode
+`codex plugin add iris@hefesto` antes de abrir a nova sessão.
+
 No Claude e no Codex, faça um smoke de uma skill instalada na sessão nova. Para Odin,
 confira a versão carregada e a revisão do harness pelo preflight de instalação documentado
 em `dev-loop` antes de iniciar uma execução.
 
 ## Desenvolvimento e espelho
 
-Para os testes locais do Hermes e do Mimyr use Python 3.10 ou superior e as dependências de cada pacote.
+Para os testes locais use Python 3.10 ou superior e as dependências de cada pacote.
 
 O desenvolvimento acontece num repositório privado (histórico completo e documentação interna em `docs/`, com especificações em `superpowers/` e planos também em `plans/`). O repositório público
 [`sallzzbr/hefesto-publico`](https://github.com/sallzzbr/hefesto-publico) é o

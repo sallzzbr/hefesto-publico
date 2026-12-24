@@ -47,16 +47,24 @@ cortes.
 prontas daqui — a tua parte é narrar, não recalcular:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/gastos.py \
-  --livros <AAAA-MM.csv> [<AAAA-MM.csv> ...] [--mes AAAA-MM] [--recorrencias recorrencias.csv]
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gastos.py" \
+  --livros <AAAA-MM.csv> [<AAAA-MM.csv> ...] [--mes AAAA-MM] [--hoje AAAA-MM-DD] \
+  [--recorrencias recorrencias.csv]
 ```
 
 Passe **um caminho por mês da janela**; o mês de cada lançamento sai do campo `data`, não do nome
-do arquivo. Sem `--mes`, analisa o mais recente. O JSON traz `criterios` e `simplificacoes`: leia
-antes de escrever a frase, porque é lá que está o que o número quer dizer.
+do arquivo. Sem `--mes`, analisa o mais recente que já começou. Sem `--hoje`, vale a data do
+sistema. O JSON traz `criterios` e `simplificacoes`: leia antes de escrever a frase, porque é lá
+que está o que o número quer dizer.
 
-Quatro recusas e omissões que você **narra em vez de contornar**:
+Recusas e omissões que você **narra em vez de contornar**:
 
+- **Mês em curso não é mês fechado.** Com `mes_em_curso` na visão do mês, abra a análise dizendo
+  que o mês ainda não fechou e que os números são tudo o que já está no livro, inclusive conta com
+  data que ainda não chegou: no dia 3, com salário e aluguel lançados, a poupança parece ter subido.
+  Nesse caso o script não aponta queda de categoria, e o mês fica fora da tendência; não aponte por
+  conta própria. Gasto que já passou da média continua valendo. Recorrência que não apareceu pode só
+  não ter vencido. Ofereça a análise do último mês fechado, com `--mes`.
 - **`--mes` sem lançamento** para com erro. Não analise um mês vazio "aproximando" pelo anterior.
 - **Seção sem base** vem `null` com o motivo em `secoes_puladas` — repasse o motivo ao usuário
   (é a degradação da seção anterior), nunca preencha a seção por conta própria.
@@ -92,7 +100,7 @@ Monte a análise nesta ordem (pule seção sem base, avisando o porquê):
    `resgatado_delta` também não é melhora. A variação do caixa é sempre `poupanca_delta` −
    `investido_delta` + `resgatado_delta`.
 2. **Evolução por categoria** — série dos últimos N meses por categoria de despesa, marcando a
-   tendência (subindo / estável / caindo) pelo movimento dos últimos 3 meses. A régua é
+   tendência (subindo / estável / caindo) pelo movimento dos últimos 3 meses fechados. A régua é
    monotonicidade estrita: sobe-sobe é "subindo", desce-desce é "caindo", e qualquer
    zigue-zague é "estável" — inclusive o que termina alto. Mês sem lançamento na categoria vale
    R$ 0,00 na série e na média, para que o tamanho da base seja o mesmo em toda categoria.
@@ -102,8 +110,8 @@ Monte a análise nesta ordem (pule seção sem base, avisando o porquê):
    apresentação — mencione casos limítrofes como observação, não alarme; use a
    `folga_sobre_o_limite` e os `criterios_atingidos` do JSON para saber o quão apertada foi a
    chamada. Categoria com `base_esparsa` (que só aparece em alguns meses da base) é observação,
-   nunca alarme. Aponte também o desvio para baixo quando for notável (pode ser conta que não
-   chegou, não economia).
+   nunca alarme. Em mês fechado, aponte também o desvio para baixo quando for notável (pode ser
+   conta que não chegou, não economia).
 4. **Maiores mudanças mês a mês** — as 3 categorias que mais cresceram e as que mais caíram em
    valor absoluto vs mês anterior.
 5. **Recorrências × realidade** — com `recorrencias.csv` presente: recorrência cujo valor lançado

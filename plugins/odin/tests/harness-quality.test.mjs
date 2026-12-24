@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
-import { contract, executions, hashDeApoio, inventory, review, responses, runHarness, assertQualityReport } from './support/quality-fixtures.mjs';
+import { args, contract, executions, hashDeApoio, inventory, review, responses, root, runHarness, assertQualityReport } from './support/quality-fixtures.mjs';
 const profiles = ['economico', 'balanceado', 'maximo'];
 function blocked(result, status, phase, cause, detail) {
   assert.equal(result.status, status);
@@ -287,7 +289,7 @@ test('contrato compacto reduz os pedidos sem perder uma regra, uma exceção ou 
     const pedidos = calls.filter(c => /^(impl|validar|ponytail|rev):/.test(c.label));
     assert.equal(pedidos.length, 6);
     for (const { prompt, label } of pedidos) {
-      const texto = prompt.match(/Contrato de qualidade aprovado .*?: (\{.*\})\. Leia quality-contract/)[1];
+      const texto = prompt.match(/Contrato de qualidade aprovado .*?: (\{.*\})\. Leia `\//)[1];
       assert.ok(Buffer.byteLength(texto) < Buffer.byteLength(JSON.stringify(quality)), label);
       const { checks, ...resto } = JSON.parse(texto);
       const reconstituido = checks.itens.map(c => ({ ...checks.comuns, ...c }));
@@ -296,6 +298,8 @@ test('contrato compacto reduz os pedidos sem perder uma regra, uma exceção ou 
   }
 });
 
+// Com autonomia, a segunda rodada pede de novo a impressão que faltou (issue 297). Aqui ela vem, uma por rodada.
+const impressaoDaRodada = opts => hashDeApoio('worktree', opts.label === 'validar:i1' ? 'a' : 'b');
 test('autonomia: achado de qualidade com evidência em duas unidades chega às duas, mesmo se a falha está no segundo arquivo', async () => {
   const quality = contract();
   quality.checks.find(c => c.id === 'Q-NAMES').paths.push('src/b.js');
@@ -309,6 +313,7 @@ test('autonomia: achado de qualidade com evidência em duas unidades chega às d
     'validar:': opts => {
       const value = table['validar:'](opts);
       value.qualityInventory.files.push({ path: 'src/b.js', lines: 8, bytes: 120, status: 'text' });
+      value.impressaoWorktree = impressaoDaRodada(opts);
       return value;
     },
     'ponytail:': opts => {
@@ -347,6 +352,7 @@ function ensaiarPoda(auditoria, veredito, { semTabela, removidas = 1, segunda = 
   const revisao = { ...poda, depois: reexame.evidencia, reexame: [reexame], candidatos: [], ...segunda };
   return runHarness({ options: { orcamentoChamadas: 80 }, overrides: {
     'spec:ids': () => ({ ...table['spec:ids'](), ...(semTabela ? {} : { unidades }) }),
+    'validar:': opts => ({ ...table['validar:'](opts), impressaoWorktree: impressaoDaRodada(opts) }),
     'ponytail:': opts => ({ ...table['ponytail:'](opts), linhasRemovidasAcumuladas: removidas,
       poda: opts.label === 'ponytail:i1' ? auditoria : revisao }),
     'recoleta:poda:i1': () => ({ poda: auditoria }),
@@ -368,7 +374,10 @@ test('poda: último uso removido pela entrega exige confirmação e correção p
   assert.ok(Object.hasOwn(auditorias[1].schema.properties.poda.properties, 'reexame'));
   assert.match(pedidos[1].prompt, /normalizar/);
   assert.match(pedidos[1].prompt, /"sinal":"poda"/);
-  assert.match(calls.find(c => c.label === 'confirmar:i1').prompt, /somente leitura/i);
+  const confirmacao = calls.find(c => c.label === 'confirmar:i1').prompt;
+  assert.match(confirmacao, /somente leitura/i);
+  assert.ok(confirmacao.includes(`SPEC ${args.specPath}`), confirmacao);
+  assert.match(confirmacao, /inspecionar-git\.mjs' diff '\[/);
   assert.deepEqual(calls.slice(calls.indexOf(pedidos[1]) + 1).map(c => c.label), ['validar:i2', 'ponytail:i2', 'rev:corretude:i2']);
   assert.deepEqual(result.quality.iterations[0].poda, poda);
   assert.match(calls.find(c => c.label === 'ponytail:i2').prompt, /normalizar/);
@@ -440,4 +449,62 @@ test('poda: ausência de evidência após recoleta impede verde e execução ant
   const auditoria = calls.find(c => c.label === 'ponytail:i1');
   assert.ok(!Object.hasOwn(auditoria.schema.properties, 'poda'));
   assert.doesNotMatch(auditoria.prompt, /\bpoda\b/i);
+});
+
+test('297: dois símbolos sem uso em linhas próximas são achados diferentes entre rodadas', async () => {
+  const table = responses();
+  const outro = { ...candidatoPoda, simbolo: 'formatar', linha: 4 };
+  const lente = { arquivo: 'src/a.js', linha: 1, resumo: 'soma errada', cenario: 'entrada vazia', severidade: 'bloqueante', confianca: 'confirmado' };
+  for (const [terceiro, passa] of [[candidatoPoda, true], [outro, false]]) {
+    const candidatos = { 1: [candidatoPoda], 2: [candidatoPoda], 3: [terceiro] };
+    const daRodada = i => ({ ...poda, candidatos: candidatos[i] ?? [], ...(i > 1 ? { reexame: candidatos[i - 1].map(c => ({ ...reexame, simbolo: c.simbolo, removido: !(candidatos[i] ?? []).some(x => x.simbolo === c.simbolo) })) } : {}) });
+    const rodada = opts => Number(opts.label.split(':i')[1]);
+    const { result, calls } = await runHarness({ options: { orcamentoChamadas: 80 }, overrides: {
+      'spec:ids': () => ({ ...table['spec:ids'](), unidades: [{ id: 'U1', arquivos: ['src/a.js'] }] }),
+      'validar:': opts => ({ ...table['validar:'](opts), impressaoWorktree: hashDeApoio('worktree', 'abcdef'[rodada(opts)]) }),
+      'ponytail:': opts => ({ ...table['ponytail:'](opts), linhasRemovidasAcumuladas: 1, poda: daRodada(rodada(opts)) }),
+      'rev:': opts => ({ findings: rodada(opts) < 3 ? [lente] : [] }),
+      'confirmar:': () => vereditoPoda,
+      'estrategia:': () => ({ decisao: 'parar', causa: 'causa', dentroDaSpec: true, risco: 'risco', estrategia: 'estratégia', verificacao: 'verificação' }),
+    } });
+    assert.equal(result.status, passa ? 'verde' : 'escalado', terceiro.simbolo + ': ' + JSON.stringify(result.detalhe));
+    assert.equal(calls.some(c => c.label === 'estrategia:i3'), !passa, terceiro.simbolo);
+  }
+});
+
+// The agent runs in the user's project, where the plugin references do not exist: every one of them travels as the
+// absolute path of a real file. A remapped role gets the contract as text, so its variable has to be resolved too.
+test('every plugin reference in a request is the absolute path of an existing file, in both distributions', async () => {
+  const quality = contract(['base', 'typescript', 'frontend', 'backend']), table = responses(quality);
+  const roles = ['operario', 'arquiteto', 'revisor', 'mecanico'], projectFiles = [...inventory(quality).files.map(f => f.path), 'AGENTS.md', 'CLAUDE.md'];
+  const nth = (calls, family) => calls.filter(c => c.label.startsWith(family)).length;
+  const finding = { arquivo: 'src/a.js', linha: 2, resumo: 'missing zero', cenario: 'empty input', severidade: 'bloqueante', confianca: 'plausivel' };
+  for (const home of ['plugins/odin', 'codex/plugins/odin/shared']) {
+    const plugin = join(root, home), scriptsDir = join(plugin, 'skills/dev-loop/scripts');
+    const contratosPapeis = Object.fromEntries(roles.map(r => [r, readFileSync(join(plugin, 'agents', `${r}.md`), 'utf8')]));
+    for (const remap of [{}, { papeis: Object.fromEntries(roles.map(r => [r, `own-${r}`])), contratosPapeis }]) {
+      const { calls } = await runHarness({ quality, options: { perfil: 'maximo', scriptsDir, ...remap }, overrides: {
+        'impl:': (o, calls) => nth(calls, 'impl:') === 1 ? { status: 'bloqueada', resumo: 'doubt', consulta: { decisaoNecessaria: 'which rule?' } } : table['impl:'](o),
+        'ponytail:': (o, calls) => ({ ...table['ponytail:'](o), ...(nth(calls, 'ponytail:') === 1 ? { qualityReview: [] } : {}) }),
+        'recoleta:quality-review:i1': () => ({ qualityReview: review(quality) }),
+        'rev:': (_o, calls) => ({ findings: nth(calls, 'rev:') === 1 ? [finding] : [] }),
+        'confirmar:': () => ({ real: true, bloqueante: true, porque: 'reproduced' }),
+      } });
+      const seen = [];
+      for (const { label, prompt } of calls) {
+        assert.ok(!prompt.includes('${CLAUDE_PLUGIN_ROOT}'), `${label}: the variable only expands in the plugin's own agent`);
+        const cited = prompt.replaceAll(plugin, '<plugin>').match(/[^\s`'"()[\],;]+\.md\b/g)?.filter(p => !projectFiles.includes(p)) ?? [];
+        for (const path of cited) assert.ok(path.startsWith('<plugin>/') && existsSync(path.replace('<plugin>', plugin)), `${label}: ${path}`);
+        seen.push(...cited.map(p => `${label.split(':')[0]} ${p.split('/').at(-1)}`));
+      }
+      // Who reads what: without this list a request that stopped citing its reference would pass.
+      const profile = ['quality-typescript.md', 'quality-frontend.md', 'quality-backend.md'], audit = ['quality-contract.md', 'autoria-de-codigo.md', ...profile];
+      for (const [family, files] of [['impl', ['autoria-de-codigo.md', ...profile]], ['validar', ['quality-contract.md', ...profile]],
+        ['ponytail', [...audit, 'escada-ponytail.md']], ['recoleta', audit], ['rev', audit]]) {
+        for (const file of files) assert.ok(seen.includes(`${family} ${file}`), `${family} lost ${file}`);
+      }
+      assert.ok(!seen.includes('impl quality-contract.md'), 'the worker does not open the whole contract');
+      for (const family of ['consulta', 'confirmar']) assert.ok(calls.some(c => c.label.startsWith(`${family}:`)), `${family} was not exercised`);
+    }
+  }
 });

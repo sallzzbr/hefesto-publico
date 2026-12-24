@@ -1,52 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync, execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { residuos } from '../scripts/residuos.mjs';
-
-const script = fileURLToPath(new URL('../scripts/arquivar-worktree.mjs', import.meta.url));
-function fixture(t) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'higeia-archive-')));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const repo = join(root, 'repo'), remote = join(root, 'remote.git'), wt = join(root, 'trabalho');
-  const old = '2020-01-01T00:00:00Z';
-  const env = { ...process.env, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old,
-    HOME: root, GIT_CONFIG_NOSYSTEM: '1', XDG_CONFIG_HOME: join(root, 'config') };
-  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture',
-    '-C', cwd, ...args], { env, encoding: 'utf8', stdio: 'pipe' }).trim();
-  mkdirSync(repo);
-  git(repo, 'init', '-b', 'main'); git(repo, 'init', '--bare', remote);
-  writeFileSync(join(repo, '.gitignore'), 'privado\n');
-  git(repo, 'add', '.gitignore'); git(repo, 'commit', '-m', 'base');
-  git(repo, 'remote', 'add', 'origin', remote); git(repo, 'push', 'origin', 'main');
-  git(repo, 'worktree', 'add', '-b', 'topico', wt);
-  function chamada(mode, args = [], alvo = wt) {
-    const p = spawnSync(process.execPath, [script, mode, '--repo', repo, '--worktree', alvo,
-      '--remoto', 'origin', '--base', 'main', ...args], { cwd: repo, env, encoding: 'utf8' });
-    const out = JSON.parse(p.stdout);
-    assert.equal(p.status, out.resultado === 'preservar' ? 1 : 0);
-    return out;
-  }
-  function exclusivo() {
-    writeFileSync(join(wt, 'entrega'), 'conteudo recuperavel');
-    git(wt, 'add', 'entrega'); git(wt, 'commit', '-m', 'entrega');
-  }
-  function envelhecer() {
-    for (const key of ['HEAD', 'index', 'logs/HEAD', 'logs/refs/heads/topico']) {
-      const file = git(wt, 'rev-parse', '--path-format=absolute', '--git-path', key);
-      if (existsSync(file)) utimesSync(file, new Date(old), new Date(old));
-    }
-  }
-  const prever = (...args) => chamada('prever', args);
-  const aplicar = (p, ...args) => chamada('aplicar', ['--plano', p.id, '--inativa', ...args]);
-  const preverRemocao = destino => chamada('prever-remocao', ['--destino-local', destino]);
-  const remover = (p, destino) => chamada('remover', ['--plano', p.id, '--inativa', '--destino-local', destino]);
-  return { repo, remote, wt, git, exclusivo, envelhecer, chamada, prever, aplicar, preverRemocao, remover, env, root };
-}
+import { fixture, recusa } from './support/worktree-falsa.mjs';
 
 test('merge confirmado na base remota permite retirar só o checkout', t => {
   const f = fixture(t);
@@ -78,7 +36,7 @@ test('uma aprovação de arquivamento vale somente no repositório que emitiu o 
   assert.equal(a.aplicar(planoA).resultado, 'worktree removida');
   assert.equal(existsSync(a.wt), false);
   assert.equal(b.git(b.wt, 'rev-parse', 'HEAD'), planoB.head);
-  assert.equal(readFileSync(join(b.wt, '.gitignore'), 'utf8'), 'privado\n');
+  assert.equal(readFileSync(join(b.wt, '.gitignore'), 'utf8'), 'reservado\n');
   assert.equal(b.git(b.repo, 'ls-remote', '--refs', 'origin'), refsAntes);
 });
 
@@ -87,6 +45,20 @@ test('atividade recente no checkout de commit antigo impede arquivamento sem mer
   f.git(f.repo, 'merge', '--ff-only', 'topico'); // base local à frente do servidor
   assert.match(f.prever().motivo, /14 dias/);
   assert.ok(existsSync(f.wt));
+});
+
+test('HEAD, índice, reflogs e commit contam como atividade, e 13 dias não bastam', t => {
+  const f = fixture(t); f.exclusivo(); f.envelhecer();
+  assert.equal(f.prever().acao, 'enviar-conferir-remover');
+  const recente = new Date(Date.now() - 13 * 86_400_000);
+  const recusada = () => recusa(f, () => f.prever(), /Atividade mais recente há 13 dia\(s\), mínimo de 14 dias/);
+  for (const sinal of ['HEAD', 'index', 'logs/HEAD', 'logs/refs/heads/topico']) {
+    utimesSync(f.git(f.wt, 'rev-parse', '--path-format=absolute', '--git-path', sinal), recente, recente);
+    recusada(); f.envelhecer();
+  }
+  f.env.GIT_COMMITTER_DATE = recente.toISOString();
+  f.git(f.wt, 'commit', '--allow-empty', '-m', 'recente'); f.envelhecer();
+  recusada();
 });
 
 test('branch abandonada é recuperável a partir do remoto depois da remoção', t => {
@@ -118,9 +90,9 @@ test('push com sucesso e ref removida pelo servidor mantém checkout', { skip: p
   assert.match(f.aplicar(f.prever()).motivo, /diverge/);
   assert.ok(existsSync(f.wt));
   f.env.HIGEIA_FIXTURE_CHECKOUT = f.wt;
-  writeFileSync(join(f.remote, 'hooks', 'post-receive'), '#!/bin/sh\nprintf "%s" novo > "$HIGEIA_FIXTURE_CHECKOUT/privado"\n');
+  writeFileSync(join(f.remote, 'hooks', 'post-receive'), '#!/bin/sh\nprintf "%s" novo > "$HIGEIA_FIXTURE_CHECKOUT/reservado"\n');
   assert.match(f.aplicar(f.prever()).motivo, /ignoradas/);
-  assert.equal(readFileSync(join(f.wt, 'privado'), 'utf8'), 'novo');
+  assert.equal(readFileSync(join(f.wt, 'reservado'), 'utf8'), 'novo');
 });
 
 test('ponta de leitura pode diferir do destino de push e não comprova backup', t => {
@@ -134,7 +106,7 @@ test('ponta de leitura pode diferir do destino de push e não comprova backup', 
 
 test('arquivos ignorados, novos, alterados e ocultos do índice impedem remoção', t => {
   const f = fixture(t); const p = f.prever();
-  for (const nome of ['privado', 'novo']) {
+  for (const nome of ['reservado', 'novo']) {
     writeFileSync(join(f.wt, nome), 'local');
     assert.equal(f.aplicar(p).resultado, 'preservar');
     assert.equal(readFileSync(join(f.wt, nome), 'utf8'), 'local');
@@ -151,8 +123,14 @@ test('worktree principal, travada ou com operação pendente é protegida', t =>
   assert.equal(f.chamada('prever', [], f.repo).resultado, 'preservar');
   f.git(f.repo, 'worktree', 'lock', f.wt); assert.equal(f.prever().resultado, 'preservar');
   f.git(f.repo, 'worktree', 'unlock', f.wt);
-  writeFileSync(f.git(f.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD'), 'pendente');
-  assert.equal(f.prever().resultado, 'preservar');
+  for (const sinal of ['index.lock', 'HEAD.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_START',
+    'rebase-merge', 'rebase-apply', 'sequencer', 'AUTO_MERGE']) {
+    const marca = f.git(f.wt, 'rev-parse', '--path-format=absolute', '--git-path', sinal);
+    writeFileSync(marca, 'pendente');
+    recusa(f, () => f.prever(), /Operação Git em andamento/);
+    rmSync(marca);
+  }
+  assert.equal(f.prever().acao, 'remover-integrada');
 });
 
 test('mudança do plano ou de upstream interrompe antes de enviar', t => {
@@ -213,7 +191,7 @@ test('arquiva somente a seleção e preserva índice e dados locais no destino d
   writeFileSync(join(f.wt, 'local.txt'), 'somente local');
   f.git(f.wt, 'add', 'texto.txt', 'local.txt');
   writeFileSync(join(f.wt, 'texto.txt'), 'versão selecionada\n');
-  writeFileSync(join(f.wt, 'privado'), 'dado ignorado');
+  writeFileSync(join(f.wt, 'reservado'), 'dado ignorado');
   writeFileSync(join(f.wt, '.env'), 'credencial fictícia');
   writeFileSync(join(f.wt, 'dados.sqlite'), 'banco fictício');
   const args = ['--selecionar', 'texto.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
@@ -227,7 +205,7 @@ test('arquiva somente a seleção e preserva índice e dados locais no destino d
   assert.equal(f.git(f.remote, 'rev-parse', 'arquivo/teste'), out.recuperacao.commit);
   assert.ok(existsSync(f.wt));
   assert.match(f.git(f.repo, 'worktree', 'list', '--porcelain'), /branch refs\/heads\/topico/);
-  assert.equal(readFileSync(join(out.recuperacao.dados, 'privado'), 'utf8'), 'dado ignorado');
+  assert.equal(readFileSync(join(out.recuperacao.dados, 'reservado'), 'utf8'), 'dado ignorado');
   const remocao = f.preverRemocao(destino);
   assert.equal(remocao.acao, 'remover-worktree-arquivada', remocao.motivo);
   assert.notEqual(remocao.id, p.id);
@@ -256,9 +234,9 @@ test('arquiva somente a seleção e preserva índice e dados locais no destino d
   assert.equal(f.git(f.repo, 'show', out.recuperacao.refIndice + ':texto.txt'), 'versão preparada');
   const inventario = residuos(f.root);
   assert.ok(inventario.artefatos.some(item => item.caminho === destino && item.origem === 'recuperação Higeia'));
-  assert.deepEqual(p.foraDaSelecao.map(item => item.caminho).sort(), ['.env', 'dados.sqlite', 'local.txt', 'privado']);
+  assert.deepEqual(p.foraDaSelecao.map(item => item.caminho).sort(), ['.env', 'dados.sqlite', 'local.txt', 'reservado']);
   for (const [nome, conteudo] of Object.entries({
-    'local.txt': 'somente local', privado: 'dado ignorado', '.env': 'credencial fictícia',
+    'local.txt': 'somente local', reservado: 'dado ignorado', '.env': 'credencial fictícia',
     'dados.sqlite': 'banco fictício',
   })) {
     assert.equal(readFileSync(join(recuperada, nome), 'utf8'), conteudo);
@@ -271,10 +249,10 @@ test('seleção recusa ignorados, credenciais, bancos, diretórios e destinos ex
   const destino = join(f.root, 'recuperacao');
   const args = ['--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
   mkdirSync(join(f.wt, 'pasta'));
-  for (const nome of ['privado', '.env', 'dados.sqlite', 'pasta/item', 'entrega.txt']) {
+  for (const nome of ['reservado', '.env', 'dados.sqlite', 'pasta/item', 'entrega.txt']) {
     writeFileSync(join(f.wt, nome), 'local');
   }
-  for (const nome of ['privado', '.env', 'dados.sqlite', 'pasta', '../outro']) {
+  for (const nome of ['reservado', '.env', 'dados.sqlite', 'pasta', '../outro']) {
     assert.match(f.prever(...args, '--selecionar', nome).motivo, /Seleção/);
   }
   mkdirSync(destino);
@@ -469,7 +447,7 @@ test('push e consulta usam o mesmo destino quando há regras pushInsteadOf encad
 test('remoção recusa mudanças no checkout ou na cópia após a prévia', t => {
   const f = fixture(t);
   const destino = join(f.root, 'recuperacao');
-  const original = join(f.wt, 'privado');
+  const original = join(f.wt, 'reservado');
   writeFileSync(join(f.wt, 'entrega.txt'), 'seleção');
   writeFileSync(original, 'antes');
   const args = ['--selecionar', 'entrega.txt', '--branch-arquivo', 'arquivo/teste', '--destino-local', destino];
@@ -478,7 +456,7 @@ test('remoção recusa mudanças no checkout ou na cópia após a prévia', t =>
   assert.equal(arquivo.resultado, 'seleção arquivada', arquivo.motivo);
   const remocao = f.preverRemocao(destino);
   assert.ok(remocao.id, remocao.motivo);
-  const copia = join(arquivo.recuperacao.dados, 'privado');
+  const copia = join(arquivo.recuperacao.dados, 'reservado');
   writeFileSync(original, 'outro');
   assert.match(f.remover(remocao, destino).motivo, /checkout mudou/);
   assert.equal(readFileSync(copia, 'utf8'), 'antes');

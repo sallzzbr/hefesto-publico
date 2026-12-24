@@ -1,7 +1,7 @@
 {
   "aportes": [],
   "comprometido_restante": {
-    "criterio": "descricao igual ao nome, mesmo tipo e valor, sem reutilizar lancamento (estimativa; abertura usa efeito completo e journal)",
+    "criterio": "descricao igual ao nome e mesmo tipo, sem reutilizar lancamento; valor igual tem preferencia, e com outro valor conta como lancada (estimativa; abertura usa efeito completo e journal)",
     "faltando": [
       {
         "categoria": "Moradia",
@@ -37,9 +37,10 @@
     "total_faltando": "479.90"
   },
   "criterios": {
-    "aporte": "despesa na categoria 'Investimentos' (sem caixa nem acento) e aporte: transferencia para o proprio patrimonio, fora de `despesas`, da quebra por categoria e das maiores despesas, somada em `investido_no_mes`",
-    "resgate": "receita na categoria 'Investimentos' (sem caixa nem acento) e resgate: transferencia de volta do proprio patrimonio, fora de `receitas` e da taxa de poupanca, somada em `resgatado_no_mes`",
+    "aporte": "despesa na categoria 'Investimentos' (ou no singular; sem caixa nem acento) e aporte: transferencia para o proprio patrimonio, fora de `despesas`, da quebra por categoria e das maiores despesas, somada em `investido_no_mes`",
+    "resgate": "receita na categoria 'Investimentos' (ou no singular; sem caixa nem acento) e resgate: transferencia de volta do proprio patrimonio, fora de `receitas` e da taxa de poupanca, somada em `resgatado_no_mes`",
     "saldo_em_caixa": "receitas + resgatado_no_mes - despesas - investido_no_mes: o resgate entrou na conta e o aporte saiu dela",
+    "saldo_projetado": "saldo_em_caixa menos as contas do cadastro que faltam; o segundo soma as receitas_a_cair. Gasto variavel fora do cadastro nao entra em nenhum dos dois",
     "taxa_de_poupanca": "poupanca_do_mes / receitas, com poupanca_do_mes = receitas - despesas: o aporte conta como poupanca e o resgate nao conta como renda"
   },
   "despesas": "3083.55",
@@ -101,9 +102,30 @@
   ],
   "poupanca_do_mes": "6616.45",
   "receitas": "9700.00",
+  "receitas_a_cair": {
+    "criterio": "mesma regra do comprometido. Com receita sem dono no livro de nome, categoria ou valor parecido, a recorrencia vai para em_duvida e nao entra no total",
+    "em_duvida": [
+      {
+        "categoria": "Salário",
+        "dia": "1",
+        "nome": "Salário",
+        "parcelas_restantes": null,
+        "possiveis": [
+          "Salário do mês"
+        ],
+        "valor": "8500.00"
+      }
+    ],
+    "faltando": [],
+    "ja_lancadas": [],
+    "total_faltando": "0.00"
+  },
   "resgatado_no_mes": "0.00",
   "resgates": [],
   "saldo_em_caixa": "6616.45",
-  "saldo_projetado": "6136.55",
+  "saldo_projetado": {
+    "com_receitas_a_cair": "6136.55",
+    "sem_receitas_a_cair": "6136.55"
+  },
   "taxa_de_poupanca_pct": "68.21"
 }

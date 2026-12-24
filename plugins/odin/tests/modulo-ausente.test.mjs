@@ -3,11 +3,11 @@
 // comando de verdade num repositório git descartável e mede worktree (fs) e base (git).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { candidatosDoModulo, conferirAlias, conferirFonteDoAlias, errosDeModulo, resolverErro } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
+import { candidatosDoModulo, candidatosPython, conferirAlias, conferirFonteDoAlias, errosDeModulo, resolverErro } from '../skills/dev-loop/scripts/modulo-ausente.mjs';
 import { crc32 } from '../skills/dev-loop/scripts/crc32.mjs';
 
 const SCRIPT = resolve(import.meta.dirname, '../skills/dev-loop/scripts/modulo-ausente.mjs');
@@ -29,6 +29,7 @@ function repo(t) {
   return { dir, base };
 }
 const rodar = (dir, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8' });
+const rodarAsync = (dir, env, ...args) => new Promise(pronto => execFile(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } }, (erro, stdout, stderr) => pronto({ status: erro ? erro.code : 0, stdout, stderr })));
 
 test('errosDeModulo reconhece Jest, Vite, Node ESM, Node CJS e pacote, sem repetir', () => {
   const saida = [
@@ -138,6 +139,40 @@ test('errosDeModulo: CJS sob node --test (prefixo # do TAP), ts-jest TS2307, vit
     ['vite-node', '../novo', '/w/src/a.test.ts'],
     ['node-esm', '/w/src/b.mjs', '/w/tests/b.test.mjs'],
   ]);
+});
+
+// Issue 296 (odin-25): o importador sem aspas era cortado no primeiro espaço, e um projeto em
+// `Meus Projetos/app` tinha o vermelho recusado como import de outro arquivo.
+test('296: pasta do projeto com espaço ou apóstrofo no nome não corta quem importou, no Node ESM, no pacote e no Vitest', () => {
+  for (const raiz of ['/w/Meus Projetos/app', "/w/Projeto d'agua/app", '/w/app (copia)']) {
+    const teste = 'tests/a.test.mjs';
+    const comTexto = errosDeModulo(`Error: Cannot find module '${raiz}/src/novo.mjs' imported from ${raiz}/${teste} (while loading)\n`);
+    assert.equal(resolverErro(comTexto[0], teste, [raiz]).importadorConfere, true, 'texto depois do caminho não muda quem importou');
+    for (const [nome, saida, formato, especificador] of [
+      ['Node ESM', `# Error [ERR_MODULE_NOT_FOUND]: Cannot find module '${raiz}/src/novo.mjs' imported from ${raiz}/${teste}\n#     at finalizeResolution\n`, 'node-esm', `${raiz}/src/novo.mjs`],
+      ['Node ESM sem pilha', `Error [ERR_MODULE_NOT_FOUND]: Cannot find module '${raiz}/src/novo.mjs' imported from ${raiz}/${teste} {\n  code: 'x'\n}`, 'node-esm', `${raiz}/src/novo.mjs`],
+      ['Node ESM dentro de aspas do TAP', `  error: "Cannot find module '${raiz}/src/novo.mjs' imported from ${raiz}/${teste}"\n`, 'node-esm', `${raiz}/src/novo.mjs`],
+      ['Vitest com o importador entre aspas', `Error: Cannot find module '../src/novo' imported from '${raiz}/${teste}'\n`, 'node-esm', '../src/novo'],
+      ['vite-node', `Error: Failed to load url ../src/novo (resolved id: ../src/novo) in ${raiz}/${teste}. Does the file exist?\n`, 'vite-node', '../src/novo'],
+      ['vite-node com o caminho absoluto', `Error: Failed to load url ${raiz}/src/novo.ts (resolved id: ${raiz}/src/novo.ts) in ${raiz}/${teste}. Does the file exist?\n`, 'vite-node', `${raiz}/src/novo.ts`],
+      ['pacote', `Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'lodash' imported from ${raiz}/${teste}\n`, 'pacote', 'lodash'],
+      ['frase com ponto final', `Cannot find package 'lodash' imported from ${raiz}/${teste}.\n`, 'pacote', 'lodash'],
+    ]) {
+      const erros = errosDeModulo(saida);
+      assert.deepEqual(erros, [{ formato, especificador, importador: `${raiz}/${teste}` }], nome);
+      assert.equal(resolverErro(erros[0], teste, [raiz]).importadorConfere, true, nome);
+      for (const outro of ['src/outro.mjs', teste + '.copia.mjs', 'x/' + teste]) {
+        const [erro] = errosDeModulo(saida.replaceAll(teste, outro));
+        assert.equal(erro.importador, `${raiz}/${outro}`, `${nome}: ${outro}`);
+        assert.equal(resolverErro(erro, teste, [raiz]).importadorConfere, false, `${nome}: ${outro}`);
+      }
+    }
+  }
+  // O TAP do Node escreve `#` como `\#` nas linhas de comentário, que é onde ele repassa o erro do arquivo.
+  const tap = String.raw`# Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/w/C\# proj/src/novo.mjs' imported from /w/C\# proj/tests/a.test.mjs`;
+  assert.deepEqual(errosDeModulo(tap), [{ formato: 'node-esm', especificador: '/w/C# proj/src/novo.mjs', importador: '/w/C# proj/tests/a.test.mjs' }]);
+  // Cor na saída não muda o que foi lido.
+  assert.deepEqual(errosDeModulo("Cannot find module '\x1b[1m../src/novo\x1b[22m' from '\x1b[1mtests/a.test.js\x1b[22m'"), [{ formato: 'jest', especificador: '../src/novo', importador: 'tests/a.test.js' }]);
 });
 
 test('resolverErro: arquivo em node_modules é pacote, mesmo relatado por caminho absoluto ou relativo', () => {
@@ -344,6 +379,11 @@ test('errosDeModulo e resolverErro: mensagem do moduleNameMapper do Jest confere
   const relativoMapeado = resolverErro({ ...erro, especificador: '../novo' }, teste, raizes, [ok]);
   assert.deepEqual([relativoMapeado.tipo, relativoMapeado.resolvido], ['externo', null], 'relativo redirecionado pelo mapper não é medido como relativo');
   assert.equal(errosDeModulo(SAIDA_MAPPER('/w/apps/app/src/x/novo', null))[0].importador, '', 'sem quadro fora de node_modules, nem o quadro da suíte seguinte serve');
+  // Issue 296 (odin-25): pasta com espaço, e pasta com parênteses no caminho de quem importou.
+  const comEspaco = errosDeModulo(SAIDA_MAPPER('/w/Meus Projetos/app/src/x/novo', 'src/(area logada)/y.test.ts'))[0];
+  assert.deepEqual([comEspaco.importador, comEspaco.mapeadoComo], ['src/(area logada)/y.test.ts', '/w/Meus Projetos/app/src/x/novo']);
+  const medido = resolverErro(comEspaco, 'src/(area logada)/y.test.ts', ['/w/Meus Projetos/app'], [{ ...ok, target: 'src', source: 'tsconfig.json' }]);
+  assert.deepEqual([medido.tipo, medido.resolvido, medido.importadorConfere], ['alias', 'src/x/novo', true]);
 });
 test('conferirAlias: comentário de bloco sem fim devolve motivo em vez de travar', () => {
   const inicio = Date.now();
@@ -450,4 +490,135 @@ test('235: um destino com curinga sem captura não comprova o módulo e Babel re
   assert.match(conferirFonteDoAlias(alias, () => JSON.stringify({ compilerOptions: { paths } }), '~/literal'), /paths/);
   const babel = { plugins: [['module-resolver', { alias: { '~': '/src' } }]] };
   assert.match(conferirFonteDoAlias({ ...alias, source: '.babelrc' }, () => JSON.stringify(babel)), /relativo/);
+});
+
+// Issue 296 (odin-1): o Python diz o nome pontilhado, sem caminho. Saídas literais do pytest 9, do unittest e
+// de um script, com os quadros que antecedem o erro. Quem importou é o último quadro.
+const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const doPytest = (importador, erro) => [
+  "ImportError while importing test module '/w/tests/test_a.py'.",
+  'Traceback:',
+  '/usr/lib/python3.11/importlib/__init__.py:126: in import_module',
+  '    return _bootstrap._gcd_import(name[level:], package, level)',
+  'tests/test_a.py:1: in <module>',
+  '    from app.novo import f',
+  ...(importador ? [`${importador}:3: in <module>`, '    import outro'] : []),
+  `E   ${erro}`,
+].join('\n');
+const doUnittest = erro => [
+  'ImportError: Failed to import test module: test_a',
+  'Traceback (most recent call last):',
+  '  File "/usr/lib/python3.11/unittest/loader.py", line 162, in loadTestsFromName',
+  '    module = __import__(module_name)',
+  '  File "/w/pasta com espaço/tests/test_a.py", line 2, in <module>',
+  '    from app.novo import f',
+  erro,
+].join('\n');
+
+test('296: errosDeModulo lê o erro de módulo do Python e quem o importou, só quando pedido', () => {
+  const ausente = "ModuleNotFoundError: No module named 'app.novo'";
+  for (const [saida, esperado] of [
+    [doPytest('', ausente), [['python', 'app.novo', 'tests/test_a.py']]],
+    [`${doPytest('', ausente)}\n${doPytest('', ausente)}`, [['python', 'app.novo', 'tests/test_a.py']]],
+    [doPytest('src/app/existe.py', ausente), [['python', 'app.novo', 'src/app/existe.py']]],
+    [doUnittest(ausente), [['python', 'app.novo', '/w/pasta com espaço/tests/test_a.py']]],
+    [doPytest('', "ImportError: cannot import name 'novo' from 'app' (/w/src/app/__init__.py)"), [['python-nome', 'app.novo', 'tests/test_a.py']]],
+    [doPytest('', "ImportError: cannot import name 'novo' from 'ns' (unknown location)"), [['python-nome', 'ns.novo', 'tests/test_a.py']]],
+    // Nome que falta num arquivo que existe não é módulo ausente.
+    [doPytest('', "ImportError: cannot import name 'f' from 'app.mod' (/w/src/app/mod.py)"), []],
+    // Módulo que vira pacote: `app.py` existe e a entrega cria `app/novo.py`.
+    [doPytest('', "ModuleNotFoundError: No module named 'app.novo'; 'app' is not a package"), [['python', 'app.novo', 'tests/test_a.py']]],
+    [doPytest('', `\x1b[1m\x1b[31m${ausente}\x1b[0m`), [['python', 'app.novo', 'tests/test_a.py']]],
+    [ausente, [['python', 'app.novo', '']]],
+    [doPytest('', "ImportError: cannot import name 'novo' from 'app' (/w/src/app/__init__.py). Did you mean: 'nova'?"), [['python-nome', 'app.novo', 'tests/test_a.py']]],
+    [doPytest('', String.raw`ImportError: cannot import name 'novo' from 'app' (C:\w\src\app\__init__.py)`), [['python-nome', 'app.novo', 'tests/test_a.py']]],
+    // Repassado como comentário por outro runner.
+    [doUnittest(ausente).replace(/^/gm, '# '), [['python', 'app.novo', '/w/pasta com espaço/tests/test_a.py']]],
+    // Erro sem quadro próprio não herda quem importou o anterior.
+    [`${doPytest('', ausente)}\nModuleNotFoundError: No module named 'app.outro'`, [['python', 'app.novo', 'tests/test_a.py'], ['python', 'app.outro', '']]],
+  ]) {
+    assert.deepEqual(errosDeModulo(saida, true).map(e => [e.formato, e.especificador, e.importador]), esperado, saida);
+    assert.deepEqual(errosDeModulo(saida), [], 'sem teste em Python, a leitura de JS e TS não muda');
+  }
+  const r = resolverErro({ formato: 'python', especificador: 'app.novo', importador: '/w/pasta com espaço/tests/test_a.py' }, 'pasta com espaço/tests/test_a.py', ['/w']);
+  assert.deepEqual([r.tipo, r.resolvido, r.importadorConfere], ['python', null, true]);
+});
+
+test('296: candidatosPython dá pasta, arquivo, pacote e fonte de extensão compilada em cada pasta procurada', () => {
+  assert.deepEqual(candidatosPython('app.novo', ['src/app']), ['src/app/novo', 'src/app/novo.py', 'src/app/novo/__init__.py', 'src/app/novo.pyx', 'src/app/novo.pyi']);
+  assert.deepEqual(candidatosPython('novo', ['tests', '.']).filter(p => p.endsWith('.py')), ['tests/novo.py', 'tests/novo/__init__.py', 'novo.py', 'novo/__init__.py']);
+});
+
+// O erro do Python diz só o nome. Onde ele procurou separa o módulo da entrega de dependência não instalada, de
+// pacote encoberto por outro de mesmo nome e de pasta fora do sys.path: quem diz isso é o processo que falhou.
+test('296: medir com pytest, unittest e script reais acha o módulo Python ausente e diz onde o Python procurou', async t => {
+  const { dir } = repo(t);
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
+  const caso = '\ndef test_a():\n    assert True\n';
+  for (const [path, texto] of Object.entries({
+    'pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["src"]\naddopts = "-p no:cacheprovider"\n',
+    'src/loja/__init__.py': '', 'src/loja/existe.py': 'import loja.sumido\n', 'src/plano.py': 'TAXA = 1\n', 'src/solto/util.py': '', 'docker/Dockerfile': 'FROM scratch\n',
+    'tests/test_sub.py': `from loja.juros import calcular\n${caso}`, 'tests/test_nome.py': `from loja import juros\n${caso}`,
+    'tests/test_indireto.py': `import loja.existe\n${caso}`, 'tests/test_topo.py': `import stripe\n${caso}`,
+    'tests/test_docker.py': `from docker.errors import NotFound\n${caso}`, 'tests/test_solto.py': `from solto.novo import f\n${caso}`,
+    'tests/test_plano.py': `from plano.taxa import calcular\n${caso}`, 'tests/test_insere.py': `import sys\nsys.path.insert(0, 'lib')\nimport novo\n${caso}`,
+    'pacote/loja/__init__.py': '', 'pacote/loja/test_sombra.py': `from loja.juros import calcular\n${caso}`,
+    'ambiente/sitecustomize.py': "import sys\nsys.path.append('do_ambiente')\n",
+  })) {
+    mkdirSync(resolve(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), texto);
+  }
+  git('add', '.'); git('commit', '-qm', 'python');
+  const base = git('rev-parse', 'HEAD');
+  const RECIBO = resolve(SCRIPT, '../recibo-runner.mjs'), UNITTEST = resolve(SCRIPT, '../unittest-arquivo.py');
+  const pytest = arquivo => `"${process.execPath}" "${RECIBO}" pytest ${arquivo} "'${PYTHON}' -m pytest" "-q ${arquivo}"`;
+  const script = arquivo => `'${PYTHON}' -B ${arquivo}`;
+  const unittest = arquivo => `'${PYTHON}' -B '${UNITTEST}' ${arquivo} ${arquivo}`;
+  const casos = [
+    ['tests/test_sub.py', pytest, 'loja.juros', ['src/loja']],
+    ['tests/test_nome.py', pytest, 'loja.juros', ['src/loja'], { tipo: 'python-nome' }],
+    ['tests/test_indireto.py', pytest, 'loja.sumido', ['src/loja'], { confere: false }],
+    ['tests/test_topo.py', pytest, 'stripe', ['tests', 'src', '.']],
+    ['tests/test_topo.py', script, 'stripe', ['tests']],
+    ['tests/test_topo.py', unittest, 'stripe', ['.']],
+    // Pasta comum do projeto com o nome da dependência: o Python a toma por pacote, e ela não tem código.
+    ['tests/test_docker.py', pytest, 'docker.errors', ['docker'], { semPython: true }],
+    ['tests/test_solto.py', pytest, 'solto.novo', ['src/solto']],
+    // `plano.py` no lugar do pacote: o módulo novo iria para a pasta de mesmo nome.
+    ['tests/test_plano.py', pytest, 'plano.taxa', ['src/plano']],
+    // O pacote que o Python achou primeiro é o dos testes.
+    ['pacote/loja/test_sombra.py', pytest, 'loja.juros', ['pacote/loja']],
+    // O teste mexe no sys.path antes do import: vale o que ele deixou, nos três runners.
+    ...[[pytest, ['lib', 'tests', 'src', '.']], [script, ['lib', 'tests']], [unittest, ['lib', '.']]].map(([runner, onde]) => ['tests/test_insere.py', runner, 'novo', onde]),
+    // O sitecustomize que o ambiente já tinha continua valendo.
+    ['tests/test_topo.py', script, 'stripe', ['tests', 'ambiente', 'do_ambiente'], { env: { PYTHONPATH: join(dir, 'ambiente') } }],
+  ];
+  const conferir = async ([arquivo, runner, especificador, procurado, { tipo = 'python', confere = true, semPython, env } = {}]) => {
+    const comando = runner(arquivo), nome = `${arquivo} ${runner.name}`;
+    const p = await rodarAsync(dir, env, '--compacto', base, arquivo, comando);
+    assert.equal(p.status, 0, p.stderr);
+    const ev = JSON.parse(p.stdout);
+    assert.notEqual(ev.exitCode, 0, nome);
+    assert.deepEqual(ev.modulos.map(m => [m.especificador, m.tipo, m.importadorConfere, m.procurado, m.semPython]), [[especificador, tipo, confere, procurado, semPython]], nome);
+    assert.equal(ev.modulos[0].candidatos, crc32(JSON.stringify(candidatosPython(especificador, procurado))), nome);
+    assert.deepEqual(ev.modulos[0].presentes, [], nome);
+    assert.equal(ev.alvo, crc32(JSON.stringify([base, arquivo, comando])), nome);
+  };
+  for (let i = 0; i < casos.length; i += 4) await Promise.all(casos.slice(i, i + 4).map(conferir));
+  // Teste em JS não leva nada do Python.
+  assert.equal(JSON.parse(rodar(dir, '--compacto', base, 'src/existe.ts', `"${process.execPath}" -e "process.exit('ODIN_PROCURADO' in process.env ? 3 : 4)"`).stdout).exitCode, 4);
+});
+
+test('296: fonte de extensão não compilada e interpretador que não mostra a busca saem na medição', t => {
+  const { dir } = repo(t);
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
+  mkdirSync(join(dir, 'app')); mkdirSync(join(dir, 'tests'));
+  for (const [path, texto] of [['app/__init__.py', ''], ['app/_rapido.pyx', ''], ['tests/a.py', 'import sys\nsys.path.insert(0, ".")\nimport app._rapido\n']]) writeFileSync(join(dir, path), texto);
+  git('add', '.'); git('commit', '-qm', 'extensao');
+  const base = git('rev-parse', 'HEAD');
+  const medir = comando => JSON.parse(rodar(dir, '--compacto', base, 'tests/a.py', comando).stdout).modulos;
+  assert.deepEqual(medir(`'${PYTHON}' -B tests/a.py`)[0].presentes, [{ path: 'app/_rapido.pyx', worktree: 'arquivo', base: 'arquivo' }]);
+  // `-E` ignora o PYTHONPATH. Sem a busca, o script não afirma onde o módulo faltou.
+  const [semBusca] = medir(`'${PYTHON}' -E -B tests/a.py`);
+  assert.deepEqual([semBusca.especificador, 'procurado' in semBusca], ['app._rapido', false]);
 });

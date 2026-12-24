@@ -9,10 +9,10 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 
 ## Fluxo Codex
 
-1. Compare duas janelas iguais e adjacentes (default 7d×7d) em leitura. Abaixo do piso de opinião de fadiga da regua-decisao (`piso_opiniao_fadiga` das réguas do workspace ou dos defaults, na moeda do perfil; sem valor resolvido, pergunte, não há padrão), dados insuficientes. Frequência MTD não substitui diária nem comparação válida.
+1. Compare duas janelas iguais e adjacentes (duração padrão no contrato) em leitura. Abaixo do piso de opinião de fadiga da regua-decisao (`piso_opiniao_fadiga` das réguas do workspace ou dos defaults, na moeda do perfil; sem valor resolvido, pergunte, não há padrão), dados insuficientes. Frequência MTD não substitui diária nem comparação válida.
 2. Aprendizado pela regua-decisao: janela mínima desde a última edição significativa + piso de gasto; limiar de eventos só se o workspace configurar. Consulte no contrato os limiares de frequência, razão de CTR atual/anterior e duração da veiculação. Fadiga exige todas as condições. Com evidência parcial, apenas observe.
 3. Fadiga de conceito já validado pede ITERATE/público novo; CTR ruim desde o início com frequência baixa indica fraqueza. Cruze tiers e CAC/ROAS por lookup do unit-economics citado.
-4. Plano KILL/SCALE/ITERATE/TEST NEXT vem com número, régua e próximo passo; KILL e SCALE só com veredito pausar ou escalar da regua-decisao, com motivo citado e o lucro do período ao lado (de plataforma, absoluto e por real investido). Nenhuma pausa/escala automática.
+4. Plano KILL/SCALE/ITERATE/TEST NEXT vem com número, régua e próximo passo; KILL e SCALE só com veredito pausar ou escalar da regua-decisao, com motivo citado e o lucro do período ao lado (de plataforma, absoluto e por real investido). Peça o veredito com a janela padrão da régua, não com a da comparação de fadiga, e cite a janela usada. Nenhuma pausa/escala automática.
 5. Grave inteligencia/fadiga-criativa/<data>.md e trilha/status no registry local quando houver, respeitando distinção entre recomendação e ação executada.
 
 ## Dependências e saída

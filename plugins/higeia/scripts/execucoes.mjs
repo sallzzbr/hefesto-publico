@@ -58,8 +58,10 @@ function arquivosRelatados(resultado, base, raiz) {
     adicionar(material, resultado.pacote);
     adicionar(entregas, resultado.rotasPath);
     adicionar(intermediarios, resultado.parcial?.render);
+    // O Mimyr relata os capítulos em todo desfecho, inclusive o que não chegou a ser escrito.
+    const capitulos = Array.isArray(resultado.capitulos) ? resultado.capitulos.filter(c => material === entregas || c?.escrito === true) : [];
     for (const [lista, campo, grupo] of [
-      [resultado.capitulos, 'arquivo', entregas], [resultado.reportsGravados, null, entregas],
+      [capitulos, 'arquivo', material], [resultado.reportsGravados, null, entregas],
       [resultado.rotas, 'rough', intermediarios], [resultado.candidatos, 'path', intermediarios], [resultado.historico, 'render', intermediarios],
     ]) {
       if (Array.isArray(lista)) for (const item of lista) adicionar(grupo, campo ? item?.[campo] : item);

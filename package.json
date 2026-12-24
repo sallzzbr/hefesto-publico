@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Marketplace de plugins Claude Code. Este manifesto NÃO é build step nem dep de plugin: existe só para a esteira de CI rodar as suítes e o mutation testing. Nenhum plugin publicado consome node_modules.",
-  "_fonte_unica": "Os scripts abaixo são os comandos CANÔNICOS de verificação: o CI (.github/workflows/ci.yml) os invoca em vez de repetir os comandos, e AGENTS.md ('Verificação antes de commitar') é a fonte única da EXPLICAÇÃO de por que cada um tem a forma que tem (glob obrigatório no node --test; hermes e mimyr em invocações separadas). Ao mudar um comando, mude aqui — não no CI.",
+  "_fonte_unica": "Os scripts abaixo são os comandos CANÔNICOS de verificação: o CI (.github/workflows/ci.yml) os invoca em vez de repetir os comandos, e a seção 'Verificação antes de commitar' do AGENTS.md, com o documento que ela liga, é a fonte única da EXPLICAÇÃO de por que cada um tem a forma que tem (glob obrigatório no node --test; hermes e mimyr em invocações separadas). Ao mudar um comando, mude aqui — não no CI.",
   "_ponytail_P10": {
     "dependencia": "@stryker-mutator/core",
     "porque_P1_a_P5_falharam": [
@@ -21,14 +21,14 @@
     "test": "npm run test:node && npm run test:py",
     "test:node": "node scripts/testes-node.mjs",
     "test:py": "npm run test:py:hermes && npm run test:py:mimyr && npm run test:py:hestia",
-    "test:py:hermes": "node scripts/manutencao.mjs pytest hermes 214",
-    "test:py:mimyr": "node scripts/manutencao.mjs pytest mimyr 154",
+    "test:py:hermes": "node scripts/manutencao.mjs pytest hermes 365",
+    "test:py:mimyr": "node scripts/manutencao.mjs pytest mimyr 342",
     "validar": "node plugins/hefesto/skills/validar-plugin/scripts/validar.mjs .",
     "premutation": "node scripts/manutencao.mjs premutation",
     "mutation": "stryker run stryker.conf.json && stryker run stryker.regua.conf.json",
     "postmutation": "node scripts/verificar-mutantes.mjs && node scripts/verificar-mutantes.mjs regua",
-    "test:py:hestia": "node scripts/manutencao.mjs pytest hestia 467",
-    "cobertura:hestia": "node scripts/manutencao.mjs cobertura hestia 467"
+    "test:py:hestia": "node scripts/manutencao.mjs pytest hestia 1006",
+    "cobertura:hestia": "node scripts/manutencao.mjs cobertura hestia 1006"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^9.2.0"

@@ -6,7 +6,7 @@ pausar ou alterar anúncio é decisão humana, executada fora daqui.
 ## Doutrina
 
 - Os números de atribuição da plataforma não são lucro de ledger: relatórios os rotulam como
-  de plataforma e citam o fator ledger ÷ plataforma do `pnl-mensal`.
+  de plataforma e citam o fator ledger ÷ plataforma do `pnl-mensal`, sem corrigir nada com ele.
 - Edição significativa reinicia a fase de aprendizado; a criação conta como edição. A regra
   de aprendizado é oficial (ver `references/regras-origem.md`).
 - O plugin não versiona nome de tool do conector: elas se descobrem pela lista de tools do

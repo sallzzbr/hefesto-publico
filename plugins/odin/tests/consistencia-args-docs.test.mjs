@@ -13,7 +13,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { skillCompleta } from './support/skill-completa.mjs';
+import { rotaCodex, skillCompleta } from './support/skill-completa.mjs';
 
 const ODIN = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RAIZ = resolve(ODIN, '..', '..');
@@ -24,6 +24,8 @@ const LOOP = ler('skills/dev-loop/harness/loop.mjs');
 const BRIDGE = readFileSync(resolve(RAIZ, 'codex', 'runtime', 'bridge.mjs'), 'utf8');
 const SKILL = skillCompleta(resolve(ODIN, 'skills'), 'dev-loop');
 const EXECUCAO = lerCodex('skills/dev-loop/references/execucao.md');
+const ARGS_CODEX = lerCodex('skills/dev-loop/references/args.md');
+const ROTA_CODEX = rotaCodex(CODEX);
 
 // Trecho entre dois marcadores; marcador ausente falha alto em vez de devolver o arquivo inteiro.
 function recorte(texto, inicio, fim) {
@@ -93,9 +95,8 @@ function argsDaSkillClaude() {
 }
 // Codex: chaves do JSON de args e os itens de "Campos opcionais".
 function argsDoCodex() {
-  const secao = recorte(EXECUCAO, '## Args e pré-condições', '\nCampo desconhecido');
-  const json = JSON.parse(recorte(secao, '```json\n', '\n```').slice('```json\n'.length));
-  const opcionais = recorte(secao, 'Campos opcionais', null);
+  const json = JSON.parse(recorte(ARGS_CODEX, '```json\n', '\n```').slice('```json\n'.length));
+  const opcionais = recorte(ARGS_CODEX, '\n## Opcionais', null);
   return { obrigatorios: unicos(Object.keys(json)), opcionais: unicos([...opcionais.matchAll(/^- `([A-Za-z]+)[:`]/gm)].map((m) => m[1])) };
 }
 // Chaves de um literal `{ a: [..], b, c?: '..' }` em prosa ou comentário: tira `//`, conteúdo
@@ -150,15 +151,15 @@ test('consistência: os args.json do Codex citam só args que existem e document
   const recusados = argsRecusadosPeloBridge();
   const { obrigatorios, opcionais } = argsDoCodex();
   const citados = unicos([...obrigatorios, ...opcionais]);
-  assert.deepEqual(diferenca(citados, aceitos), [], 'execucao.md cita arg que o harness não tem');
-  assert.deepEqual(diferenca(diferenca(aceitos, recusados), citados), [], 'arg aceito pelo harness e pelo bridge sem documentação no execucao.md');
-  assert.deepEqual(citados.filter((a) => recusados.includes(a)), [], 'execucao.md manda passar arg que o bridge recusa');
+  assert.deepEqual(diferenca(citados, aceitos), [], 'args.md do Codex cita arg que o harness não tem');
+  assert.deepEqual(diferenca(diferenca(aceitos, recusados), citados), [], 'arg aceito pelo harness e pelo bridge sem documentação no args.md do Codex');
+  assert.deepEqual(citados.filter((a) => recusados.includes(a)), [], 'args.md do Codex manda passar arg que o bridge recusa');
   // O bridge recusa tiering Claude: o passo 1 precisa dizer que esses campos não entram.
   const passo1 = recorte(EXECUCAO, '1. Valide os gates', '\n2. ');
   for (const a of recusados) assert.ok(passo1.includes(`\`${a}\``), `execucao.md não diz que ${a} fica fora do args.json`);
   // Obrigatórios do código (args faltando = erro Args) estão no bloco JSON.
   const obrigatoriosDoCodigo = LOOP.match(/const argsFaltando = \[([^\]]*)\]/)[1].match(/'([A-Za-z]+)'/g).map((x) => x.slice(1, -1));
-  assert.deepEqual(diferenca(obrigatoriosDoCodigo, obrigatorios), [], 'arg obrigatório fora do bloco JSON do execucao.md');
+  assert.deepEqual(diferenca(obrigatoriosDoCodigo, obrigatorios), [], 'arg obrigatório fora do bloco JSON do args.md do Codex');
 });
 
 test('consistência: os campos de autorizacoesTdd e rebaselineTdd citados nas docs são exatamente os aceitos', () => {
@@ -172,12 +173,12 @@ test('consistência: os campos de autorizacoesTdd e rebaselineTdd citados nas do
   assert.deepEqual(chavesDoLiteral(va), VA, 'cabeçalho: validacaoAnterior');
   assert.deepEqual(chavesDoLiteral(reb.replace(va + '}', ', validacaoAnterior }')), REB, 'cabeçalho: rebaselineTdd');
   // SKILL Claude.
-  const excecao = recorte(SKILL, '**Exceção humana (`autorizacoesTdd`).**', '**Retomada tardia');
+  const excecao = recorte(SKILL, '### Exceção humana (`autorizacoesTdd`)', '### Retomada tardia');
   assert.deepEqual(chavesDoLiteral(recorte(excecao, '`{ criterios', '}`')), AUT, 'dev-loop/SKILL.md: autorizacoesTdd');
   assert.deepEqual(chavesDoLiteral(recorte(SKILL, '`rebaselineTdd: { criteriosAprovados', '}`').replace('`rebaselineTdd: {', '{')), REB, 'dev-loop/SKILL.md: rebaselineTdd');
-  // execucao.md Codex.
-  assert.deepEqual(chavesJson(recorte(EXECUCAO, '- `autorizacoesTdd`', '\n')), AUT, 'execucao.md: autorizacoesTdd');
-  assert.deepEqual(chavesJson(recorte(EXECUCAO, '- `rebaselineTdd`', '\n')), REB, 'execucao.md: rebaselineTdd');
+  // args.md Codex.
+  assert.deepEqual(chavesJson(recorte(ARGS_CODEX, '- `autorizacoesTdd`', '\n')), AUT, 'args.md: autorizacoesTdd');
+  assert.deepEqual(chavesJson(recorte(ARGS_CODEX, '- `rebaselineTdd`', '\n')), REB, 'args.md: rebaselineTdd');
 });
 
 // ── motivos e naturezas ──────────────────────────────────────────────────────
@@ -185,14 +186,14 @@ test('consistência: o desfecho bloqueado cita exatamente os motivos que o port�
   const doCodigo = motivosDeBloqueio();
   assert.ok(doCodigo.length >= 6, `motivos do portão não encontrados (${doCodigo.join(', ')})`);
   const claude = kebabEntreCrases(recorte(SKILL, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
-  const codex = kebabEntreCrases(recorte(EXECUCAO, '- `bloqueado`', '- `escalado`'));
-  for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['execucao.md', codex]]) {
+  const codex = kebabEntreCrases(recorte(ROTA_CODEX, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
+  for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['rota do Codex', codex]]) {
     assert.deepEqual(diferenca(citados, doCodigo), [], `${nome} cita motivo que o harness não emite`);
     assert.deepEqual(diferenca(doCodigo, citados), [], `${nome} omite motivo que o harness emite`);
   }
   for (const m of motivosSemHifen()) {
     assert.match(SKILL, new RegExp(`motivo: "${m}"`), `dev-loop/SKILL.md sem motivo "${m}"`);
-    assert.match(EXECUCAO, new RegExp(`motivo: "${m}"`), `execucao.md sem motivo "${m}"`);
+    assert.match(ROTA_CODEX, new RegExp(`motivo: "${m}"`), `rota do Codex sem motivo "${m}"`);
   }
 });
 
@@ -224,7 +225,7 @@ test('consistência: todo modo e flag de script citado nas docs do odin existe n
   // E toda capacidade nova da 2.6.0 está citada em alguma doc das duas distribuições.
   const todas = docsDoOdin();
   for (const dist of ['plugins/odin', 'codex/plugins/odin']) {
-    const texto = todas.filter(([rel]) => rel.startsWith(dist)).map(([, t]) => t).join('\n');
+    const texto = [...todas.filter(([rel]) => rel.startsWith(dist)).map(([, t]) => t), dist.startsWith('codex/') ? ROTA_CODEX : ''].join('\n');
     for (const cmd of ['inspecionar-git.mjs alteracoes', 'hashes-testes.mjs --impressao', 'copia-base.mjs', 'remover']) {
       assert.ok(texto.includes(cmd), `${dist}: nenhuma doc cita "${cmd}"`);
     }
@@ -264,7 +265,7 @@ test('/spec prepara branch local e preserva limites do planejamento nas duas dis
 });
 
 test('retomada de SPEC verifica associação e não presume branchBase já registrada', () => {
-  const texto = ler('skills/entregar/references/steps-detalhados.md');
+  const texto = ler('skills/entregar/references/planejamento-da-spec.md');
   assert.match(texto, /\[branch-spec\]/);
   assert.match(texto, /branchBase.*branchTrabalho/);
   assert.match(texto, /SPEC legada.*sem branchBase/);
@@ -286,14 +287,15 @@ test('A28: inventário explícito de args; motivos, naturezas e modos de script 
   // O inventário inclui os argumentos de revisão e papéis da versão 3.3.
   assert.deepEqual(argsDoCabecalho(), ARGS_ACEITOS, 'arg novo (ou removido) no cabeçalho do loop.mjs');
   assert.deepEqual(argsLidosPeloCodigo(), ARGS_ACEITOS, 'arg novo (ou removido) lido pelo loop.mjs');
+  assert.deepEqual(constante('CAMPOS_ARGS'), ARGS_ACEITOS, 'arg novo (ou removido) na lista que recusa nome desconhecido');
   assert.deepEqual(diferenca(argsDaSkillClaude(), ARGS_ACEITOS), [], 'dev-loop/SKILL.md cita arg que o harness não tem');
   const { obrigatorios, opcionais } = argsDoCodex();
-  assert.deepEqual(diferenca([...obrigatorios, ...opcionais], ARGS_ACEITOS), [], 'execucao.md cita arg que o harness não tem');
+  assert.deepEqual(diferenca([...obrigatorios, ...opcionais], ARGS_ACEITOS), [], 'args.md do Codex cita arg que o harness não tem');
   // Motivos de bloqueio: o que o código emite e o que cada distribuição lista.
   const motivos = motivosDeBloqueio();
   const claude = kebabEntreCrases(recorte(SKILL, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
-  const codex = kebabEntreCrases(recorte(EXECUCAO, '- `bloqueado`', '- `escalado`'));
-  for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['execucao.md', codex]]) {
+  const codex = kebabEntreCrases(recorte(ROTA_CODEX, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
+  for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['rota do Codex', codex]]) {
     assert.deepEqual(diferenca(citados, motivos), [], `${nome} cita motivo que o harness não emite`);
     assert.deepEqual(diferenca(motivos, citados), [], `${nome} omite motivo que o harness emite`);
   }
@@ -309,7 +311,7 @@ test('A28: inventário explícito de args; motivos, naturezas e modos de script 
   const modos = modosDosScripts();
   const todas = docsDoOdin();
   for (const dist of ['plugins/odin', 'codex/plugins/odin']) {
-    const texto = todas.filter(([rel]) => rel.startsWith(dist)).map(([, t]) => t).join('\n');
+    const texto = [...todas.filter(([rel]) => rel.startsWith(dist)).map(([, t]) => t), dist.startsWith('codex/') ? ROTA_CODEX : ''].join('\n');
     for (const script of ['inspecionar-git', 'hashes-testes']) {
       for (const modo of modos[script].modos) assert.ok(texto.includes(`${script}.mjs ${modo}`) || texto.includes(`${script}.mjs" ${modo}`), `${dist}: nenhuma doc cita "${script}.mjs ${modo}"`);
     }
@@ -345,8 +347,8 @@ test('304-A27: args publicados, motivos e naturezas legados e coincidem com as d
   assert.deepEqual(motivosSemHifen(), ['ambiente'], 'motivo sem hífen novo (ou removido) no loop.mjs');
   assert.deepEqual(naturezasDoCodigo(), NATUREZAS_DA_3_0_3, 'natureza nova (ou removida) no loop.mjs');
   const claude = kebabEntreCrases(recorte(SKILL, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
-  const codex = kebabEntreCrases(recorte(EXECUCAO, '- `bloqueado`', '- `escalado`'));
-  for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['execucao.md', codex]]) {
+  const codex = kebabEntreCrases(recorte(ROTA_CODEX, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**'));
+  for (const [nome, citados] of [['dev-loop/SKILL.md', claude], ['rota do Codex', codex]]) {
     assert.deepEqual(diferenca(citados, MOTIVOS_BLOQUEIO_ESPERADOS), [], `${nome} cita motivo que o harness não emite`);
     assert.deepEqual(diferenca(MOTIVOS_BLOQUEIO_ESPERADOS, citados), [], `${nome} omite motivo que o harness emite`);
   }
@@ -354,11 +356,11 @@ test('304-A27: args publicados, motivos e naturezas legados e coincidem com as d
   const origens = unicos([...LOOP.matchAll(/origem: '([a-z]+(?:-[a-z]+)*)'/g)].map((m) => m[1]));
   assert.deepEqual(NATUREZAS_DA_3_0_3.filter((n) => !escalado.includes(`\`${n}\``)), [], 'natureza do código sem documentação no escalado');
   assert.deepEqual(diferenca(kebabEntreCrases(escalado), [...NATUREZAS_DA_3_0_3, ...origens, ...MOTIVOS_ESPERADOS]), [], 'o escalado documenta termo que o código não tem');
-  const docsPorDesfecho = (claude, codex) => [recorte(SKILL, claude, null).split('\n- **`status:')[0], recorte(EXECUCAO, codex, '\n\n').split('\n- `')[0]];
-  for (const texto of docsPorDesfecho('- **`status: "escalado"`**', '- `escalado`')) {
+  const docsPorDesfecho = (inicio) => [SKILL, ROTA_CODEX].map((t) => recorte(t, inicio, null).split(/\n- \*\*`status:|\n\*\*Destino do relatório/)[0]);
+  for (const texto of docsPorDesfecho('- **`status: "escalado"`**')) {
     for (const motivo of MOTIVOS_ESCALADA) assert.ok(texto.includes('`' + motivo + '`'), 'escalada sem motivo documentado: ' + motivo);
   }
-  for (const texto of docsPorDesfecho('- **`status: "erro"`**', '- `erro`')) {
+  for (const texto of docsPorDesfecho('- **`status: "erro"`**')) {
     assert.ok(texto.includes('`hashes-de-testes-legados`'), 'erro de medição da base sem motivo documentado');
   }
   const modos = modosDosScripts();
@@ -370,7 +372,7 @@ test('304-A27: args publicados, motivos e naturezas legados e coincidem com as d
 });
 
 test('opt-in usa o mesmo estimador nas duas distribuições', () => {
-  for (const skill of [SKILL, lerCodex('skills/dev-loop/SKILL.md'), EXECUCAO]) {
+  for (const skill of [SKILL, lerCodex('skills/dev-loop/SKILL.md'), lerCodex('skills/dev-loop/references/plano-e-modelos.md')]) {
     assert.match(skill, /preflight-loop\.mjs"? custo/);
     assert.doesNotMatch(skill, /\d+ \+ iterações ×/);
   }

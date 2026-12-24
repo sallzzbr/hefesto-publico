@@ -1,0 +1,84 @@
+{
+  "arquivos": {
+    "livro": {
+      "antes": {
+        "bytes": 496,
+        "linhas": 8,
+        "sha256": "3365efd9d17ff49e955aba14b62e98575459bf56749e7c0222d19fa1aef0a22b"
+      },
+      "depois": {
+        "bytes": 596,
+        "linhas": 10,
+        "sha256": "abf1d7d22874a501a13f7b74607b2efe2fbb164544a2bb53815ef49b6b175f21"
+      }
+    },
+    "recorrencias": {
+      "antes": {
+        "bytes": 376,
+        "linhas": 5,
+        "sha256": "38aa88b7f10e63eaae6f932ef6919231de11fe152f9013db7ff4ceeedb8524a4"
+      },
+      "depois": {
+        "bytes": 376,
+        "linhas": 5,
+        "sha256": "15dab2aea7c2c85bb30d7487977fa0638f43540399dd5e8c68044c8c39fc2334"
+      }
+    }
+  },
+  "estado": "pronto_para_confirmar",
+  "lancar": [
+    {
+      "linha": "2026-06-15;despesa;Moradia;Internet;129,90;débito",
+      "nome": "Internet"
+    },
+    {
+      "linha": "2026-06-20;despesa;Casa;Sofá 6x;350,00;crédito",
+      "nome": "Sofá 6x"
+    }
+  ],
+  "mes": "2026-06",
+  "mes_com_a_abertura": {
+    "despesas": "3563.45",
+    "investido": "0.00",
+    "receitas": "9700.00",
+    "resgatado": "0.00",
+    "saldo_projetado": "6136.55"
+  },
+  "mudancas": {
+    "livro": {
+      "acrescentar": "2026-06-15;despesa;Moradia;Internet;129,90;débito\n2026-06-20;despesa;Casa;Sofá 6x;350,00;crédito\n"
+    },
+    "recorrencias": {
+      "trocar": [
+        {
+          "de": {
+            "nome": "Sofá 6x",
+            "parcelas_restantes": "3"
+          },
+          "para": {
+            "parcelas_restantes": "2"
+          }
+        }
+      ]
+    }
+  },
+  "parcelas": [
+    {
+      "antes": 3,
+      "depois": 2,
+      "nome": "Sofá 6x"
+    }
+  ],
+  "puladas": [
+    "Aluguel",
+    "Netflix",
+    "Salário"
+  ],
+  "totais_da_abertura": {
+    "despesas": "479.90",
+    "investido": "0.00",
+    "receitas": "0.00",
+    "resgatado": "0.00",
+    "saldo_projetado": "-479.90"
+  }
+}

@@ -1,6 +1,6 @@
 # Ensaio do portão
 
-> Leia antes do primeiro run de uma SPEC nova ou alterada.
+> **O ensaio do portão é obrigatório em toda SPEC nova ou alterada.** Rode-o antes do primeiro run real, corrija os bloqueios e repita até `ensaiado`.
 > Caminhos entre crases partem da pasta da skill, como no `SKILL.md`. Troque `${CLAUDE_PLUGIN_ROOT}` pela
 > raiz do plugin que o `SKILL.md` informa: na leitura deste arquivo a variável não é expandida.
 > Paths do workspace resolvem pela regra única em `../descobrir/references/capa-template.md`; os literais são

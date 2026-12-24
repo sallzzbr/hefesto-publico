@@ -57,8 +57,9 @@ Confira o pedido e as instruções do projeto em uma etapa separada. Se o `CLAUD
 
 Invoque a skill **`dev-loop`** com SPEC aprovada, branch pronta, perfil e opt-in. Antes, leia
 `references/implementacao-e-validacao.md`: resolva a base com `inspecionar-git.mjs base-loop`, passe
-`baseRef` (SHA completo da origem aprovada), `origemBase` e `pendenciasPath`, e rode o ensaio do
-portão. Só software roda no Loop; não-software é Solo. Na volta, grave o relatório no Log e siga ao Step 8.
+`baseRef` (SHA completo da origem aprovada), `origemBase` e `pendenciasPath`.
+**O ensaio do portão é obrigatório em toda SPEC nova ou alterada.** Rode-o antes do primeiro run real, corrija os bloqueios e repita até `ensaiado`.
+Só software roda no Loop; não-software é Solo. Na volta, grave o relatório no Log e siga ao Step 8.
 No Solo, registre **revisão independente pendente** até a revisão humana no PR ou o parecer de
 contexto independente autorizado (`../dev-loop/references/quality-contract.md`).
 
@@ -76,21 +77,20 @@ contexto independente autorizado (`../dev-loop/references/quality-contract.md`).
 - ❌ Começar implementação sem critérios de aceite + testes de reprodução vermelhos e controles de preservação verdes (portão TDD), salvo autorização registrada do dono num Loop em perfil Máximo (no Solo, nunca: a entrega passa para o Loop) ou retomada com o vermelho medido na base ou `rebaselineTdd`
 - ❌ Afrouxar/editar/skipar teste pra fazê-lo passar
 - ❌ Pular validações/testes pra ir mais rápido
-- ❌ Hardcodar credenciais (tokens, API keys, senhas)
+- ❌ Hardcodar credenciais (tokens, API keys, senhas), nem gravar credencial ou dado pessoal no Log
 - ❌ Encadear steps sem pedir OK entre eles (salvo os passos mecânicos de "Exceções" do Step 7 e o que já está autorizado no Log)
 - ❌ Em retomada: recriar SPEC/descrição aprovadas, duplicar entrada de log, ou re-executar mutação externa (branch, commit, push, PR, publicação) sem conferir o estado real e perguntar
 
 ## Leitura por fase
 
 Não aja num step só com este resumo: leia antes o arquivo dele. Com trabalho iniciado, SPEC indicada ou
-pedido de revisão, siga primeiro a [entrada pelo meio](references/steps-detalhados.md#entrada-pelo-meio).
+pedido de revisão, siga primeiro a [entrada pelo meio](references/continuidade-e-retomada.md#entrada-pelo-meio).
 
 | Quando | Leia |
 |---|---|
-| Início, retomada ou mudança de fase | `references/continuidade-e-retomada.md` |
+| Início, retomada, trabalho já começado ou mudança de fase | `references/continuidade-e-retomada.md` |
 | Pedido recebido: entrada, aprendizados, defaults, Steps 0 e 0.5, demais references | `references/entrada-da-entrega.md` |
 | Consultar, guardar, confirmar, editar ou retirar aprendizado | `references/aprendizados.md` |
 | Steps 1 a 6: arquivo, SPEC, plano, branch | `references/planejamento-da-spec.md` |
 | Steps 7 e 8: Loop, Solo, verificação humana, validações | `references/implementacao-e-validacao.md` |
 | Steps 9 a 11: commit, revisão cruzada, push, PR, fechamento | `references/commit-e-pr.md` |
-| Templates e protocolos citados nos steps | `references/steps-detalhados.md` |

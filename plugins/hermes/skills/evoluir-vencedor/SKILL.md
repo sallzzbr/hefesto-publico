@@ -26,9 +26,19 @@ que falta. Evoluir ruído gasta verba em cima de acaso.
    hook? identidade do segmento? oferta? formato? Sem entender o porquê, variação é chute.
    Rode aqui os 4 testes de copy na headline do pai (seção abaixo) — frase que reprova não é
    o mecanismo, e isso muda o diagnóstico.
-2. **Listar variáveis evoluíveis** do arquétipo: copy da arte, imagem-base/cena, paleta,
-   oferta/claim, formato (feed/story), público. O que NÃO pode mudar: o mecanismo
-   diagnosticado no passo 1 (é ele que está sendo escalado).
+2. **Listar variáveis evoluíveis** do arquétipo, com o nome que vai no brief:
+
+   | `variavel` no brief | O que muda | Gasta imagem |
+   |---|---|---|
+   | `copy` | a frase da arte; oferta e condição ficam iguais | não |
+   | `oferta` | a oferta ou o claim; o resto do texto fica igual | não |
+   | `imagem` | a cena ou a imagem-base | sim: 1 rough e os candidatos |
+   | `paleta` | as cores; fonte, molde e o resto ficam iguais | não |
+   | `formato` | a proporção da peça (feed, story) | não |
+
+   Público também se testa, mas com o mesmo render em outro conjunto, sem passar pelo fluxo
+   criativo. O que NÃO pode mudar: o mecanismo diagnosticado no passo 1 (é ele que está sendo
+   escalado).
 3. **Propor 3 variações**, cada uma com: a variável única mudada (declarada), hipótese
    ("mudando X, apostamos Y porque Z"), sinal de sucesso e critério de pausa **ancorados no
    CAC alvo do unit-economics mais recente** (nunca de memória), e slug versionado
@@ -66,11 +76,18 @@ loja não oferece? (catálogo e claims do workspace **por lookup**, nunca de mem
 
 - **1 variável por variação. Não 2. Sem exceção.** Duas mudanças = teste ilegível.
 - Nunca reescreva a headline do pai "de leve" numa variação que testa outra coisa: ou a frase
-  é a variável declarada, ou fica idêntica.
-- Variação herda do pai tudo que não é a variável testada (documente `baseado_em`).
+  é a variável declarada, ou fica idêntica. Se ela reprovou nos 4 testes, só fica com a decisão do
+  humano escrita no brief; promessa falsa não fica em variação nenhuma.
+- Variação herda do pai tudo que não é a variável testada.
 - Grave o plano em `marketing/evolucoes/vencedores/<slug-pai>-evolucao-<data>.md`.
-- Próximo passo: brief da variação escolhida → `hermes:criativo-fluxo` (a rota tende a ser
-  "clone estrutural do pai", e a baseline do crit é o próprio pai).
+- Próximo passo: brief da variação escolhida → `hermes:criativo-fluxo`, em modo de variação controlada.
+  O frontmatter do brief traz `baseado_em` (o slug do pai) e `variavel` (uma da tabela), e o corpo, a
+  hipótese. Passe também ao fluxo `rotasPathPai` (o artefato de rotas do pai, com a rota aprovada) e,
+  quando o pai tem imagem gerada e a variável não é `imagem`, `imagemBase` (o candidato que o pai usou,
+  marcado no `grid.md` do pacote dele). Sai uma rota só, com o pai como baseline. O fluxo compara a arte campo a
+  campo, recusa a rota que muda outra coisa e lista as diferenças em `variacao.mudancas`.
+- Pai feito fora do fluxo não tem artefato de rotas, e sem ele não há com o que comparar. Diga isso e
+  peça o registro da peça que foi ao ar antes de escrever o brief.
 - Português BR.
 
 ## Fonte dos dados

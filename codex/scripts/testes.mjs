@@ -18,14 +18,14 @@ const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Contratos exclusivamente documentais têm piso próprio. As demais suítes exercitam
 // comportamento e podem também conter asserções sobre a documentação.
 const DOCUMENTAIS = new Set(['bragir-confirmacao','bragir-perfil-de-voz','dependencias-iris',
-  'hefesto-avaliacao','odin-roteamento','runtime-pergunta'].map(nome=>join(CODEX,'tests',nome+'.test.mjs')));
-const PISO_DOCUMENTAIS = 44;
-const PISO_EXECUCAO = 185;
+  'hefesto-avaliacao','numeros-do-contrato','odin-roteamento','runtime-pergunta'].map(nome=>join(CODEX,'tests',nome+'.test.mjs')));
+const PISO_DOCUMENTAIS = 49;
+const PISO_EXECUCAO = 199;
 // Casos que só existem onde há pacote excluído da distribuição (um por pacote, iterando o marketplace). O
 // script de teste local passa `--privado`; o publicador tira a opção do package.json
 // do stage, que mede só o piso público. Medido por efeito (o `# pass` do TAP), nunca pela existência de arquivo ou de diretório.
 const PISO_TESTES_PRIVADO = 2;
-const PISO_ARQUIVOS = 17;
+const PISO_ARQUIVOS = 18;
 
 // O retorno natural drena stdout e stderr inclusive em falhas com saída grande.
 function morrer(msg) {

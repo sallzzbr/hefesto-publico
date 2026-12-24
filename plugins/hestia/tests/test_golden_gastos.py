@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -37,6 +38,7 @@ LIVROS = [str(GOLDEN / f"gastos-{m}.csv") for m in (
     "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
 )]
 RECORRENCIAS = str(GOLDEN / "recorrencias_gastos.csv")
+HOJE = "2026-07-01"  # o ultimo livro acima acabou de fechar; sem isto o golden dependeria do relogio
 
 
 def conferir(nome: str, obtido: dict) -> None:
@@ -53,7 +55,7 @@ def conferir(nome: str, obtido: dict) -> None:
 
 
 def analise(*extra: str) -> dict:
-    return rodar("gastos.py", "--livros", *LIVROS, *extra)
+    return rodar("gastos.py", "--livros", *LIVROS, "--hoje", HOJE, *extra)
 
 
 # --- goldens -------------------------------------------------------------------------------
@@ -543,6 +545,87 @@ def test_resgate_no_mes_anterior_entra_no_caixa_e_fica_fora_da_poupanca_anterior
     assert c["taxa_de_poupanca_anterior_pct"] == "64.71" != "71.43"
 
 
+# --- mes em curso (hestia-4) ----------------------------------------------------------------------
+
+def _livros_ate_o_dia_3(tmp_path, *linhas_de_julho) -> list[str]:
+    """Abril, maio e junho fechados. Julho tem o que cai no comeco do mes: salario e aluguel."""
+    livros = []
+    for mes, mercado in (("2026-04", "800"), ("2026-05", "900"), ("2026-06", "1000"), ("2026-07", None)):
+        linhas = [f"{mes}-01;receita;Salário;Salário;5000,00;pix", f"{mes}-02;despesa;Moradia;Aluguel;1500,00;pix"]
+        if mercado:
+            linhas += [f"{mes}-10;despesa;Alimentação;Mercado;{mercado},00;pix", f"{mes}-12;despesa;Internet;Fibra;100,00;pix"]
+        else:
+            linhas += linhas_de_julho
+        livro = tmp_path / f"{mes}.csv"
+        livro.write_text("data;tipo;categoria;descricao;valor;metodo\n" + "\n".join(linhas) + "\n", encoding="utf-8")
+        livros.append(str(livro))
+    return livros
+
+
+@pytest.mark.parametrize("hoje", ["2026-07-03", "2026-07-31"])
+def test_mes_em_curso_sai_marcado_e_nao_vira_queda(tmp_path, hoje):
+    """No dia 3 a poupanca parecia 900,00 maior que a de junho e a Internet, 100% menor."""
+    r = rodar("gastos.py", "--livros", *_livros_ate_o_dia_3(tmp_path), "--hoje", hoje)
+    visao = r["visao_do_mes"]
+    assert visao["taxa_de_poupanca_pct"] == "70.00"
+    assert visao["comparacao_com_mes_anterior"]["poupanca_delta"] == "1100.00"
+    assert visao["mes_em_curso"]["hoje"] == hoje and "parciais" in visao["mes_em_curso"]["aviso"]
+    assert r["variacoes_fora_do_padrao"] == [] and r["maiores_mudancas"]["mais_cairam"] is None
+    for secao in ("variacoes_fora_do_padrao (abaixo)", "maiores_mudancas.mais_cairam"):
+        assert "nao fechou" in r["secoes_puladas"][secao]
+    # A tendencia olha so mes fechado: 800, 900, 1000 sobe. Com julho, viraria "estavel".
+    alimentacao, = [e for e in r["evolucao_por_categoria"] if e["categoria"] == "Alimentação"]
+    assert alimentacao["tendencia"] == "subindo"
+    assert alimentacao["tendencia_base"] == ["2026-04", "2026-05", "2026-06"]
+
+
+def test_mes_em_curso_soma_a_conta_com_data_que_ainda_nao_chegou_e_diz_isso(tmp_path):
+    """A abertura do mes lanca o aluguel no dia 5: no dia 3 ele ja esta na soma, que nao vai so ate hoje."""
+    livros = _livros_ate_o_dia_3(tmp_path, "2026-07-05;despesa;Moradia;Condomínio;416,67;pix")
+    visao = rodar("gastos.py", "--livros", *livros, "--hoje", "2026-07-03")["visao_do_mes"]
+    assert visao["despesas"] == "1916.67"
+    assert "inclusive o que tem data depois de hoje" in visao["mes_em_curso"]["aviso"]
+
+
+def test_mes_em_curso_ainda_aponta_o_que_ja_passou_da_media(tmp_path):
+    livros = _livros_ate_o_dia_3(tmp_path, "2026-07-02;despesa;Alimentação;Festa;1300,00;pix")
+    r = rodar("gastos.py", "--livros", *livros, "--hoje", "2026-07-03")
+    assert [(v["categoria"], v["direcao"]) for v in r["variacoes_fora_do_padrao"]] == [("Alimentação", "acima")]
+    assert [m["categoria"] for m in r["maiores_mudancas"]["mais_subiram"]] == ["Alimentação"]
+
+
+def test_mes_fechado_nao_e_marcado(tmp_path):
+    livros = _livros_ate_o_dia_3(tmp_path)
+    r = rodar("gastos.py", "--livros", *livros, "--hoje", "2026-08-01")
+    assert "mes_em_curso" not in r["visao_do_mes"]
+    assert {v["categoria"] for v in r["variacoes_fora_do_padrao"]} == {"Alimentação", "Internet"}
+    r = rodar("gastos.py", "--livros", *livros, "--hoje", "2026-07-03", "--mes", "2026-06")
+    assert "mes_em_curso" not in r["visao_do_mes"] and r["maiores_mudancas"]["mais_cairam"] == []
+
+
+def test_livro_aberto_antes_da_hora_nao_vira_o_mes_analisado(tmp_path):
+    """Em 15 de junho, com julho ja aberto: o mes e junho, e junho nao entra na media de ninguem."""
+    livros = _livros_ate_o_dia_3(tmp_path)
+    r = rodar("gastos.py", "--livros", *livros, "--hoje", "2026-06-15")
+    assert r["mes"] == "2026-06" and r["meses_posteriores_ignorados"] == ["2026-07"]
+    futuro = rodar("gastos.py", "--livros", *livros, "--hoje", "2026-06-15", "--mes", "2026-07")
+    assert futuro["visao_do_mes"]["mes_em_curso"]["hoje"] == "2026-06-15"
+    assert futuro["meses_de_base"] == ["2026-04", "2026-05"]
+
+
+def test_dois_meses_fechados_e_um_em_curso_nao_dao_tendencia(tmp_path):
+    r = rodar("gastos.py", "--livros", *_livros_ate_o_dia_3(tmp_path)[1:], "--hoje", "2026-07-03")
+    assert {e["tendencia"] for e in r["evolucao_por_categoria"]} == {None}
+    assert "meses fechados" in r["evolucao_por_categoria"][0]["tendencia_motivo"]
+
+
+def test_sem_hoje_vale_a_data_do_sistema_e_data_malformada_para(tmp_path):
+    livro = tmp_path / "atual.csv"
+    livro.write_text(f"data;categoria;valor\n{date.today()};Moradia;10\n", encoding="utf-8")
+    assert rodar("gastos.py", "--livros", str(livro))["visao_do_mes"]["mes_em_curso"]["hoje"] == date.today().isoformat()
+    assert "--hoje" in falhar("gastos.py", "--livros", str(livro), "--hoje", "03/07/2026")
+
+
 # --- recusas ------------------------------------------------------------------------------------
 
 def test_mes_sem_dado_recusa_em_vez_de_analisar_vazio():
@@ -570,6 +653,12 @@ def test_mes_repetido_em_dois_arquivos_recusa():
     erro = falhar("gastos.py", "--livros",
                   str(GOLDEN / "gastos-2026-06.csv"), str(GOLDEN / "gastos-2026-06.csv"))
     assert "o mes 2026-06 vem de duas entradas de --livros" in erro
+
+
+def test_livros_repetido_na_chamada_soma_as_listas():
+    """O argparse ficaria so com a ultima opcao, e seis meses de base sumiriam sem aviso."""
+    separado = [a for livro in LIVROS for a in ("--livros", livro)]
+    assert rodar("gastos.py", *separado, "--hoje", HOJE) == analise()
 
 
 def test_mes_fora_de_01_12_recusa(tmp_path):

@@ -7,7 +7,8 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/analisar-produto/scripts/analisar-produto.mjs
 Grava `<dir>/analise-produto.md` e `<dir>/analise-produto.csv`; stdout é JSON
 `{ parametros, comparacoes[], juncao, aproximados[], vitrine[], lacunas[], reestetica[] }` (`juncao` traz `naoCasou`,
 `colisoes` e `aproximados`; `vitrine[]` traz `item, fatia, taxaCompra, sinal, bloco, evidencia`; `lacunas` e
-`reestetica` na seção própria abaixo). Exit 0 em sucesso.
+`reestetica` na seção própria abaixo). Com dado incompleto entram também `cliques_ausentes[]`, `compras_ausentes[]`,
+`ga4_fora_do_catalogo` e `sem_linha_no_ga4[]` (seção Dado incompleto). Exit 0 em sucesso.
 Entrada inválida ou com PII: exit 1, mensagem em stderr (sem stack trace e sem eco da entrada), nenhum
 arquivo gravado. Se `analise-produto.md`/`.csv` já existem em `--saida`, o script avisa em stderr
 (`sobrescrevendo <arquivo>`) e segue com exit 0.
@@ -30,7 +31,8 @@ arquivo gravado. Se `analise-produto.md`/`.csv` já existem em `--saida`, o scri
 - `vendas_internas_excluidas` é só a **contagem** (número, em unidades) de vendas internas já retiradas da fonte de vendas (a regra do perfil em `exclusao_vendas_internas`). A fonte de tráfego (GA4) não separa essas vendas: as taxas de compra podem incluí-las. Nunca dados de pessoas.
 - **Limitação conhecida:** um único item com compras > views (o GA4 conta unidades, ou a janela é curta) recusa a entrada inteira; corrija ou remova o item na origem.
 - Uma linha de `itens` pode trazer só os campos de uma fonte (`meta_*` ou `ga4_*`); as linhas
-  do mesmo item são somadas no alvo do catálogo.
+  do mesmo item são somadas no alvo do catálogo. A linha aceita `item`, os quatro campos do exemplo e `eixos`
+  (ignorado, abaixo). Qualquer outro nome é recusado, citando o campo e o item.
 - **`eixos` é a lista de nomes de eixo do perfil do negócio** (a skill a injeta; ao menos um, sem duplicata, no formato `^[a-z0-9][a-z0-9_-]{0,80}$` (sem vírgula, quebra de linha, espaço nem maiúscula) e fora dos nomes reservados das
   colunas fixas do CSV; formato e reservados vivem em `references/eixos.json`, a mesma fonte do preflight). Chave de topo fora do contrato (inclusive uma da versão anterior ao lado da nova) é recusada. Todo item do catálogo traz um valor não vazio para cada eixo, e só para eles;
   eixo faltando ou desconhecido recusa a entrada citando o eixo e o item. Não há formato antigo nem alias.
@@ -53,8 +55,8 @@ Itens **com evidência** = os dos blocos Produzir e Investir. Para cada uma: cob
 conjunto novo: A, B`. `conjuntos` ausente => o relatório diz que a lista não foi informada, manda conferir na
 conta antes de criar qualquer um e lista as com evidência como `candidatas a conjunto próprio` (sem recomendar
 criar). `conjuntos: []` = nenhum conjunto existente cobre. Nenhum item com evidência => "Nenhum item tem
-evidência estatística para conjunto próprio. Não criar conjunto agora." (com ou sem `conjuntos`). A seção sempre
-fecha com o aviso de que é só sugestão e de que conjunto novo reinicia o aprendizado e divide a verba.
+evidência estatística para conjunto próprio. Não criar conjunto agora." (com ou sem `conjuntos`; com compra
+incompleta, "Suspenso" no lugar da primeira frase). A seção sempre fecha com o aviso de que é só sugestão e de que conjunto novo reinicia o aprendizado e divide a verba.
 
 stdout ganha:
 
@@ -68,7 +70,7 @@ stdout ganha:
 
 ## Recusa de PII
 
-O script varre **só os valores string** do JSON já decodificado (escapes `\uXXXX` não escondem nada),
+O script varre **os valores string e os nomes de campo** do JSON já decodificado (escapes `\uXXXX` não escondem nada),
 normalizados com NFKC, sem caracteres invisíveis (ZWSP etc.) e com `[at]`/`(at)`/`[dot]` desofuscados.
 Detecta: e-mail (inclui largura total e ofuscado); CPF formatado **ou** de 11 dígitos puros (esse último
 só com dígito verificador válido); telefone BR com `+55`, parênteses, espaços ou hífen opcionais (10 ou 11
@@ -77,7 +79,7 @@ praça seguido de número, inclusive com aspas. Formatado deixa de ser requisito
 
 A **saída** (`.md`, `.csv` e os valores string do stdout, o que inclui o eco dos nomes de `naoCasou`,
 `colisoes` e `aproximados`) passa pela mesma varredura antes de qualquer gravação. A mensagem de erro diz
-o campo (ex.: `itens[3].item`) e o tipo de PII, sem ecoar o valor, e manda renomear.
+o campo (ex.: `itens[3].item`, ou `itens[3] (no nome de um campo)`) e o tipo de PII, sem ecoar o valor, e manda renomear.
 
 **Limitação conhecida (falso positivo aceito):** nome de item que parece endereço é recusado, por
 exemplo `Estrada Real 2` ou `Rua Neon 7`. Instrução: renomeie o item (no catálogo e nas linhas de
@@ -137,7 +139,8 @@ Sem sinal e conversão >= `razaoConversaoAlta` x a média: candidato Produzir.
 **Evidência obrigatória:** o item só entra em Produzir/Investir/Rever se o teste de duas proporções
 item contra o resto der p < 0,05 **com poder** (mesma regra do rótulo "comprovado"). O rótulo vai em
 `vitrine[].evidencia`. Quem passou o corte mas não tem evidência fica em `## Observações (não comprovado)`,
-sem verbo de ação. Os três títulos aparecem sempre ("Nenhum item com evidência." se vazio). `sinal`,
+sem verbo de ação. Os três títulos aparecem sempre ("Nenhum item com evidência." se vazio, ou "Suspenso" com
+compra incompleta). `sinal`,
 `fatia` e `taxaCompra` continuam no JSON.
 
 ## Lacunas de portfólio e re-estética
@@ -174,11 +177,22 @@ estrutura" (o título aparece sempre; "Nenhum item com evidência." se vazio); a
 item,familia,acabamento,impressoes,cliques,views,compras,taxa_compra,fatia_impressoes,sinal_vitrine,bloco
 ```
 
-`taxa_compra` e `fatia_impressoes` com 6 casas; `taxa_compra` vazia sem views; `bloco` em
+`taxa_compra` e `fatia_impressoes` com 6 casas; `views` e `compras` vazias sem linha do GA4 para o item;
+`taxa_compra` vazia sem views ou sem compras informadas; `bloco` em
 `produzir`, `investir`, `rever` ou vazio (vazio também quando falta evidência). Células de texto que
 começam com `=`, `+`, `-` ou `@` saem com apóstrofo na frente; células com `\r`, `\n`, vírgula ou aspas
 são aspeadas. No `.md`, quebras de linha em nomes viram espaço.
 
-Sem impressões medidas para o item ou sem denominador positivo, `fatia` é nula no JSON e vazia no CSV. Zero observado com total positivo é válido. Se algum anúncio ficar sem correspondência, suspenda os sinais de vitrine e re-estética até reconciliar os nomes. A conversão pode fundamentar Produzir, sem recomendação de verba.
+Sem impressões medidas para o item ou sem denominador positivo, `fatia` é nula no JSON e vazia no CSV. Zero observado com total positivo é válido. Se algum anúncio com impressões ficar sem correspondência, suspenda os sinais de vitrine e re-estética até reconciliar os nomes. A conversão pode fundamentar Produzir, sem recomendação de verba.
+
+## Dado incompleto (ausente não é zero)
 
 Se uma linha com impressões positivas omitir cliques, o total de cliques do item fica desconhecido mesmo que outra linha traga um subtotal. O CSV deixa a célula vazia, o JSON lista os itens afetados em `cliques_ausentes` e o relatório suspende a comparação de CTR e as recomendações de re-estética de todo o conjunto. A fatia de impressões segue disponível quando medida. Com zero cliques informado, o CTR é zero para impressões positivas.
+
+Se uma linha com `ga4_views` positivo omitir `ga4_compras`, as compras do item ficam desconhecidas mesmo que outra linha traga um subtotal: compras e taxa saem vazias, o item entra em `compras_ausentes` e as comparações que o incluem não são feitas. Item com impressões no anúncio e nenhuma linha do GA4 fica igualmente desconhecido, com as views vazias também. A média e o "resto" dos outros itens dependem desse número, então Produzir, Investir, Rever, Observações e re-estética ficam suspensos para todos, com aviso no topo do relatório. Seção que ficaria vazia diz "Suspenso" em vez de "Nenhum": o teste não foi feito. As duas leituras estatísticas só dizem "Suspenso" quando nenhuma comparação pôde ser feita; com alguma feita, dizem que nenhuma teve diferença comprovada, ou que nenhuma ficou sem prova, e que faltam dados.
+
+Item sem impressões e sem linha do GA4 não suspende nada, porque item parado é comum. Ele fica fora da média e do "resto", e pode mudar o bloco dos outros se vender: o topo do relatório diz quantos são, a junção de nomes os lista e o JSON os traz em `sem_linha_no_ga4`. Confira se o export veio inteiro.
+
+Informe 0 só quando o export mediu zero. Escreva `ga4_views: 0` e `ga4_compras: 0` quando o relatório cobre o catálogo inteiro no período e o item não aparece nele. Coluna que faltou no export não é zero.
+
+Nome do GA4 com views que não casa com o catálogo suspende os mesmos blocos, porque essas vendas podem ser de qualquer item. Sem views, ele só aparece na junção de nomes. `ga4_fora_do_catalogo` traz `{ nomes, views, compras }` do que ficou de fora (`compras` nula quando alguma linha não as informa) e o topo do relatório repete a conta. As comparações entre eixos continuam, só com o que casou, e o aviso vale para elas. Para reconciliar: `excecoes` quando é outro nome do mesmo item; o produto no `catalogo` quando ele existe e faltava; se já saiu de linha, tire a linha da entrada e declare isso no relatório.

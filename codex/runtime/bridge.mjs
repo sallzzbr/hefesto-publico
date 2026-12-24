@@ -69,7 +69,7 @@ function gravar(dir, state) {
     throw diagnosticoEscrita(e, join(dir, 'state.json'), 'o estado persistido anterior continua valendo; libere espaço ou permissão e repita o mesmo comando, preservando o run.');
   }
   try { renameSync(tmp, join(dir, 'state.json')); }
-  catch (e) { throw diagnosticoEscrita(e, join(dir, 'state.json'), 'state.tmp ficou com o estado novo e state.json com o anterior; siga a recuperação manual do RUNTIME antes de gravar de novo.'); }
+  catch (e) { throw diagnosticoEscrita(e, join(dir, 'state.json'), 'state.tmp ficou com o estado novo e state.json com o anterior; siga a recuperação manual de CONTROLADORES.md antes de gravar de novo.'); }
 }
 // Diz QUAIS arquivos mudaram desde o início do run. Runs anteriores a este campo só têm o hash.
 function divergencia(state, bundle) {
@@ -232,7 +232,7 @@ export async function responder(root, dir, id, resposta) {
   try { fd = openSync(lock, 'wx', 0o600); } catch (erro) {
     if (erro.code !== 'EEXIST') throw erro;
     // Não remove sozinho: apagar o lock de uma resposta ainda em andamento abriria dois escritores no run.
-    throw new Error(`o run está em uso ou uma execução anterior foi interrompida: ${lock} já existe. Confira o pid registrado no arquivo e, se esse processo não estiver mais rodando, remova o arquivo manualmente e repita a resposta.`);
+    throw new Error(`o run está em uso ou uma execução anterior foi interrompida: ${lock} já existe. Confira o pid registrado no arquivo e, se esse processo não estiver mais rodando, siga "Recuperação manual após interrupção" em CONTROLADORES.md: renomeie o arquivo, sem removê-lo, e repita a resposta.`);
   }
   try {
     writeFileSync(fd, JSON.stringify({ pid: process.pid, host: hostname(), runDir: resolve(dir), iniciadoEm: new Date().toISOString() }) + '\n');

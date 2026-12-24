@@ -7,8 +7,8 @@ status esperado e justificativa independente. A tabela de protocolo acima de 400
 
 ## Aplicação
 
-Entregue a um revisor independente somente `prompt` e `files` de um caso, junto da referência
-quality-contract.md. Preserve `expected` fora desse contexto até receber status, localização,
+Entregue a um revisor independente somente `prompt` e `files` de um caso, junto das referências
+quality-contract.md e autoria-de-codigo.md. Preserve `expected` fora desse contexto até receber status, localização,
 cenário e justificativa. Compare depois com o oráculo, registrando caso, modelo/executor,
 data, resposta observada, concordância ou divergência e limitações. Execute os oito casos;
 não use o mesmo agente que escreveu a implementação para confirmar a própria conclusão.

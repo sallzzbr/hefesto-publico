@@ -6,102 +6,9 @@ Leia as instruções aplicáveis (AGENTS.md e CLAUDE.md), configuração e contr
 de escolher a solução. Registre fonte e decisão; legado sozinho não prova boa arquitetura.
 Conflito relevante exige decisão explícita, respeitando autorizações já dadas.
 
-## Autoria de código
-
-Este piso vale para qualquer linguagem, no primeiro diff e em cada correção. Use os
-recursos idiomáticos da linguagem, as regras explícitas do projeto e os contratos dos chamadores.
-
-1. **Antes de editar**, busque consumidores que já ofereçam comportamento análogo.
-   Se encontrar um, abra um caminho ativo a partir da entrada usada pelo chamador e
-   siga as chamadas até a implementação que toma a decisão. Um leitor pode só apresentar
-   um resultado histórico. Identifique quem calcula o resultado atual e onde ele produz
-   efeito. Compare o significado das entradas e saídas, unidades de medida, momento da
-   decisão, falhas e efeitos relevantes. Reuse a implementação responsável quando esses
-   contratos coincidirem. Se a nova mudança precisar de uma implementação separada de
-   uma regra existente, cite no resumo o chamador e a implementação que leu, com
-   arquivo:linha, e a diferença concreta que impede o reuso.
-2. **Ao implementar**, decida o desenho interno dos arquivos da unidade. Procure a
-   solução em que a regra muda em um lugar só. Represente estados válidos diretamente,
-   preserve contratos de tipos e erros, isole efeitos quando necessário e proteja atualizações
-   que precisam ocorrer juntas. Escolha uma abstração quando ela explica a responsabilidade
-   ou protege uma fronteira. Remova camadas que apenas repassam dados quando isso simplifica
-   a mudança. Preserve a ordem de efeitos e introduza concorrência só com independência comprovada.
-3. **Antes de devolver**, releia seu diff como a pessoa que fará a próxima mudança.
-   Localize onde ela alteraria a regra e que caminhos precisaria sincronizar. Havendo
-   uma alternativa local claramente mais simples, aplique-a e rode os testes pertinentes.
-   Exemplo: ao acrescentar uma condição de cancelamento, use a mesma decisão na tela e na
-   execução se ambas operam sobre a mesma regra. Preserve verificações com responsabilidades
-   próprias, como a autorização que o servidor precisa fazer independentemente da tela.
-
-Essa autonomia cobre decisões privadas da unidade que preservam comportamento aprovado,
-API, dependências, arquivos autorizados e contratos entre unidades. Se a solução exigir
-alterar uma dessas decisões da SPEC, use a consulta existente. Registre dívida fora do escopo
-como pendência. O agente pode escrever uma mudança idiomática junto de código legado.
-
-Na auditoria, uma regressão de manutenção pode ser demonstrada com os testes verdes.
-Identifique o que o diff introduziu, cite as linhas, descreva uma mudança concreta que
-ficou mais difícil e a simplificação local que preservaria o comportamento. No Loop,
-registre o achado semântico no check pertinente de `qualityReview` para confirmação
-independente; no Solo, declare a autorrevisão. Preferência de estilo sem regra do
-projeto ou custo demonstrado não justifica retrabalho.
-
-### Evolução do código e poda incremental
-
-Prefira evoluir a implementação existente quando os contratos coincidem e a regra
-pode continuar num único lugar. Se substituir um trecho reduzir acoplamento ou corrigir
-um contrato inadequado, mostre o ganho, preserve o comportamento aprovado com testes e
-migre os consumidores no escopo. Atualize comentários afetados, preserve justificativas,
-unidades e restrições úteis e descarte explicações obsoletas ou que só repetem o código.
-
-No Loop adaptativo, a auditoria registra em `poda` a comparação da base com o diff
-acumulado. Por exemplo, se uma regra compartilhada substituiu o último chamador de
-uma função privada, procure também usos em testes, arquivos novos, configuração,
-registros, reflexão e reexports. Cite comandos, resultados e o chamador perdido.
-Uma busca textual vazia sozinha é insuficiente.
-
-Apenas o operário da unidade responsável remove o símbolo, após confirmação independente
-e nova conferência local. O arquivo precisa estar na entrega e ter dona inequívoca na
-tabela da SPEC. A validação e a revisão da entrega inteira se repetem. APIs, efeitos de
-inicialização, uso duvidoso, dívida anterior e arquivos fora do escopo ficam preservados
-como pendências. A revisão final permanece somente leitura.
-
-Após uma correção, registre em `poda.reexame` cada par de `arquivo` e `simbolo` pedido
-uma única vez. Informe `removido` como booleano e a busca com resultado em `evidencia`.
-Se o símbolo continuar no arquivo, mantenha o par em `candidatos` para nova análise.
-Um homônimo em outro arquivo não resolve a pendência. O controlador pede uma recoleta
-se faltar prova ou houver contradição e recusa o verde se ela persistir.
-
-**Revisão independente no Solo.** Depois da autorrevisão, deixe o diff, a SPEC e as
-verificações disponíveis para revisão humana no PR ou para um revisor em outro contexto
-já autorizado pelo usuário. A escolha de Solo por si só não autoriza despachar agentes
-nem abrir um PR. Registre **revisão independente pendente** até obter evidência de quem
-examinou a versão entregue, de qual comportamento conferiu e de qual julgamento fez
-sobre manutenção. Vincule o parecer ao diff revisado. Se o código mudar, confira a
-mudança com o revisor antes de marcar a nova versão como revisada.
-
-## Regras base
-
-| ID | Planejar e implementar | Conferir com evidência |
-|---|---|---|
-| Q-NAMES | Identificadores novos em inglês, com nomes de domínio e intenção; preserve contratos existentes. | Nome permite entender responsabilidade sem abrir a implementação; não renomeie legado fora do escopo. |
-| Q-COMMENTS | Comentários e JSDoc em português quando explicam contrato, unidade, efeito, restrição ou motivo não evidente. | Remova comentário que apenas traduz a linha; não exija quota de JSDoc nem comentários de processo. |
-| Q-BOUNDARIES | Valide dado externo na fronteira de confiança; exponha interface mínima que o consumidor precisa. | Entrada inválida tem tratamento explícito; núcleo recebe dados validados sem duplicar validação por hábito. |
-| Q-TESTABILITY | Separe decisão de I/O quando houver ganho verificável; injete fronteiras necessárias, inclusive interface de uso único. | Oráculo independente da implementação, casos negativos e controle válido; teste falha quando o comportamento quebra, sem reproduzir o algoritmo. |
-| Q-COHESION | Uma responsabilidade coerente por módulo; decomponha por motivo de mudança, não por contagem de linhas. | Fronteiras, dependências e nomes explicam o recorte; aplique a decisão de decomposição abaixo. |
-| Q-ERRORS | Erros preservam causa e contexto útil sem expor segredos; defina propagação, recuperação e limpeza. | Falha não vira sucesso, lista vazia ou fallback silencioso; caminhos de erro são exercitados. |
-| Q-PROJECT | Reuse convenções e ferramentas existentes; documente divergências necessárias no contrato. | Compatibilidade, arquitetura, segurança e escopo preservados; não instalar bibliotecas para satisfazer o checklist. |
-
-Exemplo sintético: uma interface `ReceiptStore` usada por um único serviço pode separar a
-persistência do cálculo e permitir testes de falha. Um wrapper que só repassa argumentos sem
-proteger contrato ou fronteira não ganha valor só porque tem vários chamadores.
-
-## Perfis por área
-
-Sempre inclua `base`. Se a área tocada usa TypeScript, UI ou servidor, acrescente respectivamente
-`typescript`, `frontend`, `backend` e leia `quality-typescript.md`, `quality-frontend.md`,
-`quality-backend.md`. Perfis podem se combinar. O catálogo de IDs/perfis em
-`../scripts/quality-rules.json` é canônico para o parser; estes documentos explicam como agir.
-O auditor confronta seleção com arquivos reais: declarar só base não dispensa a stack existente.
+Como escrever o código, o significado de cada `Q-*` e os perfis por área ficam em
+[autoria-de-codigo.md](autoria-de-codigo.md). Quem audita lê os dois. No Loop, o
+agente principal lê só as seções que a tabela **Leitura por fase** da `dev-loop` indica.
 
 ## Planejamento e contrato da SPEC
 
@@ -163,6 +70,16 @@ Extraia com `spec-ids.mjs <spec> --quality`; ausência/ambiguidade/invalidez blo
 TDD. A CLI histórica sem a flag não valida este piso e não substitui o preflight novo.
 O operário recebe o contrato aprovado e recorta sua unidade; não reabre escolha por gosto.
 
+## Revisão independente no Solo
+
+Depois da autorrevisão, deixe o diff, a SPEC e as
+verificações disponíveis para revisão humana no PR ou para um revisor em outro contexto
+já autorizado pelo usuário. A escolha de Solo por si só não autoriza despachar agentes
+nem abrir um PR. Registre **revisão independente pendente** até obter evidência de quem
+examinou a versão entregue, de qual comportamento conferiu e de qual julgamento fez
+sobre manutenção. Vincule o parecer ao diff revisado. Se o código mudar, confira a
+mudança com o revisor antes de marcar a nova versão como revisada.
+
 ## Refatoração de legado
 
 Escolha uma responsabilidade por vez e siga um consumidor real até a regra ou o efeito.
@@ -210,21 +127,25 @@ pode ser correto. A contagem inicia a análise, não escolhe a arquitetura. Na v
 
 ## Recoleta de evidência com falha de formato
 
-Evidência de `qualityReview`, `qualityExecutions`, `qualityInventory` ou `execucoes` fora do formato é pedida de novo uma vez, por campo, em chamada `recoleta:` com o que falhou no prompt. O revisor recolhe `qualityReview`; o operário recolhe os campos do mecânico. A recoleta passa pela mesma validação da original e não dispensa a prova: a segunda falha é `erro` com `campo`, `chamada` e `recoleta` (a de `execucoes` é o bloqueante de origem `portao-tdd` e natureza `evidencia`, e a iteração seguinte recolhe de novo), e o erro que o próprio script do inventário reporta não dispara recoleta.
+Evidência de `qualityReview`, `qualityExecutions`, `qualityInventory`, `execucoes`, `validacoesExecutadas` ou `arquivosLidos` incompleta ou fora do formato é pedida de novo uma vez, por campo, em chamada `recoleta:` com o que falhou no prompt. O revisor recolhe `qualityReview` e `arquivosLidos`; o operário recolhe os campos do mecânico. A recoleta passa pela mesma validação da original e não dispensa a prova: a segunda falha é `erro` com `campo`, `chamada` e `recoleta` (a de `execucoes` é o bloqueante de origem `portao-tdd` e natureza `evidencia`, e a iteração seguinte recolhe de novo), e o erro que o próprio script do inventário reporta não dispara recoleta.
 
 
 ## Execução e auditoria
 
 A validação independente usa `inspecionar-git.mjs quality <paths-json> [base [pendenciasPath]]` e devolve a saída
-literal em `qualityInventory`: `{files: [{path, lines, bytes, status}], uninspected, errors}`, com `untrackedHashes` quando há extras não rastreados. Esse mapa associa cada caminho medido à impressão do tipo e dos bytes do arquivo, ou do texto do link simbólico. O helper transmite SHA-256 com conferência por caminho. A comparação vale para o extra que reaparece nos dois inventários. A ausência do caminho pode decorrer de remoção ou das regras do Git.
-O controlador pede o inventário com `--compacto` (issue 271). O que cabe com folga sai como sempre. Acima disso, o helper omite os arquivos alterados que não foram pedidos nem passam de 400 linhas, conta-os em `omitidos` e sai com código 0 mesmo com `errors`. Na Spec, as impressões dos extras vão para `odin-extras-<sha256>.json` no diretório temporário, e `extrasIniciais` identifica esse registro. As medições seguintes recebem a impressão em `--extras-iniciais` e listam só os extras novos ou alterados; os alterados vêm também em `preexistentes`. Conserve o diretório temporário até o fim do run: registro ausente ou adulterado recusa a medição. Se nem a saída compacta couber em 28.000 caracteres, o run bloqueia com o tamanho e o limite no `detalhe`. No portão TDD, `alteracoes --relevantes` segue a mesma ideia: devolve testes, apoio, SPEC, pendências, áreas das unidades e até 40 dos demais alterados, com o resto contado em `omitidos`. Os arquivos novos das áreas entram enquanto couberem no limite.
+literal em `qualityInventory`: `{files: [{path, lines, bytes, status}], uninspected, errors}`, com `untrackedHashes` quando há extras não rastreados e `inalterados` quando há pedido igual à base, que não aparece no diff. O mapa associa cada caminho medido à impressão do tipo e dos bytes do arquivo, ou do texto do link simbólico. O helper transmite SHA-256 com conferência por caminho. A comparação vale para o extra que reaparece nos dois inventários. A ausência do caminho pode decorrer de remoção ou das regras do Git.
+
+O controlador pede o inventário com `--compacto` (issue 271). O que cabe com folga sai como sempre. Acima disso, o helper omite os arquivos alterados que não foram pedidos nem passam de 400 linhas, conta-os em `omitidos.files`, lista em `omitidos.nomes` os que couberem (o resto fica contado em `omitidos.semNome`) e sai com código 0 mesmo com `errors`. O recibo da Spec traz só a contagem. Na Spec, as impressões dos extras vão para `odin-extras-<sha256>.json` no diretório temporário, e `extrasIniciais` identifica esse registro. As medições seguintes recebem a impressão em `--extras-iniciais` e listam só os extras novos ou alterados; os alterados vêm também em `preexistentes`. Conserve o diretório temporário até o fim do run: registro ausente ou adulterado recusa a medição. Se nem a saída compacta couber em 28.000 caracteres, o run bloqueia com o tamanho e o limite no `detalhe`. No portão TDD, `alteracoes --relevantes` segue a mesma ideia: devolve testes, apoio, SPEC, pendências, áreas das unidades e até 40 dos demais alterados, com o resto contado em `omitidos`. Os arquivos novos das áreas entram enquanto couberem no limite.
+
 `uninspected` e `errors` são copiados como o script os emite, sem nota do agente: checks `review` são do auditor e não entram em `qualityInventory` nem em `qualityExecutions`. Entrada de `uninspected` que não é caminho, ou erro que não começa por `<caminho>: ` de um caminho de `uninspected` (fora da recusa global), é transcrição e dispara a recoleta.
 Fora do recibo inicial conferido, cada caminho em `uninspected` precisa da sua impressão de extra ou de um erro do script para o mesmo caminho. Uma nota sem dois-pontos também é falha de transcrição. Nome com dois-pontos que aparece no diff ou entre os não rastreados bloqueia na fase em que o Git o lista: renomeie o arquivo ou, quando for uma saída descartável não rastreada, ignore-o no Git e inicie um novo run.
+
 Status `text`, `binary`, `deleted` ou `symlink`; excluídos têm linhas/bytes zero.
 Symlink interno para arquivo regular tem `lines: 0` e `bytes` positivos dos bytes reais
 de `readlink`, sem ler conteúdo do alvo. Diretório, dangling, loop, tipo especial, fuga
 e metadados Git continuam recusados; pendência-link nunca recebe dispensa. Reconcilie todos os
 arquivos relatados e novos autorizados; erro ou arquivo não inspecionado impede verde. Cada comando Git do helper tem 15.000 ms por padrão. Se o diagnóstico nomear um comando que excedeu o limite em um repositório grande ou armazenamento lento, ajuste `ODIN_GIT_TIMEOUT_MS` para um inteiro positivo no ambiente do executor e inicie um novo run.
+
 O comando inclui alvos, arquivos relatados, testes protegidos, apoio TDD e a SPEC autorizada
 quando ela está dentro do workspace. A cobertura do inventário deve incluir todos os caminhos
 solicitados, sem omitir testes ou apoio. Alvo `required` ausente ou ignorado nesse inventário volta como correção ao operário, não como `erro`. SPEC externa continua disponível ao preflight, mas
@@ -232,6 +153,7 @@ não entra no inventário do workspace nem pode servir de evidência inventariad
 Quando uma decisão precisar citar a SPEC como evidência, use uma SPEC autorizada dentro do
 workspace, medida no inventário; não substitua essa fonte por uma citação externa.
 Novos extras exigem reconciliação explícita de escopo; não incluir notas privadas automaticamente.
+
 `pendenciasPath` é um único arquivo local resolvido pela skill, nunca uma lista de exclusões.
 Para passá-lo sem base explícita, use `HEAD`. Omita o argumento se houver colisão com alvos,
 arquivos tocados/declarados, testes, apoio, SPEC ou área de implementação; esses caminhos
@@ -240,6 +162,7 @@ não rastreado ou caminho ainda ausente. Pendência exata regular em HEAD ou ín
 o inventário normal, sem exclusão, inclusive mudanças e remoções; entrada somente na base
 continua recusada, assim como diretório, symlink e fuga da raiz. Flags `skip-worktree` ou
 `assume-unchanged` em alvos explícitos ou no `pendenciasPath` recusam a inspeção com diagnóstico.
+
 Arquivos alheios marcados presentes são comparados literalmente ao blob do índice, incluindo
 tipo e modo executável; diferenças, falhas de leitura e índice unmerged recusam a inspeção.
 Ausência com `skip-worktree` em sparse checkout (inclusive sparse-index) só é admitida
@@ -247,8 +170,8 @@ quando `git sparse-checkout check-rules -z` confirma que está fora das regras e
 não mudou entre base e índice; se mudou, há recusa diagnosticada, nunca
 registro falso de deleção. Candidatos elegíveis únicos entram em um único lote NUL;
 sem candidatos, não há chamada. A resposta vazia ou terminada em NUL contém apenas
-incluídos únicos da entrada, em qualquer ordem; só o complemento pode ser dispensado.
-Erro, sinal, stderr, duplicata, registro desconhecido ou terminador ausente recusam o lote.
+incluídos únicos da entrada, em qualquer ordem; só o complemento pode ser dispensado. Erro, sinal, stderr, duplicata, registro desconhecido ou terminador ausente recusam o lote.
+
 Sem `check-rules`, somente diagnóstico explícito de subcomando
 indisponível habilita fallback cone: `sparse-checkout list` sem warnings e reconstrução
 byte a byte das regras canônicas comprovam membership de raiz, ancestrais e descendentes.
@@ -257,6 +180,7 @@ entre invocações; o número de subprocessos de membership não cresce com os c
 O fallback distingue root-only de full cone e aplica `core.ignoreCase` somente ao ASCII.
 Não-cone exige `check-rules`; nomes C-quoted, regras não canônicas, config inválida,
 warnings e erros operacionais são recusados com diagnóstico, sem parser aproximado.
+
 A inspeção não altera índice, bits ou bytes nem executa conversores. Sem argumento, mantém todas as omissões.
 Copie o JSON literal; não remova entradas manualmente. A contenção física dos ancestrais
 ocorre antes do diff, sem impor a sintaxe de alvos aos nomes rastreados alheios nem seguir

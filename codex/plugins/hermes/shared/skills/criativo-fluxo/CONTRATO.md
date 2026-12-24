@@ -51,7 +51,9 @@ Tool **Workflow**, `scriptPath` = `${CLAUDE_PLUGIN_ROOT}/skills/criativo-fluxo/h
 Args dos dois estágios: `estagio`, `python`, `hoje`, `segmentos`, `perfil` e `dirs` com as cinco chaves
 resolvidas (`marketing`, `branding`, `contexto`, `scripts`, `manifesto`).
 
-- `estagio: "rotas"` com `briefPath`: exige ficha aprovada. Leia `references/estagio-rotas.md`.
+- `estagio: "rotas"` com `briefPath`: exige ficha aprovada. Leia `references/estagio-rotas.md`. Rotas já escritas
+  por `hermes:direcao-de-arte`: `rotasPath` no lugar de `briefPath`. Brief com `variavel` no frontmatter (variação
+  controlada de um vencedor): acrescente `variacao`.
 - `estagio: "produzir"` com `rotasPath`: exige `rota_aprovada`. Leia `references/estagio-produzir.md`.
 - Fallback de modelo é do script: não trate, não faça probe. Comando de geração tem **uma tentativa**;
   falha ou retorno incerto se reconcilia com o humano antes de outra.

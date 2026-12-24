@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   MANIFESTO, SAIDA, COMPOR, GERAR, COMPOR_TEXTO, ACOES_V2, ACOES_V2_TEXTO, ROTA,
-  ROTA_TEXTO, DEFAULTS,
+  ROTA_TEXTO, CRITICA, DEFAULTS,
 } from './support/fixtures-harness.mjs';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'criativo-fluxo', 'harness', 'criativo.mjs');
@@ -31,16 +31,18 @@ function responder(label, overrides) {
   return chave ? tabela[chave] : null;
 }
 
-async function rodar({ args, overrides = {} }) {
+async function rodar({ args, overrides = {}, fonte = FONTE }) {
   const chamadas = [];
   const agent = async (prompt, opts) => {
     chamadas.push({ label: opts.label, opts, prompt });
     const fn = responder(opts.label, overrides);
     if (!fn) throw new Error(`label sem resposta no teste: ${opts.label}`);
-    return fn(opts, chamadas, prompt);
+    const resposta = await fn(opts, chamadas, prompt);
+    // Os casos dizem só os findings: a frase e a lista da crítica vêm da fixture (undefined explícito as apaga).
+    return resposta && opts.label.startsWith('crit:') ? { ...CRITICA, ...resposta } : resposta;
   };
   const parallel = async (thunks) => Promise.all(thunks.map((t) => Promise.resolve().then(t).catch(() => null)));
-  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpoDoScript(FONTE));
+  const fn = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', corpoDoScript(fonte));
   const resultado = await fn(args, agent, parallel, () => {}, () => {});
   return { resultado, chamadas };
 }
@@ -175,9 +177,10 @@ test('produzir (IA): candidatos → seleção pelo validador → a base escolhid
   const { resultado, chamadas } = await rodar({ args: PRODUZIR });
   assert.equal(resultado.status, 'verde');
   assert.equal(resultado.rodadasIa, 1);
+  assert.deepEqual([resultado.selecao.escolhido, resultado.candidatos.map(c => c.path)], [candidato(2, 1).path, [1, 2, 3].map(k => candidato(k, 1).path)]);
   assert.equal(labels(chamadas, 'selecao:')[0].opts.agentType, 'hermes:validador-de-criativo');
   const composicao = labels(chamadas, 'composicao:')[0].prompt;
-  assert.ok(composicao.includes('--base marketing/criativos/base/slug1__cand2_iter1.png'), 'o candidato selecionado substitui {{BASE}}');
+  assert.ok(composicao.includes('--base marketing/criativos/base/slug1__rota1__cand2_iter1.png'), 'o candidato selecionado substitui {{BASE}}');
   assert.ok(!composicao.includes('{{BASE}}'));
   assert.equal(resultado.pacote, 'pacotes/slug1');
 });
@@ -330,6 +333,7 @@ test('produzir (texto): finding com custo "ia" é coergido a overlay — nunca l
   assert.equal(resultado.status, 'verde');
   assert.equal(resultado.iteracoes, 2);
   assert.equal(labels(chamadas, 'producao:').length, 0);
+  assert.match(labels(chamadas, 'correcao:')[0].prompt, /COERGIDOS a overlay/, 'quem corrige precisa saber que não há imagem a gerar');
   assert.match(resultado.findingsJulgados[0].criterio, /naturalidade_ia/);
 });
 
@@ -716,6 +720,12 @@ test('HERMES-1 (a): headline travada + verdade_comercial confirmada na headline 
   assert.ok(labels(chamadas, 'pacote:')[0].prompt.includes('promessa-falsa-marcador'));
   assert.match(labels(chamadas, 'pacote:')[0].prompt, /veredito_final bloqueado/);
   assert.equal(resultado.pacote, 'pacotes/slug1');
+  // Trocar a frase não pede foto nova: quem só lê "reproduzir" paga outra rodada por cima das imagens que já tem.
+  assert.match(resultado.acao, /args\.reproduzir: true[^.]*paga outra rodada[^.]*grava por cima/);
+  assert.match(resultado.acao, /compor\.base, com semGeracao: true/);
+  const semFoto = await rodar({ args: PRODUZIR, overrides: { ...portaoCom({ ...ROTA_TEXTO, copy: ROTA_TRAVADA.copy, headlineTravada: true }), 'crit:': () => ({ findings: [F_PROMESSA] }) } });
+  assert.equal(semFoto.resultado.status, 'bloqueado', textoJson(semFoto.resultado).slice(0, 300));
+  assert.doesNotMatch(semFoto.resultado.acao, /paga outra rodada|semGeracao/, 'arte sem imagem gerada não paga nada de novo');
 });
 
 test('HERMES-1 (b): verdade_comercial plausível na headline travada passa pelo confirmador; confirmada bloqueia, refutada não', async () => {
@@ -850,16 +860,20 @@ test('HERMES-1 (i): com a trava, verdade_comercial na headline declarada nao-blo
   }
 });
 
-test('R6a: fidelidade_mockup bloqueia mesmo sem baseline de vencedora quando há mockup; sem mockup a severidade declarada vale', async () => {
+test('R6a: fidelidade_mockup declarado nao-bloqueante bloqueia mesmo sem baseline de vencedora, com ou sem mockup', async () => {
   const F = { ...FINDING_BASE, criterio: 'fidelidade_mockup', resumo: 'o produto do render difere do mockup', custoCorrecao: 'ia', severidade: 'nao-bloqueante' };
   const comMockup = { ...ROTA, baselinePath: null, mockupPath: 'mockup.png' };
   const a = await rodar({ args: PRODUZIR, overrides: { ...portaoCom(comMockup), 'crit:': () => ({ findings: [F] }) } });
   assert.notEqual(a.resultado.status, 'verde', textoJson(a.resultado));
-  const iter = a.resultado.historico[0];
-  assert.equal(iter.severidadeCoagida[0].criterio, 'fidelidade_mockup');
-  assert.equal(iter.naoBloqueantes.length, 0);
+  // Sem mockup ninguém diz como é o produto certo: para com o pacote, sem correção nem imagem a mais.
   const sem = await rodar({ args: PRODUZIR, overrides: { ...portaoCom({ ...ROTA, mockupPath: null }), 'crit:': () => ({ findings: [F] }) } });
-  assert.equal(sem.resultado.status, 'verde', textoJson(sem.resultado));
+  assert.equal(sem.resultado.status, 'escalado', textoJson(sem.resultado));
+  assert.deepEqual([labels(sem.chamadas, 'producao:').length, labels(sem.chamadas, 'correcao:').length], [1, 0]);
+  for (const { resultado } of [a, sem]) {
+    const [iter] = resultado.historico;
+    assert.deepEqual(iter.severidadeCoagida.map(c => [c.criterio, c.severidadeDeclarada]), [['fidelidade_mockup', 'nao-bloqueante']]);
+    assert.equal(iter.naoBloqueantes.length, 0);
+  }
   const crit = labels(a.chamadas, 'crit:')[0];
   assert.match(crit.prompt, /fidelidade_mockup \(bloqueante mesmo sem baseline/);
 });
@@ -927,6 +941,8 @@ test('HERMES-1 (l): com a trava, K e O na headline viram sinalização com qualq
 // schema exige porque não vazio, e o controlador, como segunda camada, recusa refutação com porque
 // vazio ou só espaços: o finding segue bloqueante (falha fechada), com o motivo em findingsJulgados.
 const CRITERIOS_A_Q = [...CRITERIOS_A_J, ...CRITERIOS_K_Q];
+// Com os dois insumos, os 17 viram retrabalho. Sem baseline, fidelidade_referencia é observação; sem mockup, fidelidade_mockup escala.
+const COM_INSUMO = portaoCom({ ...ROTA, baselinePath: 'antes.png', mockupPath: 'mockup.png' });
 const plausivelDe = (criterio) => ({ ...FINDING_BASE, criterio, resumo: `${criterio}-plausivel-marcador`, confianca: 'plausivel', custoCorrecao: 'overlay' });
 // U+200B e U+2060 passam no minLength do schema e no trim, mas não justificam nada: aparecem em
 // branco no report (revisão da 17A). U+3164 só é ignorável por padrão e U+FFF9 só é formatação
@@ -940,6 +956,7 @@ test('17A: refutação sem porque (ausente, vazio, só espaços ou só caractere
     for (const [caso, veredito] of REFUTACOES_SEM_PORQUE) {
       const rotulo = `${criterio}/${caso}`;
       const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+        ...COM_INSUMO,
         'crit:': () => ({ findings: [plausivelDe(criterio)] }),
         'confirmar:': () => ({ ...veredito }),
       } });
@@ -960,6 +977,7 @@ test('17A: refutação sem porque (ausente, vazio, só espaços ou só caractere
 test('17A controle: refutação com porque descarta o finding nos 16 critérios e o run fecha verde', async () => {
   for (const criterio of CRITERIOS_A_Q) {
     const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+      ...COM_INSUMO,
       'crit:': () => ({ findings: [plausivelDe(criterio)] }),
       'confirmar:': () => ({ real: false, porque: 'relido com zoom: a região citada está correta' }),
     } });
@@ -1202,13 +1220,18 @@ test('18C: criterioOriginal forjado pelo crit não roteia: o finding segue a T3 
 });
 
 test('teto de rotas e identificadores únicos bloqueiam antes de rough pago', async () => {
-  for (const ns of [[1, 2, 3], [1, 1]]) {
-    const { resultado, chamadas } = await rodar({ args: { ...ROTAS, perfil: 'economico' }, overrides: {
-      'rotas:dirigir': () => ({ ...DEFAULTS['rotas:dirigir'](), rotas: ns.map(n => ({ n, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [GERAR, COMPOR] })) }),
-    } });
+  // Saída de rough distinta por rota: com a mesma, o run parava na recusa de saída repetida e o teto ficava sem prova.
+  const rotas = ns => ns.map((n, i) => ({ n, nome: 'a', arquetipo: 'foto', segmento: 'segmento', textoEsperado: 'Oferta de verão', acoes: [{ ...GERAR, saida: `marketing/criativos/base/rough${i}.png` }, COMPOR] }));
+  const propor = ns => rodar({ args: { ...ROTAS, perfil: 'economico' }, overrides: { 'rotas:dirigir': () => ({ ...DEFAULTS['rotas:dirigir'](), rotas: rotas(ns) }) } });
+  for (const ns of [[1, 2, 3], [1, 2, 3, 4, 5], [1, 1]]) {
+    const { resultado, chamadas } = await propor(ns);
     assert.equal(resultado.status, 'bloqueado');
+    assert.match(resultado.detalhe, /rotas excedem o teto 2 do perfil ou repetem identificador/);
     assert.equal(labels(chamadas, 'rough:').length, 0);
   }
+  const noTeto = await propor([1, 2]);
+  assert.equal(noTeto.resultado.status, 'aguardando-rota', textoJson(noTeto.resultado));
+  assert.equal(labels(noTeto.chamadas, 'rough:').length, 2);
 });
 
 test('candidatos excedentes escalam com registro antes de seleção e composição', async () => {
@@ -1333,7 +1356,7 @@ test('E1A1T1: rota com acoes monta o argv a partir dos campos; o mecânico receb
   assert.ok(!comp.includes('INJETADO'), 'texto livre do diretor não chega ao mecânico');
   const { pos, flags } = paraMapa(argvDoComando(comandoDe(comp), o.cwd));
   assert.deepEqual(pos, []);
-  assert.equal(flags['--base'], 'marketing/criativos/base/slug1__cand2_iter1.png', '{{BASE}} é trocado em código pelo candidato selecionado');
+  assert.equal(flags['--base'], 'marketing/criativos/base/slug1__rota1__cand2_iter1.png', '{{BASE}} é trocado em código pelo candidato selecionado');
   assert.equal(flags['--saida'], SAIDA);
   assert.equal(flags['--formato'], 'feed');
   assert.equal(flags['--titulo'], 'Oferta de verão');
@@ -1358,7 +1381,7 @@ test('E1A1T2: sobrescrever:true anexa a flag declarada no manifesto', async (t) 
 test('E1A1T3: rough da rota vem de campos estruturados da ação gerar, montado em código', async (t) => {
   const o = oficina(t, { executaveis: ['gerar_imagem.py'] });
   const gerar = { op: 'gerar', prompt: 'foto realista de um produto', saida: 'marketing/criativos/base/slug1__rota1_rough.png', referencias: ['referencias/banco visual/a.png'], tamanho: '1024x1024' };
-  const rotasDir = { ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [gerar, COMPOR] }] };
+  const rotasDir = { ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', textoEsperado: 'Oferta de verão', acoes: [gerar, COMPOR] }] };
   const { resultado, chamadas } = await rodar({
     args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } },
     overrides: { 'rotas:dirigir': () => rotasDir },
@@ -1433,7 +1456,7 @@ test('E1A3T2: prompt e referências do comando gerar com metacaracteres chegam c
   const gerar = { op: 'gerar', prompt, saida: 'marketing/criativos/base/s__rota1_rough.png', referencias: [ref], tamanho: '1024x1024' };
   const { resultado, chamadas } = await rodar({
     args: { ...ROTAS, python: o.python, dirs: { scripts: o.scripts } },
-    overrides: { 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [gerar, COMPOR] }] }) },
+    overrides: { 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', textoEsperado: 'Oferta de verão', acoes: [gerar, COMPOR] }] }) },
   });
   assert.equal(resultado.status, 'aguardando-rota', textoJson(resultado));
   const argv = argvDoComando(comandoDe(labels(chamadas, 'rough:')[0].prompt), o.cwd);
@@ -1447,7 +1470,7 @@ test('E1A4T1: python com espaço, DIR.scripts, {{BASE}}, saída, baseline e text
   const scripts = 'scripts x;y z';
   const o = oficina(t, { scripts, pythonDir: 'py thon', executaveis: ['compor_x.py', 'validar_criativo.py'] });
   const marketing = "mkt dir;`y`'";
-  const baseEsc = `${marketing}/criativos/base/slug1__cand2_iter1.png`;
+  const baseEsc = `${marketing}/criativos/base/slug1__rota1__cand2_iter1.png`;
   const saida = `${marketing}/criativos/renders/segmento/slug1.png`;
   const baseline = "baselines/v1 a;'b'.png";
   const texto = 'Oferta; "do mês" $(z)';
@@ -1485,6 +1508,8 @@ test('E1A4T2: formato e arquétipo com metacaracteres chegam como UM argumento a
   const comp = paraMapa(argvDoComando(comandoDe(labels(chamadas, 'composicao:')[0].prompt), o.cwd));
   assert.equal(comp.flags['--formato'], formato);
   assert.equal(comp.flags['--saida'], saida);
+  const proprio = await rodar({ args: PRODUZIR, overrides: portaoAcoes(rotaAcoes({}, [GERAR, { ...COMPOR, base: '{{BASE}}' }, { op: 'validar', formato: 'story' }])) });
+  assert.match(comandoDe(labels(proprio.chamadas, 'preflight:')[0].prompt), /--formato story\b/, 'o formato da ação validar vale mais que o da rota');
 });
 
 // ── A5 ───────────────────────────────────────────────────────────────────────
@@ -1500,6 +1525,13 @@ test('E1A5T1: hoje só aceita AAAA-MM-DD de calendário real', async () => {
   }
   const ok = await rodar({ args: { ...ROTAS, hoje: '2024-02-29' } });
   assert.equal(ok.resultado.status, 'aguardando-rota', 'ano bissexto real é aceito');
+  // Último dia de cada mês é aceito e o seguinte não; século só é bissexto quando divisível por 400.
+  const limites = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((dia, i) => [`2026-${String(i + 1).padStart(2, '0')}`, dia]);
+  for (const [mes, dia] of [...limites, ['2000-02', 29], ['2100-02', 28]]) {
+    assert.equal((await rodar({ args: { ...ROTAS, hoje: `${mes}-${dia}` } })).resultado.status, 'aguardando-rota', `${mes}-${dia}`);
+    await ERRO_ARGS_SEM_AGENTE({ ...ROTAS, hoje: `${mes}-${dia + 1}` }, `${mes}-${dia + 1}`);
+    await ERRO_ARGS_SEM_AGENTE({ ...ROTAS, hoje: `${mes}-00` }, `${mes}-00`);
+  }
 });
 
 test('E1A5T2: briefPath, rotasPath e dirs.* rejeitam .. e caminho absoluto antes de qualquer agente', async () => {
@@ -1624,7 +1656,7 @@ test('E1A7T3: sem texto esperado o validador não recebe --log-render', async (t
   const o = oficina(t, { executaveis: ['compor_x.py', 'validar_criativo.py'] });
   const { resultado, chamadas } = await rodar({
     args: { ...PRODUZIR, python: o.python, dirs: { scripts: o.scripts } },
-    overrides: { ...portaoAcoes(rotaAcoes({ textoEsperado: undefined })), ...compSaida() },
+    overrides: { ...portaoAcoes(rotaAcoes({ textoEsperado: undefined }, [{ ...COMPOR, textos: {} }])), ...compSaida() },
   });
   assert.equal(resultado.status, 'verde', textoJson(resultado));
   const { flags } = paraMapa(argvDoComando(comandoDe(labels(chamadas, 'preflight:')[0].prompt), o.cwd));
@@ -1779,7 +1811,7 @@ test('C2: com args.segmentos, o diretor recebe a lista e rota com segmento fora 
 });
 
 test('C2: rotas de segmentos diferentes na mesma execução passam quando todos estão na lista (o segmento é por rota)', async () => {
-  const rotas = [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', acoes: [GERAR, COMPOR] }, { n: 2, nome: 'b', arquetipo: 'texto', segmento: 'outro', acoes: [{ ...COMPOR_TEXTO, saida: SAIDA.replace('/segmento/', '/outro/') }] }];
+  const rotas = [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', textoEsperado: 'Oferta de verão', acoes: [GERAR, COMPOR] }, { n: 2, nome: 'b', arquetipo: 'texto', segmento: 'outro', textoEsperado: 'Oferta', acoes: [{ ...COMPOR_TEXTO, saida: SAIDA.replace('/segmento/', '/outro/') }] }];
   const overrides = { 'rotas:dirigir': () => ({ ...DEFAULTS['rotas:dirigir'](), rotas }) };
   const ok = await rodar({ args: { ...ROTAS, segmentos: ['segmento', 'outro'] }, overrides });
   assert.equal(ok.resultado.status, 'aguardando-rota', textoJson(ok.resultado));
@@ -1807,7 +1839,7 @@ test('C2: no estágio B a rota aprovada de um segmento da lista produz sob a pas
 // ── Revisão independente do PR 18 ────────────────────────────────────────────
 // Cada guarda do caminho estruturado e do legado tem pelo menos um caso que falha sem ela; o
 // legado mantém o veredito da 1.5.8 onde a revisão apontou regressão de compatibilidade.
-const rotasComAcoes = extra => ({ 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', ...extra }] }) });
+const rotasComAcoes = extra => ({ 'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO, rotas: [{ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', textoEsperado: 'Oferta de verão', ...extra }] }) });
 
 const RECUSADOS = [
   'out.png | tee x', 'out.png > x', 'out.png < x', 'out.png ; rm x', 'out.png & rm x', 'out.png && rm x',
@@ -1958,6 +1990,7 @@ test('E1R1-d: executável, logRender, flag de sobrescrever e flag de campo do ma
     ['executável absoluto', manifestoCom({ saida: { flag: '--saida' } }, { executavel: '/bin/rm' }), /executável inválido/],
     ['logRender', manifestoCom({ saida: { flag: '--saida' } }, { logRender: '../log' }), /logRender inválido/],
     ['sobrescrever', manifestoCom({ saida: { flag: '--saida' } }, { sobrescrever: '--x; rm' }), /sobrescrever inválida/],
+    ...[false, 1, '', 'sim'].map(v => [`sobrescrever ${JSON.stringify(v)}`, manifestoCom({ saida: { flag: '--saida' } }, { sobrescrever: v }), /sobrescrever inválida/]),
     ['flag do campo', manifestoCom({ saida: { flag: '--saida;rm' } }), /não declara onde fica a saída/],
   ];
   for (const [nome, manifesto, motivo] of casos) {
@@ -2146,9 +2179,10 @@ test('correção não remove nem altera a validação aprovada', async () => {
   }
 });
 
-test('pré-voo contraditório ou com status desconhecido interrompe antes da crítica', async () => {
-  for (const status of ['fail', 'resposta-inválida']) {
-    const pf = { ...PF_OK, checks: [...PF_OK.checks, { nome: 'contraste_minimo', status }] };
+test('pré-voo contraditório, com status desconhecido ou com check sem nome interrompe antes da crítica', async () => {
+  const nome = 'contraste_minimo';
+  for (const check of [{ nome, status: 'fail' }, { nome, status: 'resposta-inválida' }, { status: 'pass' }, { nome: ' ', status: 'pass' }]) {
+    const pf = { ...PF_OK, checks: [...PF_OK.checks, check] };
     const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: { 'preflight:': () => pf } });
     assert.equal(resultado.status, 'erro');
     assert.equal(resultado.requerRunNovo, true);
@@ -2175,7 +2209,7 @@ test('pré-voo reprovado preserva no histórico também o check omitido pelo mec
 });
 
 test('candidato omitido, repetido ou fora dos comandos exige reconciliação antes da seleção', async () => {
-  const paths = [1, 2, 3].map(i => 'marketing/criativos/base/slug1__cand' + i + '_iter1.png');
+  const paths = [1, 2, 3].map(i => 'marketing/criativos/base/slug1__rota1__cand' + i + '_iter1.png');
   for (const candidatos of [[paths[0]], [paths[0], paths[0], paths[1]], [...paths.slice(1), 'outra.png']]) {
     const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, perfil: 'balanceado' }, overrides: {
       'producao:': () => ({ ok: true, candidatos, falhas: [] }),
@@ -2208,7 +2242,7 @@ test('diretor precisa devolver manifesto e ações válidas de todas as rotas an
     d => { d.rotas[0].acoes.pop(); },
     d => { d.rotas[1].acoes[0].saida = './' + d.rotas[0].acoes[0].saida; },
     d => { d.rotas[0].acoes.push({ op: 'validar', render: 'outro.png' }); },
-    d => { d.rotas[0].acoes.push({ op: 'validar', textoEsperado: 'Mensagem' }); delete d.manifesto.scripts[0].logRender; },
+    d => { d.rotas[0].acoes.push({ op: 'validar', textoEsperado: 'Oferta de verão' }); delete d.manifesto.scripts[0].logRender; },
   ]) {
     const dir = structuredClone({ ...DEFAULTS['rotas:dirigir'](), manifesto: MANIFESTO });
     alterar(dir);
@@ -2254,7 +2288,7 @@ test('pré-voo precisa confirmar somente o render composto e executar algum chec
     { ...PF_OK, checks: [{ nome: 'texto_fiel', status: 'skip' }] },
   ]) {
     const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
-      ...portaoCom({ ...ROTA, textoEsperado: undefined }), 'preflight:': () => pf,
+      ...portaoCom({ ...ROTA, textoEsperado: undefined, acoes: [{ ...COMPOR, textos: {} }] }), 'preflight:': () => pf,
     } });
     assert.equal(resultado.status, 'erro');
     assert.equal(resultado.requerRunNovo, true);
@@ -2302,4 +2336,1267 @@ test('flag ambígua no manifesto bloqueia antes da produção, inclusive se reut
     const r = await rodar({ args: PRODUZIR, overrides: portaoCom(rota, { manifesto }) });
     bloqueadoSemCusto(r, 'flag ' + flag + ' repetida');
   }
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Tetos de gasto e recusas do fluxo: cada caso cobra a mensagem da PRÓPRIA guarda e o que não foi
+// gasto. Só o status não basta: sem a guarda, o run às vezes para adiante por outro motivo.
+// ═════════════════════════════════════════════════════════════════════════════
+const F_IA = { ...FINDING_BASE, criterio: 'naturalidade_ia', resumo: 'mão com seis dedos', custoCorrecao: 'ia' };
+const imagensComandadas = chamadas => labels(chamadas, 'producao:').reduce((n, c) => n + c.prompt.match(/```sh\n/g).length, 0);
+// Crítica que nunca aprova, com correção que sempre muda algo. Depois de 40 críticas ela deixa de
+// responder: sem nenhum teto, o caso termina em falha do teste e não em laço infinito.
+function nuncaAprova(finding) {
+  let vez = 0;
+  const ia = finding.custoCorrecao === 'ia';
+  return {
+    'crit:': () => (++vez > 40 ? null : { findings: [finding] }),
+    'correcao:': () => ({ resumo: 'r', copyCorrigida: null, promptIa: ia ? `foto realista ${vez}` : null, ...(ia ? {} : { acoes: [{ ...COMPOR, opcoes: { fonte: `v${vez}` } }] }) }),
+  };
+}
+
+test('teto: com crítica que nunca aprova, o run para em 3 rodadas, 7 imagens e 19 chamadas de agente', async () => {
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: nuncaAprova(F_IA) });
+  assert.equal(resultado.status, 'escalado', textoJson(resultado).slice(0, 400));
+  assert.equal(resultado.detalhe, '3 iteração(ões) sem fechar (teto 3; rodadas de IA 3/3)');
+  assert.equal(labels(chamadas, 'crit:').length, 3);
+  assert.equal(labels(chamadas, 'producao:').length, 3);
+  assert.equal(imagensComandadas(chamadas), 7, '3 candidatos na primeira rodada e 2 em cada nova geração');
+  assert.equal(chamadas.length, 19, 'portão, cinco passos em cada rodada, duas correções e o pacote');
+});
+
+test('teto: correção só de composição também para em 3 rodadas e não paga imagem nova', async () => {
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: nuncaAprova(CRIT_OVERLAY) });
+  assert.equal(resultado.status, 'escalado', textoJson(resultado).slice(0, 400));
+  assert.equal(resultado.detalhe, '3 iteração(ões) sem fechar (teto 3; rodadas de IA 1/3)');
+  assert.equal(labels(chamadas, 'composicao:').length, 3);
+  assert.equal(imagensComandadas(chamadas), 3);
+  assert.equal(chamadas.length, 15);
+});
+
+test('teto de rodadas de imagem segura o gasto sozinho, mesmo com o teto de rodadas em 30', async () => {
+  const fonte = FONTE.replace(/^const MAX_ITERACOES = \d+$/m, 'const MAX_ITERACOES = 30');
+  assert.notEqual(fonte, FONTE);
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, fonte, overrides: nuncaAprova(F_IA) });
+  assert.equal(resultado.status, 'escalado', textoJson(resultado).slice(0, 400));
+  assert.equal(labels(chamadas, 'producao:').length, 3);
+  assert.equal(imagensComandadas(chamadas), 7);
+  assert.match(resultado.detalhe, /rodadas de IA 3\/3/);
+  assert.equal(resultado.historico.at(-1).evento, 'teto de rodadas de geração de imagem atingido');
+});
+
+const recusaSemGasto = ({ resultado, chamadas }, status, motivo, nome) => {
+  assert.equal(resultado.status, status, `${nome}: ${textoJson(resultado)}`);
+  assert.match(textoJson(resultado.detalhe), motivo, nome);
+  for (const p of ['rough:', 'producao:', 'composicao:', 'pacote:']) assert.equal(labels(chamadas, p).length, 0, `${nome}: ${p}`);
+};
+const rotaDiretor = (extra = {}) => ({ n: 1, nome: 'a', arquetipo: 'foto', segmento: 'segmento', textoEsperado: 'Oferta de verão', acoes: [GERAR, COMPOR], ...extra });
+const comDiretor = campos => rodar({ args: ROTAS, overrides: { 'rotas:dirigir': () => ({ ...DEFAULTS['rotas:dirigir'](), rotas: [rotaDiretor()], ...campos }) } });
+
+test('cada perfil tem o próprio teto de rotas, de candidatos e de nova geração', async () => {
+  // Números escritos à mão de propósito: afrouxar um teto de gasto tem de reprovar aqui.
+  for (const [perfil, rotas, candidatos, deNovo] of [['economico', 2, 2, 2], ['balanceado', 3, 3, 2], ['maximo', 3, 4, 3], [undefined, 3, 3, 2]]) {
+    const propor = total => rodar({ args: { ...ROTAS, perfil }, overrides: { 'rotas:dirigir': () => ({ ...DEFAULTS['rotas:dirigir'](),
+      rotas: Array.from({ length: total }, (_, i) => rotaDiretor({ n: i + 1, acoes: [{ ...GERAR, saida: `marketing/criativos/base/rough${i}.png` }, COMPOR] })) }) } });
+    const noTeto = await propor(rotas);
+    assert.deepEqual([noTeto.resultado.status, labels(noTeto.chamadas, 'rough:').length], ['aguardando-rota', rotas], perfil);
+    assert.match(noTeto.chamadas[0].prompt, new RegExp(`proponha ${rotas} rotas`), perfil);
+    recusaSemGasto(await propor(rotas + 1), 'bloqueado', new RegExp(`teto ${rotas} do perfil`), perfil);
+    const { chamadas } = await rodar({ args: { ...PRODUZIR, perfil }, overrides: nuncaAprova(F_IA) });
+    assert.deepEqual(labels(chamadas, 'producao:').map(c => comandosDe(c.prompt).length), [candidatos, deNovo, deNovo], perfil);
+  }
+});
+
+test('recusas do estágio de rotas param antes do primeiro rascunho pago, cada uma pelo próprio motivo', async () => {
+  const comEspaco = 'marketing/criativos/renders/Com Espaço/slug1.png';
+  const casos = [
+    ['rotas ausentes', 'bloqueado', /não propôs nenhuma rota/, { rotas: undefined }],
+    ['rotas vazias', 'bloqueado', /não propôs nenhuma rota/, { rotas: [] }],
+    ['sem slug', 'erro', /não devolveu slug\/artefatoPath/, { slug: undefined }],
+    ['sem artefato', 'erro', /não devolveu slug\/artefatoPath/, { artefatoPath: undefined }],
+    ['segmento que não é slug', 'erro', /segmento inválido/, { rotas: [rotaDiretor({ segmento: 'Com Espaço', acoes: [GERAR, { ...COMPOR, saida: comEspaco }] })] }],
+    ['textos esperados diferentes', 'bloqueado', /textoEsperado divergente/, { rotas: [rotaDiretor({ acoes: [GERAR, COMPOR, { op: 'validar', textoEsperado: 'Outro texto' }] })] }],
+    ...[{ arquetipo: 'texto' }, { semGeracao: true }].flatMap(sem => [
+      ['sem geração com ação gerar', 'bloqueado', /rota sem geração pede imagem IA/, { rotas: [rotaDiretor({ ...sem, acoes: [GERAR, COMPOR_TEXTO] })] }],
+      ['sem geração com {{BASE}}', 'bloqueado', /rota sem geração pede imagem IA/, { rotas: [rotaDiretor({ ...sem, acoes: [COMPOR] })] }],
+    ]),
+  ];
+  for (const [nome, status, motivo, campos] of casos) recusaSemGasto(await comDiretor(campos), status, motivo, nome);
+  const controle = await comDiretor({});
+  assert.equal(controle.resultado.status, 'aguardando-rota', textoJson(controle.resultado));
+});
+
+const CAMPOS_Y = { saida: { flag: '--saida' }, base: { flag: '--base' }, formato: { flag: '--formato' }, textos: { titulo: { flag: '--titulo' } } };
+
+test('recusas de ação e de manifesto param no portão, antes de gerar ou compor, cada uma pelo próprio motivo', async () => {
+  const soSaida = manifestoCom({ saida: CAMPOS_Y.saida });
+  const y = manifestoCom(CAMPOS_Y);
+  const comValidar = extra => [composY(), { op: 'validar', ...extra }];
+  const casos = [
+    ['compositor repetido', 'bloqueado', /nome de compositor repetido/, [composY()], { scripts: [...y.scripts, ...y.scripts] }],
+    ['campo com posição e flag', 'bloqueado', /declare uma posição ou uma flag por campo/, [composY()], manifestoCom({ saida: { flag: '--saida', posicao: 0 } })],
+    ['base fora do cwd', 'erro', /compor\.base inválido/, [composY({ base: '../x.png' })]],
+    ['base não declarada', 'bloqueado', /campo base não declarado/, [composY({ base: 'base.png' })], soSaida],
+    ['formato vazio', 'erro', /compor\.formato deve ser texto não vazio/, [composY({ formato: '' })]],
+    ['formato não declarado', 'bloqueado', /campo formato não declarado/, [composY({ formato: 'feed' })], soSaida],
+    ['sobrescrever que não é booleano', 'erro', /compor\.sobrescrever deve ser boolean/, [composY({ sobrescrever: 'sim' })]],
+    ...['render', 'logRender', 'baseline'].map(k => [`validar.${k} fora do cwd`, 'erro', new RegExp(`validar\\.${k} inválido`), comValidar({ [k]: '../fora' })]),
+    ...['formato', 'arquetipo', 'textoEsperado'].map(k => [`validar.${k} que não é texto`, 'erro', new RegExp(`validar\\.${k} deve ser texto`), comValidar({ [k]: 7 })]),
+    ['sem ação compor', 'bloqueado', /sem ação compor/, [{ op: 'validar', formato: 'feed' }]],
+    ['textos esperados diferentes', 'bloqueado', /textoEsperado difere entre rota e ação validar/, comValidar({ textoEsperado: 'Outro texto' })],
+  ];
+  for (const [nome, status, motivo, acoes, manifesto = y] of casos) {
+    recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom(rotaTexto(acoes), { manifesto }) }), status, motivo, nome);
+  }
+  const controle = await rodar({ args: PRODUZIR, overrides: portaoCom(rotaTexto(comValidar({ textoEsperado: 'Oferta', formato: 'feed' })), { manifesto: y }) });
+  assert.equal(controle.resultado.status, 'verde', textoJson(controle.resultado));
+});
+
+test('portão que devolve ok=false, ou rota sem um campo obrigatório, para antes de gastar', async () => {
+  recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom(ROTA, { ok: false, motivo: 'artefato incompleto' }) }), 'bloqueado', /artefato incompleto/, 'ok=false com a rota completa');
+  for (const campo of ['arquetipo', 'slug', 'segmento', 'acoes']) {
+    recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, [campo]: undefined }) }), 'erro', /não devolveu a rota completa/, `sem ${campo}`);
+  }
+});
+
+test('agente que não responde encerra em erro com a retomada, sem pagar outra geração', async () => {
+  const plausivel = { 'crit:': () => ({ findings: [plausivelDe('texto_correto')] }) };
+  const casos = [
+    ['rotas:dirigir', /diretor de arte não retornou/, 0, {}, ROTAS],
+    ['portao:validar', /validador do portão não retornou/, 0],
+    ['selecao:', /validador da seleção não retornou/, 1],
+    ['composicao:', /mecânico da composição não retornou/, 1],
+    ['preflight:', /mecânico do pre-flight não retornou/, 1],
+    ['crit:', /crit não retornou/, 1],
+    ['confirmar:', /confirmador do finding .* não retornou/, 1, plausivel],
+    ['promessa:', /confirmador de promessa do finding .* não retornou/, 1, { ...portaoCom(ROTA_TRAVADA), 'crit:': () => ({ findings: [F_IDEIA_TRAVA] }) }],
+    ['correcao:', /produtor da correção não retornou/, 1, { 'crit:': () => ({ findings: [CRIT_OVERLAY] }) }],
+    ['pacote:montar', /mecânico do pacote não retornou/, 1],
+  ];
+  for (const [chave, motivo, rodadasPagas, extra = {}, args = PRODUZIR] of casos) {
+    for (const queda of [() => null, () => { throw new Error('fixture: agente caiu'); }]) {
+      const { resultado, chamadas } = await rodar({ args, overrides: { ...extra, [chave]: queda } });
+      assert.equal(resultado.status, 'erro', `${chave}: ${textoJson(resultado)}`);
+      assert.match(resultado.detalhe, motivo, chave);
+      assert.match(resultado.acao, /resumeFromRunId/, chave);
+      assert.equal(labels(chamadas, 'rough:').length, 0, chave);
+      assert.equal(labels(chamadas, 'producao:').length, rodadasPagas, chave);
+      if (chave !== 'pacote:montar') assert.equal(labels(chamadas, 'pacote:').length, 0, `${chave}: erro não vira pacote de aprovação`);
+    }
+  }
+});
+
+test('composição reprovada escala sem seguir para o pré-voo', async () => {
+  const falhas = [{ comando: 'compor_x.py', resumo: 'fonte ausente' }];
+  for (const comp of [{ ok: false, artefatos: [SAIDA], falhas }, { ok: true, artefatos: [], falhas }]) {
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: { 'composicao:': () => comp } });
+    assert.equal(resultado.status, 'escalado', textoJson(resultado));
+    assert.deepEqual(resultado.detalhe, falhas);
+    assert.match(resultado.acao, /a composição falhou/);
+    assert.equal(labels(chamadas, 'preflight:').length, 0);
+  }
+});
+
+test('cerca de código que só aparece no comando montado escala antes de chegar ao mecânico', async () => {
+  const cerca = 'x```y';
+  const compositor = await rodar({ args: PRODUZIR, overrides: portaoCom(rotaTexto([composY()]), { manifesto: manifestoCom(CAMPOS_Y, { executavel: `${cerca}.py` }) }) });
+  assert.equal(compositor.resultado.status, 'escalado', textoJson(compositor.resultado));
+  assert.match(textoJson(compositor.resultado.detalhe), /comando de composição contém cerca de código/);
+  assert.equal(labels(compositor.chamadas, 'composicao:').length, 0);
+  const validador = await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA_TEXTO, textoEsperado: cerca }) });
+  assert.equal(validador.resultado.status, 'escalado', textoJson(validador.resultado));
+  assert.match(textoJson(validador.resultado.detalhe), /comando do pre-flight contém cerca de código/);
+  assert.equal(labels(validador.chamadas, 'preflight:').length, 0);
+});
+
+test('modelo que não respondeu fica desligado até o fim do run, e a promoção do produtor cai uma vez só', async () => {
+  // Haiku derrubado num passo barato: composição, pré-voo e pacote não voltam a tentar nele.
+  for (const [chave, tiering] of [['composicao:', undefined], ['portao:validar', { modelos: { portao: 'haiku' } }]]) {
+    let caiu = false;
+    const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, tiering }, overrides: {
+      [chave]: opts => (opts.agentType === 'hermes:mecanico-de-criativo' ? ((caiu = true), null) : responder(chave, {})(opts)),
+    } });
+    assert.equal(caiu, true, chave);
+    assert.equal(resultado.status, 'verde', textoJson(resultado));
+    assert.equal(chamadas.filter(c => c.opts.agentType === 'hermes:mecanico-de-criativo').length, 1, chave);
+    assert.deepEqual(resultado.fallbacks.map(f => f.de), ['haiku (mecanico)'], chave);
+    assert.deepEqual(labels(chamadas, 'producao:').map(c => c.opts.model), [undefined], 'sem pedido, a produção fica no modelo do agente');
+  }
+  const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, tiering: { modelos: { correcao: 'opus', producao: 'opus' } } }, overrides: {
+    ...nuncaAprova(CRIT_OVERLAY),
+    'correcao:': (opts, todas) => (opts.model === 'opus' ? null : { resumo: 'r', promptIa: null, copyCorrigida: null, acoes: [{ ...COMPOR, opcoes: { fonte: `v${todas.length}` } }] }),
+  } });
+  assert.deepEqual(labels(chamadas, 'producao:').map(c => c.opts.model), ['opus']);
+  assert.deepEqual(labels(chamadas, 'correcao:').map(c => c.opts.model), ['opus', undefined, undefined]);
+  assert.deepEqual(resultado.fallbacks.map(f => f.de), ['opus (promoção)']);
+  assert.match(resultado.modelos.porStep.correcao.modelo, /promoção desligada/);
+});
+
+test('esforço de julgamento abaixo do piso é recusado com registro e o passo segue no esforço alto', async () => {
+  const duvida = { 'crit:': () => ({ findings: [plausivelDe('texto_correto')] }), 'confirmar:': () => ({ real: false, porque: 'relido com zoom: o texto citado está correto' }) };
+  const produzir = efforts => rodar({ args: { ...PRODUZIR, tiering: { efforts } }, overrides: duvida });
+  const esforco = ({ chamadas }, ...passos) => passos.map(p => labels(chamadas, p)[0].opts.effort);
+  const julgam = ['selecao:', 'crit:', 'confirmar:'];
+  assert.deepEqual(esforco(await produzir({}), ...julgam), ['high', 'high', 'high'], 'sem pedido nenhum, quem julga já é alto');
+  const baixo = await produzir({ crit: 'low', selecao: 'medium', confirmacao: 'low', composicao: 'medium' });
+  assert.deepEqual(esforco(baixo, ...julgam), ['high', 'high', 'high']);
+  assert.deepEqual(esforco(baixo, 'composicao:'), ['medium'], 'passo mecânico não tem piso');
+  const rotas = await rodar({ args: { ...ROTAS, tiering: { efforts: { rotas: 'low' } } } });
+  assert.deepEqual(esforco(rotas, 'rotas:dirigir'), ['high']);
+  const { recusados } = baixo.resultado.modelos;
+  assert.deepEqual([...recusados, ...rotas.resultado.modelos.recusados].map(r => r.step).sort(), ['confirmacao', 'crit', 'rotas', 'selecao']);
+  assert.ok(recusados.every(r => /abaixo do piso/.test(r.causa)));
+});
+
+// ── Compositor que não regrava o render (projeto novo, scripts próprios) ─────
+const comSobrescrever = valor => ({ scripts: [{ ...MANIFESTO.scripts[0], sobrescrever: valor }] });
+
+test('render que já existe com compositor que não regrava bloqueia no portão, antes de gerar imagem', async () => {
+  const existente = manifesto => rodar({ args: { ...PRODUZIR, reproduzir: true }, overrides: portaoCom(ROTA, { renderJaExiste: true, manifesto }) });
+  const recusado = await existente(comSobrescrever(undefined));
+  recusaSemGasto(recusado, 'bloqueado', /já existe e o compositor compor_x não declara sobrescrever/, 'sem a flag');
+  assert.ok(recusado.resultado.detalhe.includes(SAIDA));
+  assert.match(recusado.resultado.acao, /declarar em scripts\/manifesto-scripts\.json, na entrada do compositor, o campo sobrescrever[^.]*ou true/, 'diz o que declarar e em qual arquivo');
+  for (const manifesto of [MANIFESTO, comSobrescrever(true)]) assert.equal((await existente(manifesto)).resultado.status, 'verde');
+  // Peça nova que paga imagem também para aqui: descobrir na primeira correção seria tarde, com os candidatos já pagos.
+  const nova = rota => rodar({ args: PRODUZIR, overrides: portaoCom(rota, { manifesto: comSobrescrever(undefined) }) });
+  const paga = await nova(ROTA);
+  recusaSemGasto(paga, 'bloqueado', /a rota paga imagem[^"]*compor_x não declara sobrescrever/, 'peça nova com imagem');
+  assert.doesNotMatch(paga.resultado.acao, /versionar o slug/, 'slug novo não resolve');
+  assert.equal((await nova(ROTA_TEXTO)).resultado.status, 'verde', 'peça nova sem imagem paga não precisa regravar nada');
+});
+
+test('correção que pede imagem nova para antes de pagar quando o compositor não regrava', async () => {
+  // O do portão regrava; a correção é que troca para um que não declara.
+  const manifesto = { scripts: [MANIFESTO.scripts[0], { ...MANIFESTO.scripts[0], nome: 'compor_z', sobrescrever: undefined }] };
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: { ...portaoCom(ROTA, { manifesto }), 'crit:': () => ({ findings: [F_IA] }),
+    'correcao:': () => ({ resumo: 'r', acoes: [{ ...COMPOR, compositor: 'compor_z' }], promptIa: 'foto com outra luz', copyCorrigida: null }) } });
+  assert.equal(resultado.status, 'escalado', textoJson(resultado).slice(0, 400));
+  assert.match(textoJson(resultado.detalhe), /compor_z não declara sobrescrever/);
+  assert.equal(imagensComandadas(chamadas), 3, 'só os candidatos da primeira rodada');
+  assert.equal(labels(chamadas, 'pacote:').length, 1);
+});
+
+test('compositor que não regrava para já no estágio de rotas, antes do rascunho pago', async () => {
+  const manifesto = comSobrescrever(undefined);
+  const duas = [rotaDiretor({ arquetipo: 'texto', acoes: [COMPOR_TEXTO] }), rotaDiretor({ n: 2 })];
+  const recusado = await comDiretor({ manifesto, rotas: duas });
+  recusaSemGasto(recusado, 'bloqueado', /rota 2: a rota paga imagem[^"]*compor_x não declara sobrescrever/, 'rota com imagem');
+  assert.match(recusado.resultado.acao, /declarar em scripts\/manifesto-scripts\.json[^.]*nenhum rough foi gerado/);
+  assert.equal((await comDiretor({ manifesto, rotas: duas.slice(0, 1) })).resultado.status, 'aguardando-rota', 'rota sem imagem paga não precisa regravar nada');
+  assert.equal((await comDiretor({ manifesto: comSobrescrever(true), rotas: duas })).resultado.status, 'aguardando-rota');
+});
+
+test('compositor que sempre regrava declara sobrescrever: true e roda sem flag', async () => {
+  const { chamadas } = await rodar({ args: PRODUZIR, overrides: { ...portaoCom(ROTA, { manifesto: comSobrescrever(true) }), ...nuncaAprova(CRIT_OVERLAY) } });
+  const comandos = labels(chamadas, 'composicao:').map(c => comandoDe(c.prompt));
+  assert.equal(comandos.length, 3);
+  for (const comando of comandos) assert.doesNotMatch(comando, /sobrescrever|true/);
+});
+
+test('workspace mínimo: a saída de exemplo do validador fecha verde, e o documento cita toda flag que o harness passa', async () => {
+  const doc = readFileSync(new URL('../skills/criativo-fluxo/references/workspace-minimo.md', import.meta.url), 'utf8');
+  const exemplo = JSON.parse(doc.match(/```json\n([\s\S]*?)\n```/)[1]);
+  const rota = { ...ROTA, baselinePath: 'antes.png' };
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: { ...portaoCom(rota), 'preflight:': () => exemplo } });
+  assert.equal(resultado.status, 'verde', textoJson(resultado));
+  const flags = comandoDe(labels(chamadas, 'preflight:')[0].prompt).match(/--[a-z-]+/g);
+  assert.deepEqual([...flags].sort(), ['--arquetipo', '--baseline', '--formato', '--log-render', '--texto-esperado']);
+  for (const flag of flags) assert.ok(doc.includes(`\`${flag}\``), flag);
+  assert.match(labels(chamadas, 'preflight:')[0].prompt, /Devolva SEMPRE em checks/, 'sem a ordem, o mecânico devolve só ok e falhas');
+  // Quem devolvesse só ok, artefatos e falhas descobria depois de pagar que a peça não fecha.
+  const { checks, ...semChecks } = exemplo;
+  const antigo = await rodar({ args: PRODUZIR, overrides: { ...portaoCom(rota), 'preflight:': () => semChecks } });
+  assert.equal(antigo.resultado.status, 'escalado');
+  assert.match(doc, /`texto_fiel`[^.]*precisa sair em `pass` ou\s+`warn`\. Em `skip` ou ausente/);
+});
+
+// ── Verde só com crítica de verdade ──────────────────────────────────────────
+const ROTA_COMPLETA = { ...ROTA, baselinePath: 'vencedora.png', mockupPath: 'mockup.png' };
+const comCritica = (campos, rota = ROTA, extra = {}) => rodar({ args: PRODUZIR, overrides: { ...portaoCom(rota), 'crit:': () => campos, ...extra } });
+
+test('crítica vazia só fecha verde com a frase de 3 segundos e a lista de critérios pulados com motivo', async () => {
+  const motivo = 'a rota não tem baseline de vencedora';
+  const incompletas = [
+    ['sem a frase', { comunica3s: undefined }], ['frase vazia', { comunica3s: '' }], ['frase curta', { comunica3s: 'ok' }],
+    ['frase só de invisíveis', { comunica3s: '\u200b'.repeat(30) }], ['frase sem letra', { comunica3s: '.'.repeat(30) }],
+    ['sem a lista', { criteriosPulados: undefined }], ['lista em texto', { criteriosPulados: 'nenhum' }],
+    ['pulado sem motivo', { criteriosPulados: [{ criterio: 'fidelidade_referencia' }] }],
+    ['motivo em branco', { criteriosPulados: [{ criterio: 'fidelidade_referencia', motivo: ' \u200b ' }] }],
+    ['motivo que não diz nada', { criteriosPulados: [{ criterio: 'fidelidade_referencia', motivo: 'n/a' }] }],
+    ['critério que nunca se pula', { criteriosPulados: [{ criterio: 'verdade_comercial', motivo }] }],
+    ['critério com o insumo fornecido', { criteriosPulados: [{ criterio: 'fidelidade_referencia', motivo }] }, ROTA_COMPLETA],
+  ];
+  for (const [nome, campos, rota] of incompletas) {
+    const { resultado, chamadas } = await comCritica(campos, rota);
+    assert.equal(resultado.status, 'erro', `${nome}: ${textoJson(resultado).slice(0, 300)}`);
+    assert.equal(resultado.natureza, 'resposta_invalida', nome);
+    assert.equal(resultado.solicitacao, 'crit:i1', nome);
+    assert.equal(labels(chamadas, 'pacote:').length, 0, `${nome}: nada recomenda aprovar`);
+  }
+  assert.equal((await comCritica({ criteriosPulados: [{ criterio: 'fidelidade_referencia', motivo }] })).resultado.status, 'verde');
+});
+
+test('a frase de 3 segundos e os critérios pulados, com o motivo, chegam ao pacote e ao resultado', async () => {
+  const comunica3s = 'frase-marcador: a oferta de verão vale até domingo';
+  const criteriosPulados = [{ criterio: 'fidelidade_referencia', motivo: 'motivo-marcador: a rota não tem vencedora' }];
+  const { resultado, chamadas } = await comCritica({ comunica3s, criteriosPulados });
+  assert.equal(resultado.status, 'verde');
+  assert.equal(resultado.comunica3s, comunica3s);
+  // A rota também não tem mockup, e o crítico não disse: o código completa, para ninguém ler que tudo foi julgado.
+  const completos = [...criteriosPulados, { criterio: 'fidelidade_mockup', motivo: 'insumo não fornecido' }];
+  assert.deepEqual(resultado.criteriosPulados, completos);
+  const pedido = labels(chamadas, 'pacote:')[0].prompt;
+  const decisao = pedido.slice(pedido.indexOf('_decisao.md'), pedido.indexOf('grid.md')).replace(/\s+/g, ' ');
+  assert.match(decisao, /3 segundos/);
+  assert.match(decisao, /critérios pulados/);
+  assert.match(pedido, /Comunica em 3 segundos: .*frase-marcador/);
+  assert.match(pedido, /Critérios pulados: .*fidelidade_referencia.*motivo-marcador.*fidelidade_mockup.*insumo não fornecido/);
+  // Sem verde, o pacote também mostra o que a última crítica disse.
+  const escalado = await comCritica({ comunica3s, criteriosPulados, findings: [CRIT_OVERLAY] });
+  assert.equal(escalado.resultado.status, 'escalado');
+  assert.match(labels(escalado.chamadas, 'pacote:')[0].prompt, /Comunica em 3 segundos: .*frase-marcador/);
+  // Com mais de uma rodada vale a última crítica: a primeira julgou uma arte que não existe mais.
+  let vez = 0;
+  const corrigida = await rodar({ args: PRODUZIR, overrides: {
+    'crit:': () => (vez++ ? { comunica3s, criteriosPulados } : { findings: [CRIT_OVERLAY], comunica3s: 'frase-velha: ninguém entende a oferta' }),
+    'correcao:': () => ({ resumo: 'r', acoes: ACOES_V2, promptIa: null, copyCorrigida: null }),
+  } });
+  assert.deepEqual([corrigida.resultado.iteracoes, corrigida.resultado.comunica3s, corrigida.resultado.criteriosPulados], [2, comunica3s, completos]);
+  assert.match(labels(corrigida.chamadas, 'pacote:')[0].prompt, /Comunica em 3 segundos: .*frase-marcador/);
+});
+
+test('com defeito a corrigir, a crítica sem a frase não interrompe a correção', async () => {
+  let vez = 0;
+  const { resultado } = await rodar({ args: PRODUZIR, overrides: {
+    'crit:': () => (vez++ === 0 ? { findings: [CRIT_OVERLAY], comunica3s: undefined } : {}),
+    'correcao:': () => ({ resumo: 'r', acoes: ACOES_V2, promptIa: null, copyCorrigida: null }),
+  } });
+  assert.equal(resultado.status, 'verde', textoJson(resultado).slice(0, 300));
+  assert.equal(resultado.iteracoes, 2);
+});
+
+test('o crítico é obrigado a dizer a frase e só pode pular o que não se aplica à peça', async () => {
+  const pedido = async rota => labels((await rodar({ args: PRODUZIR, overrides: portaoCom(rota) })).chamadas, 'crit:')[0];
+  const cheio = await pedido(ROTA_COMPLETA);
+  assert.deepEqual([...cheio.opts.schema.required].sort(), ['comunica3s', 'criteriosPulados', 'findings']);
+  assert.equal(cheio.opts.schema.properties.comunica3s.minLength, 20);
+  const pulaveis = c => c.opts.schema.properties.criteriosPulados.items.properties.criterio.enum;
+  assert.deepEqual(pulaveis(cheio), ['rosto_nao_coberto']);
+  const vazio = await pedido({ ...ROTA_TEXTO, copy: null });
+  assert.deepEqual(pulaveis(vazio), ['rosto_nao_coberto', 'fidelidade_referencia', 'fidelidade_mockup', 'naturalidade_ia', 'voz_da_marca']);
+  for (const c of [cheio, vazio]) for (const criterio of pulaveis(c)) assert.match(c.prompt.slice(c.prompt.indexOf('criteriosPulados')), new RegExp(criterio));
+  assert.match(cheio.prompt, /comunica3s/);
+  assert.match(cheio.prompt, /os 17 critérios bloqueiam[^.]*nao-bloqueante\. A exceção é fidelidade_referencia sem baseline/);
+  // Cada ordem destas sumia sem teste nenhum cair, e sem elas a crítica vazia volta a parecer completa.
+  const ordens = cheio.prompt.replace(/\s+/g, ' ');
+  assert.match(ordens, /contra TODOS os critérios do seu contrato \(A-Q\), nas duas lentes, acabamento e ideia/);
+  assert.match(ordens, /comunica3s: SEMPRE, com ou sem finding, a frase do teste K: o que a peça comunica em 3 segundos/);
+  assert.match(ordens, /Se só sai uma frase genérica, escreva-a assim mesmo e reporte tres_segundos/);
+  assert.equal(cheio.opts.schema.properties.criteriosPulados.items.properties.motivo.minLength, 10, 'motivo de duas letras não explica o pulo');
+  assert.deepEqual([...cheio.opts.schema.properties.criteriosPulados.items.required].sort(), ['criterio', 'motivo']);
+});
+
+test('critério sem insumo entra nos pulados, dito ou não pelo crítico, e o que foi julgado não entra', async () => {
+  const semInsumo = criterio => ({ criterio, motivo: 'insumo não fornecido' });
+  const pulados = async (campos, rota) => (await comCritica(campos, rota)).resultado.historico?.[0]?.criteriosPulados ?? (await comCritica(campos, rota)).resultado.criteriosPulados;
+  assert.deepEqual(await pulados({}), ['fidelidade_referencia', 'fidelidade_mockup'].map(semInsumo));
+  assert.deepEqual(await pulados({}, { ...ROTA, copy: null }), ['fidelidade_referencia', 'fidelidade_mockup', 'voz_da_marca'].map(semInsumo));
+  assert.deepEqual(await pulados({}, ROTA_COMPLETA), [], 'com tudo fornecido, lista vazia quer dizer que tudo foi julgado');
+  // Achado sem baseline é observação de quem julgou: não vira critério pulado.
+  const julgado = { ...FINDING_BASE, criterio: 'fidelidade_referencia', resumo: 'genérico perto do nicho', custoCorrecao: 'overlay', severidade: 'nao-bloqueante' };
+  assert.deepEqual(await pulados({ findings: [julgado] }), [semInsumo('fidelidade_mockup')]);
+});
+
+test('a decisão pede as sinalizações e os achados não bloqueantes da última rodada, e os dois vão no pedido', async () => {
+  const observacao = { ...FINDING_BASE, criterio: 'fidelidade_referencia', resumo: 'observacao-marcador: genérico perto do nicho', custoCorrecao: 'overlay', severidade: 'nao-bloqueante' };
+  const { resultado, chamadas } = await comCritica({ findings: [observacao, F_HEADLINE] }, ROTA_TRAVADA);
+  assert.equal(resultado.status, 'verde', textoJson(resultado).slice(0, 300));
+  const pedido = labels(chamadas, 'pacote:')[0].prompt;
+  const decisao = pedido.slice(pedido.indexOf('_decisao.md'), pedido.indexOf('grid.md')).replace(/\s+/g, ' ');
+  assert.match(decisao, /as sinalizações e os achados não bloqueantes da última rodada/, 'recomendar APROVAR sem dizer o que ficou apontado esconde a decisão');
+  assert.match(pedido, /Não bloqueantes da última rodada: .*observacao-marcador/);
+  assert.match(pedido, /Sinalizações[^\n]*headline-fraca-marcador/);
+});
+
+test('defeito declarado nao-bloqueante bloqueia nos 17 critérios, com registro, e a dúvida passa pela confirmação', async () => {
+  for (const criterio of CRITERIOS_A_Q) {
+    const f = { ...plausivelDe(criterio), severidade: 'nao-bloqueante' };
+    const { resultado, chamadas } = await comCritica({ findings: [{ ...f, confianca: 'confirmado' }] }, ROTA_COMPLETA);
+    assert.notEqual(resultado.status, 'verde', criterio);
+    assert.equal(labels(chamadas, 'correcao:').length, 1, `${criterio}: vira retrabalho`);
+    assert.equal(labels(chamadas, 'confirmar:').length, 0, `${criterio}: já estava confirmado`);
+    const [iter] = resultado.historico;
+    assert.deepEqual(iter.severidadeCoagida.map(c => [c.criterio, c.severidadeDeclarada]), [[criterio, 'nao-bloqueante']]);
+    assert.equal(iter.naoBloqueantes.length, 0, criterio);
+    const refutado = await comCritica({ findings: [f] }, ROTA_COMPLETA, { 'confirmar:': () => ({ real: false, porque: 'relido com zoom: a região citada está correta' }) });
+    assert.equal(refutado.resultado.status, 'verde', criterio);
+    assert.equal(labels(refutado.chamadas, 'confirmar:').length, 1, criterio);
+  }
+});
+
+test('só ficam sem bloquear a fidelidade à referência sem baseline e a redação da headline travada', async () => {
+  const leve = { ...FINDING_BASE, severidade: 'nao-bloqueante' };
+  const semBaseline = { ...leve, criterio: 'fidelidade_referencia', resumo: 'genérico perto do padrão do nicho', custoCorrecao: 'ia' };
+  const a = await comCritica({ findings: [semBaseline] });
+  assert.equal(a.resultado.status, 'verde', 'sem vencedora para comparar é observação');
+  assert.deepEqual(a.resultado.findingsNaoBloqueantes, [semBaseline]);
+  // Sem a vencedora não há com o que comparar: nem declarado bloqueante o achado paga imagem nova, e a troca fica registrada.
+  const bloqueante = { ...semBaseline, severidade: 'bloqueante' };
+  const { resultado, chamadas } = await comCritica({ findings: [bloqueante] });
+  assert.equal(resultado.status, 'verde');
+  assert.equal(labels(chamadas, 'producao:').length, 1);
+  assert.deepEqual(resultado.findingsNaoBloqueantes.map(f => [f.criterio, f.severidade, f.severidadeDeclarada]), [['fidelidade_referencia', 'nao-bloqueante', 'bloqueante']]);
+  assert.match(labels(chamadas, 'pacote:')[0].prompt, /"severidadeCoagida":\[\{"criterio":"fidelidade_referencia"/);
+  assert.notEqual((await comCritica({ findings: [bloqueante] }, ROTA_COMPLETA)).resultado.status, 'verde', 'com o insumo bloqueia');
+  for (const [criterio, custoCorrecao] of [['voz_da_marca', 'overlay'], ['tres_segundos', 'ia'], ['texto_correto', 'copy']]) {
+    const f = { ...leve, criterio, custoCorrecao, resumo: 'r', alvo: 'headline' };
+    const travada = await comCritica({ findings: [f] }, ROTA_TRAVADA);
+    assert.equal(travada.resultado.status, 'verde', `${criterio}: a trava protege a redação`);
+    assert.deepEqual(travada.resultado.findingsNaoBloqueantes, [f]);
+    const solta = await comCritica({ findings: [f] }, { ...ROTA_TRAVADA, headlineTravada: false });
+    assert.notEqual(solta.resultado.status, 'verde', `${criterio}: sem a trava bloqueia`);
+  }
+  // Defeito de render na headline travada não é redação.
+  const render = { ...leve, criterio: 'texto_correto', custoCorrecao: 'overlay', resumo: 'headline cortada', alvo: 'headline' };
+  assert.notEqual((await comCritica({ findings: [render] }, ROTA_TRAVADA)).resultado.status, 'verde');
+});
+
+test('produto errado sem mockup encerra com o pacote, sem recomendar aprovar nem pagar imagem nova', async () => {
+  const f = { ...FINDING_BASE, criterio: 'fidelidade_mockup', resumo: 'o produto da foto não é o do catálogo' };
+  const recomenda = chamadas => labels(chamadas, 'pacote:')[0].prompt.match(/recomendação ([A-ZÃÇÕ ]+)/)[1].trim();
+  const severidades = ['bloqueante', 'nao-bloqueante'];
+  for (const severidade of severidades) for (const custoCorrecao of ['ia', 'overlay', 'copy']) for (const confianca of ['confirmado', 'plausivel']) {
+    const { resultado, chamadas } = await comCritica({ findings: [{ ...f, custoCorrecao, confianca, severidade }] });
+    const caso = `${severidade}/${custoCorrecao}/${confianca}`;
+    assert.deepEqual([resultado.status, resultado.fase, imagensComandadas(chamadas), labels(chamadas, 'correcao:').length], ['escalado', 'Crit', 3, 0], `${caso}: ${textoJson(resultado).slice(0, 300)}`);
+    assert.equal(labels(chamadas, 'confirmar:').length, confianca === 'plausivel' ? 1 : 0, `${caso}: a dúvida passa pela confirmação`);
+    assert.match(textoJson(resultado.detalhe), /o produto da foto não é o do catálogo/, caso);
+    assert.match(resultado.acao, /mockup/, caso);
+    assert.equal(recomenda(chamadas), 'DECISÃO HUMANA', caso);
+  }
+  // A dúvida que a confirmação refuta não para o run, e com mockup o defeito segue para a correção.
+  for (const severidade of severidades) {
+    const refutado = await comCritica({ findings: [{ ...f, custoCorrecao: 'ia', confianca: 'plausivel', severidade }] }, ROTA, { 'confirmar:': () => ({ real: false, porque: 'relido com zoom: é o mesmo produto do catálogo' }) });
+    assert.equal(refutado.resultado.status, 'verde', `${severidade}: ${textoJson(refutado.resultado).slice(0, 300)}`);
+  }
+  const comMockup = await comCritica({ findings: [{ ...f, custoCorrecao: 'ia' }] }, ROTA_COMPLETA);
+  assert.ok(labels(comMockup.chamadas, 'correcao:').length > 0);
+  // O pedido diz ao crítico o que é achado sem mockup, e que a severidade dele não decide.
+  const pedido = async rota => labels((await rodar({ args: PRODUZIR, overrides: portaoCom(rota) })).chamadas, 'crit:')[0].prompt.replace(/\s+/g, ' ');
+  assert.match(await pedido(ROTA), /Sem mockup, fidelidade_mockup só acusa produto que não é o do brief ou do catálogo, e também bloqueia/);
+  assert.doesNotMatch(await pedido(ROTA), /severidade declarada/);
+  assert.doesNotMatch(await pedido(ROTA_COMPLETA), /Sem mockup, fidelidade_mockup/);
+});
+
+test('sem textoEsperado o pacote diz que ninguém conferiu o texto da arte, e mostra a opção em texto que a correção trocou', async () => {
+  const manifesto = structuredClone(MANIFESTO);
+  Object.assign(manifesto.scripts[0].campos.opcoes, { chamada: { flag: '--chamada' }, cta: { flag: '--cta' }, selo: { flag: '--selo' } });
+  const compor = { ...COMPOR, textos: {}, opcoes: { chamada: 'Oferta de verão', cta: 'Compre já', selo: true, peso: 700 } };
+  const trocada = { ...compor, opcoes: { ...compor.opcoes, cta: 'Grátis hoje', selo: false, peso: 800 } };
+  const corrigir = textoEsperado => { let vez = 0; return rodar({ args: PRODUZIR, overrides: { ...portaoCom({ ...ROTA, textoEsperado, acoes: [compor] }, { manifesto }),
+    'crit:': () => ({ findings: vez++ ? [] : [CRIT_OVERLAY] }), 'correcao:': () => ({ resumo: 'r', acoes: [trocada], promptIa: null, copyCorrigida: null }) } }); };
+  const { resultado, chamadas } = await corrigir(undefined);
+  assert.equal(resultado.status, 'verde', textoJson(resultado).slice(0, 300));
+  const [aviso, ...trocas] = resultado.sinalizacoes;
+  assert.match(aviso?.motivo || '', /^texto da arte não conferido/);
+  assert.deepEqual(trocas.map(s => [s.tipo, s.campo, s.de, s.para]), [['textoDaArte', 'compor.opcoes.cta', 'Compre já', 'Grátis hoje']], 'número e liga-desliga não são texto');
+  assert.match(labels(chamadas, 'pacote:')[0].prompt, /Sinalizações[^\n]*texto da arte não conferido[^\n]*compor\.opcoes\.cta/);
+  // Escalado também avisa. Com textoEsperado, na rota ou na ação validar, quem confere é o pré-voo.
+  const escalado = await rodar({ args: PRODUZIR, overrides: { ...portaoCom({ ...ROTA, textoEsperado: undefined, acoes: [compor] }, { manifesto }), 'crit:': () => ({ findings: [CRIT_OVERLAY] }) } });
+  assert.deepEqual([escalado.resultado.status, escalado.resultado.sinalizacoes.length, escalado.resultado.parcial.sinalizacoes.length], ['escalado', 1, 1]);
+  assert.deepEqual((await corrigir('Oferta de verão')).resultado.sinalizacoes, []);
+  const naValidar = await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, textoEsperado: undefined, acoes: [compor, { op: 'validar', textoEsperado: 'Oferta de verão' }] }, { manifesto }) });
+  assert.deepEqual([naValidar.resultado.status, naValidar.resultado.sinalizacoes], ['verde', []]);
+});
+
+test('recusa por texto não conferido diz o que o validador precisa fazer e manda provar antes de pagar', async () => {
+  const semLog = structuredClone(MANIFESTO); delete semLog.scripts[0].logRender;
+  const semTexto = { textoEsperado: undefined };
+  const recusas = [
+    ['produzir sem textoEsperado', /textoEsperado/, await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, ...semTexto }) })],
+    ['produzir sem logRender', /logRender/, await rodar({ args: PRODUZIR, overrides: portaoCom(ROTA, { manifesto: semLog }) })],
+    ['rotas sem textoEsperado', /textoEsperado/, await comDiretor({ rotas: [rotaDiretor(semTexto)] })],
+    ['rotas sem logRender', /logRender/, await comDiretor({ manifesto: semLog })],
+  ];
+  for (const [nome, motivo, r] of recusas) {
+    recusaSemGasto(r, 'bloqueado', motivo, nome);
+    assert.match(r.resultado.acao, /validador do workspace precisa aceitar --log-render e imprimir checks com texto_fiel[^.]*PNG de exemplo antes de pagar/, nome);
+  }
+  // Quem chega ao pré-voo sem isso já pagou: a saída barata vem primeiro, e a que paga de novo diz que paga.
+  const semCheck = rota => rodar({ args: PRODUZIR, overrides: { ...portaoCom(rota), 'preflight:': () => ({ ...PF_OK, checks: [{ nome: 'dimensao', status: 'pass' }] }) } });
+  const { resultado } = await semCheck(ROTA);
+  assert.equal(resultado.status, 'escalado', textoJson(resultado).slice(0, 300));
+  const [conferir, repetir] = [/^conferir o texto do render que já existe/, /args\.reproduzir: true[^.]*paga outra rodada/].map(x => resultado.acao.search(x));
+  assert.ok(conferir === 0 && repetir > 0, resultado.acao);
+  assert.match(resultado.acao, /hermes:validar-criativo/);
+  assert.doesNotMatch((await semCheck(ROTA_TEXTO)).resultado.acao, /paga outra rodada/, 'arte sem imagem gerada não paga nada de novo');
+});
+
+test('arte com texto e sem textoEsperado é recusada nos dois estágios, antes de gastar', async () => {
+  const semTexto = { ...ROTA, textoEsperado: undefined };
+  const motivo = /textoEsperado/;
+  recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom(semTexto) }), 'bloqueado', motivo, 'produzir');
+  recusaSemGasto(await comDiretor({ rotas: [rotaDiretor({ textoEsperado: undefined })] }), 'bloqueado', motivo, 'rotas com imagem');
+  recusaSemGasto(await comDiretor({ rotas: [rotaDiretor({ textoEsperado: undefined, arquetipo: 'texto', acoes: [COMPOR_TEXTO] })] }), 'bloqueado', motivo, 'rota de texto');
+  // O texto esperado também pode vir na ação validar, e arte sem texto não precisa dele.
+  const naValidar = await rodar({ args: PRODUZIR, overrides: portaoCom({ ...semTexto, acoes: [COMPOR, { op: 'validar', textoEsperado: 'Oferta de verão' }] }) });
+  assert.equal(naValidar.resultado.status, 'verde', textoJson(naValidar.resultado).slice(0, 300));
+  for (const textos of [undefined, {}, { titulo: ' ' }]) {
+    const semArte = await rodar({ args: PRODUZIR, overrides: portaoCom({ ...semTexto, acoes: [{ ...COMPOR, textos }] }) });
+    assert.equal(semArte.resultado.status, 'verde', textoJson(semArte.resultado).slice(0, 300));
+  }
+});
+
+test('correção não põe texto sem conferência numa arte que não tinha texto', async () => {
+  let vez = 0;
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+    ...portaoCom({ ...ROTA, textoEsperado: undefined, acoes: [{ ...COMPOR, textos: {} }] }),
+    'crit:': () => ({ findings: vez++ ? [] : [CRIT_OVERLAY] }),
+    'correcao:': () => ({ resumo: 'r', acoes: [COMPOR], promptIa: null, copyCorrigida: null }),
+  } });
+  assert.equal(resultado.status, 'escalado', textoJson(resultado).slice(0, 300));
+  assert.match(textoJson(resultado.detalhe), /textoEsperado/);
+  assert.equal(labels(chamadas, 'composicao:').length, 1);
+});
+
+// ── O que foi pago não se perde ──────────────────────────────────────────────
+const comandosDe = prompt => [...prompt.matchAll(/```sh\n([\s\S]*?)\n```/g)].map(m => m[1]);
+const candidato = (k, iteracao) => ({ iteracao, path: `marketing/criativos/base/slug1__rota1__cand${k}_iter${iteracao}.png` });
+
+test('geração que diz que falhou, ou que não devolve o combinado, para com o registro do que houve', async () => {
+  const completos = [1, 2, 3].map(k => candidato(k, 1).path);
+  const falhas = [{ comando: 'gerar 2', resumo: 'sem crédito' }];
+  const casos = [
+    ['ok=false com os arquivos no lugar', 'erro', 'produção incompleta', { ok: false, candidatos: completos }],
+    ['falha declarada com ok=true', 'erro', 'produção incompleta', { ok: true, candidatos: completos, falhas }],
+    ['candidato a mais', 'escalado', 'teto de candidatos excedido', { ok: true, candidatos: [...completos, candidato(4, 1).path] }],
+    ['arquivo fora do workspace', 'escalado', 'candidato com path inválido', { ok: true, candidatos: [...completos.slice(1), '../fora.png'] }],
+    ['arquivo que ninguém pediu', 'erro', 'candidatos divergentes dos comandos', { ok: true, candidatos: [...completos.slice(1), 'outra.png'] }],
+  ];
+  for (const [nome, status, evento, resposta] of casos) {
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: { 'producao:': () => ({ falhas: [], ...resposta }) } });
+    assert.equal(resultado.status, status, `${nome}: ${textoJson(resultado).slice(0, 300)}`);
+    assert.equal(resultado.requerReconciliacao, true, nome);
+    assert.equal(labels(chamadas, 'producao:').length, 1, nome);
+    assert.equal(labels(chamadas, 'selecao:').length + labels(chamadas, 'composicao:').length, 0, nome);
+    const { historico, rodadasIa, rotasPath } = resultado.parcial;
+    assert.deepEqual([rodadasIa, rotasPath, historico.at(-1)?.evento, historico.at(-1)?.candidatos], [1, 'rotas.md', evento, resposta.candidatos], nome);
+    if (evento !== 'produção incompleta') assert.deepEqual(resultado.parcial.candidatos.map(c => c.path), resposta.candidatos, `${nome}: quem retoma procura o que foi pago em candidatos`);
+  }
+  for (const resposta of [{ ok: false }, { falhas }]) {
+    const { resultado } = await rodar({ args: ROTAS, overrides: { 'rough:': (opts, _, prompt) => ({ ...DEFAULTS['rough:'](opts, _, prompt), ...resposta }) } });
+    assert.deepEqual([resultado.status, resultado.fase, resultado.requerReconciliacao], ['erro', 'Roughs', true], textoJson(resposta));
+    assert.deepEqual([resultado.parcial.rotasPath, resultado.parcial.geracoes.length], ['rotas.md', 2], textoJson(resposta));
+  }
+});
+
+test('correção só de composição não paga imagem, e a nova geração leva o prompt corrigido com os ajustes aprovados', async () => {
+  let vez = 0;
+  const outraCena = { ...GERAR, prompt: 'cena da correção', tamanho: '4096x4096', provedor: 'caro' };
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+    ...portaoCom({ ...ROTA, acoes: [GERAR, COMPOR] }),
+    'crit:': () => ({ findings: [[CRIT_OVERLAY], [F_IA], []][vez++] }),
+    'correcao:': ({ label }) => ({ resumo: 'r', acoes: [outraCena, { ...COMPOR, opcoes: { fonte: label } }], copyCorrigida: null, promptIa: label === 'correcao:i1' ? 'cena que ninguém pediu' : null }),
+  } });
+  assert.equal(resultado.status, 'verde', textoJson(resultado).slice(0, 300));
+  const geradas = labels(chamadas, 'producao:');
+  assert.deepEqual(geradas.map(c => c.label), ['producao:i1', 'producao:i3'], 'defeito de composição não vira imagem paga');
+  // O prompt novo veio só na ação gerar, que o pedido manda devolver inteira. Repetir o reprovado seria pagar pela mesma imagem.
+  const [antes, depois] = geradas.map(c => [...new Set(comandosDe(c.prompt).map(x => x.replace(/__cand\d_iter\d/, '')))]);
+  assert.deepEqual(depois, antes.map(x => x.replace('foto realista', 'cena da correção')), 'prompt novo, tamanho e provedor aprovados');
+  const historico = JSON.parse(labels(chamadas, 'pacote:')[0].prompt.match(/Histórico das iterações \(JSON\): (.+)/)[1]);
+  assert.deepEqual(historico.map(h => (h.correcao?.avisos || []).length), [0, 1, 0]);
+  assert.match(historico[1].correcao.avisos[0], /sem efeito[^:]*: gerar\.tamanho \([^)]*4096x4096[^)]*\), gerar\.provedor \([^)]*caro[^)]*\)\./, 'o ajuste que não valeu é dito');
+});
+
+test('na correção de imagem, promptIa vale mais que o prompt da ação gerar, e a divergência é dita', async () => {
+  let vez = 0;
+  const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+    ...portaoCom({ ...ROTA, acoes: [GERAR, COMPOR] }), 'crit:': () => ({ findings: [[F_IA], []][vez++] }),
+    'correcao:': () => ({ resumo: 'r', acoes: [{ ...GERAR, prompt: 'cena da ação' }, COMPOR], promptIa: 'cena do campo', copyCorrigida: null }),
+  } });
+  assert.equal(resultado.status, 'verde', textoJson(resultado).slice(0, 300));
+  const [, segunda] = labels(chamadas, 'producao:');
+  assert.ok(comandosDe(segunda.prompt).every(c => c.includes('cena do campo')), segunda.prompt);
+  assert.match(labels(chamadas, 'pacote:')[0].prompt, /sem efeito[^:]*: gerar\.prompt \([^)]*cena da ação/);
+});
+
+test('correção recusada sem prompt novo encerra com o motivo, em vez de pagar pelo prompt reprovado', async () => {
+  const nova = { ...GERAR, prompt: 'cena nova' };
+  const corrigir = (acoes, promptIa) => { let vez = 0; return rodar({ args: PRODUZIR, overrides: { ...portaoCom({ ...ROTA, acoes: [GERAR, COMPOR] }),
+    'crit:': () => ({ findings: vez++ ? [] : [F_IA] }), 'correcao:': () => ({ resumo: 'refazer a mão', acoes, promptIa, copyCorrigida: null }) } }); };
+  const promptsPagos = chamadas => labels(chamadas, 'producao:').map(c => new Set(comandosDe(c.prompt).map(x => x.match(/gerar_imagem\.py ('[^']*'|\S+)/)[1])));
+  const foraDoManifesto = [nova, { ...COMPOR, opcoes: { inexistente: 'x' } }];
+  const recusadas = [['opção fora do manifesto', foraDoManifesto, /inexistente/], ['sem ação compor', [nova], /sem ação compor/],
+    ['sem {{BASE}}', [nova, { ...COMPOR, base: 'outra.png' }], /sem base \{\{BASE\}\}/], ['outra saída', [nova, { ...COMPOR, saida: SAIDA.replace('slug1', 'slug2') }], /a saída da ação compor não muda/]];
+  for (const [nome, acoes, motivo] of recusadas) for (const promptIa of [null, undefined, ' \n ']) {
+    const { resultado, chamadas } = await corrigir(acoes, promptIa);
+    assert.deepEqual([resultado.status, imagensComandadas(chamadas)], ['escalado', 3], `${nome}/${textoJson(promptIa)}: ${textoJson(resultado).slice(0, 300)}`);
+    assert.match(textoJson(resultado.detalhe), motivo, nome);
+    assert.match(textoJson(resultado.detalhe), /refazer a mão/, nome);
+    assert.match(resultado.acao, /nenhuma imagem nova foi gerada/, nome);
+    assert.match(labels(chamadas, 'pacote:')[0].prompt.match(/Histórico das iterações \(JSON\): (.+)/)[1], motivo, `${nome}: o pacote guarda o motivo`);
+  }
+  // Com o prompt novo em promptIa a rodada tem o que pagar: vale a composição aprovada, e a recusa fica no histórico.
+  const segue = await corrigir(foraDoManifesto, 'cena nova');
+  assert.deepEqual([segue.resultado.status, promptsPagos(segue.chamadas)], ['verde', [new Set(["'foto realista'"]), new Set(["'cena nova'"])]], textoJson(segue.resultado).slice(0, 300));
+  assert.doesNotMatch(labels(segue.chamadas, 'composicao:')[1].prompt, /inexistente/);
+  // Sem ações, prompt em branco é prompt ausente: re-gera com o atual, porque a falha é da imagem.
+  const emBranco = await corrigir(null, ' \n ');
+  assert.deepEqual([emBranco.resultado.status, promptsPagos(emBranco.chamadas)], ['verde', [new Set(["'foto realista'"]), new Set(["'foto realista'"])]]);
+});
+
+test('defeito sem conserto neste run encerra antes de pagar outra rodada de imagem', async () => {
+  const F_CORPO = { ...FINDING_BASE, criterio: 'voz_da_marca', resumo: 'corpo fora da voz', custoCorrecao: 'copy', alvo: 'corpo' };
+  const produzir = (findings, campos = {}, args = {}) => rodar({ args: { ...PRODUZIR, ...args }, overrides: { ...portaoCom({ ...ROTA, acoes: [GERAR, COMPOR], copy: 'Headline: headline\nCorpo: corpo ruim', ...campos }),
+    'crit:': () => ({ findings }), 'correcao:': () => ({ resumo: 'outra luz e outro corpo', acoes: [GERAR, COMPOR], promptIa: 'cena nova', copyCorrigida: 'Headline: headline\nCorpo: outro corpo' }) } });
+  for (const [nome, ...trava] of [['trava na rota', { headlineTravada: true }], ['trava nos args', {}, { headlineTravada: true }]]) {
+    const { resultado, chamadas } = await produzir([F_IA, F_CORPO], ...trava);
+    assert.deepEqual([resultado.status, imagensComandadas(chamadas), labels(chamadas, 'pacote:').length], ['escalado', 3, 1], `${nome}: ${textoJson(resultado).slice(0, 300)}`);
+    assert.match(textoJson(resultado.detalhe), /corpo fora da voz[^}]*headline travada/, nome);
+    assert.doesNotMatch(resultado.detalhe.motivo, /mão com seis dedos/, 'só o que não tem conserto');
+    assert.match(resultado.acao, /nenhuma imagem nova foi gerada/, nome);
+    // Só com o defeito da foto, a trava não muda nada: segue até o teto.
+    assert.equal(imagensComandadas((await produzir([F_IA], ...trava)).chamadas), 7, nome);
+  }
+  assert.equal(imagensComandadas((await produzir([F_IA, F_CORPO])).chamadas), 7, 'sem a trava, o corpo tem conserto');
+  // A frase de args.headline também não muda no run: a correção dela é sempre descartada. O resto da copy, sim.
+  const frase = 'Verão pela metade';
+  const comFrase = findings => produzir(findings, { textoEsperado: frase, acoes: [GERAR, { ...COMPOR, textos: { titulo: frase } }] }, { headline: frase });
+  const F_FRASE = { ...FINDING_BASE, criterio: 'headline_tem_ideia', resumo: 'frase sem ideia', custoCorrecao: 'copy', alvo: 'headline' };
+  const presa = await comFrase([F_IA, F_FRASE]);
+  assert.deepEqual([presa.resultado.status, imagensComandadas(presa.chamadas)], ['escalado', 3], textoJson(presa.resultado).slice(0, 300));
+  assert.match(presa.resultado.detalhe.motivo, /frase sem ideia[^}]*args\.headline/);
+  assert.equal(imagensComandadas((await comFrase([F_IA, F_CORPO])).chamadas), 7);
+});
+
+test('imagens já pagas da mesma rota param a nova chamada antes de gastar, com os caminhos', async () => {
+  const disco = new Set();
+  const produzir = (n, { overrides = {}, args = {}, portao = {}, rota = {} } = {}) => rodar({ args: { ...PRODUZIR, ...args }, overrides: {
+    ...portaoCom({ ...ROTA, n, ...rota }, { candidatosNoDisco: [...disco].filter(p => p.includes(`__rota${n}__cand`)), ...portao }),
+    'producao:': (opts, _, prompt) => { const r = DEFAULTS['producao:'](opts, _, prompt); for (const p of r.candidatos) disco.add(p); return r; }, ...overrides } });
+  assert.equal((await produzir(1, { overrides: { 'selecao:': () => null } })).resultado.status, 'erro');
+  const pagas = [1, 2, 3].map(k => candidato(k, 1).path);
+  assert.deepEqual([...disco], pagas);
+
+  const denovo = await produzir(1);
+  recusaSemGasto(denovo, 'bloqueado', /já tem imagem paga/, 'mesma rota');
+  for (const p of pagas) assert.ok(denovo.resultado.detalhe.includes(p), `${p}: a pessoa precisa saber o que já existe`);
+  assert.match(denovo.resultado.acao, /args\.reproduzir: true[^.]*paga[^.]*grava por cima/);
+  // Os dois caminhos que a mensagem oferece funcionam: usar uma das pagas sem gerar, ou pagar de novo com o ok.
+  assert.match(denovo.resultado.acao, /compor\.base[^.]*semGeracao: true/);
+  const usando = await produzir(1, { rota: { semGeracao: true, acoes: [{ ...COMPOR, base: pagas[1] }] } });
+  assert.deepEqual([usando.resultado.status, labels(usando.chamadas, 'producao:').length], ['verde', 0], textoJson(usando.resultado).slice(0, 300));
+  assert.match(comandoDe(labels(usando.chamadas, 'composicao:')[0].prompt), /--base marketing\/criativos\/base\/slug1__rota1__cand2_iter1\.png/);
+  for (const ok of [{ args: { reproduzir: true } }, { portao: { reproduzir: true } }]) assert.equal((await produzir(1, ok)).resultado.status, 'verde', textoJson(ok));
+
+  // Outra rota não esbarra nas imagens da primeira. Voltar à primeira para no render, que diz também o que já foi pago.
+  assert.equal((await produzir(2)).resultado.status, 'verde');
+  const volta = await produzir(1, { portao: { renderJaExiste: true } });
+  recusaSemGasto(volta, 'bloqueado', /o render final do slug já existe/, 'voltar à rota 1');
+  for (const p of pagas) assert.ok(volta.resultado.detalhe.includes(p), p);
+  assert.match(volta.resultado.acao, /compor\.base[^.]*semGeracao: true/, 'liberar reproduzir não pode ser a única saída de quem já pagou');
+  // Aproveitar a imagem paga e regravar o render não paga nada, e a recusa não diz o contrário.
+  const reuso = { semGeracao: true, acoes: [{ ...COMPOR, base: pagas[1] }] };
+  assert.doesNotMatch((await produzir(1, { rota: reuso, portao: { renderJaExiste: true } })).resultado.detalhe, /paga de novo/);
+  const refeito = await produzir(1, { rota: reuso, portao: { renderJaExiste: true }, args: { reproduzir: true } });
+  assert.deepEqual([refeito.resultado.status, imagensComandadas(refeito.chamadas)], ['verde', 0], textoJson(refeito.resultado).slice(0, 300));
+
+  // Sem a lista não dá para saber se a chamada paga de novo. Rota sem imagem gerada não precisa dela.
+  const semLista = rota => rodar({ args: PRODUZIR, overrides: portaoCom(rota, { candidatosNoDisco: undefined }) });
+  recusaSemGasto(await semLista(ROTA), 'erro', /imagens desta rota já estão no disco/, 'sem a lista');
+  recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom(ROTA, { candidatosNoDisco: [''] }) }), 'bloqueado', /já tem imagem paga/, 'lista que diz que há arquivo e não diz qual');
+  assert.equal((await semLista(ROTA_TEXTO)).resultado.status, 'verde');
+  const { prompt, opts } = labels(denovo.chamadas, 'portao:')[0];
+  assert.ok(opts.schema.required.includes('candidatosNoDisco'));
+  assert.match(prompt, /candidatosNoDisco: [^.]*marketing\/criativos\/base\/<slug>__rota<n>__cand\*/);
+});
+
+test('imagem paga com o nome da versão anterior também para a chamada, e a recusa diz que pode ser de outra rota', async () => {
+  const base = 'marketing/criativos/base/', antiga = `${base}slug1__cand1_iter1.png`, atual = candidato(1, 1).path;
+  const vizinhas = [`${base}slug1__rota2__cand1_iter1.png`, `${base}slug10__cand1_iter1.png`];
+  // O leitor simulado acha no disco só o que o pedido manda procurar.
+  const produzir = (disco, portao = {}) => rodar({ args: PRODUZIR, overrides: { 'portao:validar': (opts, _, prompt) => {
+    const padroes = prompt.match(/- candidatosNoDisco: ([^]*?)\n  - /)[1].match(/\S*<slug>\S*\*/g)
+      .map(p => new RegExp(`^${p.replace('<slug>', 'slug1').replace('<n>', '1').replace('*', '.*')}$`));
+    return { ...DEFAULTS['portao:validar'](), candidatosNoDisco: disco.filter(p => padroes.some(r => r.test(p))), ...portao };
+  } } });
+  for (const [onde, portao] of [['imagem paga', {}], ['render existente', { renderJaExiste: true }]]) {
+    const soAntiga = await produzir([...vizinhas, antiga], portao);
+    recusaSemGasto(soAntiga, 'bloqueado', /versão anterior[^:]*: marketing\/criativos\/base\/slug1__cand1_iter1\.png\. Pode ser de outra rota/, onde);
+    assert.doesNotMatch(textoJson(soAntiga.resultado), /rota 1 já tem|esta rota já tem|grava por cima/, `${onde}: a rodada nova usa outro nome, e o antigo não prova de que rota é`);
+    assert.match(soAntiga.resultado.acao, /compor\.base[^.]*semGeracao: true/, `${onde}: dá para aproveitar a antiga sem pagar`);
+    const asDuas = (await produzir([...vizinhas, atual, antiga], portao)).resultado.detalhe;
+    assert.match(asDuas, /rota (1 )?já tem[^:]*: marketing\/criativos\/base\/slug1__rota1__cand1_iter1\.png\. De versão anterior[^:]*: marketing\/criativos\/base\/slug1__cand1_iter1\.png\./, onde);
+    const soAtual = await produzir([...vizinhas, atual], portao);
+    recusaSemGasto(soAtual, 'bloqueado', /slug1__rota1__cand1_iter1\.png/, onde);
+    assert.doesNotMatch(textoJson(soAtual.resultado), /versão anterior|outra rota/, onde);
+  }
+  assert.equal((await produzir(vizinhas)).resultado.status, 'verde', 'imagem de outra rota ou de outro criativo não para ninguém');
+});
+
+test('correção que troca outro texto da arte chega a quem aprova, com o antes e o depois', async () => {
+  const condicao = 'Frete grátis acima de R$ 99';
+  const compor = { ...COMPOR, textos: { ...COMPOR.textos, t0: condicao } };
+  for (const [t0, esperado] of [['Frete grátis', [['compor.textos.t0', condicao, 'Frete grátis']]], [undefined, [['compor.textos.t0', condicao, null]]], [condicao, []]]) {
+    let vez = 0;
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: {
+      ...portaoCom({ ...ROTA, acoes: [compor] }), 'crit:': () => ({ findings: [[CRIT_OVERLAY], []][vez++] }),
+      'correcao:': () => ({ resumo: 'r', acoes: [{ ...compor, textos: { ...COMPOR.textos, ...(t0 ? { t0 } : {}) }, opcoes: { fonte: 'maior' } }], promptIa: null, copyCorrigida: null }),
+    } });
+    assert.equal(resultado.status, 'verde', textoJson(resultado).slice(0, 300));
+    assert.deepEqual(resultado.sinalizacoes.map(s => [s.campo, s.de, s.para]), esperado, 'o pré-voo só confere o que está em textoEsperado');
+    if (esperado.length) assert.match(labels(chamadas, 'pacote:')[0].prompt, /Sinalizações[^\n]*compor\.textos\.t0/);
+  }
+});
+
+test('correção que troca a headline pedida pela pessoa é recusada', async () => {
+  const headline = 'Oferta de verão';
+  const { resultado, chamadas } = await rodar({ args: { ...PRODUZIR, headline }, overrides: {
+    ...portaoCom({ ...ROTA, textoEsperado: headline }), 'crit:': () => ({ findings: [CRIT_OVERLAY] }),
+    'correcao:': () => ({ resumo: 'r', acoes: [{ ...COMPOR, textos: { titulo: 'Outra frase' } }], promptIa: null, copyCorrigida: null }),
+  } });
+  assert.equal(resultado.status, 'escalado', textoJson(resultado).slice(0, 300));
+  assert.match(textoJson(resultado.detalhe.avisos), /headline diferente da aprovada/);
+  assert.equal(labels(chamadas, 'composicao:').length, 1);
+});
+
+test('pacote que não grava no meio do run é avisado, e o histórico volta no relatório', async () => {
+  const semSaida = pacote => rodar({ args: PRODUZIR, overrides: { 'crit:': () => ({ findings: [CRIT_OVERLAY] }), ...pacote } });
+  for (const queda of [() => null, () => ({ ok: false, pacotePath: '', gravados: [], falhas: [] })]) {
+    const { resultado } = await semSaida({ 'pacote:montar': queda });
+    assert.deepEqual([resultado.status, resultado.pacote, resultado.historico.length], ['escalado', null, 1]);
+    assert.match(resultado.avisoPacote, /pacote não gravado[^.]*historico/);
+  }
+  assert.equal((await semSaida({})).resultado.avisoPacote, undefined);
+});
+
+test('prompt da rota diferente do prompt da ação gerar é recusado nos dois estágios, antes de gastar', async () => {
+  const motivo = /promptIa.*gerar\.prompt/;
+  recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, acoes: [{ ...GERAR, prompt: 'cena num sofá' }, COMPOR] }) }), 'bloqueado', motivo, 'produzir');
+  recusaSemGasto(await comDiretor({ rotas: [rotaDiretor({ promptIa: 'cena na praia' })] }), 'bloqueado', motivo, 'rotas');
+  // Quebra de linha e espaço não são outra cena, e a rota pode trazer só um dos dois campos.
+  const duasLinhas = { ...GERAR, prompt: 'foto\n  realista\n' };
+  assert.equal((await comDiretor({ rotas: [rotaDiretor({ promptIa: 'foto realista', acoes: [duasLinhas, COMPOR] })] })).resultado.status, 'aguardando-rota');
+  for (const rota of [{ ...ROTA, acoes: [duasLinhas, COMPOR] }, { ...ROTA, promptIa: null, acoes: [GERAR, COMPOR] }, ROTA]) {
+    const { resultado } = await rodar({ args: PRODUZIR, overrides: portaoCom(rota) });
+    assert.equal(resultado.status, 'verde', textoJson(resultado).slice(0, 300));
+  }
+});
+
+test('o rough usa os ajustes baratos de gerar.rough, e as imagens finais usam os da versão final', async () => {
+  const final = { tamanho: '1536x1024', provedor: 'caro' };
+  const barato = { tamanho: '512x512', provedor: 'barato' };
+  const comandos = async gerar => {
+    const a = await comDiretor({ rotas: [rotaDiretor({ acoes: [gerar, COMPOR] })] });
+    assert.equal(a.resultado.status, 'aguardando-rota', textoJson(a.resultado).slice(0, 300));
+    const b = await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, acoes: [gerar, COMPOR] }) });
+    const finais = comandosDe(labels(b.chamadas, 'producao:')[0].prompt);
+    assert.equal(finais.length, 3);
+    const ajustes = c => (c.match(/--(?:tamanho|provedor) \S+/g) || []).join(' ');
+    assert.equal(new Set(finais.map(ajustes)).size, 1);
+    return [ajustes(comandosDe(labels(a.chamadas, 'rough:')[0].prompt)[0]), ajustes(finais[0])];
+  };
+  const [FINAL, BARATO] = [final, barato].map(x => `--tamanho ${x.tamanho} --provedor ${x.provedor}`);
+  assert.deepEqual(await comandos({ ...GERAR, ...final, rough: barato }), [BARATO, FINAL]);
+  assert.deepEqual(await comandos({ ...GERAR, rough: barato }), [BARATO, ''], 'a versão final não herda o barato do rascunho');
+  assert.deepEqual(await comandos({ ...GERAR, ...final, rough: { tamanho: '512x512' } }), ['--tamanho 512x512 --provedor caro', FINAL]);
+  assert.deepEqual(await comandos({ ...GERAR, ...final }), [FINAL, FINAL]);
+});
+
+test('gerar.rough só aceita tamanho e provedor em texto', async () => {
+  for (const rough of [{ prompt: 'outra cena' }, { tamanho: '512x512', saida: 'x.png' }, ['512x512'], 'barato', { tamanho: 512 }]) {
+    const acoes = [{ ...GERAR, rough }, COMPOR];
+    recusaSemGasto(await comDiretor({ rotas: [rotaDiretor({ acoes })] }), 'erro', /gerar\.rough/, `rotas ${textoJson(rough)}`);
+    recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, acoes }) }), 'erro', /gerar\.rough/, `produzir ${textoJson(rough)}`);
+  }
+});
+
+// Toda iteração gera imagem, passa pela confirmação e pede correção: dá para falhar em qualquer passo, na 1ª e na 2ª.
+const NUNCA_FECHA = {
+  'crit:': () => ({ findings: [F_IA, { ...CRIT_OVERLAY, confianca: 'plausivel' }] }),
+  'correcao:': () => ({ resumo: 'outra luz', acoes: null, promptIa: 'foto realista com outra luz', copyCorrigida: null }),
+};
+
+test('passo sem resposta devolve em parcial os candidatos, o render e o que já foi julgado', async () => {
+  for (const iteracao of [1, 2]) for (const passo of ['selecao:', 'composicao:', 'preflight:', 'crit:', 'confirmar:', 'correcao:']) {
+    const normal = NUNCA_FECHA[passo] || DEFAULTS[passo];
+    const alvo = `${passo}i${iteracao}`;
+    const { resultado, chamadas } = await rodar({ args: PRODUZIR, overrides: { ...NUNCA_FECHA,
+      [passo]: (opts, ...resto) => (opts.label === alvo ? null : normal(opts, ...resto)) } });
+    assert.equal(resultado.status, 'erro', alvo);
+    assert.equal(chamadas.at(-1).label, alvo);
+    assert.equal(resultado.requerReconciliacao, true, `${alvo}: já houve imagem paga`);
+    const { parcial } = resultado;
+    assert.equal(parcial.iteracao, iteracao, alvo);
+    assert.equal(parcial.rodadasIa, iteracao, alvo);
+    assert.equal(parcial.rotasPath, 'rotas.md', alvo);
+    assert.deepEqual(parcial.candidatos, [candidato(1, 1), candidato(2, 1), candidato(3, 1), ...(iteracao === 2 ? [candidato(1, 2), candidato(2, 2)] : [])], alvo);
+    const semRender = iteracao === 1 && ['selecao:', 'composicao:'].includes(passo);
+    assert.equal(parcial.render, semRender ? null : SAIDA, alvo);
+    const semSelecao = iteracao === 1 && passo === 'selecao:';
+    assert.equal(parcial.selecao?.escolhido, semSelecao ? undefined : candidato(2, passo === 'selecao:' ? 1 : iteracao).path, alvo);
+    // A correção vem depois do histórico da própria iteração; antes dela, o que já se julgou está em emCurso.
+    assert.equal(parcial.historico.length, iteracao - 1 + (passo === 'correcao:' ? 1 : 0), alvo);
+    assert.equal(parcial.findingsJulgados.length, 2 * parcial.historico.length + (passo === 'confirmar:' ? 1 : 0), alvo);
+    assert.deepEqual(Object.keys(parcial.emCurso), { 'crit:': ['preflight'], 'confirmar:': ['preflight', 'critica'] }[passo] || [], alvo);
+    if (passo === 'confirmar:') assert.equal(parcial.emCurso.critica.findings.length, 2, alvo);
+  }
+});
+
+test('todo fim sem verde depois do portão traz o parcial, também quando a resposta veio errada', async () => {
+  const falhas = [{ comando: 'c', resumo: 'r' }];
+  const pf = extra => ({ 'preflight:': () => ({ ...PF_OK, ...extra }) });
+  const crit = (...findings) => ({ 'crit:': () => ({ findings }) });
+  const casos = [
+    ['seleção fora dos candidatos', { 'selecao:': () => ({ escolhido: 'outra.png', ranking: [] }) }, null],
+    ['composição recusada', { 'composicao:': () => ({ ok: false, artefatos: [], falhas }) }, null],
+    ['composição em outro arquivo', { 'composicao:': () => ({ ok: true, artefatos: ['outro.png'], falhas: [] }) }, null],
+    ['script do pré-voo quebrado', pf({ ok: false, falhas: [FALHA_SCRIPT] })],
+    ['pré-voo cego', pf({ artefatos: [] })],
+    ['pré-voo contraditório', pf({ checks: [{ nome: 'contraste', status: 'fail' }] })],
+    ['pré-voo sem falha nomeada', pf({ ok: false })],
+    ['pré-voo de outro arquivo', pf({ artefatos: ['outro.png'] })],
+    ['texto não conferido', pf({ checks: [] })],
+    ['pré-voo sem check', { ...pf({ checks: [] }), ...portaoCom({ ...ROTA, textoEsperado: undefined, acoes: [{ ...COMPOR, textos: {} }] }) }],
+    ['crítica sem a frase', { 'crit:': () => ({ comunica3s: undefined }) }],
+    ['promessa sem resposta', { ...portaoCom(ROTA_TRAVADA), ...crit(F_IDEIA_TRAVA), 'promessa:': () => null }],
+    ['promessa sem justificativa', { ...portaoCom(ROTA_TRAVADA), ...crit(F_IDEIA_TRAVA), 'promessa:': () => ({ promessaFalsa: false, porque: ' ' }) }],
+    ['promessa falsa na headline travada', { ...portaoCom(ROTA_TRAVADA), ...crit(F_PROMESSA) }],
+    ['correção sem mudança', crit(CRIT_OVERLAY)],
+    ['correção que mexe na validação', { ...crit(CRIT_OVERLAY), 'correcao:': () => ({ resumo: 'r', acoes: [COMPOR, { op: 'validar', textoEsperado: 'outro' }] }) }],
+    ['pacote não gravado', { 'pacote:montar': () => null }],
+    ['teto de iterações', NUNCA_FECHA],
+  ];
+  for (const [nome, overrides, render = SAIDA] of casos) {
+    const { resultado } = await rodar({ args: PRODUZIR, overrides });
+    assert.ok(['erro', 'escalado', 'bloqueado'].includes(resultado.status), nome);
+    assert.equal(resultado.requerReconciliacao, true, `${nome}: já houve imagem paga`);
+    assert.ok(resultado.parcial.candidatos.length >= 3, nome);
+    assert.equal(resultado.parcial.render, render, nome);
+    assert.ok(Array.isArray(resultado.parcial.historico) && Array.isArray(resultado.parcial.sinalizacoes), nome);
+  }
+  // Sem imagem gerada não há o que reconciliar, mas o render composto continua dito.
+  const texto = await rodar({ args: PRODUZIR, overrides: { ...portaoCom(ROTA_TEXTO), 'crit:': () => null } });
+  assert.equal(texto.resultado.requerReconciliacao, undefined);
+  assert.deepEqual([texto.resultado.parcial.candidatos, texto.resultado.parcial.render], [[], SAIDA]);
+  // O comando que não chegou a sair também não vira imagem paga.
+  const cerca = await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, promptIa: 'cena```', acoes: [COMPOR] }) });
+  assert.equal(cerca.resultado.status, 'escalado', textoJson(cerca.resultado));
+  assert.equal(imagensComandadas(cerca.chamadas), 0);
+  assert.deepEqual([cerca.resultado.requerReconciliacao, cerca.resultado.parcial.rodadasIa], [undefined, 0]);
+  assert.equal((await rodar({ args: PRODUZIR })).resultado.parcial, undefined, 'o verde já traz tudo no próprio resultado');
+});
+
+test('trocar de rota mantém no disco as imagens, os relatórios e o pacote da rota anterior', async () => {
+  const disco = new Map();
+  const headers = [];
+  const produzir = n => rodar({ args: { ...PRODUZIR, reproduzir: n > 1 }, overrides: {
+    ...portaoCom({ ...ROTA, n }, { renderJaExiste: n > 1 }), ...NUNCA_FECHA,
+    'producao:': (opts, _, prompt) => {
+      const resposta = DEFAULTS['producao:'](opts, _, prompt);
+      for (const path of resposta.candidatos) disco.set(path, n);
+      return resposta;
+    },
+    'pacote:montar': (opts, _, prompt) => {
+      const historico = JSON.parse(prompt.match(/Histórico das iterações \(JSON\): (.+)/)[1]);
+      const relatorio = prompt.match(/\S+__validacao_iter<N>\.md/)[0];
+      assert.match(prompt, new RegExp(`frontmatter\\s+\\(slug, rota: ${n},`), 'o relatório diz a rota por dentro também');
+      for (const { iteracao } of historico) disco.set(relatorio.replace('<N>', iteracao), n);
+      disco.set(prompt.match(/3\. Crie (\S+)\/ com/)[1], n);
+      const csv = prompt.slice(prompt.indexOf('_validacoes.csv'), prompt.indexOf('3. Crie')).replace(/\s+/g, ' ');
+      assert.match(csv, new RegExp(`rota ${n}\\b`), 'cada linha do CSV diz a rota');
+      assert.match(csv, /header antigo[^;.]*acrescente só ,rota ao header e não mexa nas linhas/, 'o CSV de quem já usava o plugin não é reescrito');
+      assert.match(prompt, new RegExp(`_decisao\\.md \\(frontmatter: slug, rota aprovada ${n},`));
+      headers.push(csv.match(/slug,iteracao\S+/)[0].replace(/[^a-z_]+$/, ''));
+      return DEFAULTS['pacote:montar']();
+    },
+  } });
+  await produzir(1);
+  const daRota1 = [...disco.keys()];
+  assert.equal(daRota1.length, 3 + 2 + 2 + 3 + 1, 'candidatos de três rodadas, três relatórios e a pasta do pacote');
+  await produzir(2);
+  assert.deepEqual(daRota1.filter(path => disco.get(path) !== 1), [], 'a rota 2 não grava por cima de nada da rota 1');
+  assert.equal(disco.size, 2 * daRota1.length);
+  assert.deepEqual([...new Set(headers)], ['slug,iteracao,veredito,criterios_falhos,criado_em,rota']);
+});
+
+test('número de rota que não serve para nome de arquivo é recusado antes de gastar', async () => {
+  for (const n of [0, -1, 1.5, '1', '../2', null, undefined]) {
+    recusaSemGasto(await rodar({ args: PRODUZIR, overrides: portaoCom({ ...ROTA, n }) }), 'erro', /número da rota/, `produzir ${n}`);
+    recusaSemGasto(await comDiretor({ rotas: [rotaDiretor({ n })] }), 'erro', /número da rota/, `rotas ${n}`);
+  }
+});
+
+// ── Rotas prontas: o arquivo da direcao-de-arte avulsa ───────────────────────
+const doHermes = (...p) => readFileSync(resolve(dirname(HARNESS), '..', '..', ...p), 'utf8');
+// O exemplo da reference e o manifesto do contrato são o que a pessoa copia: o teste usa os dois, sem cópia própria.
+const artefatoDeExemplo = () => {
+  const bloco = doHermes('direcao-de-arte', 'references', 'artefato-de-rotas.md').match(/```yaml\n---\n([\s\S]*?)\n---\n/)[1];
+  const campo = nome => bloco.match(new RegExp(`^${nome}: (.+)$`, 'm'))[1];
+  return { slug: campo('slug'), briefPath: campo('brief_path'), rotaAprovada: campo('rota_aprovada'),
+    prancheta: JSON.parse(campo('prancheta')), rotas: bloco.split('\nrotas:\n')[1].split(/^  - /m).slice(1).map(r => JSON.parse(r)) };
+};
+const manifestoDoContrato = () => JSON.parse(doHermes('criativo-fluxo', 'references', 'contrato-de-acoes.md').match(/```json\n([\s\S]*?)\n```/)[1]);
+const gerarDe = rota => (rota.acoes || []).find(a => a.op === 'gerar');
+const PRONTAS = { ...ROTAS, briefPath: undefined, rotasPath: 'marketing/registry/criativos/x__rotas.md' };
+const lerProntas = (campos = () => ({}), args = {}) => rodar({ args: { ...PRONTAS, ...args }, overrides: { 'rotas:ler': () => {
+  const { slug, prancheta, rotas } = artefatoDeExemplo();
+  const lidas = rotas.map(({ estilo, ...r }) => ({ ...r, formatoAnuncio: estilo }));
+  const extra = campos(lidas);
+  return extra && { ok: true, slug, prancheta, manifesto: manifestoDoContrato(), rotas: lidas, roughsNoDisco: [], ...extra };
+} } });
+
+test('o arquivo de rotas da direcao-de-arte avulsa gera o rough que falta e fecha a produção', async () => {
+  const artefato = artefatoDeExemplo();
+  assert.equal(artefato.rotaAprovada, 'null', 'a skill nunca entrega rota aprovada');
+  const comImagem = artefato.rotas.filter(gerarDe);
+  assert.ok(comImagem.length && comImagem.length < artefato.rotas.length, 'o exemplo mostra rota com e sem imagem gerada');
+
+  const { resultado, chamadas } = await lerProntas(() => ({ artefatoPath: 'outro.md' }));
+  assert.equal(resultado.status, 'aguardando-rota', textoJson(resultado).slice(0, 400));
+  assert.equal(resultado.rotasPath, PRONTAS.rotasPath, 'a aprovação é gravada no arquivo que veio, não no que o leitor disser');
+  assert.deepEqual(chamadas.map(c => c.label), ['rotas:ler', ...comImagem.map(r => `rough:rota${r.n}`)], 'ninguém propõe rota de novo');
+  assert.ok(chamadas[0].opts.schema.required.includes('roughsNoDisco'));
+  const pedido = chamadas[0].prompt;
+  assert.match(pedido, /variavel[^.]*ok=false[^.]*args\.variacao/, 'artefato de variação não entra por aqui: ninguém o compararia com o pai');
+  assert.match(pedido, /Brief ou artefato com variavel/, 'a direcao-de-arte não copia a marca do brief para o artefato');
+  assert.doesNotMatch(pedido, /GENUINAMENTE distintas/);
+  for (const ordem of [/Não proponha, não complete, não corrija e não regrave nada/, /sem segmento ou sem acoes, ou artefato sem rotas → ok=false/, /roughsNoDisco:[^.]*já existem no disco/]) assert.match(pedido, ordem);
+  assert.deepEqual(resultado.rotas.map(r => [r.n, r.formatoAnuncio, r.rough, !!r.semRough]),
+    artefato.rotas.map(r => [r.n, r.estilo, gerarDe(r)?.saida ?? null, !gerarDe(r)]));
+
+  for (const { estilo, ...rota } of artefato.rotas) {
+    const produzir = roughExiste => rodar({ args: PRODUZIR, overrides: {
+      ...portaoCom({ ...rota, slug: artefato.slug, baselinePath: artefato.prancheta.baselinePath, copy: `Headline: ${rota.textoEsperado}`,
+        briefPath: artefato.briefPath, briefResumo: 'resumo' }, { roughExiste, manifesto: manifestoDoContrato() }),
+      ...compSaida(rota.acoes.find(a => a.op === 'compor').saida) } });
+    const { resultado: r } = await produzir(true);
+    assert.equal(r.status, 'verde', `rota ${rota.n}: ${textoJson(r).slice(0, 400)}`);
+    if (gerarDe(rota)) assert.equal((await produzir(false)).resultado.status, 'bloqueado', 'sem o PNG do rough não há aprovação visual');
+  }
+});
+
+test('rotas prontas: rough que já está no disco não é pago nem regravado, com qualquer grafia do caminho', async () => {
+  const { n, acoes: [{ saida }] } = artefatoDeExemplo().rotas.find(gerarDe);
+  const ler = (...roughsNoDisco) => lerProntas(() => ({ roughsNoDisco }));
+  for (const grafia of [saida, `./${saida}`, saida.replace('/', '//'), saida.toUpperCase()]) {
+    const { resultado, chamadas } = await ler(grafia);
+    assert.equal(resultado.status, 'aguardando-rota', textoJson(resultado).slice(0, 400));
+    assert.equal(labels(chamadas, 'rough:').length, 0, grafia);
+    const daRota = resultado.rotas.find(r => r.n === n);
+    assert.deepEqual([daRota.rough, daRota.roughAnterior], [saida, true], 'a pessoa vê o rough que já existia, e sabe que não é novo');
+  }
+  // Sem casar com a rota não dá para saber qual já foi pago: parar é mais barato que pagar de novo por cima.
+  for (const solto of [saida.split('/').at(-1), `/projeto/${saida}`, `-rw-r--r-- 1 pessoa staff 9 ${saida}`]) {
+    recusaSemGasto(await ler(solto), 'erro', /não é a saída de nenhuma rota/, solto);
+  }
+  assert.equal(labels((await ler()).chamadas, 'rough:').length, 1, 'sem rough no disco, a rota paga o seu');
+  // A grafia diferente também pode estar na rota, e não na lista do leitor.
+  const naRota = await lerProntas(rotas => ({ roughsNoDisco: [saida], rotas: rotas.map(r => ({ ...r, acoes: r.acoes.map(a => a.op === 'gerar' ? { ...a, saida: `./${a.saida}` } : a) })) }));
+  assert.deepEqual([naRota.resultado.status, labels(naRota.chamadas, 'rough:').length], ['aguardando-rota', 0], textoJson(naRota.resultado).slice(0, 400));
+  // Quem propõe rota nova não dispensa o rascunho dizendo que ele existe.
+  const { chamadas: doDiretor } = await comDiretor({ roughsNoDisco: [GERAR.saida] });
+  assert.equal(labels(doDiretor, 'rough:').length, 1);
+});
+
+test('rotas prontas passam pelas mesmas recusas, antes de gastar', async () => {
+  const sem = campo => rotas => ({ rotas: rotas.map(r => ({ ...r, [campo]: undefined })) });
+  recusaSemGasto(await lerProntas(sem('segmento')), 'erro', /segmento/, 'sem segmento');
+  recusaSemGasto(await lerProntas(sem('acoes')), 'erro', /acoes/, 'sem acoes');
+  recusaSemGasto(await lerProntas(rotas => ({ rotas: [...rotas, { ...rotas[0], n: 3 }] }), { perfil: 'economico' }), 'bloqueado', /teto 2/, 'rotas demais');
+  recusaSemGasto(await lerProntas(() => ({ ok: false, motivo: 'artefato sem rotas' })), 'bloqueado', /artefato sem rotas/, 'artefato incompleto');
+  recusaSemGasto(await lerProntas(() => null), 'erro', /não retornou/, 'leitor sem resposta');
+  recusaSemGasto(await lerProntas(() => ({ roughsNoDisco: undefined })), 'erro', /roughs[^"]*no disco/, 'sem saber o que já existe, o run pagaria de novo');
+  assert.equal((await rodar({ args: { ...ROTAS, rotasPath: null } })).resultado.status, 'aguardando-rota', 'rotasPath null é o mesmo que não mandar');
+  for (const [nome, args] of [['brief e rotas juntos', { briefPath: 'brief.md' }], ['path fora do workspace', { rotasPath: '../x.md' }],
+    ['variação sobre rotas prontas', { variacao: { rotasPathPai: 'pai.md', variavel: 'copy' } }]]) await ERRO_ARGS_SEM_AGENTE({ ...PRONTAS, ...args }, nome);
+});
+
+// ── Variação controlada: uma rota só, igual à do pai menos a variável ────────
+const RENDER_PAI = 'marketing/criativos/renders/segmento/pai-v1.png';
+const BASE_PAI = 'marketing/criativos/base/pai-v1__rota1__cand2_iter1.png';
+const ROUGH_PAI = 'marketing/criativos/base/pai-v1_rough.png';
+const MANIFESTO_COR = { scripts: [{ ...MANIFESTO.scripts[0], campos: { ...MANIFESTO.scripts[0].campos, opcoes: { ...MANIFESTO.scripts[0].campos.opcoes, fundo: { flag: '--fundo' } } } }] };
+const COMPOR_PAI = { ...COMPOR, saida: RENDER_PAI, opcoes: { fonte: 'Inter', fundo: 'azul' } };
+const PAI = { ...ROTA, slug: 'pai-v1', textoEsperado: 'Oferta de verão', acoes: [{ ...GERAR, saida: ROUGH_PAI, tamanho: '1024x1280' }, COMPOR_PAI] };
+const PAI_TEXTO = { ...PAI, arquetipo: 'texto', promptIa: null, acoes: [{ ...COMPOR_PAI, base: undefined }] };
+const MUDA = {
+  copy: { campos: ['textoEsperado', 'compor.textos.titulo'], compor: { textos: { titulo: 'Verão pela metade' } }, rota: { textoEsperado: 'Verão pela metade' } },
+  oferta: { campos: ['compor.textos.t0'], compor: { textos: { titulo: 'Oferta de verão', t0: 'até domingo' } } },
+  imagem: { campos: ['gerar.prompt'], prompt: 'foto realista na cozinha' },
+  paleta: { campos: ['compor.opcoes.fundo'], compor: { opcoes: { fonte: 'Inter', fundo: 'verde' } } },
+  formato: { campos: ['compor.formato', 'validar.formato'], compor: { formato: 'story' } },
+};
+// A rota que o diretor devolve: a do pai, com a imagem-base dele, mudando o que se pede.
+const filha = (...quais) => {
+  const m = quais.map(q => MUDA[q]);
+  const prompt = m.find(x => x.prompt)?.prompt;
+  return { n: 1, nome: 'variação', arquetipo: 'foto', segmento: 'segmento', textoEsperado: 'Oferta de verão', promptIa: prompt ?? null, ...(prompt ? {} : { semGeracao: true }),
+    acoes: [...(prompt ? [{ ...GERAR, tamanho: '1024x1280', prompt }] : []), Object.assign({ ...COMPOR_PAI, saida: SAIDA, base: prompt ? '{{BASE}}' : BASE_PAI }, ...m.map(x => x.compor))],
+    ...Object.assign({}, ...m.map(x => x.rota)) };
+};
+const variar = ({ variavel = 'paleta', args = {}, pai = PAI, portaoPai = {}, rotas = [filha(variavel)], dir = {} } = {}) => rodar({
+  args: { ...ROTAS, variacao: { rotasPathPai: 'pai__rotas.md', variavel, imagemBase: BASE_PAI, ...args } },
+  overrides: {
+    'variacao:pai': () => portaoPai && { ...DEFAULTS['portao:validar'](), renderJaExiste: true, manifesto: MANIFESTO_COR, rota: pai, ...portaoPai },
+    'rotas:dirigir': () => ({ ok: true, slug: 'slug1', artefatoPath: 'rotas.md', manifesto: MANIFESTO_COR, prancheta: { baselinePath: RENDER_PAI }, rotas, ...dir }),
+  },
+});
+const rotaDoPai = ({ chamadas }) => JSON.parse(labels(chamadas, 'rotas:dirigir')[0].prompt.match(/partindo da rota do pai:\s+(\{.+\})\n/)[1]);
+
+test('variação controlada só aceita a rota que muda a variável declarada, e nada mais', async () => {
+  for (const [variavel, { campos, prompt }] of Object.entries(MUDA)) {
+    const { resultado, chamadas } = await variar({ variavel });
+    assert.equal(resultado.status, 'aguardando-rota', `${variavel}: ${textoJson(resultado).slice(0, 400)}`);
+    assert.equal(resultado.rotas.length, 1);
+    assert.deepEqual([resultado.variacao.pai, resultado.variacao.variavel, resultado.variacao.baseline], ['pai-v1', variavel, RENDER_PAI]);
+    assert.deepEqual(resultado.variacao.mudancas.map(m => m.campo).sort(), [...campos].sort(), variavel);
+    assert.equal(labels(chamadas, 'rough:').length, prompt ? 1 : 0, `${variavel}: só a variável imagem paga rascunho`);
+    for (const outra of Object.keys(MUDA).filter(o => o !== variavel && !['copy', 'oferta'].every(x => [o, variavel].includes(x)))) {
+      recusaSemGasto(await variar({ variavel, rotas: [filha(variavel, outra)] }), 'bloqueado', new RegExp(MUDA[outra].campos[0].replaceAll('.', '\\.')), `${variavel} com ${outra}`);
+    }
+  }
+  assert.deepEqual((await variar()).resultado.variacao.mudancas, [{ campo: 'compor.opcoes.fundo', de: 'azul', para: 'verde' }], 'a pessoa vê o que mudou, de quanto para quanto');
+});
+
+test('todo campo que decide a peça é comparado com o do pai', async () => {
+  const OUTRO = { ...MANIFESTO_COR.scripts[0], nome: 'compor_y' };
+  const manifesto = { scripts: [...MANIFESTO_COR.scripts, OUTRO] };
+  const rota = filha('paleta');
+  const [compor] = rota.acoes;
+  const casos = [
+    ['arquetipo', { arquetipo: 'produto' }],
+    ['segmento', { segmento: 'outro', acoes: [{ ...compor, saida: compor.saida.replace('/segmento/', '/outro/') }] }],
+    ['textoEsperado', { textoEsperado: 'Oferta de inverno' }],
+    ['compor.compositor', { acoes: [{ ...compor, compositor: 'compor_y' }] }],
+    ['compor.base', { acoes: [{ ...compor, base: 'marketing/criativos/base/outra.png' }] }],
+    ['validar.arquetipo', { acoes: [compor, { op: 'validar', arquetipo: 'produto' }] }],
+  ];
+  for (const [campo, mudanca] of casos) {
+    recusaSemGasto(await variar({ rotas: [{ ...rota, ...mudanca }], portaoPai: { manifesto }, dir: { manifesto } }), 'bloqueado', new RegExp(`muda ${campo.replace('.', '\\.')} \\(de`), campo);
+  }
+  // Na variável imagem tudo o que gera a foto pode mudar, e a pessoa vê cada item.
+  const imagem = filha('imagem');
+  const { resultado } = await variar({ variavel: 'imagem', rotas: [{ ...imagem, acoes: [{ ...imagem.acoes[0], referencias: ['ref/a.png'], tamanho: '1536x1024', provedor: 'outro' }, imagem.acoes[1]] }] });
+  assert.deepEqual(resultado.variacao.mudancas.map(m => m.campo), ['gerar.prompt', 'gerar.tamanho', 'gerar.referencias', 'gerar.provedor']);
+});
+
+test('o que não aparece na peça não conta como segunda mudança', async () => {
+  const rota = filha('copy');
+  const equivalente = { ...rota, nome: 'outro nome', composicao: 'c', referencia: 'pai', porque: 'p',
+    acoes: [{ ...rota.acoes[0], base: `./${BASE_PAI}`, sobrescrever: true, opcoes: { ...rota.acoes[0].opcoes, peso: false } }, { op: 'validar', formato: 'feed', arquetipo: 'foto', baseline: RENDER_PAI, textoEsperado: rota.textoEsperado }] };
+  const igual = (await variar({ variavel: 'copy', rotas: [equivalente] })).resultado;
+  assert.equal(igual.status, 'aguardando-rota', textoJson(igual).slice(0, 400));
+  const imagem = filha('imagem');
+  const comRough = { ...imagem, acoes: [{ ...imagem.acoes[0], referencias: [], rough: { tamanho: '512x512' } }, imagem.acoes[1]] };
+  assert.equal((await variar({ variavel: 'imagem', rotas: [comRough] })).resultado.status, 'aguardando-rota');
+  // O texto do pai pode estar só na ação validar, e o prompt dele só em promptIa: valem do mesmo jeito.
+  const naValidar = { ...PAI, textoEsperado: undefined, acoes: [...PAI.acoes, { op: 'validar', textoEsperado: 'Oferta de verão' }] };
+  assert.equal((await variar({ pai: naValidar })).resultado.status, 'aguardando-rota');
+  const mesmaCena = { ...imagem, promptIa: GERAR.prompt, acoes: [GERAR, imagem.acoes[1]] };
+  recusaSemGasto(await variar({ variavel: 'imagem', pai: { ...PAI, acoes: [COMPOR_PAI] }, rotas: [mesmaCena] }), 'bloqueado', /igual à do pai/, 'prompt do pai só em promptIa');
+});
+
+test('a variação não grava por cima do pai nem troca de régua, e para antes de gastar', async () => {
+  const noSlugDoPai = filha('paleta');
+  noSlugDoPai.acoes[0] = { ...noSlugDoPai.acoes[0], saida: RENDER_PAI };
+  const noRoughDoPai = filha('imagem');
+  noRoughDoPai.acoes[0] = { ...noRoughDoPai.acoes[0], saida: `./${ROUGH_PAI.toUpperCase().replace('.PNG', '.png')}` };
+  const naBaseDoPai = filha('imagem');
+  naBaseDoPai.acoes[0] = { ...naBaseDoPai.acoes[0], saida: BASE_PAI };
+  const mesmaCena = filha('imagem');
+  mesmaCena.promptIa = mesmaCena.acoes[0].prompt = ' foto\nrealista ';
+  const casos = [
+    ['slug do pai', /slug do pai/, { dir: { slug: 'pai-v1' }, rotas: [noSlugDoPai] }],
+    ['artefato do pai', /slug do pai|artefato/, { dir: { artefatoPath: './pai__rotas.md' } }],
+    ['rough do pai', /rough do pai/, { variavel: 'imagem', rotas: [noRoughDoPai] }],
+    ['imagem-base do pai', /imagem-base/, { variavel: 'imagem', rotas: [naBaseDoPai] }],
+    ['o mesmo prompt', /igual à do pai/, { variavel: 'imagem', rotas: [mesmaCena] }],
+    ['outra baseline', /baseline/, { dir: { prancheta: { baselinePath: 'outra.png' } } }],
+    ['sem baseline', /baseline/, { dir: { prancheta: null } }],
+    ['duas rotas', /uma rota só/, { rotas: [filha('paleta'), { ...filha('paleta'), n: 2 }] }],
+    ['nada mudou', /igual à do pai/, { rotas: [filha()] }],
+  ];
+  for (const [nome, motivo, opcoes] of casos) recusaSemGasto(await variar(opcoes), 'bloqueado', motivo, nome);
+});
+
+test('o pré-voo da variação confere a peça dela, não a do pai', async () => {
+  const LOG_PAI = `${RENDER_PAI}.json`;
+  const pai = { ...PAI, acoes: [...PAI.acoes, { op: 'validar', render: RENDER_PAI, baseline: 'mais-velha.png', logRender: LOG_PAI }] };
+  const com = validar => ({ pai, rotas: [{ ...filha('paleta'), acoes: [...filha('paleta').acoes, { op: 'validar', ...validar }] }] });
+  // Copiado sem pensar, o log do pai daria o texto por conferido, e a régua seria a peça que o pai já venceu.
+  recusaSemGasto(await variar(com({ logRender: LOG_PAI })), 'bloqueado', /log do pai/, 'log do pai');
+  recusaSemGasto(await variar(com({ baseline: 'mais-velha.png' })), 'bloqueado', /baseline/, 'baseline do pai');
+  const certa = await variar(com({ logRender: `${RENDER_PAI.replace('pai-v1', '{slug}')}.json`, baseline: `./${RENDER_PAI}` }));
+  assert.equal(certa.resultado.status, 'aguardando-rota', textoJson(certa.resultado).slice(0, 400));
+  assert.deepEqual(rotaDoPai(certa).acoes.at(-1), { op: 'validar', logRender: `${RENDER_PAI.replace('pai-v1', '{slug}')}.json` }, 'a rota que o diretor copia já vem sem render, régua e log do pai');
+  const logUnico = { ...pai, acoes: [...PAI.acoes, { op: 'validar', logRender: 'logs/render.jsonl' }] };
+  assert.equal((await variar({ ...com({ logRender: 'logs/render.jsonl' }), pai: logUnico })).resultado.status, 'aguardando-rota', 'log de todas as peças num arquivo só continua valendo');
+});
+
+test('pai que não dá para conferir para a variação antes do diretor', async () => {
+  const casos = [
+    ['leitor sem resposta', 'erro', /não retornou/, { portaoPai: null }],
+    ['artefato incompleto', 'bloqueado', /artefato ausente/, { portaoPai: { ok: false, motivo: 'artefato ausente' } }],
+    ['pai sem rota aprovada', 'bloqueado', /rota aprovada/, { portaoPai: { aprovada: false } }],
+    ['pai sem rota extraída', 'bloqueado', /rota aprovada/, { portaoPai: { rota: undefined } }],
+    ['pai sem acoes', 'bloqueado', /acoes/, { pai: { ...PAI, acoes: undefined } }],
+    ['pai sem compor', 'bloqueado', /acoes/, { pai: { ...PAI, acoes: [PAI.acoes[0]] } }],
+    ['render do pai fora do disco', 'bloqueado', /render/, { portaoPai: { renderJaExiste: false } }],
+    ['render do pai fora do lugar', 'bloqueado', /render/, { pai: { ...PAI, acoes: [PAI.acoes[0], { ...COMPOR_PAI, saida: 'outro/lugar.png' }] } }],
+    ['slug do pai que o shell expandiria', 'bloqueado', /pai/, { pai: { ...PAI, slug: 'pai$HOME', acoes: [PAI.acoes[0], { ...COMPOR_PAI, saida: RENDER_PAI.replace('pai-v1', 'pai$HOME') }] } }],
+    ['pai sem o texto aprovado', 'bloqueado', /pai[^"]*textoEsperado/, { pai: { ...PAI, textoEsperado: undefined } }],
+    ['foto sem a imagem-base', 'bloqueado', /imagemBase/, { args: { imagemBase: undefined } }],
+  ];
+  for (const [nome, status, motivo, opcoes] of casos) {
+    const r = await variar(opcoes);
+    recusaSemGasto(r, status, motivo, nome);
+    assert.deepEqual(r.chamadas.map(c => c.label), ['variacao:pai'], nome);
+  }
+  const texto = filha('paleta');
+  const semImagem = { args: { imagemBase: undefined }, pai: PAI_TEXTO, rotas: [{ ...texto, arquetipo: 'texto', semGeracao: undefined, acoes: [{ ...texto.acoes[0], base: undefined }] }] };
+  assert.equal((await variar(semImagem)).resultado.status, 'aguardando-rota', 'pai sem imagem gerada não precisa de imagemBase');
+  assert.equal((await variar({ variavel: 'imagem', args: { imagemBase: undefined } })).resultado.status, 'aguardando-rota', 'nem a variação que troca a própria imagem');
+});
+
+test('args.variacao inválido morre antes de qualquer agente', async () => {
+  const boa = { rotasPathPai: 'pai__rotas.md', variavel: 'paleta' };
+  const casos = [['texto', 'paleta'], ['nula', null], ['lista', [boa]], ['sem pai', { variavel: 'paleta' }], ['pai fora do workspace', { ...boa, rotasPathPai: '/etc/x.md' }],
+    ['sem variável', { rotasPathPai: 'pai__rotas.md' }], ['duas variáveis', { ...boa, variavel: ['copy', 'paleta'] }], ['público', { ...boa, variavel: 'publico' }],
+    ['uma variável em lista', { ...boa, variavel: ['paleta'] }], ['chave do protótipo', { ...boa, variavel: 'constructor' }], ['imagem-base fora do workspace', { ...boa, imagemBase: '../x.png' }], ['campo a mais', { ...boa, tambem: 'copy' }]];
+  for (const [nome, variacao] of casos) await ERRO_ARGS_SEM_AGENTE({ ...ROTAS, variacao }, nome);
+  await ERRO_ARGS_SEM_AGENTE({ ...PRODUZIR, variacao: boa }, 'no estágio produzir a variável vem do artefato');
+});
+
+test('o pedido ao diretor é outro na variação, e o normal devolve o brief de variação', async () => {
+  const pedido = ({ chamadas }) => labels(chamadas, 'rotas:dirigir')[0].prompt;
+  const normal = pedido(await rodar({ args: ROTAS }));
+  assert.match(normal, /GENUINAMENTE distintas/);
+  assert.match(normal, /variavel[^.]*ok=false[^.]*args\.variacao/, 'sem o modo ligado, o brief de variação volta em vez de virar rotas distintas');
+  assert.match(normal, /baseado_em_analise não conta/, 'o brief comum de sugerir-criativos traz esse campo e não é variação');
+  const paleta = pedido(await variar());
+  assert.doesNotMatch(paleta, /GENUINAMENTE distintas|nunca rodou/);
+  assert.ok(paleta.includes(`"base":"${BASE_PAI}"`) && !paleta.includes('{{BASE}}') && !paleta.includes(GERAR.prompt), 'recebe a rota do pai já com a imagem-base escolhida, sem pedido de foto');
+  assert.match(paleta, /headline do pai entra idêntica[^.]*\. Se ela reprova[^.]*humano[^.]*ok=false\. Promessa falsa[^.]*ok=false/, 'headline fraca só passa com a decisão da pessoa, e promessa falsa nunca');
+  assert.match(pedido(await variar({ variavel: 'copy' })), /frase nova[^.]*4 testes/);
+  assert.match(paleta, /só paleta \(as cores; fonte[^)]*iguais\)/, 'o código não sabe qual opção é cor: quem propõe precisa saber');
+  // O teste do agente falso não vê estas ordens sumirem, e sem elas o run para na recusa ou estraga o vencedor.
+  for (const ordem of [/baseado_em e variavel, o mesmo pai e a mesma variável deste run; se não diz, ok=false/, /Mude somente compor\.opcoes\./,
+    new RegExp(`Confira que ${BASE_PAI} existe no disco; se não existe, ok=false`), /em prancheta\.baselinePath o render do pai/, /Slug novo[^\n]*nunca o do pai/,
+    /baseado_em: pai-v1, variavel: paleta, rota_aprovada: null/, /Não toque no artefato do pai/]) assert.match(paleta, ordem);
+  for (const ordem of [/gerar \{prompt \(o mesmo texto de promptIa\)/, /rough\?: \{tamanho\?, provedor\?\}/, /textoEsperado \([^)]*obrigatório quando a ação compor leva textos\)/]) assert.match(normal, ordem);
+  const semImagem = await variar({ pai: { ...PAI, arquetipo: 'produtotexto', semGeracao: true, promptIa: null, acoes: [{ ...COMPOR_PAI, base: 'produto/mockup.png' }] }, args: { imagemBase: undefined } });
+  assert.equal(rotaDoPai(semImagem).semGeracao, true, 'pai que não gera imagem dá uma variação que não gera');
+  // A variável só chega à produção se o leitor do artefato a devolver.
+  const portao = labels((await rodar({ args: PRODUZIR })).chamadas, 'portao:')[0];
+  assert.match(portao.prompt, /variavel \(sempre: a do frontmatter de uma variação controlada, ou null quando ele não a traz\)/);
+  const { required, properties } = portao.opts.schema.properties.rota;
+  assert.ok(required.includes('variavel'), 'leitor que esquece o campo tiraria as travas da variação em silêncio');
+  assert.deepEqual(properties.variavel.type, ['string', 'null']);
+});
+
+const VARIADA = { ...filha('paleta'), slug: 'slug1', copy: 'Headline: Oferta de verão', briefPath: 'brief.md', briefResumo: 'r', baselinePath: RENDER_PAI, variavel: 'paleta' };
+const produzirVariada = (rota, overrides = {}, args = {}) => rodar({ args: { ...PRODUZIR, ...args }, overrides: { ...portaoCom({ ...VARIADA, ...rota }, { manifesto: MANIFESTO_COR }), ...overrides } });
+
+test('na produção a variação continua presa à variável: régua, headline e correção', async () => {
+  recusaSemGasto(await produzirVariada({ baselinePath: null }), 'bloqueado', /baseline/, 'sem o pai como régua');
+  recusaSemGasto(await produzirVariada({ variavel: 'publico' }), 'erro', /publico/, 'variável desconhecida');
+  const gerandoOutraFoto = { semGeracao: undefined, promptIa: GERAR.prompt, acoes: [GERAR, { ...VARIADA.acoes[0], base: '{{BASE}}' }] };
+  recusaSemGasto(await produzirVariada(gerandoOutraFoto), 'bloqueado', /paleta[^"]*imagem nova/, 'imagem nova numa variação de cor seria a segunda mudança, e paga');
+  assert.equal((await produzirVariada({ ...gerandoOutraFoto, variavel: 'imagem' })).resultado.status, 'verde');
+  const comHeadline = variavel => produzirVariada({ variavel }, {}, { headline: 'Oferta de verão' });
+  recusaSemGasto(await comHeadline('paleta'), 'bloqueado', /paleta[^"]*headline/, 'args.headline trocaria a frase num teste de cor');
+  assert.equal((await comHeadline('copy')).resultado.status, 'verde');
+
+  const limpa = await produzirVariada({});
+  assert.equal(limpa.resultado.status, 'verde', textoJson(limpa.resultado).slice(0, 400));
+  assert.equal(limpa.resultado.rotaAprovada.variavel, 'paleta');
+  assert.match(labels(limpa.chamadas, 'crit:')[0].prompt, /VARIAÇÃO CONTROLADA[^:]*: só paleta muda \(as cores; fonte[^)]*iguais\)[^.]*\. Qualquer outra\s+diferença visível[^.]*é fidelidade_referencia/);
+  assert.match(labels(limpa.chamadas, 'pacote:')[0].prompt, /variavel: paleta/);
+  assert.doesNotMatch(labels((await rodar({ args: PRODUZIR })).chamadas, 'crit:')[0].prompt, /VARIAÇÃO CONTROLADA/);
+
+  // A frase não é o que está em teste: crítica de redação vira aviso. Quando a frase é a variável, segue o fluxo normal.
+  const critica = { 'crit:': () => ({ findings: [F_HEADLINE] }) };
+  const travada = await produzirVariada({}, critica);
+  assert.equal(travada.resultado.status, 'verde');
+  assert.equal(travada.resultado.sinalizacoes.length, 1);
+  assert.equal(labels((await produzirVariada({ variavel: 'copy' }, critica)).chamadas, 'correcao:').length, 1, 'copy');
+  // Na de oferta a frase pode trazer a oferta nova: a crítica dela segue bloqueando, e a correção é que não troca a headline.
+  const deOferta = (copyCorrigida, copy = 'Headline: Oferta de verão | Body: até domingo') => produzirVariada({ variavel: 'oferta', copy }, {
+    'crit:': opts => ({ findings: opts.label === 'crit:i1' ? [F_HEADLINE] : [] }), 'correcao:': () => ({ resumo: 'r', copyCorrigida }) });
+  for (const [nome, args] of [['rotulada', ['Headline: Verão pela metade | Body: até domingo']], ['sem o rótulo', ['Body: até domingo']], ['copy de uma frase só', ['Verão pela metade', 'Oferta de verão']]]) {
+    const { resultado } = await deOferta(...args);
+    assert.equal(resultado.status, 'escalado', `${nome}: ${textoJson(resultado).slice(0, 300)}`);
+    assert.match(textoJson(resultado), /troca a headline, e a variável é oferta/, nome);
+  }
+  const soCorpo = await deOferta('Headline: Oferta de verão | Body: só até domingo');
+  assert.equal(soCorpo.resultado.status, 'verde', textoJson(soCorpo.resultado).slice(0, 300));
+  assert.match(labels(soCorpo.chamadas, 'pacote:')[0].prompt, /só até domingo/);
+  const promessa = (await produzirVariada({}, { 'crit:': () => ({ findings: [{ ...F_HEADLINE, criterio: 'verdade_comercial' }] }) })).resultado;
+  assert.equal(promessa.status, 'bloqueado');
+  assert.match(promessa.acao, /variação de copy/);
+  assert.doesNotMatch(promessa.acao, /args\.headline/, 'a orientação não manda usar o que a produção recusa');
+
+  const corrigir = compor => produzirVariada({}, {
+    'crit:': opts => ({ findings: opts.label === 'crit:i1' ? [CRIT_OVERLAY] : [] }),
+    'correcao:': () => ({ resumo: 'r', acoes: [{ ...VARIADA.acoes[0], ...compor }] }) });
+  const segunda = await corrigir({ textos: { titulo: 'Oferta de verão' }, opcoes: { fonte: 'Inter', fundo: 'verde-escuro' } });
+  assert.equal(segunda.resultado.status, 'verde', textoJson(segunda.resultado).slice(0, 400));
+  assert.match(labels(segunda.chamadas, 'correcao:')[0].prompt, /compor\.opcoes/);
+  // A peça que vai ao ar pode ter passado por correção: o pacote guarda a ação final, e é dela que a próxima variação parte.
+  assert.match(labels(segunda.chamadas, 'pacote:')[0].prompt, /compor da peça final[^\n]*"fundo":"verde-escuro"/);
+  const pedidoDoPai = labels((await variar()).chamadas, 'variacao:pai')[0].prompt;
+  assert.match(pedidoDoPai, /pacotes-aprovacao\/[^\n]*_decisao\.md/);
+  // O pacote antigo fica noutra pasta e não traz a ação final: sem dizer isso, a variação partiria da arte de antes da correção.
+  assert.match(pedidoDoPai, /<data>-<slug>\/[^.]*não traz essa ação[\s\S]*composicao_final: true[\s\S]*ok=false/);
+  const comGerar = await produzirVariada({}, {
+    'crit:': opts => ({ findings: opts.label === 'crit:i1' ? [CRIT_OVERLAY] : [] }),
+    'correcao:': () => ({ resumo: 'r', acoes: [GERAR, { ...VARIADA.acoes[0], opcoes: { fonte: 'Inter', fundo: 'verde-escuro' } }] }) });
+  assert.equal(comGerar.resultado.status, 'verde', textoJson(comGerar.resultado).slice(0, 400));
+  assert.equal(labels(comGerar.chamadas, 'producao:').length, 0, 'a ação gerar que veio na correção não gera imagem');
+  const fora = await corrigir({ formato: 'story', opcoes: { fonte: 'Inter', fundo: 'verde-escuro' } });
+  assert.equal(fora.resultado.status, 'escalado', 'corrigir mexendo em outra variável é decisão da pessoa');
+  assert.match(textoJson(fora.resultado.detalhe), /compor\.formato[^"]*paleta/);
+  assert.equal(labels(fora.chamadas, 'composicao:').length, 1);
+  const pedidoDaCorrecao = labels(fora.chamadas, 'correcao:')[0].prompt;
+  assert.match(pedidoDaCorrecao, /de paleta: muda só as cores[^.]*\. A correção só mexe em compor\.opcoes\.[^.]*devolva em acoes a correção que resolveria/, 'sem a correção na resposta, o run não sabe que precisa parar');
+
+  // Com a foto em teste e um defeito fora dela, seguir pagaria rodada atrás de rodada sem consertar a peça.
+  const naImagem = correcao => produzirVariada({ ...gerandoOutraFoto, variavel: 'imagem' }, {
+    'crit:': opts => ({ findings: opts.label === 'crit:i1' ? [F_IA, CRIT_OVERLAY] : [] }),
+    'correcao:': () => ({ resumo: 'r', promptIa: 'foto com outra luz', copyCorrigida: null, ...correcao }) });
+  const presa = await naImagem({ acoes: [GERAR, { ...gerandoOutraFoto.acoes[1], opcoes: { fonte: 'Inter', fundo: 'preto' } }] });
+  assert.deepEqual([presa.resultado.status, imagensComandadas(presa.chamadas)], ['escalado', 3], textoJson(presa.resultado).slice(0, 400));
+  assert.match(textoJson(presa.resultado.detalhe), /compor\.opcoes\.fundo[^"]*fora da variável imagem/);
+  assert.match(labels(presa.chamadas, 'pacote:')[0].prompt, /Histórico das iterações \(JSON\)[^\n]*fora da variável imagem/);
+  // O mesmo vale quando a correção não chega a dizer o que mudaria fora da foto: recusada, calada ou só com a copy.
+  // E quando o defeito é só da foto, mas a correção pede para mexer na composição: quem decide é a pessoa, antes de pagar.
+  const F_CORPO = { ...FINDING_BASE, criterio: 'voz_da_marca', resumo: 'corpo fora da voz', custoCorrecao: 'copy' };
+  const comDefeito = (findings, correcao = {}, extra = {}) => produzirVariada({ ...gerandoOutraFoto, variavel: 'imagem' }, {
+    'crit:': opts => ({ findings: opts.label === 'crit:i1' ? findings : [] }), 'correcao:': () => ({ resumo: 'r', promptIa: 'foto com outra luz', copyCorrigida: null, ...correcao }), ...extra });
+  const comOpcoes = opcoes => ({ acoes: [GERAR, { ...gerandoOutraFoto.acoes[1], opcoes }] });
+  const recusada = comOpcoes({ inexistente: 'x' });
+  const contraste = { 'preflight:': opts => (opts.label === 'preflight:i1' ? { ...PF_OK, ok: false, falhas: [{ comando: 'c', criterio: 'contraste', resumo: 'texto some no fundo' }] } : PF_OK) };
+  for (const [nome, motivo, ...caso] of [['calada', /ilegível/, [F_IA, CRIT_OVERLAY]], ['recusada', /ilegível/, [F_IA, CRIT_OVERLAY], recusada],
+    ['copy', /corpo fora da voz/, [F_IA, F_CORPO], { copyCorrigida: 'Headline: Oferta de verão | Body: outro' }], ['pré-voo', /texto some no fundo/, [F_IA], {}, contraste],
+    ['só a foto', /compor\.opcoes\.fundo[^"]*fora da variável imagem/, [F_IA], comOpcoes({ fonte: 'Inter', fundo: 'preto' })]]) {
+    const { resultado, chamadas } = await comDefeito(...caso);
+    assert.deepEqual([resultado.status, imagensComandadas(chamadas)], ['escalado', 3], `${nome}: ${textoJson(resultado).slice(0, 300)}`);
+    assert.match(textoJson(resultado.detalhe), motivo, nome);
+    assert.match(resultado.acao, /nenhuma imagem nova foi gerada/, nome);
+  }
+  const soFoto = await comDefeito([F_IA]);
+  assert.deepEqual([soFoto.resultado.status, imagensComandadas(soFoto.chamadas)], ['verde', 5], 'defeito que fica na foto segue normal');
+  // A frase é do pai e não muda: foto que a contradiz é defeito da foto. A trava pedida pela pessoa continua valendo.
+  for (const [criterio, severidade] of [['coerencia_imagem_copy', 'bloqueante'], ['coerencia_imagem_copy', 'nao-bloqueante'], ['headline_tem_ideia', 'nao-bloqueante']]) {
+    const contradiz = { ...FINDING_BASE, criterio, severidade, resumo: 'a foto é de inverno e a frase, de verão', custoCorrecao: 'ia', alvo: 'headline' };
+    const { resultado, chamadas } = await comDefeito([contradiz]);
+    assert.deepEqual([resultado.status, imagensComandadas(chamadas), resultado.sinalizacoes], ['verde', 5, []], `${criterio}/${severidade}`);
+    const pedida = await produzirVariada({ ...gerandoOutraFoto, variavel: 'imagem', headlineTravada: true }, { 'crit:': () => ({ findings: [{ ...contradiz, severidade: 'bloqueante' }] }) });
+    assert.deepEqual([pedida.resultado.status, imagensComandadas(pedida.chamadas), pedida.resultado.sinalizacoes.length], ['verde', 3, 1], `${criterio}: trava pedida`);
+  }
+  const redacao = await comDefeito([{ ...F_HEADLINE, criterio: 'mensagem_completa' }]);
+  assert.deepEqual([redacao.resultado.status, imagensComandadas(redacao.chamadas), redacao.resultado.sinalizacoes.length], ['verde', 3, 1], 'redação da frase do pai segue só sinalizada');
 });

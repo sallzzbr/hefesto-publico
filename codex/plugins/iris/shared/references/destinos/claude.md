@@ -2,6 +2,7 @@
 destino: claude
 aplicaA: "Claude Fable 5.2, Opus 5.6, Sonnet 5.6 e Haiku 5.5 na API e histórico Claude e Claude Code"
 cobertura: [api/claude-fable-5-2, api/claude-opus-5-6, api/claude-sonnet-5-6, api/claude-haiku-5-5]
+semGuia: [claude-code/claude-opus-5-6, claude-code/claude-sonnet-5-6, claude-code/claude-haiku-5-5]
 consultadoEm: 2026-12-22
 revisarAte: 2027-01-22
 fontes: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A11, A12, A13]

@@ -5,35 +5,54 @@ description: Use quando o usuário quiser registrar movimentos, atualizar posiç
 
 # Investimentos
 
-Na primeira utilização, leia `../../RUNTIME.md`,
-`../../shared/skills/investimentos/CONTRATO.md` e `../../shared/skills/orcamento/references/defaults.md`. Este
-entrypoint e o runtime prevalecem para paths, ferramentas e autorização.
+Na primeira utilização, leia `../../RUNTIME.md` e `../../shared/skills/orcamento/references/defaults.md`.
+Antes de executar este fluxo, leia `../../shared/skills/investimentos/CONTRATO.md`, que traz as regras e as
+proibições, e, antes de cada fase, a reference que ele indica em **Leitura por fase**
+(`../../shared/skills/investimentos/references/`). Após uma compactação, releia esta skill, o contrato e a
+reference da fase atual antes de agir. Este entrypoint e o runtime prevalecem para paths, ferramentas e
+autorização.
 
 ## Fluxo nativo
 
 1. Resolva a subpasta `investimentos/` e valide os cabeçalhos de carteira, movimentos, snapshots
    e metas antes de propor alteração.
-2. Extraia apenas fatos visíveis nos documentos do usuário. Para posições, materialize os dados
-   e execute `python3 -B ../../shared/scripts/posicoes.py` conforme o contrato; não calcule variação
-   de cabeça.
-3. Monte o lote completo com antes/depois: movimentos são append-only, carteira guarda estado
-   atual, snapshots preservam histórico e metas são declarações do usuário. O espelho de aporte
-   no livro do orçamento é despesa na categoria `Investimentos`: o resumo o mostra como investido
-   no mês, fora das despesas e da análise de gastos, e o conta como poupança. O espelho de
-   resgate é receita nessa categoria: o resumo o mostra como resgatado no mês, fora das receitas
-   e da taxa, e o soma no saldo em caixa. Provento não usa esse espelho.
-4. Mostre o lote e grave somente depois do ok (seção abaixo). Releia os alvos imediatamente
-   antes da gravação; depois, releia e confronte com o resultado esperado. Retorno incerto exige
-   reconciliação, nunca repetição cega.
+2. Extraia apenas fatos visíveis nos documentos do usuário. Para posições, materialize os dados com o
+   nome da carteira ("CDB BANCO X 102% DO CDI" é o "CDB Banco X 102% CDI"; na dúvida, pergunte, e mostre
+   os pares na confirmação) e execute `python3 -B ../../shared/scripts/posicoes.py` conforme o contrato,
+   com `--snapshots` e `--movimentos`; não calcule variação de cabeça. Faça as `perguntas` antes do ok:
+   o saldo já traz o aporte ou o resgate do dia (`--inclui` ou `--nao-inclui`, que vira
+   `inclui_movimentos_do_dia` no snapshot), a troca do saldo já gravado nesta data e o ativo novo de
+   nome parecido com o de um ausente. Com `print_mais_antigo_que_a_carteira`, avise com destaque e
+   confira a data: a linha da carteira não muda, só o snapshot é proposto. Ativo novo aceito leva para
+   os snapshots o `snapshot_se_cadastrar` dele, junto com a linha completa na carteira.
+3. Monte o lote completo com antes/depois, com `python3 -B ../../shared/scripts/gravacao.py montar`: a
+   saída do `posicoes.py` entra como veio, e `conferir` aponta movimento igual já registrado e, com
+   `--snapshots`, print do ativo no dia do movimento: pergunte se o saldo já o trazia e grave a resposta
+   na linha do snapshot. Carteira guarda o estado atual; movimentos e snapshots preservam o histórico, e
+   linha errada se corrige com `trocar` ou `remover`; metas são declarações do usuário. O valor do
+   movimento é sempre positivo, e o sentido vem de `operacao`: resgate impresso com sinal de menos é
+   gravado sem ele. O espelho de aporte no livro do orçamento é despesa na categoria `Investimentos`: o
+   resumo o mostra como investido no mês, fora das despesas e da análise de gastos, e o conta como
+   poupança. O espelho de resgate é receita nessa categoria: o resumo o mostra como resgatado no mês,
+   fora das receitas e da taxa, e o soma no saldo em caixa. Provento não usa esse espelho.
+4. Mostre o lote e grave somente depois do ok (seção abaixo).
 
 ## Escrita segura no Drive
 
-Para cada arquivo, releia imediatamente antes de gravar e compare com a versão usada na proposta.
-Se mudou, interrompa e mostre o novo lote para confirmação. Use a revisão esperada se o conector permitir.
-Releia depois de gravar e confira conteúdo, identificadores e número de ocorrências.
-Em timeout ou resultado incerto, nunca repita a escrita automaticamente. Releia cada destino e
-separe o que foi confirmado do que continua pendente. Se a leitura falhar ou houver ambiguidade,
-pare e peça conferência. Só proponha repetir a parte comprovadamente ausente, com nova confirmação.
+O conector não edita arquivo nem acrescenta linha: ele cria arquivo e manda arquivo para a lixeira. Toda
+gravação cria a versão nova do arquivo inteiro. Antes da primeira da sessão, leia
+`../../shared/skills/orcamento/references/gravacao-segura.md`. Sempre nesta ordem:
+
+1. Ache o arquivo pelo nome exato. Dois com o mesmo nome: pare e pergunte qual vale, também para ler.
+2. Baixe o arquivo, monte a cópia com o `gravacao.py`, mostre o que ele devolveu e espere o ok.
+3. Releia imediatamente antes de gravar. Se mudou, interrompa e mostre o novo lote para confirmação.
+4. Crie o arquivo novo como CSV, sem converter em planilha do Google.
+5. Releia depois de gravar e compare com o script. Só se estiver igual, mande o antigo para a lixeira.
+
+Em timeout ou resultado incerto, nunca repita a gravação: releia cada destino e separe o que foi
+confirmado do que continua pendente. Só proponha repetir a parte comprovadamente ausente, com nova
+confirmação. Se a lixeira recusar, não insista: diga qual é o arquivo novo e peça que o usuário apague o
+antigo.
 
 Confira cada posição da carteira e cada linha de snapshots, movimentos e livro separadamente. Uma atualização confirmada da carteira pode ter o snapshot pendente.
 

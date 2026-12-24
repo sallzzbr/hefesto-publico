@@ -1,6 +1,6 @@
 # Perfil backend
 
-Acrescente `backend` ao perfil `base` de `quality-contract.md` quando tocar servidor ou
+Acrescente `backend` ao perfil `base` de `autoria-de-codigo.md` quando tocar servidor ou
 persistência. Planeje limites e falhas antes de implementar; mantenha a arquitetura do projeto.
 
 | ID | Aplicação e evidência |

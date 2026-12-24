@@ -1,5 +1,31 @@
 # Changelog — odin
 
+## 4.0.21 (2026-12-24)
+
+- Os pedidos do Loop citam cada referência do plugin pelo caminho absoluto. Antes o agente recebia só o nome do arquivo, não o encontrava na pasta do projeto e seguia sem a regra (issue 298).
+- `autoria-de-codigo.md` reúne as regras de quem escreve o código. O operário deixa de abrir o contrato de qualidade inteiro, de 28 KB.
+- No Loop, o agente principal lê só as seções que a tabela "Leitura por fase" indica. A leitura de uma entrega avulsa cai de 286 mil para 221 mil bytes, com um teste que cobra o teto. No Solo os arquivos continuam lidos inteiros.
+- O ensaio do portão é obrigatório em toda SPEC nova ou alterada, com a mesma frase em todos os textos (issue 303).
+- `entregar` avisa, no pedido de OK da branch, quando a base local difere da remota ou quando não deu para conferir. Por HTTP, a consulta desiste depois de 15 segundos sem resposta e não pede usuário. Nada é baixado.
+- `descobrir` traz as regras e os pedidos de autorização no começo do arquivo, onde sobrevivem à compactação (issue 302).
+- Os protocolos de `steps-detalhados.md` foram para o arquivo da fase que os usa, e nenhum parágrafo de instrução passa de 2.000 caracteres.
+- O contrato do revisor explica o diff em partes, a lista `arquivosLidos` e o `porque` obrigatório em toda confirmação. A `entregar` aceita como vermelho, em Python, o import de módulo novo pelo nome com pontos.
+
+## 4.0.20 (2026-12-24)
+
+- O portão TDD aceita como vermelho o teste que importa um módulo Python novo, declarado numa unidade e ainda inexistente. O script anota em que pastas do projeto o Python procurou o módulo, e só conta o arquivo declarado numa delas (issue 296).
+- Arquivo de teste que não carrega por faltar o módulo novo é aceito também quando o `node --test` ou o unittest o conta como um teste, e em pasta com espaço no nome. O pedido e o bloqueio ensinam a testar função nova em módulo que já existe.
+- A mutação mede a cópia em monorepo com pacote importado pelo nome. Quando o teste lê a pasta real, como em pacote Python editável, o mutante sai como não medido, com o motivo. Antes saía como sobrevivente, e o Loop pedia teste para linha já coberta.
+- Medir com uv ou pnpm 11 deixa o `.venv` e o `node_modules` do projeto como estavam. Se algo mudar essas pastas, o script avisa.
+- Mutante que impede o arquivo de carregar não descarta mais as outras medições. Arquivo movido conta só as linhas novas, e crase ou aspa em regex e em template não escondem código.
+- O portão aceita opção que só muda a saída, como `--verbose` ou `-rA`, e a que desliga a cobertura. Na recusa, diz qual opção, prefixo ou alvo não aceitou e o que usar. Quando os casos passam e a cobertura mínima do projeto deixa a saída diferente de zero, o motivo aparece.
+- Nome de arg desconhecido ou `tiering` fora do formato para o run antes do primeiro agente, com o nome do campo. Antes era ignorado: `orcamentoChamada`, sem o "s", rodava sem o teto aprovado.
+- O verde exige prova de cada comando do projeto: a validação traz código de saída e resumo de cada um, e `validacaoFinal.comandos` só lista comando com prova. O que faltou ganha uma recoleta; sem prova de novo, o run termina em erro (issue 297).
+- Diff acima do limite de saída vira um índice com o tamanho de cada arquivo, e o conteúdo vem em partes (`inspecionar-git.mjs diff … --parte N`). Cada lente e a auditoria listam pelo nome os arquivos alterados que leram; se faltar um, o run não fecha verde. Se nem os nomes couberem na saída, a mensagem manda usar uma base mais próxima ou dividir a entrega.
+- Em todo desfecho, o relatório traz o que cada operário relatou, as decisões do arquiteto com o motivo, os arquivos alterados fora da área das unidades, os achados refutados com o motivo e as falhas que não viraram correção nem valeram como prova. As decisões do arquiteto seguem nos pedidos seguintes, também na outra iteração.
+- O mesmo achado escrito com outras palavras conta como o mesmo entre iterações. Impressão da worktree que faltou ou veio errada ganha uma recoleta. A ação final diz a causa da parada e o saldo que sobrou. Teste vermelho vai só para a unidade dona do critério; se seguir vermelho, vai a todas, com o relato dela.
+- Antes de pedir teste novo, a mutação roda contra cada sobrevivente os testes que o projeto já tinha. Duas unidades que dividem arquivo rodam em sequência; a SPEC que repete o arquivo em duas unidades sem contrato é bloqueada.
+
 ## 4.0.19 (2026-12-23)
 
 - Saíram os seis comandos com nome de skill: `acompanhar`, `definir`, `descobrir`, `desenvolver`, `dev-loop` e `entregar`. O Claude Code entregava o comando no lugar da skill, e as regras dela não chegavam, nem depois de uma compactação (só `entregar` mandava ler o arquivo da skill). O que se digita não muda: `/odin:descobrir` agora abre a própria skill.

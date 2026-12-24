@@ -6,9 +6,10 @@
 # sozinho e reprova. Toda verificação daqui é determinística: exit code, não julgamento.
 #
 # FONTE ÚNICA: os comandos vivem em `package.json` (scripts) e a explicação de por que cada um
-# tem a forma que tem vive em `AGENTS.md` > "Verificação antes de commitar". Este arquivo só
-# os invoca. Não copie comando para cá — foi a duplicação em 4 lugares que deixou o piso do
-# mutation score errado em todos eles na primeira versão deste trabalho.
+# tem a forma que tem vive na seção "Verificação antes de commitar" do `AGENTS.md` e no
+# documento que ela liga. Este arquivo só os invoca. Não copie comando para cá — foi a
+# duplicação em 4 lugares que deixou o piso do mutation score errado em todos eles na primeira
+# versão deste trabalho.
 #
 # ⚠️ ESTE WORKFLOW NÃO IMPEDE MERGE, E NÃO HÁ O QUE FAZER A RESPEITO. Bloquear PR exigiria os
 # 5 jobs como *required status checks*, o que depende de branch protection ou ruleset —
@@ -64,7 +65,9 @@ jobs:
     outputs:
       suites: ${{ steps.decisao.outputs.suites }}
       mutation: ${{ steps.decisao.outputs.mutation }}
+      repeticao: ${{ steps.decisao.outputs.repeticao }}
       prova: ${{ steps.decisao.outputs.prova }}
+      verde: ${{ steps.decisao.outputs.verde }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,17 +143,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # A suíte da publicação roda `npm test` inteiro sobre o stage (C9), inclusive o pytest: o job
-      # precisa do mesmo Python e das mesmas deps do job de pytest.
+      # A suíte do odin roda pytest de verdade, e a da publicação repete `npm test` inteiro sobre a
+      # árvore pública (C9) quando a repetição não foi dispensada: o job usa o mesmo Python e as mesmas
+      # deps do job de pytest. Leva uns 10 segundos, então fica fora da dispensa.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Deps Python (stage da publicação)
+      - name: Deps Python
         run: |
           python -m pip install --upgrade pip
           pip install 'pytest==9.1.1' 'pytest-cov==7.1.0'
           for r in plugins/*/scripts/requirements.txt; do pip install -r "$r"; done
+      # Em PR que não muda o publicador, o inventário, os runners, os package.json nem esta esteira, o C9 monta
+      # a árvore pública, passa a guarda e valida, sem repetir as suítes. A publicação continua rodando tudo.
       - name: Executar Node
+        env:
+          DISPENSAR_REPETICAO: ${{ needs.validar.outputs.repeticao }}
         run: npm run test:node
 
   testes-python:
@@ -186,7 +194,8 @@ jobs:
           pip install 'pytest==9.1.1' 'pytest-cov==7.1.0'
           for r in plugins/*/scripts/requirements.txt; do pip install -r "$r"; done
       # `test:py` encadeia uma invocação de pytest por plugin: hermes e mimyr colidem numa invocação
-      # única. O porquê está no AGENTS.md; os comandos, no package.json.
+      # única. O porquê está no documento que a seção "Verificação antes de commitar" do AGENTS.md
+      # liga; os comandos, no package.json.
       - name: Executar pytest
         run: npm run test:py
       # Piso de cobertura do hestia: e o codigo que mexe com dinheiro. Sinal fraco
@@ -206,57 +215,35 @@ jobs:
     # (`thresholds.break`), que é quem reprova: o job sai != 0 sozinho quando o score cai
     # abaixo dele. Não replique o número aqui.
     #
-    # Cota de CI: o job pesado só roda quando o diff toca o alvo mutilado ou a suíte que
-    # o mede (validador ou régua de decisão). O job continua
-    # existindo e termina em sucesso nos demais casos: o filtro é um passo inicial que calcula os
-    # arquivos alterados (base do PR, ou o evento anterior em push), e os passos pesados têm `if`.
+    # Cota de CI: os passos pesados só rodam quando o diff toca um alvo mutilado, a suíte que o mede
+    # ou a ferramenta (validador ou régua de decisão). O job continua existindo e termina em sucesso nos
+    # demais casos. A lista e a comparação ficam em `decidir-ci.mjs`, com teste: do package.json contam só
+    # os scripts da mutation e as devDependencies, senão mudar um piso de pytest custava meia hora.
+    # O PR compara com a master; o push, com o último commit da master que teve CI verde, para um commit
+    # fora do alvo não passar por cima de uma mutation vermelha ou ainda rodando.
     # Não usa `paths:` de workflow (um check filtrado fora nunca reporta) nem action de terceiros.
-    # Sem base comparável, ou em disparo manual, roda por inteiro.
+    # Sem base comparável, em disparo manual ou sem a resposta do filtro, roda por inteiro.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Mudou o alvo da mutation?
-        id: alvo
-        run: |
-          base=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags origin "${{ github.base_ref }}"
-            base="origin/${{ github.base_ref }}"
-          elif [ "${{ github.event_name }}" = "push" ] && [ -n "${{ github.event.before }}" ] && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            base="${{ github.event.before }}"
-          fi
-          if [ -z "$base" ]; then
-            echo "sem base comparável ou disparo manual: roda a mutation"
-            echo "rodar=true" >> "$GITHUB_OUTPUT"
-          else
-            diff_status=0
-            git diff --quiet "$base"...HEAD -- \
-              plugins/hefesto/skills/validar-plugin/scripts/validar.mjs plugins/hefesto/tests stryker.conf.json \
-              plugins/hermes/skills/regua-decisao/scripts/regua-decisao.mjs plugins/hermes/tests/regua-decisao.test.mjs stryker.regua.conf.json \
-              package.json package-lock.json scripts/verificar-mutantes.mjs scripts/manutencao.mjs scripts/cli-mutacao.mjs || diff_status=$?
-            if [ "$diff_status" -gt 1 ]; then exit "$diff_status"; fi
-            if [ "$diff_status" -eq 1 ]; then
-              echo "alvo, testes ou infraestrutura da mutation alterados: roda a mutation"
-              echo "rodar=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "sem mudança no alvo, testes ou infraestrutura de mutation: execução dispensada"
-              echo "rodar=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-      - if: steps.alvo.outputs.rodar == 'true'
-        uses: actions/setup-node@v4
+      # O filtro é um script, então o Node vem antes dele. Sem cache: o `npm ci` leva segundos.
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-      - if: steps.alvo.outputs.rodar == 'true'
+      - name: Mudou o alvo da mutation?
+        id: alvo
+        env:
+          ULTIMO_VERDE: ${{ needs.validar.outputs.verde }}
+        run: node scripts/decidir-ci.mjs mutacao
+      - if: steps.alvo.outputs.rodar != 'false'
         run: npm ci
       - name: Executar mutation
-        if: steps.alvo.outputs.rodar == 'true'
+        if: steps.alvo.outputs.rodar != 'false'
         run: npm run mutation
       - name: Relatório
-        if: always() && steps.alvo.outputs.rodar == 'true'
+        if: always() && steps.alvo.outputs.rodar != 'false'
         uses: actions/upload-artifact@v4
         with:
           name: mutation-report

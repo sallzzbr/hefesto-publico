@@ -11,7 +11,7 @@ import { estimar, revisaoHarness } from '../plugins/odin/shared/skills/dev-loop/
 
 import { argsComOrigemFixture, preflightDaFixture, DEFAULTS as odinFixtures } from '../../plugins/odin/tests/support/fixtures-harness.mjs';
 import { DEFAULTS as mimyrFixtures } from '../../plugins/mimyr/tests/support/fixtures-harness.mjs';
-import { DEFAULTS as hermesFixtures } from '../../plugins/hermes/tests/support/fixtures-harness.mjs';
+import { CRITICA, DEFAULTS as hermesFixtures } from '../../plugins/hermes/tests/support/fixtures-harness.mjs';
 
 const CODEX = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixturesPorPlugin = { odin: odinFixtures, mimyr: mimyrFixtures, hermes: hermesFixtures };
@@ -196,7 +196,7 @@ test('Hermes pelo bridge: replay mantém a falha de pré-voo e um run novo segue
   assert.equal(resultado.rodadasIa, 1);
   assert.equal(resultado.pacote, 'pacotes/slug1');
   const composicao = chamadas.find(c => c.label.startsWith('composicao:'));
-  assert.match(composicao.prompt, /--base marketing\/criativos\/base\/slug1__cand2_iter1\.png --saida marketing\/criativos\/renders\/segmento\/slug1\.png/);
+  assert.match(composicao.prompt, /--base marketing\/criativos\/base\/slug1__rota1__cand2_iter1\.png --saida marketing\/criativos\/renders\/segmento\/slug1\.png/);
   assert.ok(!composicao.prompt.includes('{{BASE}}'));
   assert.equal(chamadas.find(c => c.label.startsWith('selecao:')).papel, 'hermes:validador-de-criativo');
 });
@@ -209,7 +209,7 @@ test('Hermes real: headline travada com verdade_comercial confirmada encerra blo
   const { resultado, chamadas } = await completar(t, {
     plugin: 'hermes',
     args: { estagio: 'produzir', rotasPath: 'rotas.md', perfil: 'maximo', python: '.venv/bin/python', hoje: DATA, headlineTravada: true },
-    overrides: { 'crit:': () => ({ findings: [promessa] }) },
+    overrides: { 'crit:': () => ({ ...CRITICA, findings: [promessa] }) },
   });
   assert.equal(resultado.status, 'bloqueado');
   assert.equal(resultado.fase, 'Crit');
@@ -236,6 +236,70 @@ test('Hermes real: formatoAnuncio passa pelo bridge sem alterar o contrato local
   assert.deepEqual(resultado.rotas.map(r => r.formatoAnuncio), ['mensagem-de-celular', 'post-it']);
   assert.ok(resultado.rotas.every(r => !('estilo' in r)));
   assert.equal(chamadas.filter(c => c.label.startsWith('rough:')).length, 2);
+});
+
+test('Hermes real: rotas prontas e variação controlada passam pelo bridge com os schemas próprios', async t => {
+  const args = { estagio: 'rotas', python: '.venv/bin/python', hoje: DATA };
+  const { artefatoPath, ...prontas } = hermesFixtures['rotas:dirigir']();
+  const lidas = await completar(t, { plugin: 'hermes', args: { ...args, rotasPath: 'prontas__rotas.md' },
+    overrides: { 'rotas:ler': () => ({ ...prontas, roughsNoDisco: [prontas.rotas[0].acoes[0].saida] }) } });
+  assert.equal(lidas.resultado.status, 'aguardando-rota');
+  assert.equal(lidas.resultado.rotasPath, 'prontas__rotas.md');
+  assert.deepEqual(lidas.chamadas.map(c => c.label), ['rotas:ler', 'rough:rota2'], 'o rough que já existe não é pago de novo');
+
+  const portao = hermesFixtures['portao:validar']();
+  const pai = { ...portao.rota, slug: 'pai', arquetipo: 'texto', promptIa: null };
+  const compor = { ...pai.acoes[0], base: undefined };
+  const { base, ...doPai } = { ...compor, saida: compor.saida.replace('slug1', 'pai') };
+  const { base: _, ...daFilha } = { ...compor, textos: { titulo: 'Verão pela metade' } };
+  const variada = await completar(t, { plugin: 'hermes', args: { ...args, briefPath: 'brief.md', variacao: { rotasPathPai: 'pai__rotas.md', variavel: 'copy' } },
+    overrides: {
+      'variacao:pai': () => ({ ...portao, renderJaExiste: true, rota: { ...pai, acoes: [doPai] } }),
+      'rotas:dirigir': () => ({ ...prontas, artefatoPath, prancheta: { baselinePath: doPai.saida },
+        rotas: [{ n: 1, nome: 'frase nova', arquetipo: 'texto', segmento: pai.segmento, textoEsperado: 'Verão pela metade', acoes: [daFilha] }] }),
+    } });
+  assert.equal(variada.resultado.status, 'aguardando-rota', JSON.stringify(variada.resultado));
+  assert.deepEqual(variada.chamadas.map(c => c.papel), ['hermes:produtor-de-criativo', 'hermes:diretor-de-arte']);
+  assert.deepEqual(variada.resultado.variacao.mudancas.map(m => m.campo), ['textoEsperado', 'compor.textos.titulo']);
+});
+
+// No bridge a queda de um subagente encerra o run sem voltar ao corpo do fluxo: sem o registro, o que já foi pago sumia da resposta.
+test('Hermes real: subagente que cai depois da geração paga devolve em continuacao o que já existe', async t => {
+  const args = { estagio: 'produzir', rotasPath: 'rotas.md', python: '.venv/bin/python', hoje: DATA };
+  const cair = async (passo, overrides) => {
+    const { pacote, run, pedido } = await ateSolicitacao(t, { plugin: 'hermes', args, overrides }, passo);
+    const { status, resultado } = await responder(pacote, run, pedido.id, { erro: 'o subagente caiu' });
+    assert.deepEqual([status, resultado.status], ['concluido', 'erro'], passo);
+    return resultado.continuacao;
+  };
+  assert.notEqual((await cair('portao:'))?.requerReconciliacao, true, 'antes de pagar não há o que reconciliar');
+  assert.deepEqual([(await cair('producao:')).requerReconciliacao], [true], 'a geração pode ter saído antes da queda');
+  const defeito = { 'crit:': () => ({ ...CRITICA, findings: [{ criterio: 'legibilidade_thumbnail', resumo: 'ilegível', evidencia: 'e', cenario: 'c', severidade: 'bloqueante', confianca: 'confirmado', custoCorrecao: 'overlay' }] }) };
+  for (const [passo, comRender, overrides] of [['selecao:', false], ['composicao:', false], ['crit:', true], ['correcao:', true, defeito], ['pacote:', true]]) {
+    const { requerReconciliacao, parcial } = await cair(passo, overrides);
+    assert.deepEqual([requerReconciliacao, parcial.candidatos.length, !!parcial.render], [true, 3, comRender], passo);
+  }
+});
+
+test('Hermes real: rascunho que cai devolve em continuacao os que já foram pagos', async t => {
+  const args = { estagio: 'rotas', briefPath: 'brief.md', python: '.venv/bin/python', hoje: DATA };
+  for (const respondidos of [0, 1]) {
+    const { pacote, run } = await ateSolicitacao(t, { plugin: 'hermes', args }, 'rough:');
+    const pedidos = (await proximo(pacote, run)).solicitacoes;
+    assert.deepEqual(pedidos.map(p => p.label), ['rough:rota1', 'rough:rota2']);
+    if (respondidos) await responder(pacote, run, pedidos[0].id, { resultado: hermesFixtures['rough:'](pedidos[0]) });
+    const { status, resultado } = await responder(pacote, run, pedidos[1].id, { erro: 'o subagente caiu' });
+    assert.deepEqual([status, resultado.status], ['concluido', 'erro']);
+    const { requerReconciliacao, parcial } = resultado.continuacao || {};
+    assert.equal(requerReconciliacao, true, 'o que já saiu pode ter sido cobrado');
+    assert.equal(parcial.rotasPath, 'rotas.md');
+    assert.deepEqual(parcial.geracoes.map(g => [g.chamada, g.resultado?.artefatos ?? null]),
+      [['rough:rota1', respondidos ? ['marketing/criativos/base/slug1__rota1_rough.png'] : null], ['rough:rota2', null]]);
+    assert.ok(parcial.geracoes.every(g => g.comando.includes(g.saida)), 'quem reconcilia precisa do comando e do arquivo');
+  }
+  // Antes do primeiro rascunho não há o que reconciliar.
+  const { pacote, run, pedido } = await ateSolicitacao(t, { plugin: 'hermes', args }, 'rotas:');
+  assert.equal((await responder(pacote, run, pedido.id, { erro: 'o subagente caiu' })).resultado.continuacao, undefined);
 });
 
 test('Hermes real: bridge recusa chave antiga da rota e preserva o pedido pendente', async t => {
@@ -278,7 +342,7 @@ test('Hermes real: confirmação de promessa da headline travada passa pelo brid
     const { resultado, chamadas } = await completar(t, {
       ...HERMES, args: ARGS_TRAVADA,
       overrides: {
-        'crit:': () => ({ findings: [IDEIA_NA_HEADLINE] }),
+        'crit:': () => ({ ...CRITICA, findings: [IDEIA_NA_HEADLINE] }),
         'promessa:': () => ({ promessaFalsa, porque: promessaFalsa ? 'o catálogo não tem personalização' : 'o catálogo tem personalização; a crítica é só de ideia' }),
       },
     });
@@ -321,8 +385,8 @@ async function ateSolicitacao(t, { plugin, args, overrides = {} }, prefixo) {
 test('Hermes real: o bridge recusa veredito e confirmação de promessa sem porque', async t => {
   const { alvo: _alvo, ...SEM_ALVO } = IDEIA_NA_HEADLINE;
   const casos = [
-    ['confirmar:', { args: { ...ARGS_TRAVADA, headlineTravada: false }, overrides: { 'crit:': () => ({ findings: [{ ...SEM_ALVO, criterio: 'texto_correto', confianca: 'plausivel', custoCorrecao: 'overlay' }] }) } }, 'real', { real: false, porque: 'relido com zoom: a palavra está correta' }],
-    ['promessa:', { args: ARGS_TRAVADA, overrides: { 'crit:': () => ({ findings: [IDEIA_NA_HEADLINE] }) } }, 'promessaFalsa', { promessaFalsa: false, porque: 'o catálogo tem personalização' }],
+    ['confirmar:', { args: { ...ARGS_TRAVADA, headlineTravada: false }, overrides: { 'crit:': () => ({ ...CRITICA, findings: [{ ...SEM_ALVO, criterio: 'texto_correto', confianca: 'plausivel', custoCorrecao: 'overlay' }] }) } }, 'real', { real: false, porque: 'relido com zoom: a palavra está correta' }],
+    ['promessa:', { args: ARGS_TRAVADA, overrides: { 'crit:': () => ({ ...CRITICA, findings: [IDEIA_NA_HEADLINE] }) } }, 'promessaFalsa', { promessaFalsa: false, porque: 'o catálogo tem personalização' }],
   ];
   for (const [prefixo, config, campo, valida] of casos) {
     const { pacote, run, pedido } = await ateSolicitacao(t, { ...HERMES, ...config }, prefixo);
@@ -341,7 +405,7 @@ test('Hermes pelo bridge: espaços e pontuação não contornam o mínimo da ref
       const { resultado } = await completar(t, { ...HERMES,
         args: promessa ? ARGS_TRAVADA : { ...ARGS_TRAVADA, headlineTravada: false },
         overrides: {
-          'crit:': () => ({ findings: [promessa ? IDEIA_NA_HEADLINE : { ...semAlvo, criterio: 'texto_correto', confianca: 'plausivel', custoCorrecao: 'overlay' }] }),
+          'crit:': () => ({ ...CRITICA, findings: [promessa ? IDEIA_NA_HEADLINE : { ...semAlvo, criterio: 'texto_correto', confianca: 'plausivel', custoCorrecao: 'overlay' }] }),
           'confirmar:': () => ({ real: false, porque }),
           'promessa:': () => ({ promessaFalsa: false, porque }),
         },
@@ -363,12 +427,30 @@ test('Hermes pelo bridge: campo extra no achado é recusado sem alterar o estado
   const antes = readFileSync(join(run, 'state.json'), 'utf8');
   for (const campo of ['campoExtra', 'criterioOriginal', 'reclassificacao', 'porquePromessa']) {
     const findings = [{ ...IDEIA_NA_HEADLINE, [campo]: 'valor não previsto' }];
-    await assert.rejects(responder(pacote, run, pedido.id, { resultado: { findings } }), new RegExp(`campo extra ${campo}`));
+    await assert.rejects(responder(pacote, run, pedido.id, { resultado: { ...CRITICA, findings } }), new RegExp(`campo extra ${campo}`));
     assert.equal(readFileSync(join(run, 'state.json'), 'utf8'), antes, campo);
   }
   const valido = { ...IDEIA_NA_HEADLINE, acaoSugerida: 'rever a headline' };
-  const depois = await responder(pacote, run, pedido.id, { resultado: { findings: [valido] } });
+  const depois = await responder(pacote, run, pedido.id, { resultado: { ...CRITICA, findings: [valido] } });
   assert.ok(!depois.solicitacoes?.some(s => s.id === pedido.id), 'alvo e acaoSugerida continuam permitidos');
   assert.equal(depois.status, 'aguardando');
   assert.ok(depois.solicitacoes.some(s => s.label.startsWith('promessa:')));
+});
+
+test('Hermes pelo bridge: crítica sem a frase, sem a lista ou com pulo indevido é recusada antes de virar verde', async t => {
+  const args = { estagio: 'produzir', rotasPath: 'rotas.md', perfil: 'maximo', python: '.venv/bin/python', hoje: DATA };
+  const { pacote, run, pedido } = await ateSolicitacao(t, { ...HERMES, args }, 'crit:');
+  const motivo = 'a rota não traz vencedora para comparar';
+  for (const [campos, recusa] of [
+    [{ comunica3s: undefined }, /campo obrigatório comunica3s/],
+    [{ criteriosPulados: undefined }, /campo obrigatório criteriosPulados/],
+    [{ comunica3s: 'ok' }, /texto curto/],
+    [{ criteriosPulados: [{ criterio: 'fidelidade_referencia', motivo: 'sem' }] }, /texto curto/],
+    [{ criteriosPulados: [{ criterio: 'verdade_comercial', motivo }] }, /enum/],
+  ]) {
+    const resultado = JSON.parse(JSON.stringify({ ...CRITICA, ...campos }));
+    await assert.rejects(responder(pacote, run, pedido.id, { resultado }), recusa, JSON.stringify(campos));
+  }
+  const saida = await responder(pacote, run, pedido.id, { resultado: { ...CRITICA, criteriosPulados: [{ criterio: 'fidelidade_referencia', motivo }] } });
+  assert.equal(saida.solicitacoes[0].label, 'pacote:montar');
 });

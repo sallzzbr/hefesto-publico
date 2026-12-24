@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as ios from '../scripts/plano-ios.mjs';
 
@@ -358,4 +358,17 @@ test('a CLI sai com código 1, relata a tentativa incerta e libera a trava', t =
   assert.deepEqual(saida.ultimaTentativa, { categoria: 'dispositivo', id: retirar });
   assert.deepEqual(saida.pendentes, []);
   assert.equal(existsSync(join(coreSimulator, '.higeia-remocao-ios')), false);
+});
+
+test('a CLI também roda quando o caminho do plugin passa por link simbólico', t => {
+  const pasta = mkdtempSync(join(tmpdir(), 'higeia-ios-'));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const real = fileURLToPath(new URL('../scripts/plano-ios.mjs', import.meta.url));
+  symlinkSync(dirname(real), join(pasta, 'scripts'), 'junction');
+  // Um modo desconhecido é recusado antes de qualquer consulta ao simctl.
+  for (const script of [real, join(pasta, 'scripts', 'plano-ios.mjs')]) {
+    const resultado = spawnSync(process.execPath, [script, 'desconhecido'], { encoding: 'utf8', timeout: 5000 });
+    assert.equal(resultado.status, 1, script);
+    assert.match(resultado.stderr, process.platform === 'darwin' ? /^Use prever/ : /requer macOS/);
+  }
 });

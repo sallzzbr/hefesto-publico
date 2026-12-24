@@ -39,7 +39,7 @@ Escolha as lentes conforme risco e perfil — **uma lente por passada, um reviso
   fato alegado. A contagem não decide a qualidade: interface de uso único pode proteger
   fronteira e testabilidade; explique o defeito concreto da abstração para propor mudança.
 - R3 avalia necessidade, responsabilidade e manutenção; poucas linhas/arquivos não provam
-  simplicidade. Use `quality-contract.md` e perfis selecionados em toda lente. Receba o
+  simplicidade. Use `quality-contract.md`, `autoria-de-codigo.md` e perfis selecionados em toda lente. Receba o
   contrato aprovado com recorte da unidade, convenções e `decomposition`, além da SPEC/diff.
 - A auditoria já existente cobre cada check em `qualityReview`, confrontando `qualityInventory`
   e `qualityExecutions` literais, incluindo outputs, com os alvos aprovados de cada check.

@@ -8,7 +8,7 @@
 
 ## Portas de entrada (quem autora ≠ quem executa)
 
-Com SPEC indicada ou trabalho em curso, siga a [entrada pelo meio](../../entregar/references/steps-detalhados.md#entrada-pelo-meio)
+Com SPEC indicada ou trabalho em curso, siga a [entrada pelo meio](../../entregar/references/continuidade-e-retomada.md#entrada-pelo-meio)
 antes do opt-in. Só revisão termina em leitura. Para continuar a implementação, preserve o diff,
 use a SPEC indicada e confirme a origem anterior ao trabalho. Contrato incompleto volta a
 `entregar` só pelo que falta. A SPEC de trabalho novo é aprovada em `entregar`.
@@ -35,8 +35,9 @@ qualquer consulta pontual dentro do loop.
 Formato canônico, regras e gate de prontidão: `references/spec-template.md`. Pré-condições que
 o harness checa e devolve como bloqueio se faltarem: critérios todos verificáveis e mapeados
 pra teste executável; unidades com **arquivos disjuntos e contratos explícitos** (é isso que
-permite operários em paralelo sem worktree); pendências bloqueadoras do gate de prontidão
-zeradas ou aceitas por escrito.
+permite operários em paralelo sem worktree; arquivo repetido sem contrato bloqueia, e com contrato
+as unidades rodam em sequência); pendências bloqueadoras do gate de prontidão zeradas ou aceitas por
+escrito.
 
 ## 💸 Plano de custo/rigor (OBRIGATÓRIO antes de invocar)
 
@@ -106,8 +107,8 @@ Use as unidades e testes reais. Aqui `piso` projeta 49 chamadas para seis rodada
 (6 de preparação, 7 por rodada e uma avaliação do arquiteto). `chamadasAoFecharNaIteracao`
 projeta 50 com a medição de mutação. Correções seletivas podem custar menos. O teto de 80
 inclui **todos** os despachos do run, desde a preparação até consultas, fallback, pareceres,
-recoletas, confirmações e mutação. Não garante seis rodadas. Planejamento anterior e ensaio
-separado têm custo próprio. Inclua-os explicitamente na autorização se previstos.
+recoletas, confirmações e mutação. Não garante seis rodadas. O planejamento anterior
+e o ensaio do portão têm custo próprio, fora dessa conta. Inclua os dois na autorização.
 Se houver run comparável, mostre chamadas e duração reais do Log junto da projeção.
 
 Registre o teto aprovado no Log e nos args como inteiro seguro positivo. Não combine

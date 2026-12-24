@@ -23,8 +23,11 @@ entre sessões, use `iris:delegar-agente`.
 1. **Destino.** Leia a decisão de cobertura em `${CLAUDE_PLUGIN_ROOT}/references/destinos/desconhecido.md`
    para todo destino, inclusive versão informada de família conhecida. Siga a regra de
    consulta oficial e de saída portátil. Modelo já informado não se pergunta de novo.
-2. **Contexto.** Leia `${CLAUDE_PLUGIN_ROOT}/references/principios.md` e, se existir, o cartão
-   em `${CLAUDE_PLUGIN_ROOT}/references/destinos/` (`claude.md`, `openai.md`, `gemini.md`).
+2. **Contexto.** Leia `${CLAUDE_PLUGIN_ROOT}/references/principios.md`. Do cartão da família em
+   `${CLAUDE_PLUGIN_ROOT}/references/destinos/` (`claude.md`, `openai.md` ou `gemini.md`), se
+   existir, leia primeiro só o cabeçalho (as 12 primeiras linhas). O corpo do cartão e a
+   consulta à documentação dependem da decisão de cobertura: não os adiante, nem na mesma
+   chamada. Do corpo, leia só o que ela mandar usar.
 3. **Lacunas reais.** Falta algo que só o usuário sabe e que muda o prompt (critério de pronto,
    público, restrição)? Uma pergunta por vez, com o porquê. O que der para inferir, infira e
    declare como suposição.

@@ -1,7 +1,7 @@
 ---
 name: analisar-produto
 description: "Analyze which product attributes (the axes of the business profile) actually explain sales, with a deterministic statistical script. Use when the user asks 'qual atributo vende mais', análise de produto, qual item produzir, investir ou rever, concentração da vitrine, 'a diferença é real ou é sorte', Simpson/confusão entre atributos. Somente leitura."
-allowed-tools: Read, Grep, Glob, Bash(node:*)
+allowed-tools: Read, Grep, Glob, Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/analisar-produto/scripts/analisar-produto.mjs" *)
 ---
 
 # Analisar Produto
@@ -18,7 +18,7 @@ nunca de cabeça: o modelo monta a entrada, roda, e traduz o resultado.
 
 1. **Monte o JSON de entrada** já agregado por item (Meta: impressões e cliques; GA4: views e
    compras do item), com `eixos` do perfil, mais a tabela de catálogo (`item` e o mapa `eixos` com um valor
-   por eixo) e a tabela de exceções de nomes. Contrato exato em `references/contrato.md`. Preserve impressões e cliques ausentes. Com `cliques_ausentes`, confira os itens indicados antes de recomendar uma mudança na arte. Se a junção de anúncios falhar, reconcilie os nomes antes de sugerir verba.
+   por eixo) e a tabela de exceções de nomes. Contrato exato em `references/contrato.md`. Preserve impressões, cliques e compras ausentes: 0 só quando o export mediu zero. Item anunciado sem linha no GA4 também é compra ausente: só escreva `ga4_views: 0` e `ga4_compras: 0` se o export cobre o catálogo inteiro e ele não aparece lá. Item sem anúncio e sem linha fica fora da média: com `sem_linha_no_ga4`, confira se o export veio inteiro antes de seguir Produzir, Investir ou Rever. Com `cliques_ausentes`, confira os itens indicados antes de recomendar uma mudança na arte. Com `compras_ausentes` ou `ga4_fora_do_catalogo`, Produzir, Investir e Rever saem suspensos: complete o dado ou reconcilie os nomes e rode de novo. Se a junção de anúncios falhar, reconcilie os nomes antes de sugerir verba.
 2. **Sem PII.** Nada de e-mail, CPF, telefone, endereço ou nome de cliente. A contagem de compras da
    venda interna (a regra do perfil em `exclusao_vendas_internas`, quando houver) já retirada da fonte de vendas, que a fonte de tráfego não separa, entra só como número, em unidades, em `vendas_internas_excluidas`. O script recusa PII em qualquer formato (e-mail, CPF com ou sem pontuação, telefone, endereço, inclusive
    ofuscados) tanto na entrada quanto na saída; a mensagem diz o campo, e a saída é renomear o item

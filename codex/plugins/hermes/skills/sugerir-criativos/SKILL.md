@@ -1,6 +1,6 @@
 ---
 name: sugerir-criativos
-description: "Use para propor portfólio de cinco conceitos de anúncio e briefs de teste para produto, público e objetivo definidos."
+description: "Use para propor portfólio de conceitos de anúncio e briefs de teste para produto, público e objetivo definidos."
 ---
 
 # sugerir-criativos
@@ -12,9 +12,9 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 Consulte o dossiê do segmento antes de propor conceitos. Se faltar ou estiver vencido (`valido_ate` anterior a hoje), pare e use [pesquisar-antes-de-criar](../pesquisar-antes-de-criar/SKILL.md). Só prossiga sem dossiê se o humano disser "sem pesquisa". Registre a dispensa no brief e no backlog. Com o dossiê, cite o achado que fundamenta cada ideia e justifique divergências de evidência forte.
 
 1. Exija produto, público e objetivo. Leia branding, claims/ofertas/catálogo e frases banidas por lookup, personas e evidência recente. Sem análise na janela recente do contrato, inclua banner de conceitos baseados só em contexto de marca.
-2. Cubra cinco ângulos: escalar vencedor, dor PAS, resultado BAB, prova social/UGC e combinação não testada. Não invente performance nem prova social. Falta de evidência para ângulo vira lacuna explícita, nunca frase vazia para cumprir contagem.
-3. Consulte a voz de cliente disponível. Prepare de oito a dez candidatas distribuídas pelos ângulos e estilos do cardápio. Antes de entregar qualquer headline, declare hook ou afirmação direta. Aplique quatro testes do contrato: troca do termo definidor (só hook; registre dispensa na direta), fala humana, e daí, verdade comercial. Cumplicidade sem observação específica reprova. Travessão/meia-risca e desconto escrito como preço reprovam fala.
-4. Peça ao humano que escolha entre as candidatas aprovadas. Por conceito: hipótese com fonte, observação humana, arte executável, estilo do anúncio, arquétipo, headline dentro do limite do contrato, body/CTA/URL reais e teste com UMA variável, sucesso/pausa ancorados no CAC vigente. Sem economia, faixa provisória a ajustar, não régua confirmada.
+2. Cubra todos os ângulos do contrato: escalar vencedor, dor PAS, resultado BAB, prova social/UGC e combinação não testada. Não invente performance nem prova social. Falta de evidência para ângulo vira lacuna explícita, nunca frase vazia para cumprir contagem.
+3. Consulte a voz de cliente disponível. Prepare as candidatas, na quantidade do contrato, distribuídas pelos ângulos e estilos do cardápio. Antes de entregar qualquer headline, declare hook ou afirmação direta. Aplique todos os testes de copy do contrato: troca do termo definidor (só hook; registre dispensa na direta), fala humana, e daí, verdade comercial. Cumplicidade sem observação específica reprova. Travessão/meia-risca e desconto escrito como preço reprovam fala.
+4. Peça ao humano que escolha entre as candidatas aprovadas. Antes de escrever, leia o [conceito completo e a gravação](../../shared/skills/sugerir-criativos/references/conceito-e-gravacao.md). Por conceito: hipótese com fonte, observação humana, arte executável, estilo do anúncio, arquétipo, headline dentro do limite do contrato, body/CTA/URL reais e teste com UMA variável, sucesso/pausa ancorados no CAC vigente. Sem economia, faixa provisória a ajustar, não régua confirmada.
 5. Grave os briefs escolhidos com `estilo` e o backlog com lacunas, prioridades e links no marketing/criativos/briefs resolvido. Não produza nem publique arte; brief escolhido segue criativo-fluxo e portão de ideia.
 
 ## Dependências e saída

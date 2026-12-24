@@ -34,7 +34,7 @@ The user should provide:
 1. Course slug (`<curso>`)
 2. Module number and title
 3. Chapter title and slug
-4. Chapter position: page X of Y, previous/next page titles and URLs
+4. Chapter position inside the module: page X of Y, previous/next page titles and URLs
 5. Topic scope and desired depth
 6. Optional source material: docx excerpts, transcript excerpts, diagnostic notes, references
 
@@ -78,17 +78,19 @@ Diagramas são SVG inline com `<text>` em coordenadas fixas, sem layout automát
 Texto que estoura o `viewBox` ou colide com outro texto não aparece no HTML — só na página aberta.
 Depois de criar ou editar um diagrama, rode:
 
-    "<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/checar_svg_overflow.py" "./courses/<curso>"
+    "<python-do-venv-resolvido>" "${CLAUDE_PLUGIN_ROOT}/scripts/checar_svg_overflow.py" "./courses/<curso>" --arquivo "modulo-N/<slug>.html"
 
-Ele mede a largura real com as métricas das fontes do curso (`./courses/<curso>/fonts/`);
+Só o capítulo indicado reprova; problema em outra página sai em `avisos`. Ele mede a largura real
+com as métricas das fontes do curso (`./courses/<curso>/fonts/`);
 **não estime largura por contagem de caracteres**. Requer o venv do workspace (bootstrap no
 README do plugin). Dois erros de projeto já conhecidos: largura codificando significado
 (barras que estreitam brigam com o texto) e linhas empilhadas com espaçamento < `font-size`.
 
-O script considera transformações SVG, estilos inline e texto misto em `tspan`. Forneça
-`viewBox` com largura e altura positivas. Se algum diagrama ficar sem medida, confira
-a indicação por arquivo e corrija a causa antes de concluir. Confira também a página no
-navegador. A altura e os limites de textos rotacionados são aproximações. Folhas de estilo
+Ponha tamanho, peso, espaçamento, âncora e transformação no próprio elemento, em atributo ou
+`style`. Quando o valor vem de uma regra de `<style>` da página, ou o texto está em `textPath` ou
+`foreignObject`, o diagrama sai como "não medido" e reprova. Forneça `viewBox` com largura e altura
+positivas. Se algum diagrama ficar sem medida, corrija a causa indicada antes de concluir. Confira
+também a página no navegador. A altura e os limites de textos rotacionados são aproximações. Folhas de estilo
 externas e o posicionamento de caracteres por listas exigem inspeção visual.
 
 ## Voice and persona rules
@@ -112,4 +114,4 @@ After writing, report:
 Para os comandos acima, resolva `<python-do-venv-resolvido>` no venv do workspace
 (`.venv/bin/python` em POSIX ou `.venv/Scripts/python.exe` no Windows). Verifique o
 interpretador e as dependências de `requirements.txt` antes de executar; se faltarem,
-pare com mensagem de ambiente e indique o bootstrap de `gerar-curso`, sem instalar sozinho.
+pare com mensagem de ambiente e indique o bootstrap de `../gerar-curso/references/preparacao.md`, sem instalar sozinho.

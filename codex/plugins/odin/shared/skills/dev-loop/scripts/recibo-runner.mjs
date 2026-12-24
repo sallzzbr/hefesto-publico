@@ -50,14 +50,19 @@ try {
       if (executados) throw new Error('pytest: falha de preparação ou encerramento ao lado de casos executados.');
       erroDeCarga = recibo.erros.join('\n');
     }
-    // Pytest usa 1 para falhas de teste. Interrupção, erro interno ou de uso nunca provam morte.
-    if (!(erroDeCarga ? [1, 2] : [0, 1]).includes(proc.status)) throw new Error('pytest encerrou sem concluir a medição.');
+    // Pytest usa 1 para falhas de teste. Interrupção, erro interno ou de uso nunca provam morte. Com
+    // `arquivo::caso` ele sai 4 (caso não achado) quando o arquivo não carrega: só o erro de carga separa os dois.
+    if (!(erroDeCarga ? [1, 2, 4] : [0, 1]).includes(proc.status)) throw new Error('pytest encerrou sem concluir a medição.');
   } else throw new Error('Reporter de arquivo desconhecido.');
   if (!arquivos.length || arquivos.some(p => resolve(p) !== resolve(arquivo))) throw new Error(`${formato} precisa executar somente ${arquivo}. Seleção observada: ${JSON.stringify(arquivos)}`);
   if (erroDeCarga && proc.status !== 0) {
     console.error(erroDeCarga);
     process.exitCode = 85; // arquivo atribuído, falhou ao carregar antes dos casos
   } else {
+    if (executados && !falhas && proc.status !== 0) {
+      const desligar = { pytest: '--no-cov', vitest: '--coverage.enabled=false' }[formato];
+      throw new Error(`${formato}: todos os casos de ${arquivo} passaram e o runner saiu ${proc.status}: um limite global, em geral a cobertura mínima do projeto, reprovou a execução de um arquivo só.${desligar ? ` Desligue a cobertura no comando com ${desligar}.` : ''}`);
+    }
     if (!executados || (proc.status !== 0) !== (falhas > 0)) throw new Error(`${formato}: contagem de casos ou código de saída incompatível com o recibo de ${arquivo}.`);
     if (formato !== 'pytest') process.stdout.write(json);
     else {

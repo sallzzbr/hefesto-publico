@@ -2,7 +2,7 @@
 // caracteres com exit 0, cerca de 10.000 com exit diferente de 0). Estes casos rodam o script real num
 // repositório git real, com mais de 200 arquivos alterados, e o harness real com a saída dele.
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -38,7 +38,7 @@ function repositorio(t, { rastreados = 110, extras = 110 } = {}) {
   const script = (...a) => spawnSync(process.execPath, [SCRIPT, ...a], { cwd: root, env, encoding: 'utf8' });
   const cli = (...a) => script('quality', ...a);
   const spec = (paths, ...a) => cli('--recibo', JSON.stringify(paths), base, '--pedido', ID_EVIDENCIA, ...a);
-  return { root, tmp, env, base, criar, script, cli, spec };
+  return { root, tmp, env, base, git, criar, script, cli, spec };
 }
 const ARGS = { workspaceRoot: '/workspace', scriptsDir: SCRIPTS, specPath: SPEC, branch: 'feat/x', perfil: 'economico', validacoes: ['npm test'], hoje: '2026-12-21' };
 const FONTE = readFileSync(join(SCRIPTS, '../harness/loop.mjs'), 'utf8').split('\n');
@@ -109,6 +109,25 @@ test('o que não cabe nem compacto vira recusa que nomeia tamanho e limite', t =
   const inv = ler(s);
   assert.deepEqual([inv.files, inv.uninspected], [[], []]);
   assert.match(inv.errors[0], /^saída do inventário com \d+ caracteres passa do limite de 28000/);
+});
+
+test('297: na validação, o inventário compacto traz o nome dos alterados que ninguém pediu, enquanto couber', t => {
+  const nomes = n => Array.from({ length: n }, (_, i) => rastreado(i));
+  const medir = (r, pedidos) => { const s = r.cli(JSON.stringify(pedidos), r.base, '--compacto'); assert.equal(s.status, 0, s.stderr); return { ...ler(s), tamanho: s.stdout.length }; };
+  const cabe = repositorio(t, { rastreados: 110, extras: 0 });
+  assert.deepEqual(medir(cabe, ['src/a.js', SPEC]).omitidos, { files: 110, nomes: nomes(110) });
+  // Os nomes ocupam só a folga: nunca tiram um pedido nem fazem a saída passar do limite.
+  const sobra = repositorio(t, { rastreados: 400, extras: 0 });
+  for (const pedidos of [['src/a.js', SPEC], nomes(180)]) {
+    const { files, omitidos, tamanho, errors } = medir(sobra, pedidos);
+    assert.deepEqual([errors, files.map(f => f.path)], [[], [...pedidos].sort()]);
+    const fora = nomes(400).filter(p => !pedidos.includes(p));
+    assert.equal(omitidos.files, fora.length);
+    assert.ok(omitidos.nomes.length > 0 && omitidos.nomes.length < fora.length, `${omitidos.nomes.length} de ${fora.length}`);
+    assert.deepEqual(omitidos.nomes, fora.slice(0, omitidos.nomes.length));
+    assert.equal(omitidos.semNome, fora.length - omitidos.nomes.length);
+    assert.ok(tamanho <= 28001 && tamanho > 27800, `saída com ${tamanho} caracteres`);
+  }
 });
 
 test('medição seguinte lista só o extra novo e o que mudou desde a Spec', t => {
@@ -232,6 +251,34 @@ for (const caso of ['intactos', 'mudou', 'digest-omitido']) {
     }
   });
 }
+
+test('297: a leitura é cobrada pelo nome de cada alterado, inclusive o antigo do que foi renomeado num commit anterior', async t => {
+  const r = repositorio(t, { rastreados: 110, extras: 0 });
+  const antigos = [0, 1, 2].map(rastreado), novos = antigos.map(p => p.replace('rastreado', 'renomeado'));
+  antigos.forEach((p, i) => renameSync(join(r.root, p), join(r.root, novos[i])));
+  r.git('add', '-A');
+  r.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'renomeia');
+  const medir = p => doPedido(r, p, []), deFora = ['README.md', 'package.json', 'src/outro.js'];
+  for (const [nome, citou, segunda, status] of [
+    ['leu tudo e citou o nome atual', [], faltam => faltam, 'verde'],
+    ['não leu os três e citou arquivos de fora do diff', deFora, () => deFora, 'erro'],
+  ]) {
+    const { resultado, chamadas } = await rodar({ args: { ...ARGS, workspaceRoot: r.root, baseRef: r.base, origemBase: { step5: r.base } }, overrides: {
+      'spec:inventario': (_o, _c, p) => ({ qualityInventory: medir(p) }),
+      'tdd:portao': () => { r.criar(TESTE, '// caso\n'); return DEFAULTS['tdd:portao'](); },
+      'tdd:vermelho': (o, c, p) => ({ ...DEFAULTS['tdd:vermelho'](o, c, p), alteracoes: alteracoesDoPedido(r, p, []) }),
+      'tdd:inventario': (_o, _c, p) => ({ qualityInventory: medir(p) }),
+      'validar:': (o, _c, p) => ({ ...DEFAULTS['validar:'](o), qualityInventory: medir(p) }),
+      'rev:': (o, c, p) => ({ findings: [], arquivosLidos: [...DEFAULTS['rev:'](o, c, p).arquivosLidos.filter(x => !antigos.includes(x)), ...citou] }),
+      'recoleta:leitura:': (_o, _c, p) => ({ findings: [], arquivosLidos: segunda(/sem leitura declarada: ([^\n]*)/.exec(p)[1].split(', ')) }),
+    } });
+    const pedido = chamadas.find(c => c.label === 'recoleta:leitura:rev:corretude:i1')?.prompt ?? '';
+    assert.ok(pedido.includes(`sem leitura declarada: ${antigos.join(', ')}\n`), nome + ': ' + (/sem leitura[^\n]*/.exec(pedido)?.[0] ?? 'sem recoleta'));
+    assert.equal(resultado.status, status, nome + ': ' + JSON.stringify(resultado.detalhe));
+    if (status === 'erro') assert.ok(antigos.every(p => resultado.detalhe.includes(p)), resultado.detalhe);
+    rmSync(join(r.root, TESTE));
+  }
+});
 
 test('Loop bloqueia com a causa quando o registro some antes da Validar ou alteracoes não cabe', async t => {
   const r = repositorio(t), tamanhos = [], medir = p => doPedido(r, p, tamanhos);

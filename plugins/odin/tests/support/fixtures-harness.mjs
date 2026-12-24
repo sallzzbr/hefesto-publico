@@ -63,9 +63,28 @@ export const inventarioDoPedido = prompt => {
 const crc32Local = (texto) => { let c = 0xFFFFFFFF; for (let i = 0; i < texto.length; i++) { const u = texto.charCodeAt(i); for (const b of u < 256 ? [u] : [u & 0xFF, u >>> 8]) { c ^= b; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1)); } } return ((c ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0'); };
 const medicaoSemCandidato = (prompt) => {
   const achado = /mutantes\.mjs'? medir '?([0-9a-fA-F]{40,64}|HEAD)'?/.exec(String(prompt ?? ''));
-  const e = { amostrados: 0, base: achado ? achado[1] : 'HEAD', candidatos: 0, controle: { execucoes: [], ok: false }, linhasAcrescentadas: {}, mutantes: [], removida: true, worktreeIntacta: true };
+  const e = { amostrados: 0, base: achado ? achado[1] : 'HEAD', candidatos: 0, controle: { execucoes: [], ok: false }, linhasAcrescentadas: {}, mutantes: [], removida: true, testesDoProjeto: [], vinculosAlterados: [], worktreeIntacta: true };
   return { ...e, conferencia: crc32Local(JSON.stringify(e)) };
 };
+// 297: a validação prova cada comando do projeto, e quem revisa declara o que leu. O que o caso não tratou sai do próprio
+// pedido: comando listado saiu 0 (1, se o caso o relata em falhas) e todo arquivo do inventário foi lido. Resposta que já
+// traz o campo, mesmo vazio, segue como está; sem o pedido (default chamado por um override), nada é completado.
+export function completarProvas(opts, prompt, resposta) {
+  const campos = opts?.schema?.properties;
+  if (!campos || typeof prompt !== 'string' || !resposta || typeof resposta !== 'object') return resposta;
+  if (campos.validacoesExecutadas && !Object.hasOwn(resposta, 'validacoesExecutadas')) {
+    const vermelhos = (Array.isArray(resposta.falhas) ? resposta.falhas : []).map(f => String(f?.comando));
+    resposta = { ...resposta, validacoesExecutadas: [...prompt.matchAll(/^ {4}- `(.+)`$/gm)].map(([, comando]) => {
+      const caiu = vermelhos.some(v => v.includes(comando));
+      return { comando, exitCode: caiu ? 1 : 0, resumo: caiu ? 'falhou' : 'ok' };
+    }) };
+  }
+  if (campos.arquivosLidos && !Object.hasOwn(resposta, 'arquivosLidos')) {
+    const inventario = JSON.parse(/Inventário [^:\n]*: (\{.*\})\.$/m.exec(prompt)?.[1] ?? '{"files":[]}');
+    resposta = { ...resposta, arquivosLidos: [...inventario.files.map(f => f.path), ...(inventario.omitidos?.nomes ?? [])] };
+  }
+  return resposta;
+}
 export const DEFAULTS = {
   'spec:ids': () => ({idEvidencia:ID_EVIDENCIA,quality:structuredClone(LEGACY_QUALITY),ok:true,ids:['C1'],erros:[],verificacoesComplementares:{},tipos:{C1:'reproducao'}}),
   'spec:validar': () => ({
@@ -84,11 +103,11 @@ export const DEFAULTS = {
   'impl:': () => ({ status: 'concluida', resumo: 'ok', escada: [{ item: 'fn', degrau: 7, porque: 'nada reusável' }], arquivosTocados: ['src/a.js'] }),
   'consulta:': () => ({ decisao: 'use A', porque: 'mais simples' }),
   'impressao:': () => ({ impressao: IMP_C }),
-  'validar:': (o) => ({ qualityExecutions: [], qualityInventory: structuredClone(LEGACY_INVENTORY), verde: true, falhas: [], execucoes: idsDoSchema(o).map((t) => execucao(t, true)), hashesDosTestes: { [TESTE]: HASH_A } }),
+  'validar:': (o, _c, p) => completarProvas(o, p ?? o?.prompt, { qualityExecutions: [], qualityInventory: structuredClone(LEGACY_INVENTORY), verde: true, falhas: [], execucoes: idsDoSchema(o).map((t) => execucao(t, true)), hashesDosTestes: { [TESTE]: HASH_A } }),
   // `linhasRemovidasAcumuladas` (3.0.3, required no schema da auditoria) só vai quando o schema do pedido o declara:
   // o bridge Codex recusa campo extra, então a fixture acompanha o schema em vez de adivinhá-lo.
-  'ponytail:': (o) => ({ qualityReview: structuredClone(LEGACY_REVIEW), dependenciasNovas: [], duplicacoes: [], abstracoesUsoUnico: [], forasDeEscopo: [], linhasAdicionadasAcumuladas: 12, ...(o?.schema?.properties?.linhasRemovidasAcumuladas ? { linhasRemovidasAcumuladas: 0 } : {}) }),
-  'rev:': () => ({ findings: [] }),
+  'ponytail:': (o, _c, p) => completarProvas(o, p ?? o?.prompt, { qualityReview: structuredClone(LEGACY_REVIEW), dependenciasNovas: [], duplicacoes: [], abstracoesUsoUnico: [], forasDeEscopo: [], linhasAdicionadasAcumuladas: 12, ...(o?.schema?.properties?.linhasRemovidasAcumuladas ? { linhasRemovidasAcumuladas: 0 } : {}) }),
+  'rev:': (o, _c, p) => completarProvas(o, p ?? o?.prompt, { findings: [] }),
   'confirmar:': () => ({ real: false, porque: 'não reproduz' }),
   'mutar:medir:': (o, _c, prompt) => medicaoSemCandidato(prompt ?? o?.prompt),
 };

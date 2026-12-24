@@ -20,8 +20,9 @@ papel, rebaixamento só nos steps mecânicos. A skill define **quando** rodar,
 **como montar** a invocação e os princípios que o script aplica. Não re-implemente o loop em
 prosa: invoque o harness.
 
-**References (carregar sob demanda):** `references/quality-contract.md` (piso obrigatório do
-planejamento à execução e auditoria; carregar perfis adjacentes selecionados na SPEC) · `references/spec-template.md` (formato canônico da SPEC
+**References (sob demanda, nas seções que a tabela de leitura do `SKILL.md` dá):** `references/quality-contract.md` (piso obrigatório do
+planejamento à execução e auditoria; carregar perfis adjacentes selecionados na SPEC) · `references/autoria-de-codigo.md`
+(o que cada `Q-*` pede e como escrever o código; no Loop, quem lê inteiro é o operário) · `references/spec-template.md` (formato canônico da SPEC
 + gate de prontidão) · `references/escada-ponytail.md` (FONTE ÚNICA das regras ponytail P1–P18
 + resumo do portão TDD; compartilhada com a `entregar`) · `references/protocolo-revisao-adversarial.md`
 (as 3 lentes que o harness usa; leitura pra entender/ajustar) · `harness/loop.mjs` (o script —
@@ -46,12 +47,13 @@ com o porquê).
    mecânico roda CADA teste da SPEC pelo próprio comando, de forma independente, e executa o
    script Node de hashes; a validação de cada iteração repete as duas coisas, e teste alterado,
    reprodução ainda vermelha ou controle que ficou vermelho é bloqueante automático, sem
-   confirmação. Cada hash viaja com uma conferência que o controlador recalcula (desde a
+   confirmação. Teste vermelho volta só para a unidade dona do critério e, se seguir vermelho, para todas, com o relato dela; sem dona única, para
+   todas. Cada hash viaja com uma conferência que o controlador recalcula (desde a
    2.4.12): cópia errada do agente é erro de transporte, recolhido uma vez, e nunca conta como
    teste alterado.
 7. **O operário decide o desenho interno da unidade.** Mudança de contrato, interface pública
    ou dependência exige consulta ao arquiteto (**Fable quando disponível, senão Opus**), com teto de 2 por unidade
-   por iteração; consulta que revela furo na spec escala pro humano. Nunca 2 arquitetos em
+   por iteração; consulta que revela furo na spec escala pro humano. A decisão segue em todo pedido posterior à unidade, ao arquiteto e aos revisores. Nunca 2 arquitetos em
    paralelo — o script tem **fila em código**: com operários paralelos, duas unidades bloqueadas
    ao mesmo tempo esperam a vez em vez de decidir arquitetura concorrentemente.
 
@@ -65,8 +67,9 @@ iteração. Não há limite fixo de iterações. Preserve a SPEC, os testes prot
 aprovada. Reaproveite a execução compatível. Nunca reinicie para renovar o saldo.
 
 - **Progresso.** Compare testes por ID, falhas por comando, caso e evidência, e achados
-  por cenários. Confira as impressões das duas últimas árvores. Na árvore nova, demonstre
-  redução dos bloqueios sem introduzir outros, ou a primeira validação verde com pendência
+  por lente, arquivo e linha próxima, mesmo com outra redação. Confira as impressões das duas
+  últimas árvores: a que falta ou não confere ganha uma recoleta, `recoleta:impressao:i<N>`.
+  Na árvore nova, demonstre redução dos bloqueios sem introduzir outros, ou a primeira validação verde com pendência
   de revisão localizada. Reformular o relato não conta. Um ciclo A–B–A encerra.
 - **Estratégia.** Após duas tentativas sem progresso, só `mudar` com uma alternativa
   inédita e verificável do arquiteto pode liberar nova tentativa. A partir da quinta
@@ -76,7 +79,7 @@ aprovada. Reaproveite a execução compatível. Nunca reinicie para renovar o sa
   de 1 a 500 caracteres). Duas estratégias novas consecutivas sem sucesso encerram o run.
   Uma mudança fora da SPEC exige decisão humana. Pare com o diagnóstico quando faltar saldo
   ou prova.
-- **Poda.** Na [poda incremental](quality-contract.md#evolução-do-código-e-poda-incremental), a auditoria procura código morto causado pela entrega. Em `poda` registre
+- **Poda.** Na [poda incremental](autoria-de-codigo.md#evolução-do-código-e-poda-incremental), a auditoria procura código morto causado pela entrega. Em `poda` registre
   `antes`, `depois` e `candidatos`. Só bloqueie após confirmação independente de que um
   símbolo privado de arquivo tocado, com unidade única na tabela, perdeu o último uso
   nesta entrega. Busque usos na base e na árvore atual, inclusive os dinâmicos.

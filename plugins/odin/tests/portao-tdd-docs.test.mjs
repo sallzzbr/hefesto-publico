@@ -24,8 +24,12 @@ const lerCompleta = (skill) => skillCompleta(resolve(ODIN, 'skills'), skill);
 // As varreduras por arquivo também leem as references que receberam o detalhe das skills longas.
 const referenciasPorFase = () => Object.entries(REFERENCIAS_POR_FASE)
   .flatMap(([skill, refs]) => refs.map((ref) => [`skills/${skill}/references/${ref}.md`, ler]));
-import { REFERENCIAS_POR_FASE, skillCompleta } from './support/skill-completa.mjs';
+import { REFERENCIAS_POR_FASE, rotaCodex, skillCompleta } from './support/skill-completa.mjs';
 import { estimar, revisaoHarness } from '../skills/dev-loop/scripts/preflight-loop.mjs';
+
+// O dev-loop nativo do Codex é partido por fase e manda ler o domínio (issue 303): a regra vale se a rota chega nela.
+const ROTA_CODEX = rotaCodex(CODEX);
+const NATIVAS_DO_LOOP = readdirSync(resolve(CODEX, 'skills/dev-loop/references')).map((f) => `skills/dev-loop/references/${f}`);
 
 // Trecho entre dois marcadores (o fim é opcional). Marcador ausente falha alto, em vez de
 // devolver o arquivo inteiro e deixar a asserção casar em outra seção.
@@ -145,14 +149,12 @@ test('contrato de conversa: mecânico se verifica e autorização registrada se 
   assert.match(c, /`\[Step N\] \[autorização\] <data> · <autor> · <ação> · <escopo> · <citação>`/);
   assert.match(c, /git symbolic-ref/);
   assert.match(c, /criteriosAprovados/);
-  assert.match(c, /steps-detalhados\.md#base-da-entrega-no-loop/);
+  assert.match(c, /implementacao-e-validacao\.md#base-da-entrega-no-loop/);
   assert.match(c, /commit, push, PR e publicação[^.]*sessão corrente/);
 });
 
 test('a retomada reapresenta a pergunta [pendente] sem resposta antes de seguir', () => {
-  const entregar = recorte(lerCompleta('entregar'), '## 🔄 Retomada', '## Quando NÃO usar');
-  assert.match(entregar, /\[pendente\][^\n]*reapresent/);
-  const protocolo = recorte(ler('skills/entregar/references/steps-detalhados.md'), '## Protocolo de retomada', '## Reporte final');
+  const protocolo = recorte(ler('skills/entregar/references/continuidade-e-retomada.md'), '## 🔄 Retomada');
   assert.match(protocolo, /\[pendente\][^\n]*reapresent/);
   assert.match(protocolo, /nunca presum/i);
   assert.match(protocolo, /\[autorização\]/);
@@ -167,12 +169,11 @@ test('a entregar não pergunta antes de passo mecânico nem pede OK de novo para
 
 test('desvio fora do escopo vira pendência pela P14 sem perguntar', () => {
   const s = lerCompleta('entregar');
-  const passos = ler('skills/entregar/references/steps-detalhados.md');
   assert.match(s, /Fora do escopo vira pendência pela P14, sem perguntar; pergunte só se o desvio impede um critério da SPEC/);
   assert.doesNotMatch(s, /perguntar se corrige agora ou depois/);
   assert.doesNotMatch(s, /desvio agora × depois/);
-  assert.doesNotMatch(passos, /Perguntar ao usuário se quer corrigir o desvio/);
-  assert.match(passos, /Decisão: <corrigido agora \| registrado para depois/);
+  assert.doesNotMatch(s, /Perguntar ao usuário se quer corrigir o desvio/);
+  assert.match(s, /Decisão: <corrigido agora \| registrado para depois/);
 });
 
 test('Step 3 usa a branch principal detectada e só pergunta com falha ou mais de um candidato', () => {
@@ -181,7 +182,7 @@ test('Step 3 usa a branch principal detectada e só pergunta com falha ou mais d
   assert.match(step3, /informe em uma linha/);
   assert.match(step3, /mais de um candidato/);
   assert.match(step3, /patterns-por-projeto/);
-  assert.doesNotMatch(ler('skills/entregar/references/steps-detalhados.md'), /Step 3 — qual branch base\?/);
+  assert.doesNotMatch(lerCompleta('entregar'), /Step 3 — qual branch base\?/);
 });
 
 test('Step 8 é passo mecânico e reporta falha de ambiente como ambiente', () => {
@@ -190,7 +191,7 @@ test('Step 8 é passo mecânico e reporta falha de ambiente como ambiente', () =
   assert.match(step8, /passo mecânico/);
   assert.match(step8, /ambiente[^\n]*path[^\n]*variável/);
   assert.match(step8, /nunca código ou teste da entrega/);
-  assert.doesNotMatch(ler('skills/entregar/references/steps-detalhados.md'), /Step 8 — validações \+ testes \(preciso do seu OK\)/);
+  assert.doesNotMatch(lerCompleta('entregar'), /Step 8 — validações \+ testes \(preciso do seu OK\)/);
 });
 
 test('Step 8 reaproveita a validação verde do loop pela impressão com a mesma exclusão', () => {
@@ -206,25 +207,25 @@ test('Step 8 reaproveita a validação verde do loop pela impressão com a mesma
 test('Step 7 passa a origem aprovada à cópia e à revisão do Loop nos dois hosts', () => {
   const loop = recorte(lerCompleta('entregar'), '**Modo LOOP**', '**Modo SOLO**');
   assert.match(loop, /inspecionar-git\.mjs" base-loop/);
-  assert.match(loop, /steps-detalhados\.md#base-da-entrega-no-loop/);
+  assert.match(loop, /\]\(#base-da-entrega-no-loop\)/);
   assert.match(loop, /`baseRef` \(o SHA completo da origem aprovada\)/);
   assert.match(loop, /`pendenciasPath`/);
   assert.match(loop, /`vermelhoNaBase: true`/);
   const execucao = lerCodex('skills/dev-loop/references/execucao.md');
   assert.match(execucao, /inspecionar-git\.mjs" base-loop/);
-  assert.match(execucao, /steps-detalhados\.md#base-da-entrega-no-loop/);
-  assert.match(lerCodex('skills/entregar/SKILL.md'), /execucao\.md#base-da-entrega-no-loop/);
+  assert.match(execucao, /implementacao-e-validacao\.md#base-da-entrega-no-loop/);
+  assert.match(lerCodex('skills/entregar/SKILL.md'), /execucao\.md#base-do-run/);
 });
 
 test('d24: baseRef exige o SHA completo da origem aprovada nas duas distribuições', () => {
-  for (const [nome, texto] of [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]]) {
+  for (const [nome, texto] of [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['rota do Codex', ROTA_CODEX]]) {
     assert.match(texto, /SHA completo/, nome);
     assert.match(texto, /40 ou 64/, nome);
     assert.match(texto, /maiúsculas valem como minúsculas/i, `${nome}: diz o que acontece com maiúsculas`);
     assert.ok(texto.includes("git rev-parse --verify '<ref>^{commit}'"), `${nome}: comando para conferir o SHA a partir de uma ref`);
     assert.doesNotMatch(texto, /só hex|só com hex|esse prefixo|começa(?:r|ndo)? por ela/, `${nome}: a leitura por prefixo deixou de existir`);
   }
-  assert.match(ler('skills/entregar/references/steps-detalhados.md'), /baseRef: <SHA completo da origem aprovada>/);
+  assert.match(ler('skills/entregar/references/implementacao-e-validacao.md'), /baseRef: <SHA completo da origem aprovada>/);
   assert.match(ler('skills/descobrir/references/contrato-de-conversa.md'), /`baseRef` \(o SHA completo da origem aprovada/);
   const cabecalho = recorte(ler('skills/dev-loop/harness/loop.mjs'), '//   baseRef?:', '//   vermelhoNaBase?:');
   assert.match(cabecalho, /SHA completo/);
@@ -253,9 +254,9 @@ function docsQueCitamBaseRef(raiz) {
 
 test('d24: toda doc do odin que cita baseRef diz que é o SHA completo, e o README diz como obtê-lo', () => {
   const conhecidas = {
-    plugins: ['README.md', 'skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md', 'skills/entregar/references/steps-detalhados.md',
+    plugins: ['README.md', 'skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md', 'skills/entregar/references/implementacao-e-validacao.md',
       'skills/descobrir/references/contrato-de-conversa.md', 'skills/dev-loop/references/escada-ponytail.md'],
-    codex: ['skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md', 'skills/dev-loop/references/execucao.md'],
+    codex: ['skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md', 'skills/dev-loop/references/execucao.md', 'skills/dev-loop/references/args.md'],
   };
   for (const [rotulo, raiz] of [['plugins', ODIN], ['codex', CODEX]]) {
     const docs = docsQueCitamBaseRef(raiz);
@@ -271,8 +272,9 @@ test('Solo com a implementação já presente mede o vermelho numa cópia da bas
   assert.match(solo, /copia-base\.mjs" criar <baseRef do Log>/);
   assert.match(solo, /sem reverter a worktree/);
   assert.match(solo, /vermelho não medido/);
-  const soloCodex = recorte(lerCodex('skills/dev-loop/references/execucao.md'), 'Solo permitido');
-  assert.match(soloCodex, /copia-base\.mjs/);
+  const soloCodex = recorte(lerCodex('skills/dev-loop/references/desfecho-e-solo.md'), 'Solo permitido');
+  assert.match(soloCodex, /fallback-sequencial\.md/);
+  assert.match(lerCodex('shared/skills/dev-loop/references/fallback-sequencial.md'), /copia-base\.mjs/);
 });
 
 test('o planner da SPEC monta o brief do arquiteto com iris:delegar-agente', () => {
@@ -286,7 +288,7 @@ test('o planner da SPEC monta o brief do arquiteto com iris:delegar-agente', () 
 });
 
 test('o template de FUP registra a continuidade, a declaração do operário e a validação final', () => {
-  const fup = recorte(ler('skills/entregar/references/steps-detalhados.md'), '**Template — FUP do dev-loop**', '**Template — FUP de desvio');
+  const fup = recorte(ler('skills/entregar/references/implementacao-e-validacao.md'), '**Template — FUP do dev-loop**', '**Template — FUP de desvio');
   assert.doesNotMatch(fup, /vermelho confirmado → verde final/);
   for (const termo of ['tdd.continuidade', 'tdd.execucoes', 'tdd.declaracaoDoOperario', 'validacaoFinal', 'baseRef']) {
     assert.ok(fup.includes(termo), `FUP do dev-loop sem "${termo}"`);
@@ -311,26 +313,26 @@ test('o tipo do critério vem da coluna Tipo da SPEC, não do operário', () => 
   assert.match(t, /\| # \| Critério \| Tipo \| Teste que o cobre \(path\) \| Verificação complementar \|/);
   assert.match(t, /sufixo `\(R\)`\/`\(P\)`[^\n]*não é lido/);
   assert.match(ler('skills/dev-loop/references/escada-ponytail.md'), /coluna `Tipo`/);
-  assert.match(lerCodex('skills/dev-loop/references/execucao.md'), /tipo-divergente/);
+  assert.match(ROTA_CODEX, /tipo-divergente/);
 });
 
 test('o desfecho bloqueado lista todos os motivos do portão, nas duas distribuições', () => {
   const bloqueado = recorte(lerCompleta('dev-loop'), '- **`status: "bloqueado"`**', '- **`status: "escalado"`**');
-  const codex = recorte(lerCodex('skills/dev-loop/references/execucao.md'), '- `bloqueado`', '- `escalado`');
+  const codex = recorte(ROTA_CODEX, '- **`status: "bloqueado"`**', '- **`status: "escalado"`**');
   assert.doesNotMatch(bloqueado, /um dos três `motivo`/);
   for (const motivo of ['evidencia-invalida', 'controle-vermelho', 'sem-vermelho', 'tipo-divergente', 'implementacao-preexistente', 'nao-confirmado']) {
     assert.ok(bloqueado.includes(`\`${motivo}\``), `dev-loop/SKILL.md, bloqueado, sem "${motivo}"`);
-    assert.ok(codex.includes(`\`${motivo}\``), `execucao.md, bloqueado, sem "${motivo}"`);
+    assert.ok(codex.includes(`\`${motivo}\``), `rota do Codex, bloqueado, sem "${motivo}"`);
   }
 });
 
 test('a exceção humana exige perfil máximo e a citação literal do dono, e não se estende ao rebaseline', () => {
-  const excecao = recorte(lerCompleta('dev-loop'), '**Exceção humana (`autorizacoesTdd`).**', '**Retomada tardia');
+  const excecao = recorte(lerCompleta('dev-loop'), '### Exceção humana (`autorizacoesTdd`)', '### Retomada tardia');
   assert.match(excecao, /perfil `maximo`/);
   assert.match(excecao, /fase `Args`/);
   assert.match(excecao, /`autorizacao`[^\n]*citação literal/);
   assert.match(excecao, /`rebaselineTdd` não exige perfil/);
-  const args = recorte(lerCodex('skills/dev-loop/references/execucao.md'), '- `autorizacoesTdd`', '- `rebaselineTdd`');
+  const args = recorte(lerCodex('skills/dev-loop/references/args.md'), '- `autorizacoesTdd`', '- `rebaselineTdd`');
   assert.match(args, /"autorizacao"/);
   assert.match(args, /perfil `maximo`/);
   assert.match(lerCodex('skills/dev-loop/SKILL.md'), /autorizacoesTdd[^\n]*perfil `maximo`/);
@@ -344,14 +346,14 @@ test('a retomada com a implementação presente mede o vermelho na base (baseRef
   }
   const erro = recorte(s, '- **`status: "erro"`**', '**Destino do relatório');
   assert.match(erro, /`baseRef` \+ `vermelhoNaBase: true`/);
-  const codex = lerCodex('skills/dev-loop/references/execucao.md');
+  const codex = ROTA_CODEX;
   for (const termo of ['vermelhoNaBase', 'copia-base.mjs', 'base-da-entrega-no-loop', 'apoio']) {
-    assert.ok(codex.includes(termo), `execucao.md sem "${termo}"`);
+    assert.ok(codex.includes(termo), `rota do Codex sem "${termo}"`);
   }
   assert.match(ler('skills/dev-loop/references/escada-ponytail.md'), /copia-base\.mjs/);
   // Revisão adversarial do porte: na base o "não" do operário bloqueia; as duas distribuições dizem.
-  for (const [nome, texto] of [['dev-loop/SKILL.md', s], ['execucao.md', codex]]) {
-    assert.doesNotMatch(texto, /não decide/, nome);
+  for (const [nome, texto] of [['dev-loop/SKILL.md', s], ['rota do Codex', codex]]) {
+    assert.doesNotMatch(texto, /não decide(?! a qualidade)/, nome);
     assert.match(texto, /prontos e cobr/, nome);
     assert.match(texto, /bloqueia\s+com `nao-confirmado` depois da medição/, nome);
   }
@@ -362,7 +364,7 @@ test('auditoria e lentes leem o diff acumulado contra a origem aprovada', () => 
   assert.match(inspecao, /inspecionar-git\.mjs diff <paths> <baseRef>/);
   assert.match(inspecao, /commits da entrega/);
   assert.doesNotMatch(lerCompleta('dev-loop'), /o script não tem SHA\s+base/);
-  assert.match(recorte(lerCodex('skills/dev-loop/references/execucao.md'), '## Inspeção Git', '## Args'), /baseRef/);
+  assert.match(recorte(lerCodex('skills/dev-loop/references/validacao-e-revisao-no-bridge.md'), '## Inspeção Git', '\n## '), /baseRef/);
 });
 
 test('o relato de escada aceita semCriacao e a auditoria confronta o diff com o relato', () => {
@@ -371,7 +373,7 @@ test('o relato de escada aceita semCriacao e a auditoria confronta o diff com o 
   assert.match(s, /criacoesSemRelato/);
   assert.match(s, /buscaChamadores/);
   assert.match(ler('skills/dev-loop/references/escada-ponytail.md'), /semCriacao: true/);
-  const codex = lerCodex('skills/dev-loop/references/execucao.md');
+  const codex = ROTA_CODEX;
   assert.match(codex, /semCriacao/);
   assert.match(codex, /criacoesSemRelato/);
   assert.doesNotMatch(codex, /escada vazia em unidade com arquivos tocados bloqueiam\./);
@@ -384,7 +386,7 @@ test('o escalado traz resumoDaEscalada e só-procedimento não é verde nem falh
   for (const natureza of ['procedimento', 'integridade-dos-testes', 'dependencia', 'funcional', 'evidencia', 'peso-de-diff', 'revisao']) {
     assert.ok(escalado.includes(`\`${natureza}\``), `escalado sem a natureza "${natureza}"`);
   }
-  assert.match(recorte(lerCodex('skills/dev-loop/references/execucao.md'), '- `escalado`', '- `erro`'), /resumoDaEscalada[^\n]*somenteProcedimento/);
+  assert.match(recorte(ROTA_CODEX, '- **`status: "escalado"`**', '- **`status: "erro"`**'), /resumoDaEscalada[^]*somenteProcedimento/);
 });
 
 test('falha de ambiente na validação tem natureza própria, para o run e não vira correção de código', () => {
@@ -395,7 +397,7 @@ test('falha de ambiente na validação tem natureza própria, para o run e não 
   assert.match(erro, /`motivo: "ambiente"`[^\n]*fase Validar/);
   assert.match(erro, /rebaselineTdd/);
   assert.match(erro, /resumeFromRunId/);
-  const codex = lerCodex('skills/dev-loop/references/execucao.md');
+  const codex = ROTA_CODEX;
   assert.match(codex, /natureza/);
   assert.match(codex, /motivo: "ambiente"/);
 });
@@ -410,7 +412,7 @@ test('a impressão deixa de fora a SPEC e o pendenciasPath, e a skill diz o limi
   // Revisão adversarial do porte: pendências só como não rastreadas; rastreadas recusam a impressão.
   assert.doesNotMatch(s, /rastreado ou não/);
   assert.match(s, /pendências rastreadas \(HEAD ou índice\), symlink ou diretório fazem o script\s+recusar a impressão/);
-  const codex = lerCodex('skills/dev-loop/references/execucao.md');
+  const codex = ROTA_CODEX;
   assert.match(codex, /pendenciasPath/);
   assert.match(codex, /pendências rastreadas \(HEAD ou índice\), symlink ou diretório fazem o script recusar a impressão/);
   assert.match(codex, /`validacaoFinal\.excluidosNaoRastreados`/);
@@ -421,7 +423,7 @@ test('o relatório tdd traz a declaração do operário e as execuções medidas
   for (const termo of ['tdd.declaracaoDoOperario', 'tdd.execucoes', 'modelos.nota']) {
     assert.ok(s.includes(termo), `dev-loop/SKILL.md sem "${termo}"`);
   }
-  const codex = lerCodex('skills/dev-loop/references/execucao.md');
+  const codex = ROTA_CODEX;
   assert.match(codex, /declaracaoDoOperario/);
   assert.match(codex, /tdd\.execucoes/);
 });
@@ -452,8 +454,9 @@ test('nativas Codex: a pergunta encerra o turno e a autorização registrada no 
   assert.match(exec, /pare e pergunte \(a pergunta encerra o turno\)[^\n]*`proximo` retoma/);
 });
 
-test('execucao.md Codex orienta o diretório do run e a recusa por fonte alterada sem apagar à mão', () => {
-  const exec = lerCodex('skills/dev-loop/references/execucao.md');
+test('o Codex orienta o diretório do run e a recusa por fonte alterada sem apagar à mão', () => {
+  // Os dois arquivos que a tabela manda ler antes de `iniciar`.
+  const exec = ['execucao', 'args'].map((f) => lerCodex(`skills/dev-loop/references/${f}.md`)).join('\n');
   assert.match(exec, /precisa existir e ser gravável/);
   assert.match(exec, /reinstalando a mesma versão/);
   assert.match(exec, /sem `state\.json` não é run/);
@@ -467,11 +470,11 @@ test('nenhuma doc do odin usa nomes da 2.5 paralela que o porte trocou pelos do 
   const proibidos = [/`excecaoTdd`/, /`rebaseline`/, /excluidosDaAssinatura/, /validacao\.assinatura/, /inspecionar-git\.mjs arvore/,
     /`criterios-sem-caso`/, /`reproducao-verde`/, /`controle-quebrado`/, /`sem-reproducao`/];
   const docs = [
-    ['skills/dev-loop/SKILL.md', ler], ['skills/entregar/SKILL.md', ler], ['skills/entregar/references/steps-detalhados.md', ler],
+    ['skills/dev-loop/SKILL.md', ler], ['skills/entregar/SKILL.md', ler],
     ['skills/dev-loop/references/escada-ponytail.md', ler], ['skills/dev-loop/references/spec-template.md', ler],
     ['skills/descobrir/references/contrato-de-conversa.md', ler], ['README.md', ler],
     ['agents/operario.md', ler], ['agents/mecanico.md', ler], ['agents/revisor.md', ler],
-    ['skills/dev-loop/SKILL.md', lerCodex], ['skills/entregar/SKILL.md', lerCodex], ['skills/dev-loop/references/execucao.md', lerCodex],
+    ...['skills/dev-loop/SKILL.md', 'skills/entregar/SKILL.md', ...NATIVAS_DO_LOOP].map((rel) => [rel, lerCodex]),
     ...referenciasPorFase(),
   ];
   for (const [rel, leitor] of docs) {
@@ -570,7 +573,7 @@ test('decisão 12: a entregar manda a exceção do Solo para o Loop no perfil M�
 
 test('decisão 12: o dev-loop recebe a exceção do Solo em run novo no perfil maximo, com opt-in pedido e registrado', () => {
   const s = lerCompleta('dev-loop');
-  const excecao = plano(recorte(s, '**Exceção humana (`autorizacoesTdd`).**', '**Retomada tardia'));
+  const excecao = plano(recorte(s, '### Exceção humana (`autorizacoesTdd`)', '### Retomada tardia'));
   assert.match(excecao, /No Solo da `entregar` não há exceção[^.]*passa para cá[^.]*perfil `maximo`/);
   assert.match(excecao, /passa para cá com fases já implementadas no Solo[^.]*`baseRef` \+ `vermelhoNaBase: true`[^.]*só os critérios sem vermelho/);
   const custo = plano(recorte(s, 'Run com `autorizacoesTdd` só roda no perfil **Máximo**', 'Invariantes que NENHUM perfil remove'));
@@ -590,10 +593,10 @@ test('decisão 12: o dev-loop recebe a exceção do Solo em run novo no perfil m
 test('decisão 12: nenhuma doc condiciona a exceção ao perfil máximo fora do Loop, nem a deixa seguir no Solo', () => {
   const docs = [
     ['skills/dev-loop/references/escada-ponytail.md', ler], ['skills/entregar/SKILL.md', ler],
-    ['skills/entregar/references/steps-detalhados.md', ler], ['skills/dev-loop/SKILL.md', ler],
+    ['skills/dev-loop/SKILL.md', ler],
     ['skills/dev-loop/references/spec-template.md', ler], ['skills/descobrir/references/contrato-de-conversa.md', ler],
     ['README.md', ler],
-    ['skills/entregar/SKILL.md', lerCodex], ['skills/dev-loop/SKILL.md', lerCodex], ['skills/dev-loop/references/execucao.md', lerCodex],
+    ...['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md', ...NATIVAS_DO_LOOP].map((rel) => [rel, lerCodex]),
     ...referenciasPorFase(),
   ];
   for (const [rel, leitor] of docs) {
@@ -606,7 +609,7 @@ test('decisão 12: nenhuma doc condiciona a exceção ao perfil máximo fora do 
 // pelo que a doc diz. Cada exigência é uma frase inteira, nas duas distribuições.
 const frasesDe = (texto) => texto.split(/(?<=[.!?])\s+|\n+/);
 test('A27: as docs do dev-loop nas duas distribuições dizem que o apoio é protegido por hash, que alvo do contrato ausente volta como correção e citam aliases e linhasRemovidasAcumuladas', () => {
-  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['rota do Codex', ROTA_CODEX]];
   for (const [nome, texto] of docs) {
     const frases = frasesDe(texto);
     assert.ok(frases.some((f) => /apoio/i.test(f) && /hash/i.test(f) && /como os testes/i.test(f)), `${nome}: sem a frase de que o apoio do portão é protegido por hash como os testes`);
@@ -621,7 +624,7 @@ test('A27: as docs do dev-loop nas duas distribuições dizem que o apoio é pro
 // comportamento está travado em `harness-dev-loop.test.mjs`; aqui só se cobra que a sessão saiba
 // ler o desfecho (campo, chamada, recoleta), os labels das duas medições.
 test('304-A26: as docs do dev-loop nas duas distribuições dizem recoleta única por campo e quem recolhe, a segunda falha, as medições cedo e o bloqueio antes da implementação', () => {
-  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['rota do Codex', ROTA_CODEX]];
   for (const [nome, texto] of docs) {
     const frases = frasesDe(texto);
     assert.ok(frases.some((f) => f.includes('`recoleta:`') && /campo/i.test(f) && /(uma vez|única|uma só)/i.test(f)), `${nome}: sem a frase de que a recoleta é única por campo, com o prefixo \`recoleta:\``);
@@ -636,7 +639,7 @@ test('304-A26: as docs do dev-loop nas duas distribuições dizem recoleta únic
 });
 
 test('304-F6: as docs não prometem bloqueio por smudge, dizem que a segunda falha de execucoes é o bloqueante de evidência e mantêm as regras de decomposição sob o título dela', () => {
-  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')], ['quality-contract.md', ler('skills/dev-loop/references/quality-contract.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['rota do Codex', ROTA_CODEX], ['quality-contract.md', ler('skills/dev-loop/references/quality-contract.md')]];
   for (const [nome, texto] of docs) {
     assert.ok(!/smudge/.test(texto), `${nome}: promete bloqueio por smudge, que o script não mede`);
     assert.ok(frasesDe(texto).some((f) => f.includes('execucoes') && /segunda falha/i.test(f) && f.includes('`evidencia`')), `${nome}: sem a frase de que a segunda falha de execucoes vira o bloqueante de evidência`);
@@ -689,7 +692,7 @@ test('A9-controle: SPEC antiga, sem Dado/Quando/Então, continua aceita pelo spe
 // A1/A8/A11 na documentação: a sessão que monta a invocação precisa saber que a fase existe, em que
 // perfis roda, o que o relatório traz e o que escala.
 test('A1/A8: as docs do dev-loop nas duas distribuições descrevem a fase Mutar, os perfis, o relatório e a escalada', () => {
-  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['execucao.md', lerCodex('skills/dev-loop/references/execucao.md')]];
+  const docs = [['dev-loop/SKILL.md', lerCompleta('dev-loop')], ['rota do Codex', ROTA_CODEX]];
   for (const [nome, texto] of docs) {
     for (const termo of ['mutantes.mjs', 'mutar:medir', 'confirmar:mutante', 'reforcos', 'paraConferir', 'numeros', 'nao-medida']) assert.ok(texto.includes(termo), `${nome}: sem "${termo}"`);
     const frases = frasesDe(texto);
@@ -717,7 +720,7 @@ test('a entrega liga o default das duas distribuições ao Log e ao intervalo do
   assert.match(revisao, /contexto limpo/);
   const push = recorte(contrato, '### Step 10', '### Step 11');
   assert.match(push, /baseRefOid.*headRefOid/);
-  assert.match(ler('skills/entregar/references/steps-detalhados.md'), /git ls-remote --exit-code --heads/);
+  assert.match(ler('skills/entregar/references/continuidade-e-retomada.md'), /git ls-remote --exit-code --heads/);
   assert.match(ler('skills/entregar/references/defaults.md'), /revisao_cruzada_pre_pr.*default: desligada/);
   assert.match(lerCodex('skills/defaults/SKILL.md'), /revisao_cruzada_pre_pr.*default desligada/);
   assert.match(lerCodex('skills/entregar/SKILL.md'), /Step 9b.*shared\/skills\/entregar\/CONTRATO.md.*revisao_cruzada_pre_pr/);
@@ -726,12 +729,12 @@ test('a entrega liga o default das duas distribuições ao Log e ao intervalo do
 test('entrada pelo meio distingue revisão, SPEC indicada e retomada com evidência nos dois hosts', () => {
   for (const lerSkill of [ler, lerCodex]) {
     const skill = lerSkill('skills/entregar/SKILL.md');
-    assert.match(skill, /steps-detalhados\.md#entrada-pelo-meio/);
+    assert.match(skill, /continuidade-e-retomada\.md#entrada-pelo-meio/);
     assert.match(recorte(skill, 'description:', '\n---'), /revise e corrija/);
     assert.match(lerSkill('skills/dev-loop/SKILL.md').replace(/\s+/g, ' '),
-      /\[entrada pelo meio\]\([^)]*steps-detalhados\.md#entrada-pelo-meio\)[^.]*\. Só revisão termina em leitura, sem iniciar o Loop/);
+      /\[entrada pelo meio\]\([^)]*continuidade-e-retomada\.md#entrada-pelo-meio\)[^.]*\. Só revisão termina em leitura, sem iniciar o Loop/);
   }
-  const entrada = recorte(ler('skills/entregar/references/steps-detalhados.md'),
+  const entrada = recorte(ler('skills/entregar/references/continuidade-e-retomada.md'),
     '## Entrada pelo meio', '## Trabalho iniciado fora do Odin').replace(/\s+/g, ' ');
   assert.match(entrada, /só (?:entender|revisar).*sem escrita.*Log/i);
   assert.match(entrada, /correção já autorizada.*primeiro gate/i);
@@ -742,7 +745,7 @@ test('entrada pelo meio distingue revisão, SPEC indicada e retomada com evidên
 });
 
 test('o exemplo de orçamento dos dois hosts executa o estimador e separa previsão e teto', () => {
-  for (const doc of [lerCompleta('dev-loop'), lerCodex('skills/dev-loop/references/execucao.md')]) {
+  for (const doc of [lerCompleta('dev-loop'), lerCodex('skills/dev-loop/references/plano-e-modelos.md')]) {
     const exemplo = doc.match(/preflight-loop[.]mjs" custo '([^']+)'/);
     assert.ok(exemplo, 'exemplo executável de custo ausente');
     const args = JSON.parse(exemplo[1]);
@@ -757,7 +760,7 @@ test('o exemplo de orçamento dos dois hosts executa o estimador e separa previs
 
 test('o plano consulta a Iris e aplica a preferência pelo mecanismo de cada host', () => {
   const claude = recorte(lerCompleta('dev-loop'), '## 💸 Plano de custo/rigor', '## Recuperar o inventário inicial');
-  const codex = recorte(lerCodex('skills/dev-loop/references/execucao.md'), '## Plano de custo e instalação', '## Base da entrega no Loop');
+  const codex = lerCodex('skills/dev-loop/references/plano-e-modelos.md');
   for (const plano of [claude, codex]) {
     for (const termo of ['iris:delegar-agente', 'dificuldade', 'risco', 'preferência', 'arquiteto', 'revisor']) {
       assert.ok(plano.includes(termo), `plano sem ${termo}`);
@@ -772,7 +775,7 @@ test('o plano consulta a Iris e aplica a preferência pelo mecanismo de cada hos
 
 test('o controlador decide extensões e a auditoria limita a poda ao que a entrega deixou sem uso', () => {
   const regra = recorte(lerCompleta('dev-loop'), '### Quando o Loop pode continuar', '## Contrato de qualidade');
-  for (const termo of ['orcamentoChamadas', 'cenários', 'duas tentativas', 'quinta', 'revisor independente', 'código morto']) {
+  for (const termo of ['orcamentoChamadas', 'mesmo com outra redação', 'duas tentativas', 'quinta', 'revisor independente', 'código morto']) {
     assert.ok(regra.includes(termo), `regra sem ${termo}`);
   }
   assert.match(ler('agents/arquiteto.md'), /estratégia.*falh/i);

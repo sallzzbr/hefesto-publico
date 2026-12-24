@@ -198,10 +198,10 @@ export async function checkDistribution({
       if (parsed && !parsed.text.includes(contract)) errors.push(`${path}: deve referenciar o contrato de domínio em shared/`);
     }
     for (const path of nativeMarkdownFiles(pluginRoot)) validateLinks(pluginRoot, path, errors);
-    // RUNTIME.md é lido por toda skill nativa: link quebrado nele (ex.: MODELOS.md não empacotado)
-    // passava porque só skills/ era conferido.
-    const runtimeDoc = join(pluginRoot, 'RUNTIME.md');
-    if (existsSync(runtimeDoc)) validateLinks(pluginRoot, runtimeDoc, errors);
+    // RUNTIME.md é lido por toda skill nativa, e CONTROLADORES.md por quem usa o bridge: link quebrado
+    // neles (ex.: MODELOS.md não empacotado) passava porque só skills/ era conferido.
+    for (const doc of ['RUNTIME.md', 'CONTROLADORES.md'].map(nome => join(pluginRoot, nome)))
+      if (existsSync(doc)) validateLinks(pluginRoot, doc, errors);
     const sharedRoot = join(pluginRoot, 'shared');
     if (existsSync(sharedRoot)) validatePluginRootRefs(sharedRoot, errors);
     if (existsSync(sharedRoot)) walk(sharedRoot, (path, kind) => {

@@ -29,7 +29,7 @@ Regras inegociáveis:
    nunca aplique a correção; ela é do escritor na iteração seguinte.
 3. **Evidência sempre:** todo resultado cita o comando executado + resumo do output, ou
    arquivo:linha. Conte em `arquivosAnalisados` os capítulos distintos do lote examinados
-   por todos os checks aplicáveis. Confira a contagem no JSON de acentos. Exclua páginas
+   por todos os checks aplicáveis. Confira a contagem no JSON de cada script. Exclua páginas
    externas e nunca some contagens de scripts. Relate cada falha, inclusive de execução.
 4. **Impasse não se improvisa.** Venv quebrado, script ausente, resultado que não cabe no
    contrato de saída → reporte no campo apropriado (`falhas`, `motivo`) — quem escala é o

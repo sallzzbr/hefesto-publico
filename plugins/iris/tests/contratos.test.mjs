@@ -3,9 +3,9 @@
 // para referências que existem, nada de dado privado entra no pacote e os evals têm estrutura.
 // Não medem se um modelo segue as skills: isso é `evals/` numa sessão real.
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -115,7 +115,7 @@ test('fronteira pública: nenhum dado privado, path de máquina ou nome de proje
 test('evals: cada caso tem prompt e critério com Esperado e Score', () => {
   const base = join(PLUGIN, 'evals', 'comportamento');
   const casos = readdirSync(base);
-  assert.deepEqual(casos.map(nome => nome.slice(0, 2)).sort(), Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, '0')));
+  assert.deepEqual(casos.map(nome => nome.slice(0, 2)).sort(), Array.from({ length: 17 }, (_, i) => String(i + 1).padStart(2, '0')));
   for (const caso of casos) {
     assert.ok(readFileSync(join(base, caso, 'prompt.md'), 'utf8').trim(), caso);
     const criterio = readFileSync(join(base, caso, 'graders', 'criteria.md'), 'utf8');
@@ -187,8 +187,47 @@ test('manutenção compara produto e versão exatos, agrupa duplicatas e não co
     'openai/api/gpt-6.2-sol', 'openai/api/gpt-6.1-terra', 'openai/api/gpt-6-luna', 'openai/codex/gpt-6.2-sol', 'openai/codex/gpt-6-luna',
   ]);
   assert.deepEqual(relatorio.erros, []);
-  assert.deepEqual(relatorio.semCobertura, ['claude/claude-code/claude-opus-5-6',
-    'openai/api/gpt-6.3-astra-novo', 'openai/app/gpt-6.3-astra']);
+  assert.deepEqual(relatorio.semCobertura, ['openai/api/gpt-6.3-astra-novo', 'openai/app/gpt-6.3-astra']);
+});
+
+test('par consultado e sem guia fica no cabeçalho do cartão e não volta como pendência', t => {
+  const alvos = ['haiku-5-5', 'opus-5-6', 'sonnet-5-6'].map(m => 'claude/claude-code/claude-' + m), alvo = alvos[1];
+  const r = verificar(refs, '2026-12-23', [...alvos, alvo + '-novo']);
+  assert.deepEqual(r.erros, []);
+  assert.deepEqual(r.semGuia, alvos);
+  assert.deepEqual(r.semCobertura, [alvo + '-novo']);
+  assert.match(FONTES, /Par consultado que não\s+tem guia vai em `semGuia`[\s\S]*Se não sobrar nenhum, apague a linha\./);
+
+  const dir = copia(t), arquivo = join(dir, 'destinos/claude.md'), texto = readFileSync(arquivo, 'utf8');
+  const conferir = registro => {
+    writeFileSync(arquivo, texto.replace(/^semGuia: .+\n/m, registro));
+    return verificar(dir, '2026-12-23', [alvo]);
+  };
+  // O mesmo par não pode ter orientação e estar registrado como sem guia.
+  assert.ok(conferir('semGuia: [api/claude-opus-5-6]\n').erros.some(e => e.includes('claude.md') && e.includes('api/claude-opus-5-6')));
+  assert.ok(conferir('semGuia: [claude-code]\n').erros.some(e => e.includes('Produto/ID inválido')));
+  // Sem o registro, o par volta a pedir consulta.
+  assert.deepEqual(conferir('').semCobertura, [alvo]);
+});
+
+test('o cartão se lê pelo cabeçalho, e o corpo só quando a decisão de cobertura manda', () => {
+  const corrido = p => ler(p).replace(/\s+/g, ' ');
+  const [regra, familia] = corrido('references/destinos/desconhecido.md').split(' ## Destino só pela família');
+  for (const frase of [
+    'Com par exato em `cobertura`, data até `revisarAte` inclusive e sem pedido de conferência atual, abra o corpo. Se ele documentar o tema sem conflito, use o cartão sem consulta externa.',
+    'Com par exato em `semGuia`, dentro do mesmo prazo e sem pedido de conferência atual, a consulta já foi feita e não achou guia de prompt. Use a versão portátil, sem consulta externa e sem abrir o corpo do cartão.',
+    // "Codex (GPT-6)" não traz versão, mas o cartão tem seções que valem para o produto inteiro (caso 01).
+    'Use o núcleo portátil e, se a família tiver cartão, o que a seção "Destino só pela família" permite.',
+  ]) assert.ok(regra.includes(frase), frase);
+  assert.ok(familia.split(' ## ')[0].includes('No cartão, leia só as seções gerais ou do produto, que os títulos identificam. As de um modelo não servem.'));
+  // Sem o nome do arquivo e sem dizer o que espera a decisão, o modelo leu o cartão inteiro e consultou
+  // a documentação junto com a regra que dispensava as duas coisas (caso 17).
+  for (const skill of ['skills/delegar-agente/SKILL.md', 'skills/escrever-prompt/SKILL.md', '../../codex/plugins/iris/skills/delegar-agente/SKILL.md']) {
+    assert.match(corrido(skill), /\(`claude\.md`, `openai\.md` ou `gemini\.md`\)/, skill);
+    assert.ok(corrido(skill).includes('leia primeiro só o cabeçalho (as 12 primeiras linhas). O corpo do cartão e a consulta à documentação dependem da decisão de cobertura: não os adiante, nem na mesma chamada. Do corpo, leia só o que ela mandar usar.'), skill);
+  }
+  for (const d of ['claude', 'openai', 'gemini'])
+    assert.ok(ler(`references/destinos/${d}.md`).split('\n').indexOf('---', 1) < 12, `${d}: o cabeçalho passou das 12 linhas que as skills mandam ler`);
 });
 
 test('vigência inclui o último dia e alerta a partir de sete dias antes', t => {
@@ -249,18 +288,33 @@ test('os comandos e o JSON do guia funcionam a partir de cada raiz documentada',
   }
 });
 
-test('CLI instalada nas duas distribuições lê a lista local e falha em entrada inválida', t => {
+test('CLI instalada nas duas distribuições, direto ou por symlink, lê a lista local e falha em entrada inválida', t => {
   const dir = copia(t), arq = join(dir, 'novos.json');
-  for (const raiz of [PLUGIN, join(PLUGIN, '../../codex/plugins/iris/shared')]) {
-    const rodar = () => spawnSync(process.execPath,
-      [join(raiz, 'scripts/verificar-referencias.mjs'), '2026-12-18', arq], { cwd: dir, encoding: 'utf8' });
+  // Por symlink (um ~/.claude vindo de dotfiles, por exemplo) a CLI saía com 0 sem escrever nada.
+  const porLink = (raiz, i) => { const link = join(dir, 'link-' + i); symlinkSync(raiz, link, 'dir'); return [raiz, link]; };
+  for (const raiz of [PLUGIN, join(PLUGIN, '../../codex/plugins/iris/shared')].flatMap(porLink)) {
+    const rodar = (...opcoes) => spawnSync(process.execPath,
+      [...opcoes, join(raiz, 'scripts/verificar-referencias.mjs'), '2026-12-18', arq], { cwd: dir, encoding: 'utf8' });
     writeFileSync(arq, '["openai/api/gpt-futuro"]');
-    const ok = rodar();
-    assert.equal(ok.status, 0, ok.stderr);
-    assert.deepEqual(JSON.parse(ok.stdout).semCobertura, ['openai/api/gpt-futuro']);
+    // Com a opção, o endereço do próprio script também chega pelo link.
+    for (const ok of [rodar(), rodar('--preserve-symlinks-main')]) {
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.deepEqual(JSON.parse(ok.stdout).semCobertura, ['openai/api/gpt-futuro']);
+    }
     for (const dados of ['{}', '["sem-produto"]', '{']) {
       writeFileSync(arq, dados);
       assert.equal(rodar().status, 1);
     }
   }
+  // Erro num cartão também sai com 1: uma rotina só olha o código de saída.
+  const pacote = join(dir, 'pacote'), cartao = join(pacote, 'references/destinos/claude.md');
+  for (const p of ['scripts', 'references']) cpSync(join(PLUGIN, p), join(pacote, p), { recursive: true });
+  writeFileSync(cartao, readFileSync(cartao, 'utf8').replace(/^semGuia: .+$/m, 'semGuia: [claude-code]'));
+  const comErro = spawnSync(process.execPath, [join(pacote, 'scripts/verificar-referencias.mjs'), '2026-12-23'], { encoding: 'utf8' });
+  assert.equal(comErro.status, 1, comErro.stderr);
+  assert.deepEqual(JSON.parse(comErro.stdout).erros, ['Produto/ID inválido em destinos/claude.md']);
+  // Quem só importa `verificar` pode ter no lugar do script um argumento que não é arquivo.
+  const importar = `import(${JSON.stringify(pathToFileURL(join(PLUGIN, 'scripts/verificar-referencias.mjs')).href)})`;
+  const importado = spawnSync(process.execPath, ['--input-type=module', '-e', importar, '2026-12-23'], { encoding: 'utf8' });
+  assert.equal(importado.status, 0, importado.stderr);
 });

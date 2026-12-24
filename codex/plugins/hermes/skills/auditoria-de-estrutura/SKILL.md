@@ -10,9 +10,9 @@ Na primeira utilização, leia [RUNTIME.md](../../RUNTIME.md). Antes de executar
 ## Fluxo Codex
 
 1. Leia doutrina do workspace e colete árvore campanha→conjunto→ad via leitura disponível. Ignore ARCHIVED, trate PAUSED como inativo e destaque verba esquecida.
-2. Aplique as 9 dimensões fixas do contrato com ✅/⚠️/🛑 e id/nome/número: objetivo, campanhas versus verba e volume de conversões semanais do contrato, bid strategy, sobreposição, posicionamentos, otimização, atribuição, faixa contratual de anúncios por conjunto e diversidade.
+2. Aplique todas as dimensões fixas do contrato com ✅/⚠️/🛑 e id/nome/número: objetivo, campanhas e conjuntos versus verba, bid strategy, sobreposição, posicionamentos, otimização, atribuição, faixa contratual de anúncios por conjunto e diversidade. O volume de eventos do aprendizado vale por conjunto. 🛑 só quando a verba média por conjunto não paga nem o piso de diagnóstico na janela mínima e com menos conjuntos pagaria esse piso: recomende juntar conjuntos até cada um passar dele. ⚠️ nos demais casos em que não paga o volume do aprendizado: conta pequena, com a explicação da regua-decisao, se a verba somada não o paga nem num conjunto só; se com menos conjuntos pagaria o volume, recomende avaliar a junção. Ao recomendar junção, mostre o custo de reiniciar o aprendizado.
 3. Exija o mínimo de anúncios por conjunto novo definido no contrato. Antes de recomendar conjunto, compare anúncio em conjunto existente compatível e custo de reiniciar learning. CPA alto isolado é performance, não achado estrutural.
-4. Entregue top 3 problemas por impacto, correção e custo, mais scorecard completo em inteligencia/auditorias-estrutura/<data>.md sob marketing resolvido. Somente leitura na plataforma.
+4. Entregue os problemas de maior impacto, na quantidade do contrato, com correção e custo, mais scorecard completo em inteligencia/auditorias-estrutura/<data>.md sob marketing resolvido. Somente leitura na plataforma.
 
 ## Dependências e saída
 

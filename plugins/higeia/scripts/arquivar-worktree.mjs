@@ -1,25 +1,74 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { closeSync, constants, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync,
-  readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+  readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { configSemFiltros, listarWorktrees, status } from './residuos.mjs';
 
 const dia = 86_400_000;
+const prazoCurto = 30_000;
+// Um push roda hooks e envia objetos, e a remoção apaga árvores grandes. Cortar no meio deixa o estado incerto.
+const prazoLongo = 10 * 60_000;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const exigir = (ok, motivo) => { if (!ok) throw new Error(motivo); };
 const dentro = (path, root) => path === root || path.startsWith(root + sep);
 const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1',
   GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'file:https:ssh:git' };
 
-function executar(cwd, args, falha, aceitos = [0], { ambiente = env, input } = {}) {
+// Pares de letras comuns nas palavras de código, em português e inglês: a primeira letra de cada grupo e as que a seguem.
+const paresComuns = new RegExp(('abcdfghiklmnoprstuvy baeilorsu cacdehiklorstuy dadefilorstu eabcdefghiklmnopqrstuvwxy faefilortu gaehilnorsu'
+  + ' haeiot iabcdefglmnoprstvxz jaeu kaeios lacdefhilmnopstuvy mabeimopsu nacdefghiklnoprstuv oabcdefgiklmnoprstuvw paehiloprstu qu'
+  + ' rabcdegiklmnoprstuvy sacefhilmopqstuy tacdefhilmoprstuy uabcdeilmnprstz vaeio waehio xaceipt yeprs zaei')
+  .split(' ').map(grupo => `${grupo[0]}(?=[${grupo.slice(1)}])`).join('|'), 'gi');
+// Um nome se lê, mesmo com sigla e número no meio, e um token não: mais de um terço dele, e pelo menos seis, é par de letras
+// incomum ou troca entre letra e número. Sigla de até três letras não conta, e cada pasta do caminho é medida sozinha.
+// Hexadecimal longo sai sempre, mesmo que seja só o número de um commit.
+function pareceToken(palavra) {
+  const quantos = (texto, padrao) => texto.match(padrao)?.length ?? 0;
+  return /(?<![a-z\d])(?=\d*[a-f])[a-f\d]{16,}(?![a-z\d])/i.test(palavra) || palavra.split('/').some(parte => {
+    const letras = parte.match(/[a-z]{4,}/gi)?.join(' ') ?? '', trocas = quantos(parte, /[a-z](?=\d)|\d(?=[a-z])/gi);
+    const pares = trocas + quantos(letras, /[a-z](?=[a-z])/gi), estranhos = pares - quantos(letras, paresComuns);
+    return estranhos >= 6 && estranhos * 3 > pares;
+  });
+}
+function semSegredos(linha) {
+  // Numa linha longa fica só o fim, sem o pedaço de palavra do corte: ele poderia ser o resto de uma senha.
+  return (linha.length > 2000 ? linha.slice(-2000).replace(/^\S*/, '') : linha)
+    // Chave privada sem rodapé ou sem cabeçalho: sai o resto da linha. A inteira já saiu antes de separar as linhas.
+    .replace(/-{4,5} ?BEGIN (?:[A-Z\d]+ )*PRIVATE KEY.*/, '…').replace(/^.*-{4,5} ?END (?:[A-Z\d]+ )*PRIVATE KEY/, '…')
+    // Uma senha sem escape pode ter barra, arroba e, entre aspas, espaço. Por isso sai tudo até a última arroba do endereço.
+    .replace(/(['"]\w+:\/\/)[^'"]*@/g, '$1…@').replace(/(:(?:\\?\/){2}|%3A%2F%2F)\S*(?:@|%40)/gi, '$1…@')
+    .replace(/(:\/\/[^\s?#]*)[?#]\S*?(['"]?)(?=\s|$)/g, '$1$2')
+    // O hook também pode imprimir webhook, cabeçalho, variável de ambiente, opção de comando ou token solto.
+    .replace(/(hooks\.slack\.com\/services|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot)\S*/gi, '$1…')
+    .replace(/\b((?:authorization|cookie)["']?\s*[:=]\s*|bearer\s+).*/i, '$1…')
+    // curl -u e --user: a palavra seguinte, com ou sem aspas, só é senha se tiver dois-pontos.
+    .replace(/(?<![\w-])(-(?:[a-z\d#:]*u|-(?:proxy-)?user(?![\w-]))(?:['"]?[\s,=]+)?)((?:"(?:\\.|[^"\\])*(?:"|$)|'[^']*(?:'|$)|\\\s|[^\s"'])+)/gi,
+      (tudo, opcao, valor) => valor.includes(':') ? opcao + '…' : tudo)
+    .replace(/((?:token|secret|senha|passw(?:or)?d|[_-]pass(?![a-z])|passphrase|pwd|credential|_auth|[_-]key(?![a-z])|(?:api|access|private|account)key)[\w.-]{0,60}(?:["']?\s*(?:=>|:=|[=:])\s*|(?<=--[\w-]{0,60})\s+))(?:"(?:\\.|[^"\\])*"|'[^']*'|\S+)/gi, '$1…')
+    .replace(/\b(?:gh[oprsu]_|github_pat_|glpat-|npm_(?=[a-z\d]{20})|xox[a-z]-|[rs]k[-_]|AKIA|AIza|eyJ)[\w.-]{12,}/gi, '…')
+    .replace(/[\w+/.~-]{16,}={0,2}/g, palavra => pareceToken(palavra) ? '…' : palavra).trim();
+}
+function motivoDoGit(p) {
+  // O hook costuma falar na saída padrão, e o git e o servidor na de erro. As dicas do git só tomariam o lugar do motivo.
+  // A chave privada sai inteira antes de separar as linhas, porque a última linha dela pode ser curta e passar por palavra.
+  const linhas = [p.stdout, p.stderr].flatMap(saida => (saida ?? '').replace(/\u001b\[[\d;]*[a-z]/gi, '')
+    .replace(/-{4,5} ?BEGIN [A-Z\d ]*PRIVATE KEY(?:(?!-{4,5} ?BEGIN )[^])*?-{4,5} ?END [A-Z\d ]*PRIVATE KEY(?: BLOCK)?(?: ?-{4,5})?/g, '…')
+    .split(/[\r\n]+/).map(linha => linha.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim())
+    .filter(linha => linha && linha !== 'Done' && !/^(?:hint:|To \S+$)/.test(linha)).slice(-5).map(semSegredos).filter(Boolean)).join(' | ').slice(-1000);
+  const causa = p.error?.code === 'ETIMEDOUT' ? `Tempo esgotado: o git passou de ${prazoLongo / 60_000} minutos.`
+    : linhas ? '' : `O git saiu com ${p.error?.code ?? p.signal ?? 'código ' + p.status}.`;
+  return [causa, linhas && 'Git: ' + linhas].filter(Boolean).join(' ');
+}
+function executar(cwd, args, falha, aceitos = [0], { ambiente = env, input, demorado = false } = {}) {
   const p = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], {
-    cwd, env: ambiente, input, encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
+    cwd, env: ambiente, input, encoding: 'utf8', timeout: demorado ? prazoLongo : prazoCurto, maxBuffer: 16 * 1024 * 1024,
     stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
-  exigir(aceitos.includes(p.status) && !p.error, falha);
+  const ok = aceitos.includes(p.status) && !p.error;
+  exigir(ok, !ok && demorado ? falha + ' ' + motivoDoGit(p) : falha);
   return p;
 }
 function git(cwd, args, falha = 'Falhou a leitura dos metadados Git.') {
@@ -29,6 +78,22 @@ function destino(repo, remoto, push) {
   const url = git(repo, ['remote', 'get-url', ...(push ? ['--push'] : []), '--all', remoto]);
   exigir(url && !/[\r\n]/.test(url) && !url.startsWith('-'), 'Destino remoto ausente ou ambíguo.');
   return url;
+}
+// Para onde o git de fato vai: as regras insteadOf ainda valem sobre o endereço que remote get-url devolve.
+const enderecoEfetivo = (repo, url, config = []) => git(repo, [...config, 'ls-remote', '--get-url', '--', url]);
+// No ssh o usuário faz parte do endereço. No https tudo antes da arroba pode ser credencial, também na forma https::https://.
+const semCredencial = url => url.replace(/^((?:https::)?https:\/\/)(?:[^/?#]*@)?([^?#]*).*$/i, '$1$2').replace(/^((?:git\+)?ssh(?:\+git)?:\/\/[^/?#:@]*):[^/?#]*@/i, '$1@');
+function enviar(repo, { envio, envioEfetivo }, refspec, extras = []) {
+  // A conferência é por um remoto temporário. Pelo endereço, o git poderia responder por um remoto que tenha esse nome.
+  const temporario = 'higeia-' + randomUUID(), url = ['-c', `remote.${temporario}.url=${envio}`];
+  const fixo = [...url, '-c', `remote.${temporario}.pushurl=${envio}`];
+  exigir(enderecoEfetivo(repo, temporario, fixo) === envioEfetivo, 'Destinos de push e consulta divergentes.');
+  // Enviar pelo próprio endereço mantém o que o hook de pre-push recebe, e é por ele que o Git LFS acha o remoto de verdade.
+  // Só serve se o git for ao mesmo lugar: uma regra pushInsteadOf ou um remoto com o endereço como nome mudaria o destino.
+  const remotos = git(repo, [...url, 'remote', '-v']).split('\n');
+  const direto = remotos.includes(`${temporario}\t${envioEfetivo} (push)`) && !remotos.some(linha => linha.split('\t')[0] === envio);
+  executar(repo, [...(direto ? [] : fixo), 'push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no', ...extras, '--',
+    direto ? envio : temporario, refspec], 'Push recusado ou inconclusivo. Worktree preservada.', [0], { demorado: true });
 }
 function ponta(repo, url, ref) {
   const linha = git(repo, ['ls-remote', '--refs', '--', url, ref], 'Falhou a consulta ao remoto.');
@@ -46,18 +111,86 @@ function identidadeCheckout({ atividade, ...estado }) {
   return hash(estado);
 }
 
-function local(repo, path, selecionar = false) {
+const pendencias = ({ modificados, novos, ignorados }) =>
+  `Pendências locais: ${modificados} modificadas, ${novos} novas e ${ignorados} ignoradas.`;
+
+// Nomes que uma instalação, compilação ou abertura refaz. O resto pode ser a única cópia e só sai guardado.
+const recriavel = /^(?:node_modules|bower_components|\.?venv|__pycache__|\.(?:pytest|mypy|ruff)_cache|\.(?:next|nuxt|svelte-kit|turbo|parcel-cache|angular|gradle|tox|nox|eslintcache|DS_Store)|Thumbs\.db|.+\.(?:py[co]|tsbuildinfo))$/;
+
+function medirIgnorado(raiz, entrada) {
+  const caminho = entrada.replace(/\/$/, '');
+  const item = { caminho, bytes: 0, arquivos: 0, recriavel: recriavel.test(basename(caminho)) };
+  const digest = createHash('sha256');
+  const volume = lstatSync(raiz, { bigint: true }).dev;
+  function visitar(path) {
+    const st = lstatSync(path, { bigint: true });
+    if (st.dev !== volume) { item.impedimento = 'outro volume montado dentro'; return; }
+    digest.update(JSON.stringify([path, String(st.mode), String(st.size), String(st.mtimeNs), String(st.ino)]) + '\n');
+    const nomes = st.isDirectory() ? readdirSync(path).sort() : [];
+    // Mover ou apagar um repositório aninhado perde commits ou quebra o vínculo de outra worktree. O bare não tem .git.
+    if (basename(path).toLowerCase() === '.git' || ['HEAD', 'objects', 'refs'].every(nome => nomes.includes(nome))) {
+      item.impedimento = 'repositório ou worktree dentro';
+    }
+    if (st.isDirectory()) return nomes.forEach(nome => visitar(join(path, nome)));
+    item.arquivos++;
+    item.bytes += process.platform === 'win32' ? Number(st.size) : Number(st.blocks) * 512;
+  }
+  try { visitar(join(raiz, caminho)); }
+  catch (err) { throw new Error(`Arquivo ignorado ilegível (${err.code}): ${caminho}. Worktree preservada.`); }
+  return { ...item, estado: digest.digest('hex') };
+}
+
+const caminhoRastreado = linha => linha.slice(linha.indexOf('\t') + 1);
+// O git status não mostra um .git numa pasta com arquivo versionado dentro, e a retirada apagaria os commits dele.
+function repositoriosInternos(raiz, indice) {
+  const pastas = new Set();
+  for (const caminho of indice.map(caminhoRastreado)) {
+    for (let pasta = dirname(caminho); pasta !== '.' && !pastas.has(pasta); pasta = dirname(pasta)) pastas.add(pasta);
+  }
+  return [...pastas].filter(pasta => {
+    try { return readdirSync(join(raiz, pasta)).some(nome => nome.toLowerCase() === '.git'); }
+    catch (err) { throw new Error(`Pasta versionada ilegível ou com nome fora de UTF-8 (${err.code}): ${pasta}. Worktree preservada.`); }
+  });
+}
+
+// uv, ruff, mypy e pytest gravam um .gitignore com * na própria pasta. Sem regra no projeto, o git lista o miolo em
+// pedaços. A pasta vira um item só se ela se ignora assim ou se cada pedaço já é recriável pelo nome. Um .env ou um
+// arquivo que só a regra do projeto ignora continua à vista, porque pode ser a única cópia.
+function juntarRecriaveis(entradas, indice) {
+  const rastreados = indice.map(caminhoRastreado), conferidas = new Map();
+  function juntar(pasta) {
+    const nomes = entradas.filter(entrada => entrada.startsWith(pasta)).map(entrada => basename(entrada));
+    return (entradas.includes(pasta + '.gitignore') || nomes.every(nome => recriavel.test(nome)))
+      && !nomes.some(nomeSensivel) && !rastreados.some(path => path.startsWith(pasta));
+  }
+  return [...new Set(entradas.map(entrada => {
+    const partes = entrada.split('/'), i = partes.findIndex(nome => recriavel.test(nome));
+    const pasta = partes.slice(0, i + 1).join('/') + '/';
+    if (i < 0 || pasta.length >= entrada.length) return entrada;
+    if (!conferidas.has(pasta)) conferidas.set(pasta, juntar(pasta));
+    return conferidas.get(pasta) ? pasta : entrada;
+  }))];
+}
+
+function local(repo, path, { selecionar = false, comIgnorados = false } = {}) {
   const lista = listarWorktrees(git(repo, ['worktree', 'list', '--porcelain', '-z']));
   const w = lista.find(item => resolve(item.worktree) === path);
   exigir(w && w !== lista[0] && !w.bare && !w.detached && !('prunable' in w) && !('locked' in w)
     && w.branch?.startsWith('refs/heads/'), 'Exige worktree secundária registrada, presente, destravada e com branch.');
   exigir(realpathSync(path) === path && !dentro(realpathSync(process.cwd()), path)
-    && !dentro(repo, path), 'Caminho redirecionado ou em uso por esta execução.');
+    && !dentroDeAlguma(repo, [path]), 'Caminho redirecionado ou em uso por esta execução.');
   const gerenciada = [process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR].filter(Boolean)
     .some(root => dentro(path, resolve(root, 'worktrees')));
   exigir(!gerenciada && !/[\\/][.](?:codex|claude)[\\/]worktrees(?:[\\/]|$)/i.test(path)
     && ![path, dirname(path)].some(dir => existsSync(join(dir, '.codex-worktree-name'))),
   'Worktree gerenciada pelo aplicativo. Confira o chat proprietário.');
+  // Uma worktree interna iria junto, e um git worktree prune depois disso perderia os commits feitos só nela. Se a pasta dela já
+  // saiu dali, a retirada não toca no registro, e recusar levaria a pessoa a apagá-lo.
+  const internas = lista.map(item => resolve(item.worktree))
+    .filter(outra => outra !== path && existsSync(outra) && dentroDeAlguma(outra, [path]));
+  exigir(!internas.length, `Outra worktree do projeto dentro desta: ${internas.join(', ')}. `
+    + 'Leve-a para fora com git worktree move ou, se ela não serve mais, confira os commits dela antes de git worktree remove. '
+    + 'Apague também a pasta vazia que sobrar e gere outra prévia.');
   const admin = git(path, ['rev-parse', '--absolute-git-dir']);
   exigir(resolve(git(path, ['rev-parse', '--show-toplevel'])) === path
     && git(path, ['rev-parse', '--path-format=absolute', '--git-common-dir']) === git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
@@ -66,11 +199,10 @@ function local(repo, path, selecionar = false) {
   const sinais = ['index.lock', 'HEAD.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD',
     'BISECT_START', 'rebase-merge', 'rebase-apply', 'sequencer', 'AUTO_MERGE'];
   exigir(!sinais.some(s => existsSync(join(admin, s))), 'Operação Git em andamento.');
-  const estado = status(path, true, selecionar);
+  const estado = status(path, true, selecionar || comIgnorados);
   exigir(!estado.erro, estado.erro);
   exigir(!estado.submodulosPossiveis, 'Worktree com configuração de submódulos.');
-  exigir(selecionar || (!estado.modificados && !estado.novos && !estado.ignorados),
-    `Pendências locais: ${estado.modificados} modificadas, ${estado.novos} novas e ${estado.ignorados} ignoradas.`);
+  exigir(selecionar || (!estado.modificados && !estado.novos && (comIgnorados || !estado.ignorados)), pendencias(estado));
   const indice = entradasIndice(path);
   exigir(!indice.some(s => /^(?:[a-zS] |. 160000 )/.test(s)), 'Índice com entradas ocultas ou submódulo.');
   const reflog = git(path, ['rev-parse', '--path-format=absolute', '--git-path', 'logs/' + w.branch]);
@@ -80,7 +212,42 @@ function local(repo, path, selecionar = false) {
   const st = statSync(admin);
   const checkout = { ref: w.branch, head: w.HEAD, atividade, registro: [st.dev, st.ino, st.birthtimeMs] };
   if (selecionar) Object.assign(checkout, { estado, indice: hash(indice) });
+  if (comIgnorados) {
+    const internos = repositoriosInternos(path, indice);
+    exigir(!internos.length, `Repositório ou worktree dentro da pasta versionada ${internos.join(', ')}. `
+      + 'Os commits dele sumiriam na retirada. Leve o .git dele para fora desta worktree e gere outra prévia.');
+    checkout.ignorados = juntarRecriaveis(estado.entradas.map(linha => linha.slice(3)), indice).map(caminho => medirIgnorado(path, caminho));
+  }
   return checkout;
+}
+
+// O reflog de HEAD some junto com a worktree. O da branch fica no repositório e segue guardando o que amend, rebase
+// e reset trocaram. A prévia mostra todos, mas só ganha referência nova o commit que perderia a última.
+function commitsSoltos(repo, path, ref) {
+  const falha = 'Falhou a leitura do histórico local da worktree.';
+  const reflog = (cwd, nome) => git(cwd, ['rev-list', '--walk-reflogs', nome], falha).split('\n').filter(Boolean);
+  const historico = reflog(path, 'HEAD');
+  if (!historico.length) return { lista: [], pontas: [] };
+  const semReferencia = excluidos => executar(repo, ['log', '--stdin', '--no-show-signature', '--format=%H%x09%P%x09%s', '--not', '--all'],
+    falha, [0], { input: [...historico, ...excluidos.map(oid => '^' + oid), ''].join('\n') }).stdout
+    .split('\n').filter(Boolean).map(linha => {
+      const [oid, pais, ...assunto] = linha.split('\t');
+      return { oid, pais: pais.split(' '), assunto: assunto.join('\t') };
+    });
+  const emRisco = semReferencia(reflog(repo, ref));
+  const pais = new Set(emRisco.flatMap(commit => commit.pais));
+  return {
+    lista: semReferencia([]).map(({ oid, assunto }) => ({ oid, assunto,
+      recuperacao: emRisco.some(commit => commit.oid === oid) ? 'a retirada cria uma referência local' : 'segue no reflog da branch' })),
+    pontas: emRisco.map(commit => commit.oid).filter(oid => !pais.has(oid)),
+  };
+}
+function guardarCommitsSoltos(repo, path, pontas) {
+  return pontas.map(commit => {
+    const ref = 'refs/higeia/recuperacao/' + hash([path, commit]);
+    git(repo, ['update-ref', ref, commit], 'Falhou a referência dos commits soltos. Worktree preservada.');
+    return { ref, commit };
+  });
 }
 function mergeDoPr(repo, url, numero, ref, head, base, baseOid) {
   const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/i.exec(url);
@@ -143,6 +310,8 @@ function argsBlob(path, caminho) {
   return [...config, 'hash-object', '--path=' + caminho, '--stdin'];
 }
 
+const chavePrivada = /-{4,5} ?BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)? ?-{4,5}|PuTTY-User-Key-File-\d/;
+
 function selecaoLocal(path, checkout, caminhos) {
   const respeitarModo = executar(path, ['config', '--type=bool', '--get', 'core.fileMode'],
     'Configuração de modo de arquivo ilegível.', [0, 1]).stdout.trim() !== 'false';
@@ -159,6 +328,9 @@ function selecaoLocal(path, checkout, caminhos) {
     }
     const { conteudo, ...dados } = dadosSelecionados(path, caminho);
     exigir(conteudo !== null || anterior, 'Seleção exige um arquivo regular ou uma exclusão rastreada no HEAD.');
+    // Em UTF-16 cada letra vem com um byte nulo ao lado.
+    exigir(!chavePrivada.test(conteudo?.toString('latin1').replaceAll('\0', '') ?? ''),
+      `Seleção recusa ${caminho}: o conteúdo tem cabeçalho de chave privada. Tire-o da seleção; a cópia local guarda o arquivo.`);
     if (conteudo !== null) {
       if (!respeitarModo) dados.modo = anterior?.[1] ?? '100644';
       const oid = executar(path, argsBlob(path, caminho), 'Falhou a conversão do arquivo pelo Git.', [0],
@@ -171,14 +343,32 @@ function selecaoLocal(path, checkout, caminhos) {
   });
 }
 
+// O texto do caminho não identifica a pasta: a caixa das letras varia, e no Mac /System/Volumes/Data é outro nome para o
+// disco inteiro, que nem o realpath desfaz. O dispositivo e o inode são os mesmos por qualquer nome.
+function noDisco(path) {
+  const st = statSync(path, { bigint: true });
+  return st.dev + ':' + st.ino;
+}
+function dentroDeAlguma(path, raizes) {
+  const proibidas = new Set(raizes.map(noDisco));
+  for (let dir = path; ; dir = dirname(dir)) {
+    if (proibidas.has(noDisco(dir))) return true;
+    if (dir === dirname(dir)) return false;
+  }
+}
 function destinoLocal(repo, path, destino, existente = false) {
   const pasta = dirname(destino);
   const st = lstat(pasta, { bigint: true });
   const alvo = lstat(destino, { bigint: true });
-  exigir(st?.isDirectory() && realpathSync(pasta) === pasta && !dentro(destino, path)
-    && !dentro(destino, repo) && (existente ? alvo?.isDirectory() && alvo.dev === st.dev : !alvo)
-    && st.dev === statSync(path, { bigint: true }).dev,
-  existente ? 'Destino local sem recuperação verificável.' : 'Destino local exige pasta nova, fora dos checkouts e no mesmo volume.');
+  // A remoção também apaga a pasta da worktree dentro do .git comum, e noutra worktree um .env guardado ficaria pronto
+  // para um git add.
+  const proibidas = [path, repo, git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+    ...listarWorktrees(git(repo, ['worktree', 'list', '--porcelain', '-z'])).map(w => w.worktree)].filter(raiz => existsSync(raiz));
+  exigir(st?.isDirectory() && realpathSync(pasta) === pasta
+    && (existente ? alvo?.isDirectory() && alvo.dev === st.dev : !alvo)
+    && st.dev === statSync(path, { bigint: true }).dev
+    && !dentroDeAlguma(existente ? destino : pasta, proibidas),
+  existente ? 'Destino local sem recuperação verificável.' : 'Destino local exige pasta nova, fora dos checkouts e do .git e no mesmo volume.');
   return [String(st.dev), String(st.ino)];
 }
 
@@ -319,7 +509,7 @@ function guardarCheckout(opts, recuperacao, inicial) {
     rmSync(temporario, { recursive: true, force: true });
   }
   exigir(impressaoDados(path, true) === dados && impressaoDados(recuperacao.dados) === dados
-    && identidadeCheckout(local(repo, path, true)) === identidadeCheckout(inicial.checkout),
+    && identidadeCheckout(local(repo, path, { selecionar: true })) === identidadeCheckout(inicial.checkout),
   'O checkout mudou ao guardar a cópia local. Worktree mantida.');
   exigir(hash(entradasIndice(path, [], { ...env, GIT_INDEX_FILE: copia })) === inicial.checkout.indice,
     'O conteúdo preparado na cópia do índice diverge do checkout.');
@@ -339,7 +529,7 @@ function guardarCheckout(opts, recuperacao, inicial) {
 
 function preverRemocao(opts) {
   const { repo, path, destinoRecuperacao } = opts;
-  const checkout = local(repo, path, true);
+  const checkout = local(repo, path, { selecionar: true });
   destinoLocal(repo, path, destinoRecuperacao, true);
   const manifesto = join(destinoRecuperacao, 'higeia-recuperacao.json');
   exigir(lstat(manifesto)?.isFile(), 'Arquive a seleção e confira a cópia local antes de prever a remoção.');
@@ -364,7 +554,7 @@ function preverRemocao(opts) {
     recuperacao.indiceCompartilhado = join(destinoRecuperacao, nome);
   }
   const envio = destino(repo, recibo.remoto, true);
-  const envioEfetivo = git(repo, ['ls-remote', '--get-url', '--', envio]);
+  const envioEfetivo = enderecoEfetivo(repo, envio);
   const remotoOid = ponta(repo, envio, branchRemota);
   exigir(hash(envioEfetivo) === recibo.destinoEnvio && remotoOid === commit,
     'O destino ou o commit remoto do arquivo mudou.');
@@ -383,23 +573,25 @@ function preverRemocao(opts) {
   conferirCopiaIndice(recuperacao, integridade);
   const indiceLocalOid = git(repo, ['rev-parse', '--verify', refIndice], 'A referência local do índice está ausente.');
   exigir(indiceLocalOid === recibo.commitIndice, 'A referência local do índice mudou.');
+  const soltos = commitsSoltos(repo, path, checkout.ref);
   // Um ID de arquivamento nunca autoriza a retirada.
   const id = 'remocao-' + hash([repo, path, destinoRecuperacao, recibo, identidade, dadosCheckout,
-    dadosCopia, remotoOid, envioEfetivo, indiceLocalOid]);
+    dadosCopia, remotoOid, envioEfetivo, indiceLocalOid, soltos]);
   return { resumo: { id, acao: 'remover-worktree-arquivada', worktree: path, branch: branchLocal,
-    head: checkout.head, destinoLocal: destinoRecuperacao, recuperacao },
-  integridade, admin, indiceCheckout: checkout.indice };
+    head: checkout.head, destinoLocal: destinoRecuperacao, commitsSoltos: soltos.lista, recuperacao },
+  integridade, admin, indiceCheckout: checkout.indice, soltos };
 }
 
 function removerCheckout(opts, plano) {
   const { repo, path, destinoRecuperacao } = opts;
-  const { resumo, integridade, admin, indiceCheckout } = plano;
+  const { resumo, integridade, admin, indiceCheckout, soltos } = plano;
   const { recuperacao } = resumo;
   const retirado = join(destinoRecuperacao, 'checkout-retirado');
   const copiaAnterior = join(destinoRecuperacao, 'copia-anterior');
   const ponteiro = join(destinoRecuperacao, 'ponteiro-git');
   exigir([retirado, copiaAnterior, ponteiro].every(alvo => !lstat(alvo)),
     'A pasta de recuperação contém uma retirada incompleta. Confira os arquivos.');
+  if (soltos.pontas.length) recuperacao.refsCommitsSoltos = guardarCommitsSoltos(repo, path, soltos.pontas);
   renameSync(path, retirado);
   let registroRemovido = false;
   try {
@@ -411,7 +603,7 @@ function removerCheckout(opts, plano) {
     conferirCopiaIndice(recuperacao, integridade);
     exigir(!lstat(path), 'O caminho original voltou a existir. Confira os arquivos locais.');
     executar(repo, ['worktree', 'remove', '--', path],
-      'Git não encerrou o registro. Confira os arquivos locais.');
+      'Git não encerrou o registro. Confira os arquivos locais.', [0], { demorado: true });
     registroRemovido = true;
     renameSync(join(retirado, '.git'), ponteiro);
     // Conserva os arquivos originais, inclusive metadados que a cópia possa não representar.
@@ -454,18 +646,8 @@ function aplicarSelecao(opts, inicial) {
   exigir(plano(opts).resumo.id === resumo.id, 'O plano mudou durante a preparação. Gere outra prévia.');
   exigir(!resumo.remotoOid || resumo.remotoOid === commit,
     'A branch de arquivo já aponta para outro commit. Escolha outra branch.');
-  if (!resumo.remotoOid) {
-    // Um pushurl explícito evita reaplicar pushInsteadOf ao endereço que remote get-url já resolveu.
-    const remotoTemporario = 'higeia-' + randomUUID();
-    const config = ['-c', 'remote.' + remotoTemporario + '.url=' + envio,
-      '-c', 'remote.' + remotoTemporario + '.pushurl=' + envio];
-    const destinoPush = git(repo, [...config, 'ls-remote', '--get-url', '--', remotoTemporario]);
-    exigir(destinoPush === inicial.envioEfetivo, 'Destinos de push e consulta divergentes.');
-    // A branch tem de continuar ausente, mesmo se um push concorrente permitisse fast-forward.
-    executar(repo, [...config, 'push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no',
-      '--force-with-lease=' + arquivo.ref + ':', '--', remotoTemporario, commit + ':' + arquivo.ref],
-    'Push recusado ou inconclusivo. Worktree preservada.');
-  }
+  // A branch tem de continuar ausente, mesmo se um push concorrente permitisse fast-forward.
+  if (!resumo.remotoOid) enviar(repo, inicial, commit + ':' + arquivo.ref, ['--force-with-lease=' + arquivo.ref + ':']);
   exigir(ponta(repo, envio, arquivo.ref) === commit,
     'A ponta remota diverge do commit de arquivo. Worktree preservada.');
   const recuperacao = { branchLocal: resumo.branch, branchRemota: arquivo.ref, commit,
@@ -474,7 +656,7 @@ function aplicarSelecao(opts, inicial) {
     const depois = plano(opts);
     exigir(depois.identidade === identidade && depois.resumo.remotoOid === commit,
       'O plano mudou após o envio. Worktree preservada.');
-    const checkout = local(repo, path, true);
+    const checkout = local(repo, path, { selecionar: true });
     exigir(hash(checkout) === hash(inicial.checkout)
       && hash(selecaoLocal(path, checkout, arquivo.caminhos)) === hash(resumo.selecao)
       && hash(destinoLocal(repo, path, arquivo.destino)) === hash(inicial.registroDestino),
@@ -487,9 +669,90 @@ function aplicarSelecao(opts, inicial) {
   return { ...resumo, remotoOid: commit, resultado: 'seleção arquivada', recuperacao };
 }
 
+const mostrarIgnorado = ({ estado, ...item }) => item;
+
+// Cada ignorado precisa de um destino dito pela pessoa: o que se recria pode ser descartado, o resto vai para a pasta.
+function destinarIgnorados(itens, { descartar, pasta }) {
+  const escolhidos = new Set();
+  for (const alvo of descartar) {
+    // Um nome sem barra vale para todos os itens com esse nome, como cada node_modules de um monorepo.
+    const caminho = alvo.replace(/\/$/, '');
+    const achados = itens.filter(item => (alvo.includes('/') ? item.caminho : basename(item.caminho)) === caminho);
+    exigir(achados.length, `Item fora da lista de ignorados: ${alvo}. Gere outra prévia.`);
+    exigir(achados.every(item => item.recriavel), `Só itens recriáveis podem ser descartados: ${alvo}. Use --guardar-ignorados.`);
+    achados.forEach(item => escolhidos.add(item));
+  }
+  const descartaveis = itens.filter(item => escolhidos.has(item)), guardar = itens.filter(item => !escolhidos.has(item));
+  const presos = itens.filter(item => item.impedimento);
+  if (presos.length || (guardar.length && !pasta)) {
+    const erro = new Error(pendencias({ modificados: 0, novos: 0, ignorados: itens.length }) + (presos.length
+      ? ` Resolva antes o item com impedimento: ${presos[0].caminho} (${presos[0].impedimento}).`
+      : ' A branch já está integrada. Escolha o que descartar com --descartar-ignorado, só entre os recriáveis, e guarde o resto com --guardar-ignorados PASTA.'));
+    erro.ignorados = itens.map(mostrarIgnorado);
+    throw erro;
+  }
+  return { descartar: descartaveis, guardar, pasta };
+}
+
+function guardarIgnorados({ repo, path }, { guardar, pasta }, resumo) {
+  const dados = join(pasta, 'dados');
+  mkdirSync(dados, { mode: 0o700 });
+  writeFileSync(join(pasta, 'higeia-recuperacao.json'), JSON.stringify({ versao: 'ignorados-1', repo, origem: path,
+    branchLocal: resumo.branch, head: resumo.head, ignorados: guardar.map(item => item.caminho) }, null, 2) + '\n',
+  { flag: 'wx', mode: 0o600 });
+  for (const { caminho } of guardar) {
+    mkdirSync(dirname(join(dados, caminho)), { recursive: true, mode: 0o700 });
+    renameSync(join(path, caminho), join(dados, caminho));
+  }
+}
+function apagarPastasVazias(dir) {
+  for (const item of readdirSync(dir, { withFileTypes: true })) if (item.isDirectory()) apagarPastasVazias(join(dir, item.name));
+  rmdirSync(dir);
+}
+// Só devolve a um checkout inteiro. Se o git já apagou parte dele, os arquivos ficam seguros na pasta.
+function devolverIgnorados(path, { guardar, pasta }) {
+  try {
+    // Sem o .git, uma worktree dentro do projeto passa a responder pelo repositório de fora.
+    if (resolve(git(path, ['rev-parse', '--show-toplevel'])) !== path) return false;
+    const estado = status(path);
+    if (estado.erro || estado.modificados) return false;
+    const pares = guardar.map(({ caminho }) => [join(pasta, 'dados', caminho), join(path, caminho)]);
+    for (const [guardado, original] of pares) if (lstat(guardado) && !lstat(original)) renameSync(guardado, original);
+    if (pares.some(([guardado]) => lstat(guardado))) return false;
+    rmSync(join(pasta, 'higeia-recuperacao.json'), { force: true });
+    apagarPastasVazias(pasta);
+    return true;
+  } catch {
+    // O erro que interrompeu a retirada é o que interessa. A resposta continua apontando a pasta.
+    return false;
+  }
+}
+
+function retirarWorktree(opts, { resumo, checkout, ignorados, soltos }) {
+  const { repo, path } = opts;
+  const recuperacao = { branchLocal: resumo.branch, commit: resumo.head };
+  try {
+    if (soltos.pontas.length) recuperacao.refsCommitsSoltos = guardarCommitsSoltos(repo, path, soltos.pontas);
+    if (ignorados.guardar.length) {
+      mkdirSync(ignorados.pasta, { mode: 0o700 });
+      recuperacao.ignorados = join(ignorados.pasta, 'dados');
+      guardarIgnorados(opts, ignorados, resumo);
+      exigir(hash(local(repo, path, { comIgnorados: true })) === hash({ ...checkout, ignorados: ignorados.descartar }),
+        'O checkout mudou ao guardar os ignorados. Worktree preservada.');
+    }
+    executar(repo, ['worktree', 'remove', '--', path], 'O Git não concluiu a remoção. A pasta pode estar incompleta e o registro'
+      + ' da worktree pode já ter saído. Os commits estão salvos na branch local.', [0], { demorado: true });
+  } catch (err) {
+    err.recuperacao = recuperacao;
+    if (recuperacao.ignorados && devolverIgnorados(path, ignorados)) delete recuperacao.ignorados;
+    throw err;
+  }
+  return recuperacao;
+}
+
 function plano(opts) {
   const { repo, path, remoto, base, arquivo } = opts;
-  const checkout = local(repo, path, Boolean(arquivo));
+  const checkout = local(repo, path, arquivo ? { selecionar: true } : { comIgnorados: true });
   const { head, ref, atividade } = checkout;
   exigir(ref !== base, 'A branch alvo é a própria base.');
   const leitura = destino(repo, remoto, false);
@@ -505,24 +768,29 @@ function plano(opts) {
   const dias = Math.floor((Date.now() - atividade) / dia);
   const branch = ref.slice('refs/heads/'.length);
   let remotoOid = null;
+  exigir(arquivo || integrado || !checkout.ignorados.length,
+    pendencias({ modificados: 0, novos: 0, ignorados: checkout.ignorados?.length }));
   if (!integrado) {
     exigir(dias >= 14, `Merge sem comprovação. Atividade mais recente há ${dias} dia(s), mínimo de 14 dias.`);
     const rastreio = git(repo, ['for-each-ref', '--format=%(upstream:remotename)%09%(upstream:remoteref)', ref]).split('\n')[0];
     exigir(!rastreio.trim() || rastreio === remoto + '\t' + ref, 'Upstream diferente do destino de arquivamento.');
     if (!arquivo) remotoOid = ponta(repo, envio, ref);
   }
-  let selecao, registroDestino, commits, pontasEnvio, envioEfetivo;
+  const envioEfetivo = arquivo || !integrado ? enderecoEfetivo(repo, envio) : undefined;
+  let selecao, registroDestino, commits, pontasEnvio;
   if (arquivo) {
     exigir(arquivo.ref !== ref && arquivo.ref !== base, 'A branch de arquivo deve ser diferente da base e da branch de trabalho.');
-    envioEfetivo = git(repo, ['ls-remote', '--get-url', '--', envio]);
     registroDestino = destinoLocal(repo, path, arquivo.destino);
     selecao = selecaoLocal(path, checkout, arquivo.caminhos);
     remotoOid = ponta(repo, envio, arquivo.ref);
     pontasEnvio = [...new Set([ponta(repo, envio, base), ponta(repo, envio, ref)].filter(Boolean))];
     commits = commitsNaoConfirmados(repo, head, [...pontasEnvio, ...(remotoOid ? [remotoOid] : [])]);
   }
-  const partes = [repo, path, remoto, base, leitura, envio, baseOid, checkout, integrado, pr];
-  if (arquivo) partes.push(arquivo, registroDestino, selecao, pontasEnvio, envioEfetivo);
+  const partes = [repo, path, remoto, base, leitura, envio, envioEfetivo, baseOid, checkout, integrado, pr];
+  if (arquivo) partes.push(arquivo, registroDestino, selecao, pontasEnvio);
+  const ignorados = arquivo ? null : destinarIgnorados(checkout.ignorados, opts.ignorados);
+  const soltos = arquivo ? null : commitsSoltos(repo, path, ref);
+  if (!arquivo) partes.push(ignorados, ignorados.guardar.length && destinoLocal(repo, path, ignorados.pasta), soltos);
   const identidade = hash(partes);
   const id = arquivo ? hash([identidade, remotoOid, commits]) : hash([identidade, remotoOid]);
   const resumo = { id, repo, worktree: path, remoto, base, baseOid, branch, head, dias, integrado, pr, remotoOid,
@@ -533,11 +801,32 @@ function plano(opts) {
       .filter(item => !arquivo.caminhos.includes(item.caminho));
     Object.assign(resumo, { acao: 'arquivar-selecao', selecao, pendenciasLocais, foraDaSelecao,
       commitsNaoConfirmadosNoDestino: commits,
-      branchArquivo: arquivo.ref, destinoLocal: arquivo.destino,
-      destinoEnvio: envioEfetivo.replace(/^(https:\/\/)[^/@]*@/i, '$1').replace(/^(https:\/\/[^?#]*).*$/i, '$1') });
+      branchArquivo: arquivo.ref, destinoLocal: arquivo.destino });
   }
-  return { resumo, identidade, checkout, envio, envioEfetivo, registroDestino };
+  if (['arquivar-selecao', 'enviar-conferir-remover'].includes(resumo.acao)) resumo.destinoEnvio = semCredencial(envioEfetivo);
+  if (soltos) resumo.commitsSoltos = soltos.lista;
+  if (checkout.ignorados?.length) {
+    resumo.ignorados = { descartar: ignorados.descartar.map(mostrarIgnorado), guardar: ignorados.guardar.map(mostrarIgnorado),
+      ...(ignorados.guardar.length ? { destinoLocal: ignorados.pasta } : {}) };
+  }
+  return { resumo, identidade, checkout, envio, envioEfetivo, registroDestino, ignorados, soltos };
 }
+
+const nomesSensiveis = [
+  /^(?:\.envrc|[._]netrc|\.npmrc|\.pypirc|\.pgpass|pgpass\.conf|\.htpasswd|\.dockercfg|\.git-credentials|\.ssh|\.aws|\.kube|\.docker|\.gnupg|id_(?:rsa|dsa|ecdsa|ed25519))$/,
+  /^(?:rootkey\.csv|.*accesskeys?\.csv|token\.json|kubeconfig(?:\..*)?|keystore\.properties|\.dev\.vars|\.vault-token|rclone\.conf|\.my\.cnf|\.auth|(?:senha|password)s?\.md)$/,
+  /\.env(?![a-z]).*$/,
+  /\.(?:db|sqlite3?|mdb|duckdb|tfstate|tfvars)(?:[-.].*)?$/,
+  /\.(?:key|pem|pfx|p12|p8|jks|keystore|ppk|kdbx)$/,
+  // "secret" seguido de "ar" é secretaria ou secretário, palavras comuns em português.
+  /credential|credencia(?:l|is)|secret(?!ar)|service[^a-z]*account(?!ing|ant)|(?:^|[^a-z])creds(?:[^a-z]|$)/,
+  /(?:^|[^a-z])(?:senha|password|passwd|(?:senhas|passwords)(?:[^a-z].*)?)\.(?:txt|csv|tsv|xlsx?|ods|docx?|odt|rtf|json|ya?ml|ini|cfg|conf|toml)$/,
+];
+function nomeSensivel(nome) {
+  const simples = nome.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return nomesSensiveis.some(padrao => padrao.test(simples));
+}
+
 function executarPedido() {
   // A inspeção de status compartilhada e cada processo Git devem ver o mesmo repositório.
   exigir(!Object.keys(process.env).some(k => /^(?:GIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|REPLACE_REF_BASE|SHALLOW_FILE|GRAFT_FILE))$/.test(k)),
@@ -546,9 +835,10 @@ function executarPedido() {
     repo: { type: 'string' }, worktree: { type: 'string' }, remoto: { type: 'string' }, base: { type: 'string' },
     pr: { type: 'string' }, plano: { type: 'string' }, inativa: { type: 'boolean' },
     selecionar: { type: 'string', multiple: true }, 'branch-arquivo': { type: 'string' }, 'destino-local': { type: 'string' },
+    'descartar-ignorado': { type: 'string', multiple: true }, 'guardar-ignorados': { type: 'string' },
   } });
   exigir(!extra.length && v.repo && v.worktree, 'Informe --repo PASTA e --worktree PASTA.');
-  const repo = realpathSync(v.repo);
+  const repo = realpathSync.native(v.repo);
   const path = resolve(v.worktree);
   if (['prever-remocao', 'remover'].includes(modo)) {
     exigir(v['destino-local'], 'Informe --destino-local com a cópia de recuperação.');
@@ -565,42 +855,41 @@ function executarPedido() {
   const base = 'refs/heads/' + v.base;
   git(repo, ['check-ref-format', base], 'Base inválida.');
   exigir(!v.pr || /^[1-9][0-9]*$/.test(v.pr), 'Número de PR inválido.');
+  const ignorados = { descartar: v['descartar-ignorado'] ?? [], pasta: v['guardar-ignorados'] && resolve(v['guardar-ignorados']) };
   let arquivo;
   if (v.selecionar || v['branch-arquivo'] !== undefined || v['destino-local'] !== undefined) {
+    exigir(!ignorados.descartar.length && !ignorados.pasta, 'A seleção já guarda os ignorados na cópia local. Use uma opção por vez.');
     const caminhos = [...new Set(v.selecionar)].sort();
     exigir(caminhos.length && v['branch-arquivo'] && v['destino-local'],
       'A seleção exige --selecionar ARQUIVO, --branch-arquivo BRANCH e --destino-local PASTA.');
-    const dadosLocais = /^(?:\.env(?:rc|\..*)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.ssh|\.aws|\.kube|\.docker|credentials(?:\..*)?|secrets?(?:\..*)?|id_(?:rsa|dsa|ecdsa|ed25519))$|\.(?:db|sqlite3?|mdb|duckdb|tfstate|tfvars)(?:[-.].*)?$|\.(?:key|pem|pfx|p12|kdbx)$/i;
     for (const caminho of caminhos) {
-      exigir(!/[\\\u0000-\u001f\u007f\ufffd]/u.test(caminho) &&
-        caminho.split('/').every(p => p && !['.', '..', '.git'].includes(p.toLowerCase()) && !dadosLocais.test(p)),
-      'Seleção exige caminhos relativos e exclui nomes reservados, credenciais e bancos conhecidos.');
+      const partes = caminho.split('/');
+      exigir(!/[\\\u0000-\u001f\u007f\ufffd]/u.test(caminho)
+        && partes.every(p => p && !['.', '..', '.git'].includes(p.toLowerCase())), 'Seleção exige caminhos relativos e exclui nomes reservados.');
+      exigir(!partes.some(nomeSensivel), `Seleção recusa ${caminho}: nome comum de credencial, chave ou banco. Tire-o da seleção; a cópia local guarda o arquivo.`);
     }
     const ref = 'refs/heads/' + v['branch-arquivo'];
     git(repo, ['check-ref-format', ref], 'Branch de arquivo inválida.');
     arquivo = { caminhos, ref, destino: resolve(v['destino-local']) };
   }
-  const opts = { repo, path, remoto: v.remoto, base, pr: v.pr, arquivo };
+  const opts = { repo, path, remoto: v.remoto, base, pr: v.pr, arquivo, ignorados };
   const inicial = plano(opts);
   const p = inicial.resumo;
   if (modo === 'prever') return p;
   exigir(v.plano === p.id && v.inativa, 'Aplicação exige o plano atual e confirmação de sessão inativa.');
   if (arquivo) return aplicarSelecao(opts, inicial);
   const ref = 'refs/heads/' + p.branch;
-  if (p.acao === 'enviar-conferir-remover') {
-    executar(repo, ['push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no', '--', inicial.envio, p.head + ':' + ref],
-      'Push recusado ou inconclusivo. Worktree preservada.');
-  }
+  if (p.acao === 'enviar-conferir-remover') enviar(repo, inicial, p.head + ':' + ref);
   // A atualização esperada é somente a ponta da branch de backup. Refazer inclusive o status.
   const depois = plano(opts);
   exigir(depois.identidade === inicial.identidade, 'O plano mudou. Gere outra prévia.');
   if (!p.integrado) exigir(depois.resumo.remotoOid === p.head, 'A ponta consultada após o push diverge. Worktree preservada.');
-  exigir(hash(local(repo, opts.path)) === hash(inicial.checkout), 'Checkout alterado durante a verificação.');
-  executar(repo, ['worktree', 'remove', '--', opts.path], 'Git recusou remover a worktree.');
-  return { ...p, remotoOid: depois.resumo.remotoOid, resultado: 'worktree removida', recuperacao: { branchLocal: p.branch, commit: p.head } };
+  exigir(hash(local(repo, opts.path, { comIgnorados: true })) === hash(inicial.checkout), 'Checkout alterado durante a verificação.');
+  const recuperacao = retirarWorktree(opts, inicial);
+  return { ...p, remotoOid: depois.resumo.remotoOid, resultado: 'worktree removida', recuperacao };
 }
 try { console.log(JSON.stringify(executarPedido(), null, 2)); }
 catch (err) {
-  console.log(JSON.stringify({ resultado: 'preservar', motivo: err.message, recuperacao: err.recuperacao }));
+  console.log(JSON.stringify({ resultado: 'preservar', motivo: err.message, ignorados: err.ignorados, recuperacao: err.recuperacao }));
   process.exitCode = 1;
 }

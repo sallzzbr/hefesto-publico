@@ -256,6 +256,8 @@ test('B6: amostra adequada tem semPoder false', async () => {
 });
 
 // ── B7: PII ──────────────────────────────────────────────────────────────────
+// Texto livre no `eixos` da linha, que o script aceita e ignora: só o dado pessoal pode derrubar a entrada.
+const comObs = (valor) => { const e = simpson(); e.itens[0] = { ...e.itens[0], eixos: { observacao: valor } }; return e; };
 const PII = {
   email: 'fulano.exemplo@example.com',
   cpf: '123.456.789-09',
@@ -264,11 +266,9 @@ const PII = {
 };
 for (const [tipo, valor] of Object.entries(PII)) {
   test(`B7: entrada com ${tipo} é recusada com erro, exit != 0 e nenhum arquivo gravado`, async () => {
-    const e = simpson();
-    e.itens[0] = { ...e.itens[0], observacao: `contato ${valor}` };
-    await com(e, (r) => {
+    await com(comObs(`contato ${valor}`), (r) => {
       assert.notEqual(r.status, 0, 'PII deveria derrubar o script');
-      assert.ok(r.stderr.trim().length > 0, 'a recusa precisa de mensagem em stderr');
+      assert.match(r.stderr, /\(PII\) no campo itens\[0\]/, 'a recusa diz que é dado pessoal e onde está');
       assert.equal(r.md, null);
       assert.equal(r.csv, null);
     });
@@ -438,7 +438,6 @@ test('2: com evidência (p < 0,05 e poder) o item entra em Produzir', async () =
 });
 
 // 3: PII, contornos
-const comObs = (valor, extra) => { const e = simpson(); e.itens[0] = { ...e.itens[0], observacao: valor, ...extra }; return e; };
 const FORMATOS = {
   'e-mail fullwidth': 'ｆｕｌａｎｏ＠ｅｘａｍｐｌｅ．ｃｏｍ',
   'e-mail com ZWSP no domínio': 'fulano@exam​ple.com',
@@ -481,7 +480,7 @@ test('3: 11 dígitos puros com dígito verificador inválido não é CPF (reduz 
 });
 
 test('3: PII escondida em escape \\uXXXX do JSON cru também é recusada (varre o valor decodificado)', async () => {
-  await com(null, (r) => assert.notEqual(r.status, 0), { bruto: JSON.stringify(comObs('x')).replace('"x"', '"fulano@exam\\u0070le.com"') });
+  await com(null, (r) => { assert.notEqual(r.status, 0); assert.match(r.stderr, /padrão de e-mail \(PII\)/); }, { bruto: JSON.stringify(comObs('x')).replace('"x"', '"fulano@exam\\u0070le.com"') });
 });
 
 test('3: falso positivo documentado: "Estrada Real 2" é recusada e a mensagem manda renomear', async () => {
@@ -917,7 +916,7 @@ test('A7 preservação: o CSV mantém o cabeçalho fixo de contrato.md e as mesm
   const esperado = [
     [lacunasPortfolio(), [
       'Lua Verde,FAM-A,X,1000,30,500,20,0.040000,,,', 'Mar Azul,FAM-A,X,1000,30,500,20,0.040000,,,',
-      'Noite Roxa,FAM-A,Y,,,0,0,,,,', 'Sol Vermelho,FAM-B,X,1000,30,500,20,0.040000,,,',
+      'Noite Roxa,FAM-A,Y,,,,,,,,', 'Sol Vermelho,FAM-B,X,1000,30,500,20,0.040000,,,',
     ]],
     [reestetica(REESTETICA_COMPROVADA), [
       'Lua Verde,FAM-A,Y,2000,300,1000,2,0.002000,0.090909,,', 'Mar Azul,FAM-A,X,10000,300,5000,200,0.040000,0.454545,,',
@@ -962,7 +961,7 @@ const executarGolden = (entrada) => executar(entrada);
 
 const r8 = (x) => (x === null || x === undefined ? null : Number(Number(x).toPrecision(8)));
 const nomeDe = (x) => x.item;
-const nomesDaSecao = (md, titulo) => (secaoMd(md, titulo) ?? '').split('\n').filter((l) => l.startsWith('- ') && !l.startsWith('- Nenhum')).map((l) => l.slice(2).split(' (')[0].split(':')[0]);
+const nomesDaSecao = (md, titulo) => (secaoMd(md, titulo) ?? '').split('\n').filter((l) => l.startsWith('- ') && !/^- (?:Nenhum|Suspenso)/.test(l)).map((l) => l.slice(2).split(' (')[0].split(':')[0]);
 // Resumo sem rótulos de nicho: só números, vereditos e nomes de item.
 function resumo(r) {
   const j = r.json;
@@ -992,6 +991,9 @@ const DATASETS_GOLDEN = {
 };
 
 // Golden medido no script de hoje (antes da generalização), por dataset. Só números, vereditos e nomes de item.
+// Os cenários B4 e das lacunas têm nome do GA4 fora do catálogo: desde a issue 294 saem sem evidência nem bloco.
+// Item sem linha do GA4 sai com views e compras vazias. Em B4 ele (Sol Vermelho) foi anunciado: as comparações
+// que o incluem não são feitas, e sobra a de família dentro do acabamento Y.
 const GOLDEN_AP = {
   "duas famílias, um acabamento (B1)": {
     "comparacoes": [
@@ -1106,15 +1108,13 @@ const GOLDEN_AP = {
   },
   "junção de nomes, exceção e colisão (B4)": {
     "comparacoes": [
-      "FAM-A|FAM-B|1800|500|70|10|2.0392483|0.041425251|1256.1483|sem poder para afirmar|true|false|false||",
-      "FAM-A|FAM-B|800|500|20|10|0.58412957|0.5591331|13808.923|não comprovado|true|false|false||",
-      "X|Y|1000|1300|50|30|3.4933235|0.00047704826|761.20239|comprovado|false|false|false||0.006422575"
+      "FAM-A|FAM-B|800|500|20|10|0.58412957|0.5591331|13808.923|não comprovado|true|false|false||"
     ],
     "vitrine": [
-      "Lua Verde|produzir||comprovado||0.05",
-      "Mar Azul Profundo|||não comprovado||0.025",
+      "Lua Verde|||||0.05",
+      "Mar Azul Profundo|||||0.025",
       "Sol Vermelho|||||",
-      "Vento Prata|||sem poder para afirmar||0.02"
+      "Vento Prata|||||0.02"
     ],
     "lacunas": [
       1,
@@ -1139,15 +1139,13 @@ const GOLDEN_AP = {
       ]
     },
     "csv": [
-      "Lua Verde|9000|90|1000|50|0.050000|||produzir",
+      "Lua Verde|9000|90|1000|50|0.050000|||",
       "Mar Azul Profundo|5000|50|800|20|0.025000|||",
-      "Sol Vermelho|8000|80|0|0||||",
+      "Sol Vermelho|8000|80||||||",
       "Vento Prata|||500|10|0.020000|||"
     ],
     "blocos": {
-      "Produzir": [
-        "Lua Verde"
-      ],
+      "Produzir": [],
       "Investir": [],
       "Rever": [],
       "Candidatas a re-estética": []
@@ -1198,10 +1196,10 @@ const GOLDEN_AP = {
       "FAM-A|FAM-B|1000|500|40|20|0|1||não comprovado|false|false|false||"
     ],
     "vitrine": [
-      "Lua Verde|||não comprovado||0.04",
-      "Mar Azul|||não comprovado||0.04",
+      "Lua Verde|||||0.04",
+      "Mar Azul|||||0.04",
       "Noite Roxa|||||",
-      "Sol Vermelho|||não comprovado||0.04"
+      "Sol Vermelho|||||0.04"
     ],
     "lacunas": [
       0,
@@ -1220,7 +1218,7 @@ const GOLDEN_AP = {
     "csv": [
       "Lua Verde|1000|30|500|20|0.040000|||",
       "Mar Azul|1000|30|500|20|0.040000|||",
-      "Noite Roxa|||0|0||||",
+      "Noite Roxa||||||||",
       "Sol Vermelho|1000|30|500|20|0.040000|||"
     ],
     "blocos": {
@@ -1451,11 +1449,16 @@ test('vitrine distingue ausência, falha de junção e zero medido', async () =>
       if (meta.length === 3) assert.match(r.md, /não confiáveis/);
     });
   }
-  await com(entrada([...ga, mar, lua], cat), r => {
-    const v = r.json.vitrine.find(x => x.item === 'Lua');
-    assert.equal(v.fatia, 0);
-    assert.equal(v.bloco, 'investir');
-  });
+  // anúncio fora do catálogo que não apareceu para ninguém não deixa nada de fora: o nome só fica na junção
+  for (const fora of [[], [{ item: 'Antigo', meta_impressoes: 0, meta_cliques: 0 }]]) {
+    await com(entrada([...ga, mar, lua, ...fora], cat), r => {
+      const v = r.json.vitrine.find(x => x.item === 'Lua');
+      assert.equal(v.fatia, 0);
+      assert.equal(v.bloco, 'investir');
+      assert.doesNotMatch(r.md, /não confiáveis/);
+      assert.equal(/Antigo \(fonte meta\)/.test(r.md), fora.length === 1);
+    });
+  }
 });
 
 test('cliques ausentes suspendem re-estética inclusive em agregação parcial, zero observado continua válido', async () => {
@@ -1476,5 +1479,198 @@ test('cliques ausentes suspendem re-estética inclusive em agregação parcial, 
   await com(entrada([...ga, zero], cat), r => {
     assert.equal(r.json.reestetica[0].comprovada, true);
     assert.match(r.csv, /Mar,fb,x,20000,0,30000,1200/);
+  });
+});
+
+// ── issue 294: dado de compra ausente ou perdido na junção não vira venda zero ──
+// Lua é a que mais vende. Tirar a compra dela a poria em Rever (0,00%) e, como a média cai junto, só excluir Lua da
+// conta poria Mar, mediana com o dado completo, em Produzir: por isso os blocos todos ficam suspensos.
+const CAT_COMPRAS = [C('Lua', 'fa', 'x'), C('Mar', 'fb', 'x'), C('Sol', 'fc', 'x')];
+const comprasDe = (...lua) => entrada([...lua, L('Mar', 20000, 400, 4000, 160), L('Sol', 20000, 400, 4000, 60)], CAT_COMPRAS);
+const blocosDe = (json) => Object.fromEntries(json.vitrine.map((v) => [v.item, v.bloco]));
+const topoDe = (md) => md.split('## Leitura estatística: afirmado')[0];
+const secaoDe = (md, titulo) => md.split(`\n## ${titulo}`)[1]?.split('\n## ')[0] ?? '';
+const SECOES_SUSPENSAS = ['Produzir', 'Investir', 'Rever', 'Candidatas a re-estética', 'Observações (não comprovado)'];
+const suspensoNoTopo = (md) => assert.match(topoDe(md), /Produzir, Investir, Rever e re-estética ficam suspensos/);
+// "nenhuma diferença" e "nenhuma evidência" são resultado de teste feito: com o dado pela metade não houve teste
+const semFraseDeMedido = (md) => assert.doesNotMatch(md, /Nenhuma diferença atingiu|Nada nesta categoria|Nenhum item tem evidência|Nenhum item com evidência|Nenhuma observação/);
+
+test('compras ausentes no GA4 ficam desconhecidas: item sem taxa, blocos suspensos e aviso no topo', async () => {
+  await com(comprasDe(L('Lua', 60000, 1200, 4000, 400)), r => {
+    assert.deepEqual(blocosDe(r.json), { Lua: 'produzir', Mar: '', Sol: 'rever' }, 'com o dado completo');
+    assert.ok(!('compras_ausentes' in r.json));
+  });
+  const semCompras = { item: 'Lua', meta_impressoes: 60000, meta_cliques: 1200, ga4_views: 4000 };
+  const nula = { ...semCompras, ga4_compras: null };
+  const parte = { item: 'Lua', ga4_views: 1000, ga4_compras: 90 };
+  for (const lua of [[semCompras], [nula], [parte, semCompras], [semCompras, parte]]) {
+    await com(comprasDe(...lua), r => {
+      assert.equal(r.status, 0, r.stderr);
+      const v = r.json.vitrine.find(x => x.item === 'Lua');
+      assert.deepEqual([v.taxaCompra, v.sinal, v.bloco, v.evidencia], [null, '', '', null]);
+      assert.deepEqual(blocosDe(r.json), { Lua: '', Mar: '', Sol: '' }, 'a média depende do número que falta');
+      assert.deepEqual(r.json.reestetica, []);
+      assert.deepEqual(r.json.compras_ausentes, ['Lua']);
+      assert.match(topoDe(r.md), /Compras ausentes no GA4[^\n]*Lua/);
+      for (const s of SECOES_SUSPENSAS) assert.match(secaoDe(r.md, s), /^- Suspenso: dados de compra incompletos/m, s);
+      assert.doesNotMatch(r.md, /0,00%|NaN|null/);
+      semFraseDeMedido(r.md);
+      assert.match(r.csv, /^Lua,fa,x,60000,1200,(?:4000|5000),,,0\.600000,,$/m);
+      // só as comparações que incluem o item somem: fb vs fc segue medida
+      assert.deepEqual(r.json.comparacoes.filter(c => c.escopo === 'total').map(c => `${c.a}/${c.b}`), ['fb/fc']);
+    });
+  }
+});
+
+test('item com anúncio e sem nenhuma linha do GA4 fica desconhecido e suspende os blocos', async () => {
+  for (const lua of [{ item: 'Lua', meta_impressoes: 60000, meta_cliques: 1200 }, { item: 'Lua', meta_impressoes: 60000 }]) {
+    await com(comprasDe(lua), r => {
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(blocosDe(r.json), { Lua: '', Mar: '', Sol: '' }, 'sem a Lua na média, Mar sairia de mediana para Produzir');
+      assert.deepEqual(r.json.compras_ausentes, ['Lua']);
+      assert.match(topoDe(r.md), /Compras ausentes no GA4[^\n]*Lua[^\n]*`ga4_views` e `ga4_compras`/);
+      suspensoNoTopo(r.md);
+      semFraseDeMedido(r.md);
+      assert.match(r.csv, /^Lua,fa,x,60000,(?:1200)?,,,,0\.600000,,$/m, 'views e compras vazias, nunca 0');
+    });
+  }
+  // zero visita medido e informado: a conta volta
+  await com(comprasDe({ item: 'Lua', meta_impressoes: 60000, meta_cliques: 1200, ga4_views: 0, ga4_compras: 0 }), r => {
+    assert.ok(!('compras_ausentes' in r.json));
+    assert.match(r.csv, /^Lua,fa,x,60000,1200,0,0,,0\.600000,,$/m);
+    assert.notDeepEqual(blocosDe(r.json), { Lua: '', Mar: '', Sol: '' });
+  });
+  // item do catálogo que não aparece em fonte nenhuma não tem anúncio nem visita: não suspende os outros
+  await com(comprasDe(), r => {
+    assert.ok(!('compras_ausentes' in r.json));
+    assert.match(r.csv, /^Lua,fa,x,,,,,,,,$/m, 'sem linha nenhuma, o CSV não diz que mediu zero');
+    assert.notDeepEqual(blocosDe(r.json), { Lua: '', Mar: '', Sol: '' });
+  });
+});
+
+test('item sem anúncio e sem linha do GA4 não suspende os outros, mas o topo avisa que ele ficou fora da média', async () => {
+  // Lua é a que mais vende: sem ela a média cai e Mar, mediana com o dado completo, sai em Produzir
+  for (const lua of [[], [{ item: 'Lua', meta_impressoes: 0, meta_cliques: 0 }]]) {
+    await com(comprasDe(...lua), r => {
+      assert.equal(blocosDe(r.json).Mar, 'produzir');
+      assert.deepEqual(r.json.sem_linha_no_ga4, ['Lua']);
+      assert.match(topoDe(r.md), /1 item do catálogo não tem linha no GA4 e ficou fora da média[^\n]*o export veio incompleto/);
+      assert.match(secaoDe(r.md, 'Qualidade da junção de nomes'), /^- Itens do catálogo sem linha no GA4: Lua$/m);
+    });
+  }
+  await com(entrada([L('Mar', 20000, 400, 4000, 160)], CAT_COMPRAS), r => {
+    assert.match(topoDe(r.md), /2 itens do catálogo não têm linha no GA4 e ficaram fora da média/);
+  });
+  // zero medido, ou item já citado como compra ausente: sem segundo aviso
+  for (const lua of [{ item: 'Lua', ga4_views: 0, ga4_compras: 0 }, { item: 'Lua', meta_impressoes: 60000 }]) {
+    await com(comprasDe(lua), r => {
+      assert.ok(!('sem_linha_no_ga4' in r.json));
+      assert.doesNotMatch(r.md, /fora da média|sem linha no GA4/);
+    });
+  }
+});
+
+test('sem nenhuma compra medida o relatório não afirma que não há diferença nem evidência', async () => {
+  const itens = ['Lua', 'Mar', 'Sol'].map((item) => ({ item, meta_impressoes: 20000, meta_cliques: 400, ga4_views: 4000 }));
+  await com(entrada(itens, CAT_COMPRAS, { conjuntos: [] }), r => {
+    assert.deepEqual(r.json.comparacoes, []);
+    semFraseDeMedido(r.md);
+    for (const s of ['Leitura estatística: afirmado', 'Leitura estatística: não comprovado', ...SECOES_SUSPENSAS, 'Sugestão de conjunto']) {
+      assert.match(secaoDe(r.md, s), /Suspenso: dados de compra incompletos/, s);
+    }
+    assert.match(secaoDe(r.md, 'Sugestão de conjunto'), /Não criar conjunto agora/);
+  });
+  // com o dado completo e nada significativo, as frases de resultado medido voltam
+  await com(entrada(itens.map((l) => ({ ...l, ga4_compras: 80 })), CAT_COMPRAS), r => {
+    assert.match(r.md, /Nenhuma diferença atingiu p < 0,05/);
+    assert.match(r.md, /Nenhum item tem evidência estatística para conjunto próprio/);
+    assert.doesNotMatch(r.md, /Suspenso/);
+  });
+  // dado incompleto, mas com comparação feita: o vazio é resultado parcial, e não teste suspenso
+  const fora = { item: 'Outro Nome', ga4_views: 500, ga4_compras: 9 };
+  for (const [sol, vazia, frase] of [[80, 'afirmado', /^- Nenhuma das comparações feitas teve diferença comprovada\. Faltam dados/m],
+    [null, 'não comprovado', /^- Nenhuma das comparações feitas ficou sem prova\. Faltam dados/m]]) {
+    const medidos = itens.map((l) => ({ ...l, ga4_compras: l.item === 'Sol' ? sol : sol ?? (l.item === 'Lua' ? 400 : 80) }));
+    await com(entrada([...medidos, fora], CAT_COMPRAS), r => {
+      assert.ok(r.json.comparacoes.length > 0);
+      assert.match(secaoDe(r.md, `Leitura estatística: ${vazia}`), frase);
+      for (const s of ['afirmado', 'não comprovado']) assert.doesNotMatch(secaoDe(r.md, `Leitura estatística: ${s}`), /Suspenso/);
+      semFraseDeMedido(r.md);
+    });
+  }
+});
+
+test('zero compra medido continua válido e pode ir para Rever', async () => {
+  await com(comprasDe(L('Lua', 60000, 1200, 4000, 0)), r => {
+    assert.equal(r.json.vitrine.find(x => x.item === 'Lua').bloco, 'rever');
+    assert.ok(!('compras_ausentes' in r.json));
+  });
+  // sem visita não há compra a informar: linha com zero views não suspende nada
+  await com(comprasDe(L('Lua', 60000, 1200, 4000, 400), { item: 'Lua', ga4_views: 0 }), r => {
+    assert.ok(!('compras_ausentes' in r.json));
+    assert.equal(blocosDe(r.json).Sol, 'rever');
+  });
+});
+
+test('campo com nome errado é recusado citando o campo e o item, sem arquivo', async () => {
+  for (const campo of ['ga4_compra', 'ga4_view', 'meta_clique', 'GA4_compras', 'GA4 compras', 'ga4compras', 'compras_ga4', ' ga4_compras', 'compras']) {
+    await com(comprasDe({ item: 'Lua', meta_impressoes: 60000, ga4_views: 4000, [campo]: 200 }), r => {
+      assert.equal(r.status, 1, campo);
+      assert.match(r.stderr, new RegExp(`campo desconhecido "${campo}" em "Lua"`));
+      assert.equal(r.md, null);
+    });
+  }
+  // o nome do campo também pode ser dado pessoal: a recusa diz onde está e não repete
+  for (const [chave, tipo] of [[PII.email, 'e-mail'], [PII.telefone, 'telefone']]) {
+    for (const [e, onde] of [[comprasDe({ item: 'Lua', ga4_views: 4000, [chave]: 200 }), 'itens[0]'],
+      [comprasDe({ item: 'Lua', ga4_views: 4000, eixos: { [chave]: 'x' } }), 'itens[0].eixos'],
+      [{ ...comprasDe(), [chave]: 1 }, 'entrada'], [{ ...comprasDe(), parametros: { [chave]: 1 } }, 'parametros']]) {
+      await com(e, r => {
+        assert.equal(r.status, 1);
+        assert.ok(r.stderr.includes(`padrão de ${tipo} (PII) no campo ${onde} (no nome de um campo)`), r.stderr);
+        assert.ok(!r.stderr.includes(chave), 'eco do dado');
+        assert.equal(r.md, null);
+      });
+    }
+  }
+});
+
+test('nome do GA4 fora do catálogo suspende os blocos e diz no topo quantas compras ficaram de fora', async () => {
+  const cat = [C('Lua', 'fa', 'x'), C('Mar', 'fb', 'x')];
+  const linhas = [L('Lua', 60000, 1200, 3000, 10), L('Mar', 20000, 400, 5000, 150)];
+  const perdida = { item: 'Outro Nome', ga4_views: 2000, ga4_compras: 220 };
+  await com(entrada([...linhas, perdida], cat), r => {
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.json.vitrine.map(v => [v.bloco, v.sinal, v.evidencia]), [['', '', null], ['', '', null]]);
+    assert.deepEqual(r.json.ga4_fora_do_catalogo, { nomes: 1, views: 2000, compras: 220 });
+    assert.match(topoDe(r.md), /1 nome do GA4 fora do catálogo[^\n]*220 compras/);
+    suspensoNoTopo(r.md);
+    for (const s of SECOES_SUSPENSAS) assert.match(secaoDe(r.md, s), /^- Suspenso: dados de compra incompletos/m, s);
+  });
+  // compra sem número na linha perdida: o total de fora é desconhecido, nunca "0 compras"
+  await com(entrada([...linhas, perdida, { item: 'Mais Um', ga4_views: 50 }], cat), r => {
+    assert.deepEqual(r.json.ga4_fora_do_catalogo, { nomes: 2, views: 2050, compras: null });
+    assert.match(topoDe(r.md), /2 nomes do GA4 fora do catálogo[^\n]*compras não informadas/);
+    assert.deepEqual(r.json.vitrine.map(v => [v.bloco, v.sinal, v.evidencia]), [['', '', null], ['', '', null]]);
+    suspensoNoTopo(r.md);
+  });
+  // visita de fora com zero compra medido também muda a média: segue suspenso
+  await com(entrada([...linhas, { ...perdida, ga4_compras: 0 }], cat), r => {
+    assert.deepEqual(r.json.ga4_fora_do_catalogo, { nomes: 1, views: 2000, compras: 0 });
+    assert.deepEqual(r.json.vitrine.map(v => v.evidencia), [null, null]);
+    suspensoNoTopo(r.md);
+  });
+  // linha sem visita não deixa nada de fora: o nome só aparece na junção
+  await com(entrada([...linhas, { item: '(not set)', ga4_views: 0, ga4_compras: 0 }], cat), r => {
+    assert.ok(!('ga4_fora_do_catalogo' in r.json));
+    assert.deepEqual(r.json.vitrine.map(v => v.evidencia), ['comprovado', 'comprovado']);
+    assert.doesNotMatch(r.md, /Suspenso|suspensos/);
+    assert.match(r.md, /\(not set\) \(fonte ga4\)/);
+  });
+  // reconciliado por exceção, os blocos voltam e o aviso some
+  await com(entrada([...linhas, perdida], cat, { excecoes: [{ de: 'Outro Nome', para: 'Lua' }] }), r => {
+    assert.deepEqual(r.json.vitrine.map(v => v.evidencia !== null), [true, true]);
+    assert.ok(!('ga4_fora_do_catalogo' in r.json));
+    assert.doesNotMatch(r.md, /Suspenso|fora do catálogo:/);
   });
 });

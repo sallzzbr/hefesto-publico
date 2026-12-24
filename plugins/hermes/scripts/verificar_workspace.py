@@ -150,7 +150,7 @@ def entrada_invalida(entrada: object, pasta_scripts: Path) -> str | None:
         if not isinstance(valores, dict):
             return f"campos.{grupo} deve ser um objeto"
         descritores.extend(valores.values())
-    if "sobrescrever" in entrada:
+    if entrada.get("sobrescrever", True) is not True:  # true: o script sempre regrava, sem flag
         descritores.append({"flag": entrada["sobrescrever"]})
     flags, posicoes = set(), []
     for campo in descritores:
@@ -278,6 +278,19 @@ def inspect_workspace(args: argparse.Namespace) -> dict[str, object]:
                 seen.add(item["code"])
 
     warnings: list[dict[str, str]] = list(avisos_do_perfil)
+    if not pendencia_manifesto:
+        scripts = json.loads(manifesto.read_text(encoding="utf-8-sig"))["scripts"]
+        nao_regravam = [s["nome"] for s in scripts if "sobrescrever" not in s]
+        if nao_regravam:
+            warnings.append({
+                "code": "scripts.sobrescrever",
+                "path": str(manifesto),
+                "effect": f"{', '.join(nao_regravam)}: sem `sobrescrever` no manifesto, o fluxo não paga imagem nem refaz uma peça. "
+                          "Declare a flag com que o script regrava a saída, ou true se ele sempre regrava. "
+                          "O compositor de um kit de início antigo não regrava: guarde o que você mudou nele, apague só "
+                          "scripts/compor_texto.py, rode iniciar_workspace.py de novo e copie para a entrada dele no "
+                          "manifesto o sobrescrever e o logRender do modelo, templates/manifesto-scripts.json",
+            })
     # Integrações opcionais. Presença não comprova autenticação nem autoriza uso.
     catalogo = resolve_from(workspace, args.catalogo)
     if not catalogo.is_relative_to(workspace) or not arquivo_util(catalogo):

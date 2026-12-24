@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { entrega } from '../../plugins/odin/tests/support/entrega-mutacao.mjs';
+import { rotaCodex } from '../../plugins/odin/tests/support/skill-completa.mjs';
 import * as odinFixtures from '../../plugins/odin/tests/support/fixtures-harness.mjs';
 import { hashDeApoio, specification } from '../../plugins/odin/tests/support/quality-fixtures.mjs';
 import { iniciar as iniciarBridge, proximo, responder as responderBridge } from '../runtime/bridge.mjs';
@@ -199,10 +200,10 @@ test('erro operacional na segunda implementação mantém apenas os desfechos at
 
 test('skill nativa e execução Codex ensinam tipos de teste, exceção, rebaseline e reuso', () => {
   const skill = ler('skills/dev-loop/SKILL.md');
-  const exec = ler('skills/dev-loop/references/execucao.md');
+  const exec = rotaCodex(PACOTE);
   for (const termo of ['reprodução', 'preservação', 'autorizacoesTdd', 'rebaselineTdd']) assert.ok(skill.includes(termo), `SKILL.md nativa sem "${termo}"`);
   for (const termo of ['autorizacoesTdd', 'rebaselineTdd', 'validacaoAnterior', 'validacaoFinal', 'vermelhoConfirmado', 'state.json', 'run novo', '--impressao']) {
-    assert.ok(exec.includes(termo), `execucao.md sem "${termo}"`);
+    assert.ok(exec.includes(termo), `rota do Codex sem "${termo}"`);
   }
   assert.match(exec, /nunca reverta|não reverta/i);
 });
@@ -550,7 +551,7 @@ test('cópia sincronizada do helper de hashes calcula a impressão da worktree n
 
 // Iteração 2 (revisão adversarial): o modo Solo e a entregar nativos ainda descreviam o portão antigo.
 test('Solo e entregar nativos usam reprodução e preservação, não o portão antigo', () => {
-  const exec = ler('skills/dev-loop/references/execucao.md');
+  const exec = ler('skills/dev-loop/references/desfecho-e-solo.md');
   const solo = exec.slice(exec.indexOf('Solo permitido'));
   assert.match(solo, /reprodução/);
   assert.match(solo, /preservação/);
@@ -597,7 +598,7 @@ test('decisão 12: a heurística reprova frase que deixa a exceção seguir no S
 });
 
 test('decisão 12: a entregar nativa manda a exceção do Solo para o Loop no perfil maximo, com opt-in registrado', () => {
-  const passo = plano(ler('skills/entregar/SKILL.md').split('\n').find((l) => l.startsWith('5. Software exige')) ?? '');
+  const passo = plano(trecho(ler('skills/entregar/SKILL.md'), '\n5. Software exige', '\n6. '));
   assert.match(passo, /nunca segue no Solo/);
   assert.match(passo, /passa para o Loop \(dev-loop\) no perfil `maximo`/);
   assert.match(passo, /run novo com `autorizacoesTdd`/);
@@ -619,14 +620,14 @@ test('decisão 12: dev-loop nativa e execução separam o harness (maximo ou err
   assert.match(passo4, /opt-in[^.]*registrado no Log/);
   assert.match(passo4, /Sem esse opt-in, ou sem subagentes, fica bloqueada no portão/);
   assert.match(passo4, /passa para cá com fases já implementadas no Solo[^.]*`baseRef` \+ `vermelhoNaBase: true`[^.]*só os critérios sem vermelho/);
-  const solo = plano(trecho(ler('skills/dev-loop/references/execucao.md'), 'Solo permitido'));
+  const solo = plano(trecho(ler('skills/dev-loop/references/desfecho-e-solo.md'), 'Solo permitido'));
   assert.match(solo, /o Solo não segue com exceção, nem com autorrevisão pelas lentes do perfil `maximo`/);
   assert.match(solo, /passa para o Loop[^.]*perfil `maximo`[^.]*`autorizacoesTdd`/);
   assert.match(solo, /opt-in de custo[^.]*registrado no Log/);
   assert.match(solo, /bloqueada no portão/);
   assert.match(solo, /Vale por fase, critério a critério, mesmo ao lado de outras reproduções vermelhas/);
   assert.match(solo, /fases já implementadas no Solo[^.]*`baseRef` \+ `vermelhoNaBase: true`[^.]*só os critérios sem vermelho/);
-  assert.match(plano(ler('skills/dev-loop/references/execucao.md')), /`vermelhoNaBase: true` \(usa a `baseRef` conferida\): retomada com a implementação já na worktree, inclusive fases já implementadas no Solo quando a entrega passa para o Loop/);
+  assert.match(plano(ler('skills/dev-loop/references/args.md')), /`vermelhoNaBase: true` \(usa a `baseRef` conferida\): retomada com a implementação já na worktree, inclusive fases já implementadas no Solo quando a entrega passa para o Loop/);
 });
 
 test('decisão 12: a cópia em shared do resumo canônico separa os modos', () => {
@@ -644,9 +645,10 @@ test('decisão 12: a cópia em shared do resumo canônico separa os modos', () =
 });
 
 test('decisão 12: nenhuma doc do pacote odin condiciona a exceção ao perfil máximo fora do Loop, nem a deixa seguir no Solo', () => {
-  for (const rel of ['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md', 'skills/dev-loop/references/execucao.md', 'RUNTIME.md',
+  for (const rel of ['skills/entregar/SKILL.md', 'skills/dev-loop/SKILL.md', ...['execucao', 'plano-e-modelos', 'args', 'portao-no-bridge', 'validacao-e-revisao-no-bridge', 'desfecho-e-solo'].map(f => `skills/dev-loop/references/${f}.md`), 'RUNTIME.md',
     'shared/skills/dev-loop/references/escada-ponytail.md', 'shared/skills/entregar/CONTRATO.md', 'shared/skills/dev-loop/CONTRATO.md',
-    'shared/skills/entregar/references/steps-detalhados.md', 'shared/skills/dev-loop/references/spec-template.md',
+    'shared/skills/entregar/references/planejamento-da-spec.md', 'shared/skills/entregar/references/commit-e-pr.md',
+    'shared/skills/entregar/references/continuidade-e-retomada.md', 'shared/skills/dev-loop/references/spec-template.md',
     'shared/skills/dev-loop/references/portao-tdd.md', 'shared/skills/dev-loop/references/entrada-e-plano-de-custo.md',
     'shared/skills/dev-loop/references/fallback-sequencial.md', 'shared/skills/dev-loop/references/desfechos.md',
     'shared/skills/entregar/references/implementacao-e-validacao.md']) {
@@ -1027,12 +1029,12 @@ test('bridge escala a primeira ausência da troca real medida após reescrita, i
 });
 
 test('bridge preserva o veredito que exige emenda humana do teste congelado e encerra na primeira revisão', async t => {
-  const { TESTE } = fixtures();
+  const { DEFAULTS, TESTE } = fixtures();
   const resultadoDaLente = { arquivo: TESTE, linha: 5, resumo: 'fixture antecipa o efeito', cenario: 'O teste passa com a produção removida.',
     severidade: 'bloqueante', confianca: 'confirmado' };
   const veredito = { real: true, corrigivelSemEditarTeste: false, porque: 'A fixture escreve o resultado antes do comando de produção.' };
   const { resultado, chamadas, runDir } = await replay(t, ARGS, {
-    'rev:': () => ({ findings: [resultadoDaLente] }),
+    'rev:': o => ({ ...DEFAULTS['rev:'](o), findings: [resultadoDaLente] }),
     'confirmar:': p => {
       assert.match(p.prompt, /preservando os bytes do teste/);
       return veredito;
@@ -1322,7 +1324,7 @@ for (const modo of ['ambiguo', 'parametrizado', 'troca']) {
 }
 
 test('Balanceado despacha duas revisões conforme o risco da SPEC', async t => {
-  const instrucao = ler('skills/dev-loop/references/execucao.md');
+  const instrucao = ler('skills/dev-loop/references/plano-e-modelos.md');
   assert.doesNotMatch(instrucao, /balanceado, corretude\+segurança\/bordas/i);
   assert.match(instrucao, /regra-compartilhada.*?R3.*?permissao.*?R2/);
   for (const [tipo, lente] of [['regra-compartilhada', 'ponytail-arquitetura'], ['permissao', 'seguranca-bordas']]) {
@@ -1338,7 +1340,7 @@ test('Balanceado despacha duas revisões conforme o risco da SPEC', async t => {
 });
 
 test('bridge remapeia tipo disponível preservando identidade, contrato canônico e preferência do papel', async t => {
-  const { resultado, chamadas } = await replay(t, { ...ARGS, papeis: { revisor: 'leitor' }, execucaoCodex: { papeis: { 'odin:revisor': { effort: 'high' } } } });
+  const { resultado, chamadas } = await replay(t, { ...ARGS, scriptsDir: join(PACOTE, 'shared/skills/dev-loop/scripts'), papeis: { revisor: 'leitor' }, execucaoCodex: { papeis: { 'odin:revisor': { effort: 'high' } } } });
   assert.equal(resultado.status, 'verde');
   const revisoes = chamadas.filter(c => c.papel === 'odin:revisor');
   assert.ok(revisoes.length);
@@ -1346,7 +1348,7 @@ test('bridge remapeia tipo disponível preservando identidade, contrato canônic
     assert.equal(c.tipoAgente, 'leitor');
     assert.equal(c.effort, 'high');
     assert.equal(c.modeloSolicitado, null);
-    assert.ok(c.prompt.includes(ler('shared/agents/revisor.md')));
+    assert.ok(c.prompt.includes(ler('shared/agents/revisor.md').replaceAll('${CLAUDE_PLUGIN_ROOT}', join(PACOTE, 'shared'))));
   }
   assert.ok(chamadas.filter(c => c.papel !== 'odin:revisor').every(c => !c.tipoAgente));
 });
@@ -1370,7 +1372,7 @@ test('autonomia: o bridge retoma a recoleta sem refazer a implementação e ence
       return { ...DEFAULTS['validar:'](o), ...(i >= 2 ? { impressaoWorktree: i === 2 ? IMP_C : IMP_D } : {}),
         verde: i >= 3, falhas: i < 3 ? [{ comando: 'npm test', natureza: 'funcional', resumo: 'soma errada', evidencia: 'AssertionError' }] : [] };
     },
-    'rev:': o => ({ findings: o.label.endsWith('i3') ? [{ arquivo: 'src/a.js', linha: 2, resumo: 'faltou zero', cenario: 'entrada vazia', severidade: 'bloqueante', confianca: 'confirmado' }] : [] }),
+    'rev:': o => ({ ...DEFAULTS['rev:'](o), findings: o.label.endsWith('i3') ? [{ arquivo: 'src/a.js', linha: 2, resumo: 'faltou zero', cenario: 'entrada vazia', severidade: 'bloqueante', confianca: 'confirmado' }] : [] }),
   }, pedido => pedido.label === 'recoleta:escada:U1:i1');
   assert.equal(resultado.status, 'verde');
   assert.equal(chamadas.filter(c => c.label === 'impl:U1').length, 4);

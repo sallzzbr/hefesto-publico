@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+- `verificar` e `reconciliar` rodam também quando a pasta do plugin é acessada por symlink. Antes terminavam sem escrever nada e com código 0, que significa "sem alterações".
+- Bloco com nome parecido com `titbits-relacoes` (com acento, no singular ou com sublinhado) e campo desconhecido no nó ou na relação são recusados. A mensagem traz o arquivo e, conforme o caso, a linha do bloco ou o ID e o nome do campo. Projeto que já tinha um bloco assim, ignorado em silêncio até aqui, recebe `nao_avaliado` e código 2 até a correção.
+- A saída ganha duas listas: `sem_id`, com os documentos de `gdd/` e `producao/` sem ID, e `avisos`, com os arquivos `.MD` e `.markdown`, que não são lidos. Elas não mudam o código de saída, e `reconciliar` as mostra no stderr. O contexto dos hooks leva só as contagens, e pode alertar uma vez a mais logo depois da atualização.
+- O modelo de GDD orienta um arquivo por mecânica ou requisito. A conferência compara o arquivo inteiro, então mudar uma mecânica marcava também as outras do mesmo arquivo. GDD antigo com vários IDs por arquivo continua aceito. `preparar-jogo` copia também esse modelo para o jogo, porque a referência de continuidade aponta para ele.
+- O inventário de assets tem endereço único, `producao/assets.md`, e cada fase tem a sua ficha em `gdd/fases/<id>.md`. Contrato, skills e agentes citam os mesmos caminhos.
+
 ## 0.2.4
 
 - Limita a retenção de caches, preserva temporários preexistentes em caso de colisão, separa relatórios do inventário e restringe QA a leitura. O guia identifica a memória externa como opcional e indica a versão pelo manifesto.

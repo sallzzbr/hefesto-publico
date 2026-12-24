@@ -1,6 +1,6 @@
 ---
 name: descobrir
-description: "Investigate desafios ou missões novos, sintomas sem causa, conversão que caiu, vendas piores: recebi a missão de, quero investigar por que, why did churn get worse, quero melhorar engajamento sem entrega definida. Levante evidências antes de definir. Não use para fechar problema/placar já investigado (definir), alavancas (desenvolver), artefato encomendado ou código (entregar), desafio em andamento (acompanhar), workshop/reunião/documento SOBRE desafios."
+description: "Investigate the problem behind a challenge. Não use com descobertas em mãos (definir), para alavancas (desenvolver), artefato encomendado ou código (entregar), desafio em andamento (acompanhar) nem workshop ou texto SOBRE desafios. Use when chegar desafio ou missão nova, métrica que caiu sem causa conhecida ('quero investigar por que', 'why did churn get worse') ou objetivo vago sem entrega definida ('quero melhorar o engajamento')."
 ---
 
 # descobrir

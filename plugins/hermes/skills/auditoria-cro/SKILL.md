@@ -86,12 +86,12 @@ frete e prazo de entrega. Cada item com evidência:
 12. A mesma frase de oferta em todos os pontos da loja (banner, PDP, carrinho, anúncio).
 13. Uma contagem regressiva só: várias contagens com prazos diferentes desmontam a urgência.
 14. **Margem por pedido** com a oferta em vigor (modo `proprio`): margem de contribuição do pedido
-    com os descontos ativos (pelo unit-economics citado), menos o CAC real do período (CPA de
-    ledger do `pnl-mensal`, ou de plataforma com o fator ledger ÷ plataforma), sobre o ticket. Heurística de mercado:
+    com os descontos ativos (pelo unit-economics citado), menos o CAC real do período (o do
+    `pnl-mensal`; CPA de plataforma não entra no lugar dele), sobre o ticket. Heurística de mercado:
     abaixo de 10% é risco, 15% é saudável, 20% é muito bom (o workspace pode registrar
     outra faixa). Consulte a seção **Oferta vigente** de `hermes:unit-economics` e confira data, oferta, mix e CAC.
     Use `margem_liquida_pct` diretamente, sem abater o CAC de novo. Se a oferta mudou, recalcule.
-    Sem unit-economics ou com premissas incompletas, o item fica "não verificado".
+    Sem unit-economics, sem o CAC real ou com premissas incompletas, o item fica "não verificado".
 15. Descontos sem empilhar: progressivo, Pix e cupom não somam no mesmo pedido (empilhados, comem
     a margem por pedido). Teste no carrinho com os três juntos.
 16. Ordem das opções de frete no checkout conforme a data: o frete mais barato primeiro na Black

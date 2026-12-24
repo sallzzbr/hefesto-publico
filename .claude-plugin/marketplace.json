@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "9.0.0"
+    "version": "9.0.11"
   },
   "plugins": [
     {
       "name": "hefesto",
       "source": "./plugins/hefesto",
       "description": "A forja de plugins: criar, validar e versionar plugins e skills de Claude Code.",
-      "version": "5.0.0",
+      "version": "5.0.2",
       "category": "productivity",
       "tags": [
         "plugin-development",
@@ -25,7 +25,7 @@
       "name": "bragir",
       "source": "./plugins/bragir",
       "description": "Bragir — voz, escrita e carreira: comunicação na voz do autor, perfil profissional, vagas, LinkedIn, portfólio, candidaturas e direção visual.",
-      "version": "2.0.2",
+      "version": "2.0.3",
       "category": "writing",
       "tags": [
         "writing",
@@ -38,7 +38,7 @@
       "name": "mimyr",
       "source": "./plugins/mimyr",
       "description": "Cursos e didática: gerar mini-cursos HTML, módulos e capítulos na voz do autor, com revisão pedagógica, análise de aulas e scripts de transcrição e checagens.",
-      "version": "1.2.1",
+      "version": "1.3.1",
       "category": "education",
       "tags": [
         "cursos",
@@ -51,7 +51,7 @@
       "name": "hestia",
       "source": "./plugins/hestia",
       "description": "Héstia — economia doméstica: despesas e receitas com saldo, recorrências, análise de gastos, notas de supermercado com comparação de preços, e carteira de investimentos com metas e simulações. Dados em CSVs no Google Drive, em BRL.",
-      "version": "2.0.0",
+      "version": "2.2.1",
       "category": "finance",
       "tags": [
         "financas",
@@ -65,7 +65,7 @@
       "name": "hermes",
       "source": "./plugins/hermes",
       "description": "Marketing de performance e criativos: fluxo de estúdio multi-agente (rotas em rough, produção com seleção, crítica adversarial), direção de arte ancorada em referência, e as metodologias de unit economics, fadiga criativa, verba e auditoria de conta/CRO.",
-      "version": "2.5.3",
+      "version": "4.0.1",
       "category": "marketing",
       "tags": [
         "marketing",
@@ -79,7 +79,7 @@
       "name": "odin",
       "source": "./plugins/odin",
       "description": "Double diamond como sistema operacional de desafios: descobrir, definir, desenvolver, entregar — com dev-loop multi-agente TDD, tier expresso para desafios pequenos e acompanhamento por placar.",
-      "version": "4.0.19",
+      "version": "4.0.21",
       "category": "productivity",
       "tags": [
         "desafios",
@@ -93,7 +93,7 @@
       "name": "titbits",
       "source": "./plugins/titbits",
       "description": "Game design, GDD vivo, direção audiovisual, produção e aprendizados privados.",
-      "version": "0.2.4",
+      "version": "0.3.0",
       "category": "productivity",
       "tags": [
         "gamedev",
@@ -106,7 +106,7 @@
       "name": "iris",
       "source": "./plugins/iris",
       "description": "Íris — prompts e briefs de delegação no tamanho certo para o modelo de destino (Claude, GPT/Codex, Gemini ou desconhecido), com orientações oficiais datadas e fontes citadas.",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "category": "productivity",
       "tags": [
         "prompts",
@@ -117,7 +117,7 @@
     },
     {
       "name": "higeia",
-      "version": "0.17.0",
+      "version": "0.18.2",
       "description": "Diagnóstico de espaço no Mac, ambientes de IA e desenvolvimento, limpeza de rascunhos e arquivamento de worktrees.",
       "source": "./plugins/higeia",
       "category": "productivity",

@@ -52,7 +52,7 @@ function gitSparse(subcomando, args, input) {
   return resultado;
 }
 const list = text => text.split('\0').filter(Boolean);
-const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] | quality <array JSON de paths relativos> [base [pendenciasPath]] [--relatados <array JSON dos pedidos que vêm do relato>] [--extras-iniciais <impressão>] [--compacto] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> [--compacto] | staged <array JSON de paths relativos> | alteracoes [base] [--relevantes <array JSON de caminhos; pasta termina em />] | acrescimos <array JSON de paths relativos> <base> | base-loop <registros JSON da origem> [branch]';
+const USO = 'uso: inspecionar-git.mjs diff <array JSON de paths relativos> [base] [--parte <N>] | quality <array JSON de paths relativos> [base [pendenciasPath]] [--relatados <array JSON dos pedidos que vêm do relato>] [--extras-iniciais <impressão>] [--compacto] | quality --recibo <array JSON de paths relativos> [base] --pedido <UUID> [--compacto] | staged <array JSON de paths relativos> | alteracoes [base] [--relevantes <array JSON de caminhos; pasta termina em />] | acrescimos <array JSON de paths relativos> <base> | base-loop <registros JSON da origem> [branch]';
 // Base opcional = commit anterior à implementação. Sem ela, compara com HEAD. A ref é validada
 // antes de chegar ao git: opção ('-x'), intervalo ('a..b') e texto com espaço não são commit.
 function resolverBase(ref) {
@@ -417,6 +417,15 @@ function qualityInventory(requestedPaths, root, base, pendingPath, relatados = n
   result.uninspected.sort();
   if (aliases.length) result.aliases = aliases;
   if (naRaiz.length) result.naRaiz = naRaiz;
+  // Issue 297: pedido que o modo `diff` não mostra (worktree igual à base e nada no índice para o próximo commit). O
+  // harness não cobra a leitura dele nem o trata como mudança da unidade. O recibo da Spec não usa a marca.
+  const mudaram = new Set([...changed, ...untracked]);
+  let inalterados = comRecibo ? [] : result.files.map(f => f.path).filter(path => !mudaram.has(path));
+  if (inalterados.length) {
+    const staged = new Set(list(git('diff', '--cached', '--no-ext-diff', '--no-textconv', '--name-only', '--no-renames', '-z', '--')));
+    inalterados = inalterados.filter(path => !staged.has(path));
+  }
+  if (inalterados.length) result.inalterados = inalterados;
   // 4.0.5: o limite de linhas do harness mede crescimento. Para texto acima do limiar que já existia
   // como arquivo regular na base, o inventário traz também as linhas da base, pela mesma contagem.
   const grandes = result.files.filter(f => f.status === 'text' && f.lines > LIMIAR_LINHAS_NA_BASE);
@@ -551,6 +560,7 @@ const compacto = mode === 'quality' && resto.at(-1) === '--compacto';
 if (compacto) resto.pop();
 const extrasIniciais = mode === 'quality' && !comRecibo && resto.at(-2) === '--extras-iniciais' ? resto.splice(-2)[1] : null;
 const relatadosArg = mode === 'quality' && !comRecibo && resto.at(-2) === '--relatados' ? resto.splice(-2)[1] : null;
+const parteArg = mode === 'diff' && resto.at(-2) === '--parte' ? resto.splice(-2)[1] : null;
 const pedido = comRecibo && resto.at(-2) === '--pedido' ? resto.splice(-2)[1] : null;
 let pathsDoRecibo = resto[0];
 // 4.0.16 (issue 271): quem chama lê esta saída pela ferramenta de shell do agente, que a corta em
@@ -610,8 +620,21 @@ function compactar(inventario, pedidos) {
   const semArquivo = pedidos.filter(p => !nomes.has(p));
   // Além dos pedidos, o harness lê os textos acima do limite de linhas e os candidatos a um relato sem arquivo.
   const files = inventario.files.filter(f => nomeados.has(f.path) || (f.status === 'text' && f.lines > LIMIAR_LINHAS_NA_BASE) || semArquivo.some(p => f.path.endsWith('/' + p)));
-  if (files.length < inventario.files.length) inventario.omitidos = { ...inventario.omitidos, files: inventario.files.length - files.length };
+  const fora = inventario.files.filter(f => !files.includes(f)).map(f => f.path);
+  if (fora.length) inventario.omitidos = { ...inventario.omitidos, files: fora.length };
   inventario.files = files;
+  // Issue 297: sem o nome, o harness não confere quem leu o arquivo nem a área dele. Os nomes ocupam só a folga da
+  // saída e nunca causam recusa; `semNome` conta os que não couberam. O recibo da Spec fica só com a contagem.
+  if (fora.length && !comRecibo) {
+    const nomes = inventario.omitidos.nomes = [];
+    let livre = LIMITE_DA_SAIDA - JSON.stringify({ ...inventario, omitidos: { ...inventario.omitidos, semNome: fora.length } }).length;
+    for (const p of fora) {
+      livre -= JSON.stringify(p).length + 1;
+      if (livre < 0) break;
+      nomes.push(p);
+    }
+    if (nomes.length < fora.length) inventario.omitidos.semNome = fora.length - nomes.length;
+  }
   if (comRecibo && inventario.untrackedHashes) {
     const extras = { ...inventario.untrackedHashes };
     const impressao = Object.keys(extras).length ? guardarExtras(extras) : null;
@@ -649,6 +672,90 @@ function resumirAlteracoes(medida) {
   const texto = montar(medida.adicionados.filter(p => escolhidos.has(p)));
   if (texto.length > LIMITE_DA_SAIDA) throw new Error(`saída de alteracoes com ${texto.length} caracteres passa do limite de ${LIMITE_DA_SAIDA} que o agente consegue ler, mesmo resumida`);
   return texto;
+}
+// Issue 297 (odin-11): `diff` sofre o mesmo corte, e o revisor recebia só o começo. Acima do limite sai um índice com
+// o tamanho de cada arquivo, e `--parte N` traz o material em partes que cabem numa resposta. Cor e formato de
+// submódulo vêm fixos para a configuração da pessoa não esconder onde começa cada arquivo.
+const textoDoDiff = (...args) => git('diff', '--no-color', '--submodule=short', '--no-ext-diff', '--no-textconv', ...args);
+function trechosPorArquivo(texto, args) {
+  const trechos = texto.split(/(?<=\n)(?=diff --(?:git|cc|combined) )/).filter(Boolean);
+  const campos = list(textoDoDiff('--name-status', '-z', ...args)), nomes = [];
+  while (campos.length) {
+    const status = campos.shift();
+    if (/^[RC]/.test(status)) campos.shift();
+    const path = campos.shift();
+    // Arquivo que vira link (ou o contrário) sai do Git em dois trechos: a remoção e a criação.
+    nomes.push(...(status === 'T' ? [path, path] : [path]));
+  }
+  return trechos.map((texto, i) => ({ path: trechos.length === nomes.length ? nomes[i] : texto.split('\n', 1)[0], texto }));
+}
+// Corta no fim da linha. A linha que sozinha passa do limite é cortada no meio.
+function fatiar(texto, limite) {
+  const tamanho = t => JSON.stringify(t).length - 2, fatias = [];
+  let atual = '', livre = limite;
+  const fechar = () => { if (atual) fatias.push(atual); atual = ''; livre = limite; };
+  for (let linha of texto.split(/(?<=\n)/)) {
+    if (tamanho(linha) > livre) fechar();
+    while (tamanho(linha) > limite) {
+      let corte = Math.min(linha.length, limite);
+      for (let t; (t = tamanho(linha.slice(0, corte))) > limite;) corte = Math.min(corte - 1, Math.floor(corte * limite / t));
+      if (/[\uD800-\uDBFF]/.test(linha[corte - 1])) corte--;
+      fatias.push(linha.slice(0, corte)); linha = linha.slice(corte);
+    }
+    atual += linha; livre -= tamanho(linha);
+  }
+  fechar();
+  return fatias;
+}
+function diffEmPartes({ comparadoCom, rastreados, staged, novos, ...listas }, tamanhoTotal) {
+  const montar = (itens, parte = 1e6, partes = 1e6) => JSON.stringify({ comparadoCom, parte, partes,
+    arquivos: [...new Set(itens.map(i => i.nome ?? i.path))],
+    ...Object.fromEntries(['rastreados', 'staged'].map(campo => [campo, itens.filter(i => i.campo === campo).map(i => i.texto).join('')])),
+    novos: itens.filter(i => i.novo).map(i => i.novo) });
+  const cabe = itens => montar(itens).length <= LIMITE_DA_SAIDA;
+  const porArquivo = new Map();
+  for (const item of [
+    ...rastreados.map(t => ({ ...t, campo: 'rastreados' })), ...staged.map(t => ({ ...t, campo: 'staged' })), ...novos.map(novo => ({ path: novo.path, novo })),
+  ]) porArquivo.set(item.path, [...(porArquivo.get(item.path) ?? []), item]);
+  // O que não cabe numa parte vai para o fim, em partes só dele: um lockfile não fica na frente do código.
+  const emTrechos = itens => itens.flatMap(item => {
+    if (cabe([item])) return [[item]];
+    const comTexto = (texto, nome) => ({ ...item, nome, ...(item.novo ? { novo: { ...item.novo, conteudo: texto } } : { texto }) });
+    const nome = (i, n) => `${item.path} (trecho ${i} de ${n})`;
+    const livre = LIMITE_DA_SAIDA - montar([comTexto('', nome(1e6, 1e6))]).length;
+    const fatias = fatiar(item.novo?.conteudo ?? item.texto, Math.max(livre, 1000));
+    return fatias.map((texto, i) => [comTexto(texto, nome(i + 1, fatias.length))]);
+  });
+  const arquivos = [...porArquivo].map(([path, itens]) => ({ path, itens, tamanho: itens.reduce((n, i) => n + JSON.stringify(i.texto ?? i.novo).length, 0) }));
+  const grandes = arquivos.filter(a => !cabe(a.itens)).sort((a, b) => a.tamanho - b.tamanho);
+  const partes = [[]], indice = [];
+  const registrar = ({ path, tamanho }, de) => indice.push({ path, tamanho, parte: de === partes.length ? `${de}` : `${de}-${partes.length}` });
+  for (const a of arquivos.filter(a => !grandes.includes(a))) {
+    if (partes.at(-1).length && !cabe([...partes.at(-1), ...a.itens])) partes.push([]);
+    partes.at(-1).push(...a.itens);
+    registrar(a, partes.length);
+  }
+  if (grandes.length && !partes[0].length) partes.pop();
+  for (const a of grandes) {
+    const de = partes.length + 1;
+    partes.push(...emTrechos(a.itens));
+    registrar(a, de);
+  }
+  const total = partes.length;
+  if (parteArg !== null) {
+    if (!/^[1-9]\d*$/.test(parteArg) || Number(parteArg) > total) throw new Error(`--parte exige um número de 1 a ${total}: ${JSON.stringify(parteArg)}`);
+    return montar(partes[parteArg - 1], Number(parteArg), total);
+  }
+  const resultado = { comparadoCom, tamanhoTotal, limite: LIMITE_DA_SAIDA, partes: total,
+    leitura: `O diff não cabe numa resposta. Rode este mesmo comando com --parte 1${total > 1 ? `, depois --parte 2, até --parte ${total}` : ''}. O índice diz em que parte está cada arquivo.` };
+  const omitidos = {}, cheias = { indice, ...listas };
+  const todas = valor => Object.fromEntries(Object.keys(cheias).map(k => [k, valor]));
+  let livre = LIMITE_DA_SAIDA - JSON.stringify({ ...resultado, ...todas([]), omitidos: todas(1e6) }).length;
+  for (const [campo, lista] of Object.entries(cheias)) {
+    resultado[campo] = lista.filter(item => (livre -= JSON.stringify(item).length + 1) >= 0);
+    if (resultado[campo].length < lista.length) omitidos[campo] = lista.length - resultado[campo].length;
+  }
+  return JSON.stringify(Object.keys(omitidos).length ? { ...resultado, omitidos } : resultado);
 }
 // Devolve se o chamador ainda deve sair com erro: saída compactada sai 0.
 function emitirInventario(inventario, pedidos = null) {
@@ -747,11 +854,11 @@ function inspecionar(root) {
       const bytes = readFileSync(file);
       return { path: p, binario: bytes.includes(0), conteudo: bytes.includes(0) ? null : bytes.toString('utf8') };
     });
-    console.log(JSON.stringify({
-      comparadoCom: base.ref,
-      rastreados: git('diff', '--no-ext-diff', '--no-textconv', base.sha, '--'),
-      staged: git('diff', '--cached', '--no-ext-diff', '--no-textconv', '--'),
-      novos, declaradosNaoInspecionados, novosNaoIncluidos: untracked.filter(p => !paths.has(p)),
-    }));
+    const contraBase = [base.sha, '--'], doIndice = ['--cached', '--'];
+    const medida = { comparadoCom: base.ref, rastreados: textoDoDiff(...contraBase), staged: textoDoDiff(...doIndice),
+      novos, declaradosNaoInspecionados, novosNaoIncluidos: untracked.filter(p => !paths.has(p)) };
+    const inteira = JSON.stringify(medida);
+    console.log(parteArg === null && inteira.length <= LIMITE_DA_SAIDA ? inteira : diffEmPartes({ ...medida,
+      rastreados: trechosPorArquivo(medida.rastreados, contraBase), staged: trechosPorArquivo(medida.staged, doIndice) }, inteira.length));
   }
 }

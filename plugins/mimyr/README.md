@@ -18,7 +18,7 @@ Até a v3.1 do marketplace, estas skills viviam como skills locais do repo `mimy
 | `revisar-capitulo` | Revisa um capítulo antes da publicação: voz, personas, estrutura, links, acessibilidade, SEO. |
 | `analise-de-aula` | Cruza docx + transcrição de uma unidade e produz diagnóstico pedagógico em `./diagnostics/`. |
 
-## Harness do gerar-curso (v1.2)
+## Harness do gerar-curso (v1.3)
 
 O miolo da geração roda num script de Workflow (`skills/gerar-curso/harness/curso.mjs`) no
 padrão do dev-loop do odin — invariantes em código, não em prosa:
@@ -32,9 +32,12 @@ padrão do dev-loop do odin — invariantes em código, não em prosa:
   correção neles exige `reescrever: true` autorizado na estrutura.
 - **Um escritor por capítulo, em paralelo** (arquivos disjuntos por construção); escritor que
   toca arquivo fora do seu capítulo é bloqueante automático.
-- **Checks mecânicos** por iteração (acentos, travessão, SVG, links — scripts do plugin em
-  dry-run) e **revisão adversarial** fail-closed com lentes por perfil (didática; +voz no
+- **Checks mecânicos** por iteração (acentos, travessão se a voz proíbe, SVG, links — scripts do
+  plugin em dry-run). Só os capítulos do run reprovam; problema em página antiga vira aviso.
+- **Revisão adversarial** fail-closed com lentes por perfil (didática; +voz no
   Balanceado; +precisão técnica no Máximo). Finding plausível é confirmado antes de reescrita.
+- **Relato por capítulo em todo desfecho** depois da estrutura validada, também quando o run para no
+  meio: o que foi escrito, o que já passou pelos checks e pela revisão, e os achados em aberto.
 - **Tiering de modelo/effort por step** com whitelist em código (tabela `MODELOS_STEP`):
   escritor sonnet com promoção a opus via defaults (`gerar_curso_escritor`), checks em haiku
   com rollback (`gerar_curso_haiku: desligado`), revisão opus·high sempre. Pedido fora da
@@ -72,7 +75,7 @@ Instale junto: `/plugin install bragir@hefesto`.
 As skills operam sobre um **workspace de curso** (o repo mimyr é o canônico) com esta estrutura mínima, relativa ao cwd:
 
 - `./templates/` — `course-index.html`, `module-index.html`, `subpage.html`, `personas-curso.md`, `styles.css` (o design system é do workspace, não do plugin)
-- `./courses/<curso>/` — output publicável
+- `./courses/<curso>/` — output publicável, com `fonts/` (os `.woff2` do curso, de nome `<família>-<peso>`, como `inter-400.woff2`, que o check de SVG usa para medir)
 - `./personas/` e `./perfil-de-voz.md` — voz e audiência (geridos pelo bragir)
 - `./transcriptions/` e `./diagnostics/` — fontes e análises
 
@@ -85,19 +88,19 @@ Ferramentas determinísticas usadas pelas skills, referenciadas via `${CLAUDE_PL
 | Script | O que faz |
 |---|---|
 | `extrair_audio.py` | Extrai áudio de vídeo (ffmpeg, 16kHz mono WAV para Whisper). |
-| `transcrever.py` | Transcreve áudio com Whisper local (GPU) para Markdown com timestamps. |
-| `extract_docx.py` | Extrai texto de `.docx` (stdlib, sem deps). |
-| `corrigir_acentos.py` | Restaura acentos no texto visível. Use `--dry-run --check` para localizar ocorrências sem gravar. Com `--arquivo` por capítulo, o JSON separa falhas do lote e avisos externos. |
-| `remover_travessao.py` | Remove travessões da prosa visível (contrato da voz do autor). |
+| `transcrever.py` | Transcreve áudio com Whisper local (GPU) para Markdown com timestamps. Cria a pasta e o arquivo de destino antes de carregar o modelo. Destino com conteúdo nunca é sobrescrito. |
+| `extract_docx.py` | Extrai texto de `.docx` (stdlib, sem deps). Notas de rodapé e de fim ganham marca no texto e saem listadas no final. |
+| `corrigir_acentos.py` | Restaura acentos no texto visível. Código, tecla, endereço, e-mail e caminho ficam como estão. Palavra que existe com e sem acento (por/pôr, valida/válida) só gera aviso e nunca é trocada. `--ignorar palavra,...` dispensa as que você já conferiu. Use `--dry-run --check` para localizar ocorrências sem gravar. Com `--arquivo` por capítulo, o JSON separa falhas do lote e avisos. |
+| `remover_travessao.py` | Remove travessões da prosa visível, quando a voz do autor proíbe. Depois de pontuação, sai sem virar vírgula. O que não tem troca segura, como célula só com o travessão, fica como está e é listado para decisão sua. `--dry-run --check` e `--arquivo` funcionam como no corretor de acentos. |
 | `melhorar_a11y.py` | Melhorias a11y em batch: aria-labels de navegação, scopes de tabela, table-wrap. Com `--dry-run`, mostra o diff sem gravar; sem a flag, aplica a correção autorizada. |
-| `atualizar_seo.py` | Valida o manifesto e prepara as páginas selecionadas antes de gravar metadados e JSON-LD. Cada página precisa de `<head>`. |
-| `checar_svg_overflow.py` | Detecta texto de SVG estourando o viewBox, medindo com as métricas reais das fontes do curso. |
+| `atualizar_seo.py` | Valida o manifesto e prepara as páginas selecionadas antes de gravar metadados e JSON-LD. Cada página precisa de `<head>`. Canonical e metadados de Twitter que já existem acompanham o manifesto. JSON-LD feito à mão fica, e a saída avisa quando ele repete o tipo do gerado ou quando um canonical foi trocado. Para editar à mão um bloco gerado, tire dele o atributo `data-gerado-por`. |
+| `checar_svg_overflow.py` | Detecta texto de SVG estourando o viewBox, medindo com as métricas reais das fontes do curso (`inter-400.woff2`, `fraunces-600.woff2`...). Em curso sem Inter, usa a família que o texto declara ou a única que houver. Texto que ele não sabe medir, como o de `textPath` ou o que tira o tamanho de uma regra de `<style>`, sai como "não medido" e também reprova. Com `--arquivo` por capítulo, responde em JSON e só eles reprovam. |
 | `injetar_sidebar.py` | Regenera a sidebar (`nav.chapter-toc`) de todos os capítulos de um curso. |
 | `atualizar_indice_curso.py` | Aceita horas e minutos. Um módulo sem tempo mantém a contagem do curso e suspende a duração total. Link ausente ou sem destino interrompe a atualização. |
 
 ### Bootstrap do ambiente Python (primeiro uso)
 
-O plugin **não instala dependências** — quem instala é você, uma vez por workspace:
+O plugin **não instala dependências** — quem instala é você, uma vez por workspace, com Python 3.9 ou mais novo:
 
     python3 -m venv .venv
     .venv/bin/pip install -r "<plugin>/scripts/requirements.txt"

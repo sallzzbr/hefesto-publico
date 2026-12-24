@@ -26,14 +26,19 @@ sonnet, validador opus·high, mecânicos haiku·low, perfil balanceado).
 | `balanceado` (default) | 3 | 3 | caso comum |
 | `maximo` | 3 | 4 | conceito novo, aposta cara, segmento novo |
 
+Variação controlada é sempre 1 rota. Com a variável `imagem`, custa 1 rough e os candidatos do perfil; com as
+outras, nenhuma imagem. Com `rotasPath` no estágio `rotas`, conte só os roughs que ainda não estão no disco.
+
 Custo de imagem por run (arquétipo IA): roughs = 1 por rota; candidatos = N na rodada
 inicial e N-1 (mín. 2) nas re-gerações — com o teto de 3 iterações, o teto de rodadas de
-geração coincide com o de iterações. Cada comando tem **uma tentativa**, sem retry
+geração coincide com o de iterações. Estime os candidatos com o `tamanho` e o `provedor` da
+ação `gerar`, que são os da versão final, e os roughs com os de `gerar.rough`, quando houver.
+Cada comando tem **uma tentativa**, sem retry
 automático. Falha ou retorno incerto interrompe o fluxo; preserve recibos, logs e arquivos,
 reconcilie o efeito real com o humano e revise a estimativa antes de autorizar outra
 tentativa. Re-geração por crítica é uma rodada distinta, dentro do teto e orçamento
-autorizados; não é retry de comando falho. Isso vale também no modo Solo. Estime e diga. Agentes: estágio A = 1 diretor + 1
-mecânico por rota; estágio B = 1 portão + por iteração (até 3): [1 produtor + 1 seleção
+autorizados; não é retry de comando falho. Isso vale também no modo Solo. Estime e diga. Agentes: estágio A = 1 diretor (+1 leitor do pai, em
+variação controlada) + 1 mecânico por rough; estágio B = 1 portão + por iteração (até 3): [1 produtor + 1 seleção
 SOMENTE quando a iteração gera candidatos — iteração de correção só-overlay não os chama] +
 2 mecânicos (composição + pre-flight) + 1 crit (+1 confirmação por finding plausível; com a
 headline travada, +1 confirmação de promessa por `headline_tem_ideia` na headline) +

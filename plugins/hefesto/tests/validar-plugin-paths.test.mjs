@@ -27,6 +27,7 @@ test('validar-plugin flags absolute OS paths in non-markdown text files', () => 
       '.claude-plugin/marketplace.json': JSON.stringify(
         {
           name: 'demo-marketplace',
+          owner: { name: 'Demo' },
           metadata: { version: '0.1.0' },
           plugins: [
             {
@@ -86,7 +87,8 @@ test('validar-plugin flags drift between root docs inventory and marketplace.jso
     writeFixture(rootDir, {
       '.claude-plugin/marketplace.json': JSON.stringify(
         {
-          name: 'demo-marketplace',
+          name: 'hefesto',
+          owner: { name: 'Demo' },
           metadata: { version: '0.1.0' },
           plugins: [
             {
@@ -159,6 +161,7 @@ test('validar-plugin flags drift between plugin README inventory and on-disk plu
       '.claude-plugin/marketplace.json': JSON.stringify(
         {
           name: 'demo-marketplace',
+          owner: { name: 'Demo' },
           metadata: { version: '0.1.0' },
           plugins: [
             {
@@ -228,6 +231,7 @@ test('validar-plugin flags drift between plugin README structure and on-disk plu
       '.claude-plugin/marketplace.json': JSON.stringify(
         {
           name: 'demo-marketplace',
+          owner: { name: 'Demo' },
           metadata: { version: '0.1.0' },
           plugins: [
             {
@@ -306,7 +310,7 @@ function marketplaceComPluginInterno(rootDir, { internos }) {
   const manifesto = (nome) => JSON.stringify({ name: nome, version: '0.1.0', description: 'Plugin de teste.', author: { name: 'Demo', url: 'https://example.com' }, license: 'MIT', keywords: ['demo'], homepage: 'https://example.com', repository: 'https://example.com/repo' }, null, 2);
   const skill = (nome) => ['---', 'name: observe', 'description: "Write demo behavior. Use when you need a test fixture that routes correctly."', '---', '', `# ${nome}`].join('\n');
   writeFixture(rootDir, {
-    '.claude-plugin/marketplace.json': JSON.stringify({ name: 'demo-marketplace', metadata: { version: '0.1.0' }, plugins: [entrada('demo'), entrada('secreto')] }, null, 2),
+    '.claude-plugin/marketplace.json': JSON.stringify({ name: 'hefesto', owner: { name: 'Demo' }, metadata: { version: '0.1.0' }, plugins: [entrada('demo'), entrada('secreto')] }, null, 2),
     'plugins/demo/.claude-plugin/plugin.json': manifesto('demo'),
     'plugins/demo/skills/observe/SKILL.md': skill('demo'),
     'plugins/secreto/.claude-plugin/plugin.json': manifesto('secreto'),

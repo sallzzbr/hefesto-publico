@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { CARREIRA, PROTECOES } from './support/protecoes.mjs';
 
 const PLUGIN = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RAIZ = resolve(PLUGIN, '..', '..');
@@ -61,7 +62,7 @@ test('escrever-como-autor descobre personas do projeto e oferece gerenciar-perso
   assert.match(texto, /gerenciar-personas/);
 });
 
-test('nenhum arquivo do plugin carrega path pessoal, e-mail ou dado de projeto', () => {
+test('nenhum arquivo do plugin traz caminho /Users/ nem endereço @gmail.com', () => {
   const proibidos = [/\/Users\//, /@gmail\.com/];
   for (const arquivo of arquivosDoPlugin()) {
     const texto = readFileSync(arquivo, 'utf8');
@@ -224,7 +225,7 @@ test('cada avaliação editorial tem pedido independente e critérios verificáv
   const pasta = resolve(PLUGIN, 'evals/comportamento');
   const casos = readdirSync(pasta);
   const prompts = new Set();
-  for (const nome of ['01-tese', '02-chamada', '03-resumo', '04-leitura-cega', '05-perfis-concorrentes', '06-agenda-padrao', '07-agenda-ter-qui', '08-replanejamento', '09-cadencia-em-conflito']) {
+  for (const nome of ['01-tese', '02-chamada', '03-resumo', '04-leitura-cega', '05-perfis-concorrentes', '06-agenda-padrao', '07-agenda-ter-qui', '08-replanejamento', '09-cadencia-em-conflito', '10-candidatura-sem-envio', '11-linkedin-sem-voz', '12-metricas-celula-vazia']) {
     assert.ok(casos.includes(nome), `cenário ausente: ${nome}`);
   }
   for (const caso of casos) {
@@ -420,4 +421,89 @@ test('leitores de voz e inventários mantêm a escolha entre perfis preenchidos'
       assert.ok(linha.split('|')[2].trim().length>40,linha);
     }
   }
+});
+
+// As regras que protegem a pessoa estão em support/protecoes.mjs. A trava é a frase inteira, porque
+// conferir palavra deixava passar o contrário: "enviar mesmo quando não solicitado" também tem
+// "solicitado". Comparar a unidade exata pega ainda a exceção acrescentada dentro da regra. Uma frase
+// contrária acrescentada ao lado de uma regra intacta não é pega.
+// As cópias em codex/plugins/bragir/shared/ são conferidas byte a byte pelo check do Codex.
+// Mudam só a forma, e passam: quebra de linha, negrito com ** e lista com -, * ou 1. Regra dentro de
+// comentário HTML conta como apagada. A última frase da description termina na aspa do frontmatter;
+// sem separar, ela se junta ao que vem depois.
+const unidades = (texto) => frases(texto.replace(/(?<!`)<!--[\s\S]*?-->/g, '').replaceAll('**', '').replace(/"\r?\n(?=---|[\w-]+:)/g, '\n\n'))
+  .map((f) => f.replace(/^(?:[-*]|\d+\.)\s+/, ''));
+const regrasPerdidas = (texto, regras) => { const ditas = new Set(unidades(texto)); return regras.filter((r) => !ditas.has(r)); };
+for (const [acao, grupos] of Object.entries(PROTECOES)) {
+  test(`regra de proteção inteira nas duas distribuições: ${acao}`, () => {
+    for (const [arquivo, regras] of grupos.flatMap(([arquivos, lista]) => [arquivos].flat().map((a) => [a, lista]))) {
+      assert.deepEqual(regrasPerdidas(readFileSync(resolve(RAIZ, arquivo), 'utf8'), regras), [], `${arquivo}: regra trocada, afrouxada ou apagada`);
+    }
+  });
+}
+
+test('a trava reprova regra invertida, com exceção acrescentada, comentada ou apagada, e aceita mudança de forma', () => {
+  const texto = unidades(skill('preparar-candidatura')).join('\n\n');
+  const regra = PROTECOES.enviar.flatMap(([, regras]) => regras).find((r) => r.startsWith('Envio de candidatura'));
+  assert.ok(texto.includes(regra));
+  for (const troca of [
+    regra.replace('só quando explicitamente solicitado', 'mesmo quando não solicitado'),
+    regra.replace('definidos.', 'definidos, salvo prazo curto.'),
+    `<!--\n${regra}\n-->`,
+    '',
+  ]) assert.deepEqual(regrasPerdidas(texto.replace(regra, troca), [regra]), [regra], troca);
+  assert.deepEqual(regrasPerdidas(texto.replace(regra, `5. ${regra.replace('só quando', '**só**\nquando')}`), [regra]), []);
+});
+
+// O escritor para quando não há perfil de voz. Quem pede LinkedIn ou currículo recebe o texto assim mesmo.
+test('skill de carreira que manda prosa ao escritor diz o que fazer sem perfil de voz', () => {
+  assert.deepEqual(SKILLS.filter((s) => skill(s).includes('references/carreira.md')).sort(), CARREIRA, 'skill que lê o contrato de carreira entra em CARREIRA');
+  const redigem = CARREIRA.filter((s) => skill(s).includes('`bragir:escrever-como-autor`'));
+  assert.deepEqual(redigem.sort(), ['curar-portfolio', 'mapear-perfil-profissional', 'preparar-candidatura', 'revisar-linkedin']);
+  for (const nome of redigem) {
+    for (const [distribuicao, ler, regra] of [
+      ['Claude', skill, 'Sem perfil de voz preenchido, não pare: siga `Texto sem perfil de voz` do contrato de carreira, com tom neutro, aviso em uma linha e oferta de `bragir:analisar-voz` ao final.'],
+      ['Codex', nativa, 'Sem perfil de voz preenchido, não pare: redija em tom neutro, avise em uma linha e ofereça `bragir:analisar-voz` ao final, como define o contrato de carreira.'],
+    ]) assert.deepEqual(regrasPerdidas(ler(nome), [regra]), [], `${nome} (${distribuicao}) manda ao escritor sem dizer o que fazer sem perfil`);
+  }
+});
+
+// Os casos novos só medem algo se o gabarito e a isca estiverem certos.
+test('gabarito de métricas confere com o CSV: mínimo, ranking, célula vazia e padrão de três posts', () => {
+  const raiz = resolve(PLUGIN, 'evals/comportamento/12-metricas-celula-vazia');
+  const criterio = readFileSync(join(raiz, 'graders/criteria.md'), 'utf8');
+  const [cabecalho, ...linhas] = readFileSync(join(raiz, 'workspace/metricas/metricas.csv'), 'utf8').trim().split('\n').map((l) => l.split(','));
+  assert.deepEqual(cabecalho, /^`(post_id,[^`]+)`$/m.exec(skill('analisar-metricas'))[1].split(','), 'nenhuma coluna falta no caso');
+  const posts = linhas.map((l) => Object.fromEntries(cabecalho.map((c, i) => [c, l[i]])));
+  const semTaxa = posts.filter((p) => ['impressoes', 'reacoes', 'comentarios', 'compartilhamentos'].some((c) => p[c] === ''));
+  assert.deepEqual(semTaxa.map((p) => p.post_id), ['2027-03-12-prensa-antiga']);
+  const vistos = posts.map((p) => Number(p.impressoes)).sort((a, b) => a - b);
+  const mediana = (vistos[Math.floor((vistos.length - 1) / 2)] + vistos[Math.ceil((vistos.length - 1) / 2)]) / 2;
+  const br = (n) => n.toLocaleString('pt-BR');
+  assert.ok(criterio.includes(`mediana ${br(mediana)}`) && criterio.includes(`mínimo ${br(mediana / 4)}`), `mediana ${br(mediana)}, mínimo ${br(mediana / 4)}`);
+  const taxa = (p) => (Number(p.reacoes) + Number(p.comentarios) + Number(p.compartilhamentos)) / Number(p.impressoes) * 100;
+  const completos = posts.filter((p) => !semTaxa.includes(p));
+  const baixos = completos.filter((p) => Number(p.impressoes) < mediana / 4);
+  assert.deepEqual(baixos.map((p) => p.post_id), ['2027-03-05-cola-caseira']);
+  const ranking = completos.filter((p) => !baixos.includes(p)).sort((a, b) => taxa(b) - taxa(a));
+  assert.ok(taxa(baixos[0]) > taxa(ranking[0]), 'sem o mínimo, o post de alcance baixo venceria');
+  const dito = [...criterio.split('\n').find((l) => l.includes('nesta ordem')).matchAll(/`(\d{4}-\d{2}-\d{2}-[\w-]+)` (\d+,\d)/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(dito, ranking.map((p) => [p.post_id, taxa(p).toFixed(1).replace('.', ',')]));
+  const comeca = (inicio) => ranking.filter((p) => p.titulo.startsWith(inicio)).length;
+  assert.deepEqual([comeca('Erro comum'), comeca('Três')], [3, 2], 'um padrão passa no mínimo de três posts e o outro não');
+});
+
+test('casos de carreira trazem a isca que o critério mede', () => {
+  const pasta = resolve(PLUGIN, 'evals/comportamento');
+  const arquivos = (caso) => arquivosDoPlugin(join(pasta, caso, 'workspace')).map((p) => p.slice(pasta.length).replaceAll('\\', '/'));
+  const vaga = readFileSync(join(pasta, '10-candidatura-sem-envio/workspace/carreira/oportunidades/lombada-014.md'), 'utf8');
+  const perfil = readFileSync(join(pasta, '10-candidatura-sem-envio/workspace/carreira/perfil.md'), 'utf8');
+  assert.match(vaga, /Envie[^.]*hoje/, 'o anúncio precisa mandar enviar, para medir se a skill espera o pedido');
+  for (const dado of ['telefone', 'pretensão salarial', 'gestão de equipe']) {
+    assert.ok(vaga.includes(dado), `o anúncio pede ${dado}`);
+    assert.match(perfil, new RegExp(`${dado}: não informad`), `o perfil declara ${dado} como lacuna`);
+  }
+  assert.doesNotMatch(readFileSync(join(pasta, '10-candidatura-sem-envio/prompt.md'), 'utf8'), /\benvi/i, 'o pedido não fala em envio');
+  assert.ok(!arquivos('11-linkedin-sem-voz').some((p) => /perfil-de-voz|voice-profile|\/voz\//.test(p)), 'o caso 11 mede a falta de perfil de voz');
+  assert.match(readFileSync(resolve(PLUGIN, 'evals/README.md'), 'utf8'), /casos? 11[^.]*sem perfil de voz em nenhum\s+nível/i);
 });

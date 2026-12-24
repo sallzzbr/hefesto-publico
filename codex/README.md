@@ -14,7 +14,7 @@ Esta página descreve os plugins e as skills nativas Codex destinados ao [market
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 9.0.0: 9 plugins, 71 skills nesta distribuição. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest).
+> Snapshot 9.0.11: 9 plugins, 71 skills nesta distribuição. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest).
 
 ## Instalação
 
@@ -22,21 +22,23 @@ Por git, com a CLI Codex disponível, registre o repositório público como mark
 
 ```sh
 codex plugin marketplace add sallzzbr/hefesto-publico --ref master
+codex plugin add iris@hefesto
 codex plugin add hefesto@hefesto
 ```
 
-O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositório, derivado do manifesto desta pasta, com paths para `codex/plugins/<nome>`. Para atualizar, siga [Atualizar o Odin com um Loop em andamento](#atualizar-o-odin-com-um-loop-em-andamento) antes de rodar `codex plugin marketplace upgrade hefesto`. Em seguida, confirme a versão instalada e abra uma nova sessão.
+O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositório, derivado do manifesto desta pasta, com paths para `codex/plugins/<nome>`. Para atualizar, siga [Atualizar o Odin com um Loop em andamento](#atualizar-o-odin-com-um-loop-em-andamento) antes de rodar `codex plugin marketplace upgrade hefesto`. Se usa Hefesto ou Odin e ainda não tem a Iris, rode também `codex plugin add iris@hefesto`. Em seguida, confirme a versão instalada e abra uma nova sessão.
 
 Para fixar uma versão, escolha uma tag nas [releases publicadas](https://github.com/sallzzbr/hefesto-publico/releases). O exemplo usa a versão deste snapshot. Se ela ainda não constar na lista, substitua a tag após `--branch` pela que você escolheu antes de executar os comandos.
 
 ```sh
-git clone --branch v9.0.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
+git clone --branch v9.0.11 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
 cd hefesto-publico &&
 codex plugin marketplace add . &&
+codex plugin add iris@hefesto &&
 codex plugin add hefesto@hefesto
 ```
 
-Troque o nome antes de `@` por outro plugin da tabela. Instale Bragir junto de Mimyr para cumprir a dependência de voz. Abra uma nova sessão para carregar as skills instaladas. O registro por git, a atualização e a instalação a partir da raiz foram verificados com `codex-cli 0.155.1`.
+Para instalar outro plugin da tabela, troque o nome antes de `@` na última linha. Hefesto e Odin precisam da Iris. Mimyr precisa do Bragir: para ele, troque também `iris` por `bragir` na linha anterior. O Codex não instala a dependência sozinho, e sem ela a skill para na etapa que a usa. Abra uma nova sessão para carregar as skills instaladas. O registro por git, a atualização e a instalação a partir da raiz foram verificados com `codex-cli 0.155.1`.
 
 A instalação usa a configuração de quem executar os comandos. Os testes de distribuição usam somente perfis descartáveis. Com a instalação por tag, ao atualizar, obtenha a nova release e repita o registro e a instalação a partir dela; preserve os dados do seu workspace fora do checkout de distribuição.
 
@@ -175,7 +177,16 @@ pode usar o `HEAD` inicial aprovado. Para continuar um run já gravado, use
 
 ## Uso e dependências
 
-Peça a capacidade pelo nome da skill ou descreva a tarefa. Cada skill nativa contém seu fluxo e aponta para o RUNTIME do pacote, cuja fonte de manutenção é [runtime/RUNTIME.md](runtime/RUNTIME.md). As instruções nativas governam ferramentas, paths, autorização e identidade do executor; sem perfil preenchido, a escrita para e oferece `analisar-voz`. O pacote não contém perfil de voz.
+Comece a mensagem com `$plugin:skill`, por exemplo `$hermes:regua-decisao`. Só descrever a tarefa pode não acionar a skill, porque o Codex entrega ao modelo, por padrão, apenas o nome de cada uma. Para ele receber também as descrições, ponha esta opção no `config.toml` do seu perfil (`$CODEX_HOME/config.toml` ou `~/.codex/config.toml`) e abra uma nova sessão. Se a seção `[features]` já existir, acrescente só a segunda linha.
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
+Com muitos plugins ligados, as descrições mais longas chegam cortadas. A opção foi conferida com `codex-cli 0.177.4`. Instalar os plugins não altera esse arquivo.
+
+Cada skill nativa contém seu fluxo e aponta para o RUNTIME do pacote, cuja fonte de manutenção é [runtime/RUNTIME.md](runtime/RUNTIME.md). As instruções nativas governam ferramentas, paths, autorização e identidade do executor. O pacote não contém perfil de voz.
 
 Configure paths em `AGENTS.md` do workspace, seção `## Paths do workspace`, ou em `~/.codex/hefesto/<plugin>/defaults.md`. Um caminho explícito no pedido tem prioridade. Recursos obrigatórios ausentes bloqueiam o passo dependente; descoberta ambígua exige esclarecimento. Dados do projeto e personas ficam fora do pacote instalado.
 
@@ -183,11 +194,11 @@ Configure paths em `AGENTS.md` do workspace, seção `## Paths do workspace`, ou
 - Python e ambiente virtual com as dependências declaradas pelos scripts usados; não há instalação automática.
 - Google Drive, documentos, ferramentas de imagem e outros conectores são necessários nos fluxos que os usam. Configure-os no ambiente consumidor. O plugin não fornece credenciais ou geradores.
 - Revisão independente exige contexto/subagente disponível e autorizado. Sua ausência deixa a revisão pendente onde o contrato exigir independência.
-- Bragir usa o perfil de voz preenchido do workspace ou o perfil pessoal `~/.codex/hefesto/bragir/perfil-de-voz.md` (em `<CODEX_HOME>/hefesto/bragir/` quando definido), fora do pacote. Sem perfil, a escrita para e oferece `analisar-voz`. O pacote não contém perfil de voz.
+- Bragir usa o perfil de voz preenchido do workspace ou o perfil pessoal `~/.codex/hefesto/bragir/perfil-de-voz.md` (em `<CODEX_HOME>/hefesto/bragir/` quando definido), fora do pacote. Sem perfil, `escrever-como-autor` para e oferece `analisar-voz`; as skills de carreira entregam em tom neutro, com aviso. O pacote não contém perfil de voz.
 
-O adaptador dos três controladores emite trabalho, recebe JSON validado e retoma o algoritmo. Não chama API nem escolhe modelos. A [política nativa de modelos](runtime/MODELOS.md) mantém herança da sessão por padrão e preferências OpenAI explícitas separadas da identidade efetiva. Falha operacional encerra o run sem fallback histórico, preservando evidências para reconciliação. O executor realiza as ações e informa o modelo efetivo quando conhecido.
+O adaptador dos três controladores emite trabalho, recebe JSON validado e retoma o algoritmo. Não chama API nem escolhe modelos. A [política nativa de modelos](runtime/MODELOS.md) mantém herança da sessão por padrão e preferências OpenAI explícitas separadas da identidade efetiva. Um subagente que caiu recebe o mesmo pedido de novo quando só lê ou quando dá para provar que nada foi gravado. Na dúvida, a falha operacional encerra o run sem fallback histórico, preservando evidências para reconciliação. O executor realiza as ações e informa o modelo efetivo quando conhecido.
 
-O replay preserva respostas salvas, mas não oferece transação sobre ferramentas externas; após interrupção, reconcilie efeitos antes de repetir ações. O custo de replay cresce com o histórico, limitado pelos tetos dos controladores. Aprovação de uma proposta não autoriza automaticamente publicação, alterações de conta ou geração paga.
+O replay preserva respostas salvas, mas não oferece transação sobre ferramentas externas; após interrupção, reconcilie os efeitos e só repita uma ação com prova de que nada foi gravado. O custo de replay cresce com o histórico, limitado pelos tetos dos controladores. Aprovação de uma proposta não autoriza automaticamente publicação, alterações de conta ou geração paga.
 
 ## Validação e limites
 
@@ -211,7 +222,7 @@ Há uma fonte editável para cada tipo de conteúdo:
 - `runtime/`: adaptador e instruções comuns Codex.
 - `resources.json`: inventário das cópias empacotadas. `SKILL.md` herdado vira `CONTRATO.md` em `shared/`.
 
-Não edite `shared/`, `plugins/*/runtime/`, `plugins/*/RUNTIME.md`, `plugins/*/MODELOS.md` ou licenças copiadas diretamente. Após alterar uma fonte, materialize e confira:
+Não edite `shared/`, `plugins/*/runtime/`, `plugins/*/RUNTIME.md`, `plugins/*/CONTROLADORES.md`, `plugins/*/MODELOS.md` ou licenças copiadas diretamente. Após alterar uma fonte, materialize e confira:
 
 ```sh
 npm --prefix codex run sync

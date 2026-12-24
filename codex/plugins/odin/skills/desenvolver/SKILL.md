@@ -1,6 +1,6 @@
 ---
 name: desenvolver
-description: "Registrar plano da rodada como issues. Develop alavancas com dossiê/problema/placar definidos: quais alavancas, prioriza opções por aprendizado e reversibilidade, solução barata com IA mas será que vale, monta o plano da rodada. Desenhe teste barato antes de virar entrega: fake door, concierge, protótipo para validar demanda. Não use para descobrir/definir problema, executar entrega do plano (entregar), loop com SPEC aprovada (dev-loop) ou resultados de experimento (acompanhar)."
+description: "Develop and rank the options that test the hypotheses. Não use para descobrir ou definir o problema, executar entrega do plano (entregar), loop com SPEC (dev-loop) nem ler resultado (acompanhar). Use when problema e placar já existirem: 'quais alavancas?', prioriza por aprendizado e reversibilidade, 'será que vale?', 'monta o plano da rodada', registrar o plano como issues, ou testar demanda (fake door, concierge, protótipo)."
 ---
 
 # desenvolver

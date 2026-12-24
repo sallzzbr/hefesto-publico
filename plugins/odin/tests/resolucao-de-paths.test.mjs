@@ -4,7 +4,7 @@
 // declarado, a retomada não achava a spec e criava uma segunda entrega.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -80,6 +80,77 @@ test('commands citam references do plugin por ${CLAUDE_PLUGIN_ROOT}, e o alvo ex
     }
   }
   assert.deepEqual(ofensores, [], ofensores.join('\n'));
+});
+
+// Issue 298, odin-33. Link com âncora errada abre o arquivo certo no topo, e quem segue o protocolo lê outra coisa.
+// O check do Codex confere só o arquivo, e só nas skills nativas; aqui entram as duas distribuições e o título.
+const semCercas = (texto) => texto.replace(/^(\s*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\s*\2[^\n]*$/gm, '');
+const ancora = (titulo) => titulo.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').replace(/\s/g, '-');
+const titulosDe = (arquivo) => [...semCercas(readFileSync(arquivo, 'utf8')).matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1].trim());
+const RAIZES_DO_ODIN = [PLUGIN_DIR, resolve(PLUGIN_DIR, '..', '..', 'codex', 'plugins', 'odin')];
+const docsDoOdin = (raiz) => arquivosMd(raiz).filter((a) => !a.endsWith('CHANGELOG.md'));
+
+test('todo link relativo do odin leva a um arquivo e a um título que existem, nas duas distribuições', () => {
+  const quebrados = [];
+  for (const raiz of RAIZES_DO_ODIN) {
+    let comTitulo = 0;
+    for (const arquivo of docsDoOdin(raiz)) {
+      for (const [, alvo] of semCercas(readFileSync(arquivo, 'utf8')).matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^[a-z][a-z0-9+.-]*:/i.test(alvo) || /[<>]/.test(alvo)) continue; // endereço externo ou marcador a preencher
+        const [caminho, titulo] = decodeURIComponent(alvo).split('#');
+        const destino = caminho ? resolve(dirname(arquivo), caminho) : arquivo;
+        const existe = statSync(destino, { throwIfNoEntry: false });
+        if (existe && titulo === undefined) continue;
+        if (existe) comTitulo++;
+        if (!existe || !titulosDe(destino).map(ancora).includes(titulo)) quebrados.push(`${relative(raiz, arquivo)}: ${alvo}`);
+      }
+    }
+    assert.ok(comTitulo > 0, `${raiz}: nenhum link com título foi conferido`);
+  }
+  assert.deepEqual(quebrados, [], quebrados.join('\n'));
+});
+
+// Os protocolos e templates citados pelos steps moravam num arquivo só, de 34 KB, reaberto inteiro a cada fase, e a
+// retomada estava escrita em dois lugares. Cada um mora uma vez só, no arquivo que a fase já manda ler.
+test('cada protocolo da entregar mora uma vez só, no arquivo da fase que o usa', () => {
+  const FASE = {
+    'Regras do Log de execução': 'continuidade-e-retomada',
+    'Entrada pelo meio': 'continuidade-e-retomada',
+    'Trabalho iniciado fora do Odin': 'continuidade-e-retomada',
+    '🔄 Retomada e idempotência (OBRIGATÓRIO ao re-entrar)': 'continuidade-e-retomada',
+    'Sinalização ao usuário (exemplos)': 'planejamento-da-spec',
+    'Branch local no planejamento /spec': 'planejamento-da-spec',
+    'Base da entrega no Loop': 'implementacao-e-validacao',
+    'Self-review do modo Solo': 'implementacao-e-validacao',
+    'Gate de qualidade do modo Solo': 'implementacao-e-validacao',
+    'Registro de desvios': 'implementacao-e-validacao',
+    'FUPs de implementação no Log': 'implementacao-e-validacao',
+    'Fechamento versionado (Steps 9–11)': 'commit-e-pr',
+    'Reporte final (Step 11)': 'commit-e-pr',
+  };
+  for (const raiz of RAIZES_DO_ODIN) {
+    const entregar = join(raiz, raiz === PLUGIN_DIR ? '' : 'shared', 'skills', 'entregar');
+    const refs = join(entregar, 'references');
+    assert.equal(statSync(join(refs, 'steps-detalhados.md'), { throwIfNoEntry: false }), undefined, 'o arquivo único dos protocolos voltou');
+    // Toda instrução do plugin conta, do núcleo ao comando e à entrada nativa do Codex: protocolo repetido é a segunda casa.
+    const foraDaConta = ['docs', 'evals', 'README.md'];
+    const textos = docsDoOdin(raiz).filter((a) => !relative(raiz, a).split(sep).some((parte) => foraDaConta.includes(parte)));
+    const casas = (acha) => textos.flatMap((a) => acha(a).map(() => basename(a, '.md')));
+    for (const [titulo, fase] of Object.entries(FASE)) {
+      assert.deepEqual(casas((a) => titulosDe(a).filter((t) => t === titulo)), [fase], `${relative(PLUGIN_DIR, refs)}: ${titulo}`);
+    }
+    // A segunda lista de retomada tinha outro título: estes dois passos dela só podem aparecer uma vez.
+    for (const passo of [/Reconstitu\S+ a posição lendo/, /`git log --all[^`]*`,\s+`git reflog/]) {
+      assert.deepEqual(casas((a) => readFileSync(a, 'utf8').split(passo).slice(1)), ['continuidade-e-retomada'], String(passo));
+    }
+  }
+  // Citar o arquivo que saiu manda abrir o que não existe. Vale para o repositório inteiro, menos o histórico (CHANGELOG
+  // e docs/), o inventário do espelho, que já reprova caminho sem arquivo, e este teste.
+  const repo = resolve(PLUGIN_DIR, '..', '..'), naoConta = /(?:^|\/)(?:node_modules|CHANGELOG\.md|espelho-publico\.json|resolucao-de-paths\.test\.mjs)(?:\/|$)/;
+  const lidos = ['.', '.github', 'codex', 'plugins', 'scripts'].flatMap((dir) => readdirSync(join(repo, dir), { recursive: dir !== '.' }).map((rel) => join(dir, rel).split(sep).join('/')))
+    .filter((rel) => /\.(?:json|md|mjs|py|sh|toml|ya?ml)$/.test(rel) && !naoConta.test(rel));
+  for (const rel of ['README.md', '.github/workflows/ci.yml', 'codex/resources.json', 'plugins/odin/commands/desafio.md', 'scripts/testes-node.mjs']) assert.ok(lidos.includes(rel), `a busca não leu ${rel}`);
+  assert.deepEqual(lidos.filter((rel) => readFileSync(join(repo, rel), 'utf8').includes('steps-detalhados')), [], 'ainda citam o arquivo que saiu');
 });
 
 // Digitado sem o plugin na frente só resolve nome de skill, porque o atalho curto nasce do `name:` dela.

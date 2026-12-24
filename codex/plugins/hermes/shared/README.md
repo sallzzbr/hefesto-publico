@@ -36,7 +36,7 @@ No Windows use o Python de `.venv/Scripts/`. O início preserva arquivos existen
 
 O pré-voo só inspeciona arquivos e sinais locais. Informe `--catalogo` com o catálogo resolvido, `--conector-disponivel` após verificar o conector na sessão e `--variavel-imagem` com o **nome** da variável do provedor. Os avisos não comprovam autorização. Sem conector use CSV ou colagem com fonte e período. Dados ausentes ficam `unknown`.
 
-O exemplo mede dimensões, área central segura, contraste em fundo uniforme e fidelidade por log e recomposição do título. Confira glifos e legibilidade visualmente. Para foto ou comparação com baseline exige revisão por outra via. Saídas 0, 1 e 2 indicam sucesso técnico, reprovação e erro de operação. Nenhuma etapa compra mídia ou instala automaticamente.
+O compositor cria a pasta de destino e só regrava uma peça existente com `--sobrescrever`, imagem e log juntos. O manifesto do kit já declara essa opção, que o fluxo criativo usa para corrigir e refazer. Projeto criado com um kit antigo não tem nenhum dos dois: guarde o que você mudou em `scripts/compor_texto.py`, apague só esse arquivo, rode o início de novo e copie para a entrada dele no manifesto o `sobrescrever` e o `logRender` do modelo (`templates/manifesto-scripts.json`). O compositor só muda título e formato, então defeito visual apontado na crítica termina em `escalado` até o script ganhar uma opção para corrigi-lo. O exemplo mede dimensões, área central segura, contraste em fundo uniforme e fidelidade por log e recomposição do título. Confira glifos e legibilidade visualmente. Para foto ou comparação com baseline exige revisão por outra via. Saídas 0, 1 e 2 indicam sucesso técnico, reprovação e erro de operação. Nenhuma etapa compra mídia ou instala automaticamente.
 
 ## Configuração do workspace
 
@@ -110,7 +110,8 @@ modelos efetivos — padrão das Fases 5 (odin 2.3.x) e 6 (mimyr 1.1.0). Default
 As skills operam sobre um workspace de marketing (a estrutura de pastas abaixo é
 a convenção de referência), relativo ao cwd: `branding/` (princípios, arquétipos, tom de voz),
 `contexto/identidade-visual.md`, `marketing/criativos/{briefs,base,renders}/`,
-`marketing/referencias/banco-visual/`, `marketing/registry/criativos/`,
+`marketing/referencias/banco-visual/`, `marketing/registry/` (`criativos/` e, para as análises,
+`anuncios/`, `conjuntos/` e `campanhas/`, no formato de `templates/registry.md`),
 `marketing/producao/pacotes-aprovacao/`, `scripts/` (Pillow: `gerar_imagem.py`,
 `compor_*.py`, `validar_criativo.py`) com `.venv`.
 
@@ -136,7 +137,7 @@ réguas por lookup, versões sincronizadas). Rodar: `python3 -m pytest plugins/h
 
 ## Custo por pedido e avaliação de verba
 
-[Unit economics](skills/unit-economics/SKILL.md) inclui a conferência local da conta com Python 3.10 ou superior, sem dependências externas. A [análise diária](skills/analise-diaria/SKILL.md) separa pedidos pagos externos de compras atribuídas. A [régua](skills/regua-decisao/SKILL.md) recebe o prazo adicional e o piso de reversão sem venda de cada projeto. Nenhum desses cálculos executa mudanças de verba.
+[Unit economics](skills/unit-economics/) inclui a conferência local da conta com Python 3.10 ou superior, sem dependências externas. A [análise diária](skills/analise-diaria/) separa pedidos pagos externos de compras atribuídas. A [régua](skills/regua-decisao/) recebe o prazo adicional e o piso de reversão sem venda de cada projeto. Nenhum desses cálculos executa mudanças de verba.
 
 ### Retomada da análise diária
 

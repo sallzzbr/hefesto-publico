@@ -9,7 +9,7 @@
     "agrupamento": "pela coluna `categoria` do produtos.csv; a soma de cada grupo e de `valor_total`, o unico campo que todo item tem",
     "divergencia": "relatada, nunca recusada — a skill manda mostrar e perguntar antes de seguir, e a decisao de gravar assim mesmo e do usuario",
     "extracao": "quantidade x valor_unitario comparado a valor_total, tolerancia de 0.01 (1 centavo, o custo de o mercado truncar em vez de arredondar); item sem quantidade fica fora da conferencia",
-    "formato": "os valores saem com PONTO decimal, que e o padrao do JSON no hestia. Ao GRAVAR no livro converta para virgula (tabela BRL <-> cru da skill): planilha em pt-BR le '312.40' como 31240",
+    "formato": "os valores saem com PONTO decimal, que e o padrao do JSON no hestia. Esta saida entra direto no gravacao.py, que grava com virgula: planilha em pt-BR le '312.40' como 31240",
     "identidade": "cada nota e a coluna `nota` (AAAA-MM-DD-N); linha sem identificador vale pela identidade antiga (data, mercado), e selecionada por --sem-nota com --data e --mercado e so ganha lancamento com --nota-unica-confirmada",
     "item_orfao": "segregado em `sem_categoria` e somado em `nao_coberto` dentro do proprio lancamento proposto, para que lancar menos do que se gastou nao passe por omissao na narrativa"
   },
@@ -52,7 +52,7 @@
     ],
     "mercado": "Pão de Açúcar",
     "metodo": null,
-    "metodo_motivo": "use o metodo da nota se visivel; senao pergunte ao usuario (Fluxo 2)",
+    "metodo_motivo": "use o metodo da nota se visivel; senao pergunte ao usuario, e rode com --metodo",
     "nao_coberto": "189.90",
     "nota": "2026-07-12-1",
     "total": "388.60"

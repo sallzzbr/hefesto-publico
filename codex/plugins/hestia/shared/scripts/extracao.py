@@ -68,6 +68,8 @@ PERGUNTAS = {
     "conta": "Quantidade x unitario nao da o total. Quais valores estao no cupom?",
     "repeticao": "Sao a mesma linha lida mais de uma vez ou compras distintas?",
     "total_da_nota": "Os itens nao fecham com o valor pago. O que falta, sobra ou foi descontado?",
+    "desconto_geral": "O cupom tem um desconto geral que nao aparece em nenhum item. Quanto foi pago no "
+                      "total, e o desconto entra em quais itens?",
 }
 
 
@@ -244,6 +246,9 @@ def avaliar(l: dict, avisos: list[str]) -> list[tuple[str, str]]:
     """Define `liquido` quando a linha tem valor confiavel e devolve as duvidas dela."""
     c = l["campos"]
     l["liquido"], l["conferencias"] = None, []
+    # Quanto o valor final ficou abaixo do preco cheio. `desconto_nas_linhas` usa para saber se o
+    # desconto geral da nota ja esta nos itens.
+    l["abatido"] = c["desconto"]["valor"] or Decimal(0)
     duvidas = []
     if c["nome"]["situacao"] not in LIDOS:
         duvidas.append(("nome", detalhar(c["nome"])))
@@ -258,8 +263,10 @@ def avaliar(l: dict, avisos: list[str]) -> list[tuple[str, str]]:
     elif c["valor_total"]["situacao"] == "confirmado":
         # O usuario disse quanto pagou: vale como valor final, e a conta vira so informacao.
         l["liquido"], l["conferencias"] = total, ["usuario"]
-        if bruto is not None and abs(bruto - (desc or 0) - total) > TOLERANCIA_EXTRACAO:
-            avisos.append(f"{l['id']}: valor confirmado {dinheiro(total)}{calculo}")
+        if bruto is not None:
+            l["abatido"] = max(bruto - total, Decimal(0)) if abs(bruto - total) > TOLERANCIA_EXTRACAO else Decimal(0)
+            if abs(bruto - (desc or 0) - total) > TOLERANCIA_EXTRACAO:
+                avisos.append(f"{l['id']}: valor confirmado {dinheiro(total)}{calculo}")
     elif c["desconto"]["situacao"] not in LIDOS | {"ausente"}:
         duvidas.append(("desconto", detalhar(c["desconto"])))
     elif desc:
@@ -278,6 +285,21 @@ def avaliar(l: dict, avisos: list[str]) -> list[tuple[str, str]]:
         l["liquido"] = total
         l["conferencias"] = ["trecho"] + (["conta"] if bruto is not None else [])
     return duvidas
+
+
+def desconto_nas_linhas(linhas: list[dict], geral: Decimal, avisos: list[str]) -> bool:
+    """O desconto geral ja saiu do valor dos itens? Sim quando ele so repete a soma dos descontos
+    impressos nas linhas, e quando o usuario o distribuiu ao dizer quanto pagou em cada item."""
+    abatido = sum((l["abatido"] for l in linhas), Decimal(0))
+    impresso = sum((l["campos"]["desconto"]["valor"] or Decimal(0) for l in linhas), Decimal(0))
+    # So a conta quantidade x unitario arredonda. Desconto impresso e exato: com folga para ele, um
+    # desconto geral de poucos centavos passava por ja distribuido.
+    folga = TOLERANCIA_EXTRACAO * sum(
+        l["abatido"] > 0 and l["campos"]["valor_total"]["situacao"] == "confirmado" for l in linhas)
+    if abatido == impresso == geral:
+        avisos.append(f"desconto geral de {dinheiro(geral)} lido como a soma dos descontos das linhas, que ja "
+                      f"sairam dos itens. Se for outro desconto, confirme quanto foi pago")
+    return any(abs(ja_saiu - geral) <= folga for ja_saiu in (abatido, abatido - impresso))
 
 
 def repetidas(linhas: list[dict], tipo: str) -> list[list[dict]]:
@@ -420,7 +442,11 @@ def analisar(dados: dict, nota: str | None = None, sem_nota: bool = False) -> di
         pendentes |= {l["id"] for g in grupos for l in g}
 
     prontos = [l for l in linhas if l["id"] not in pendentes]
-    soma, geral = somar(prontos), topo["desconto_da_nota"]["valor"]
+    soma, geral = somar(prontos), topo["desconto_da_nota"]
+    # A soma bater nao resolve o desconto geral: o total lido pode ser o de antes dele, e o livro ficaria
+    # com mais do que foi pago. So os itens, ou o usuario confirmando o total, encerram a pergunta.
+    ilegivel = geral["situacao"] in ("ilegivel", "divergente")
+    sem_destino = ilegivel or bool(geral["valor"]) and not desconto_nas_linhas(prontos, geral["valor"], avisos)
     conferencia = {
         "total_da_nota": dinheiro(total) if total is not None else None,
         "soma_dos_prontos": dinheiro(soma),
@@ -431,16 +457,18 @@ def analisar(dados: dict, nota: str | None = None, sem_nota: bool = False) -> di
     if total is None:
         avisos.append(f"total da nota {topo['total_da_nota']['situacao']}: linha faltando, sobrando ou "
                       f"repetida nao aparece na soma")
-    if topo["desconto_da_nota"]["situacao"] in ("ilegivel", "divergente"):
-        avisos.append(f"desconto geral da nota: {detalhar(topo['desconto_da_nota'])}")
-    if conferencia["estado"] == "diverge" or (total is None and geral):
+    if ilegivel:
+        avisos.append(f"desconto geral da nota: {detalhar(geral)}")
+    fechou = conferencia["estado"] == "confere" and topo["total_da_nota"]["situacao"] == "confirmado"
+    if conferencia["estado"] == "diverge" or sem_destino and not fechou:
         detalhe = f"itens {dinheiro(soma)}, valor pago {conferencia['total_da_nota'] or 'nao lido'}"
-        if geral:
-            detalhe += f", desconto geral {dinheiro(geral)} ainda sem distribuicao entre os itens"
+        if sem_destino:
+            detalhe += (f", desconto geral {'ilegivel' if ilegivel else dinheiro(geral['valor'])} "
+                        f"ainda sem distribuicao entre os itens")
         if aceito:
             avisos.append(f"diferenca aceita pelo usuario: {detalhe}")
         elif not pendentes:
-            duvidar("total_da_nota", [], detalhe)
+            duvidar("desconto_geral" if conferencia["estado"] == "confere" else "total_da_nota", [], detalhe)
 
     itens = [saida_item(l) for l in prontos]
     for i in itens:

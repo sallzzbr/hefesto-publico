@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -99,7 +100,8 @@ def test_recorrencia_lancada_nao_entra_no_comprometido():
     assert {f["nome"] for f in c["ja_lancadas"]} == {"Aluguel", "Netflix"}
     assert {f["nome"] for f in c["faltando"]} == {"Internet", "Sofá 6x"}
     assert c["total_faltando"] == "479.90"
-    assert r["saldo_projetado"] == "6136.55"
+    # O salario esta no livro como "Salário do mês": fica em duvida, e os dois saldos saem iguais.
+    assert r["saldo_projetado"] == {"sem_receitas_a_cair": "6136.55", "com_receitas_a_cair": "6136.55"}
     # Recorrencia de RECEITA nao entra no comprometido — comprometido e despesa.
     assert all(f["nome"] != "Salário" for f in c["ja_lancadas"] + c["faltando"])
 
@@ -289,8 +291,9 @@ def test_golden_mercado():
 def test_preco_comparavel_reproduz_o_exemplo_da_skill():
     """A skill escreve: "cafe: Pilao R$ 43,60/kg vs Melitta R$ 39,80/kg".
 
-    As duas compras sao de 500 g com preco por grama diferente — comparar sem converter para a
-    unidade_base daria ranking invertido, que e o erro que este script existe para impedir.
+    O Pilao entra como a nota grava (`1 un` a 21,80, com `conteudo` de 500 g no catalogo) e o
+    Melitta em gramas. Comparar sem converter para a unidade_base daria ranking invertido, que e
+    o erro que este script existe para impedir.
     """
     r = rodar("mercado.py", "--itens", str(GOLDEN / "itens.csv"),
               "--catalogo", str(GOLDEN / "produtos.csv"))
@@ -345,14 +348,33 @@ def test_poucas_compras_nao_geram_desvio():
     assert "Café Melitta 500g" in sem and "Café Pilão 500g" in sem
 
 
-def test_unidade_sem_conversao_conhecida_para(tmp_path):
-    """Comparar sem saber converter produziria ranking invertido — melhor parar."""
+@pytest.mark.parametrize("categoria", ["Investimento", "investimento", "INVESTIMENTOS", "Investimentos"])
+def test_investimento_no_singular_tambem_e_aporte_e_resgate(tmp_path, categoria):
+    """Como 'Investimento', o aporte de 1000,00 virava gasto (taxa de 70% para 50%) e o resgate, renda."""
+    livro = tmp_path / "2026-07.csv"
+    livro.write_text("data;tipo;categoria;descricao;valor;metodo\n2026-07-01;receita;Salário;S;5000,00;pix\n"
+                     "2026-07-02;despesa;Moradia;Aluguel;1500,00;pix\n"
+                     f"2026-07-03;despesa;{categoria};Aporte;1000,00;pix\n"
+                     f"2026-07-04;receita;{categoria};Resgate;200,00;pix\n", encoding="utf-8")
+    resumo = rodar("resumo_mes.py", "--livro", str(livro))
+    visao = rodar("gastos.py", "--livros", str(livro), "--hoje", "2026-08-01")["visao_do_mes"]
+    for r in (resumo, visao):
+        assert (r["receitas"], r["despesas"], r["taxa_de_poupanca_pct"]) == ("5000.00", "1500.00", "70.00")
+        assert (r["investido_no_mes"], r["resgatado_no_mes"]) == ("1000.00", "200.00")
+
+
+def test_unidade_sem_conversao_conhecida_sai_da_comparacao_e_o_resto_segue(tmp_path):
+    """Comparar sem saber converter produziria ranking invertido, e parar tudo esconderia os
+    outros produtos. O item sai com o motivo e continua contando no gasto."""
     itens = tmp_path / "i.csv"
     itens.write_text("data;mercado;produto;quantidade;unidade;valor_unitario;valor_total\n"
-                     "2026-06-01;X;Café Pilão 500g;1;duzia;10,00;10,00\n", encoding="utf-8")
-    erro = falhar("mercado.py", "--itens", str(itens),
-         "--catalogo", str(GOLDEN / "produtos.csv"))
-    assert "nao sei converter" in erro
+                     "2026-06-01;X;Café Pilão 500g;1;duzia;10,00;10,00\n"
+                     "2026-06-01;X;Leite Itambé 1L;1;un;4,00;4,00\n", encoding="utf-8")
+    r = rodar("mercado.py", "--itens", str(itens), "--catalogo", str(GOLDEN / "produtos.csv"))
+    assert [s["produto"] for s in r["sem_conversao"]] == ["Café Pilão 500g"]
+    assert "nao sei converter 'duzia'" in r["sem_conversao"][0]["motivo"]
+    assert [e["produto"] for e in r["evolucao_de_preco"]] == ["Leite Itambé 1L"]
+    assert r["visao_mensal"][0]["total"] == "14.00"
 
 @pytest.mark.parametrize('descricao', ['Dividendo ETF SINTETICO B', 'DIVIDENDOS', 'JCP empresa', 'juros sobre capital próprio', 'cupom semestral', 'Cupons', 'rendimento de FII', 'proventos do mês'])
 def test_provento_em_investimentos_exige_classificacao_sem_reclassificar(descricao):
@@ -387,7 +409,7 @@ def test_analise_historica_sinaliza_provento_no_mes_anterior():
         {'data':'2026-09-02','_mes':'2026-09','tipo':'receita','categoria':'Investimentos','descricao':'JCP','valor':'90,00'},
         {'data':'2026-10-02','_mes':'2026-10','tipo':'receita','categoria':'Salário','descricao':'Salário','valor':'1000,00'},
     ]
-    r = analisar(linhas, '2026-10', ['2026-09','2026-10'], None)
+    r = analisar(linhas, '2026-10', ['2026-09','2026-10'], None, date(2026, 11, 1))
     assert r['conferencia']['estado'] == 'classificacao_pendente'
     assert r['conferencia']['lancamentos'][0]['mes'] == '2026-09'
     assert r['conferencia']['totais_provisorios'] is True
@@ -463,3 +485,125 @@ def test_linhas_identicas_sao_sinalizadas_sem_deduplicar_o_livro(tmp_path):
     assert [c["categoria"] for c in r["despesas_por_categoria"]] == ["Alimentação"]
     assert r["linhas_identicas"] == [{"indices_na_entrada": [1, 2], "ocorrencias": 2}]
     assert livro.read_bytes() == antes
+
+
+# --- saldo projetado com e sem a receita que falta (hestia-13), conta com outro valor (hestia-20) ------
+
+def com_cadastro(tmp_path, livro, cadastro):
+    """Resumo com as recorrencias. `livro`: linhas `dia;tipo;categoria;descricao;valor`; `cadastro`: `nome;tipo;categoria;valor;dia`."""
+    (tmp_path / "livro.csv").write_text("data;tipo;categoria;descricao;valor;metodo\n" + "".join(
+        f"2026-06-{linha};pix\n" for linha in livro), encoding="utf-8")
+    (tmp_path / "rec.csv").write_text("nome;tipo;categoria;valor;dia\n" + "".join(
+        f"{linha}\n" for linha in cadastro), encoding="utf-8")
+    return rodar("resumo_mes.py", "--livro", str(tmp_path / "livro.csv"), "--recorrencias", str(tmp_path / "rec.csv"))
+
+
+ALUGUEL = "Aluguel;despesa;Moradia;2200,00;5"
+SALARIO = "Salário;receita;Salário;5000,00;5"
+
+
+def test_status_mostra_o_saldo_projetado_com_e_sem_o_salario_que_falta(tmp_path):
+    """Dia 1, aluguel e salario por lancar: o status dizia -2600,00 e nada falava do salario."""
+    r = com_cadastro(tmp_path, ["01;despesa;Casa;Reparo;400,00"], [ALUGUEL, SALARIO])
+    assert r["saldo_projetado"] == {"sem_receitas_a_cair": "-2600.00", "com_receitas_a_cair": "2400.00"}
+    assert [(f["nome"], f["valor"], f["dia"]) for f in r["receitas_a_cair"]["faltando"]] == [("Salário", "5000.00", "5")]
+    assert r["receitas_a_cair"]["total_faltando"] == "5000.00"
+    assert "receitas_a_cair" in r["criterios"]["saldo_projetado"]
+
+
+@pytest.mark.parametrize("linha", ["05;receita;Salário;Salário;5000,00", "05;receita;Salário;Salário;5120,35"])
+def test_salario_que_ja_caiu_nao_entra_de_novo_na_projecao(tmp_path, linha):
+    r = com_cadastro(tmp_path, ["05;despesa;Moradia;Aluguel;2200,00", linha], [ALUGUEL, SALARIO])
+    caixa = r["saldo_em_caixa"]
+    assert r["saldo_projetado"] == {"sem_receitas_a_cair": caixa, "com_receitas_a_cair": caixa}
+    assert r["receitas_a_cair"]["faltando"] == []
+
+
+@pytest.mark.parametrize("linha", [
+    "05;receita;Outra;Salário do mês;5100,00",      # descricao que contem o nome
+    "05;receita;Outra;SALARIO do mes;5100,00",      # sem acento
+    "05;receita;Salário;Pagamento da empresa;5100,00",  # mesma categoria
+    "05;receita;Renda;Depósito;5000,00",            # mesmo valor
+])
+def test_receita_parecida_ja_lancada_fica_em_duvida_e_fora_do_saldo(tmp_path, linha):
+    """O exemplo do README tem cadastro "Salário" e livro "Salário do mês": somar de novo poria um salario a mais."""
+    r = com_cadastro(tmp_path, [linha], [SALARIO])
+    assert r["receitas_a_cair"]["faltando"] == [] and r["receitas_a_cair"]["total_faltando"] == "0.00"
+    duvida, = r["receitas_a_cair"]["em_duvida"]
+    assert duvida["nome"] == "Salário" and duvida["possiveis"] == [linha.split(";")[3]]
+    assert len(set(r["saldo_projetado"].values())) == 1
+
+
+def test_livro_sem_coluna_de_descricao_ainda_projeta(tmp_path):
+    livro, rec = tmp_path / "livro.csv", tmp_path / "rec.csv"
+    livro.write_text("data;tipo;categoria;valor\n2026-06-05;receita;Salário;5000,00\n", encoding="utf-8")
+    rec.write_text("nome;tipo;categoria;valor;dia\n" + SALARIO + "\n", encoding="utf-8")
+    r = rodar("resumo_mes.py", "--livro", str(livro), "--recorrencias", str(rec))
+    assert r["receitas_a_cair"]["em_duvida"][0]["possiveis"] == [""]
+    assert r["saldo_projetado"]["com_receitas_a_cair"] == "5000.00"
+    # Sem categoria no cadastro, a categoria nao serve de semelhanca (nem derruba o resumo).
+    rec.write_text("nome;tipo;valor\nAluguel recebido;receita;900,00\n", encoding="utf-8")
+    r = rodar("resumo_mes.py", "--livro", str(livro), "--recorrencias", str(rec))
+    assert r["saldo_projetado"]["com_receitas_a_cair"] == "5900.00"
+
+
+def test_receita_de_outra_recorrencia_nao_deixa_o_salario_em_duvida(tmp_path):
+    """O freela ja tem dono no cadastro: nao serve de sinal de que o salario, da mesma categoria, caiu."""
+    r = com_cadastro(tmp_path, ["02;receita;Renda;Freela;900,00", "03;despesa;Renda;Taxa;5000,00"],
+                     ["Freela;receita;Renda;900,00;2", "Salário;receita;Renda;5000,00;5"])
+    assert [f["nome"] for f in r["receitas_a_cair"]["faltando"]] == ["Salário"]
+    assert "em_duvida" not in r["receitas_a_cair"]
+
+
+def test_conta_paga_com_outro_valor_sai_do_que_falta_e_mostra_a_diferenca(tmp_path):
+    """Luz estimada em 180,00 e paga por 213,40 continuava como conta a pagar (hestia-20)."""
+    r = com_cadastro(tmp_path, ["10;despesa;Moradia;Conta de luz;213,40", "11;despesa;Casa;Água;70,00"],
+                     ["Conta de luz;despesa;Moradia;180,00;10", "Água;despesa;Casa;80,00;11", ALUGUEL])
+    c = r["comprometido_restante"]
+    assert [f["nome"] for f in c["faltando"]] == ["Aluguel"] and c["ja_lancadas"] == []
+    assert [(f["nome"], f["valor_previsto"], f["valor_lancado"], f["diferenca"]) for f in c["lancadas_com_outro_valor"]] == [
+        ("Conta de luz", "180.00", "213.40", "33.40"), ("Água", "80.00", "70.00", "-10.00")]
+    assert "lancadas_mais_de_uma_vez" not in c
+    assert r["saldo_projetado"]["sem_receitas_a_cair"] == "-2483.40"
+
+
+@pytest.mark.parametrize("pagas, falta, diferencas, projetado", [
+    (["400,00"], ["180.00"], [], "-580.00"),
+    (["420,00"], ["180.00"], [("400.00", "20.00")], "-600.00"),
+    (["420,00", "190,00"], [], [("180.00", "10.00"), ("400.00", "20.00")], "-610.00"),
+])
+def test_contas_de_mesmo_nome_casam_pelo_valor_mais_proximo(tmp_path, pagas, falta, diferencas, projetado):
+    """Duas luzes, de 180,00 e de 400,00: a paga por 420,00 virava a de 180,00, com 240,00 a mais."""
+    luz = "Conta de luz;despesa;Moradia;"
+    r = com_cadastro(tmp_path, [f"12;despesa;Moradia;Conta de luz;{v}" for v in pagas], [luz + "180,00;10", luz + "400,00;12"])
+    c = r["comprometido_restante"]
+    assert [f["valor"] for f in c["faltando"]] == falta
+    assert [(f["valor_previsto"], f["diferenca"]) for f in c.get("lancadas_com_outro_valor", [])] == diferencas
+    assert r["saldo_projetado"]["sem_receitas_a_cair"] == projetado
+
+
+def test_nome_sem_acento_no_livro_e_a_mesma_conta_do_cadastro(tmp_path):
+    """Digitado `agua` ou `salario`, o status dizia que a conta faltava, e a abertura do mes, que ja estava la."""
+    r = com_cadastro(tmp_path, ["11;despesa;Casa;agua;80,00", "05;receita;Renda;SALARIO;5000,00", "12;despesa;Casa; Água;80,00"],
+                     ["Água;despesa;Casa;80,00;11", SALARIO])
+    c = r["comprometido_restante"]
+    assert c["faltando"] == [] and [f["nome"] for f in c["ja_lancadas"]] == ["Água"]
+    assert [l["data"] for l in c["lancadas_mais_de_uma_vez"][0]["lancamentos"]] == ["2026-06-11", "2026-06-12"]
+    assert r["receitas_a_cair"]["faltando"] == [] and "em_duvida" not in r["receitas_a_cair"]
+    r = com_cadastro(tmp_path, ["11;despesa;Casa;conta de agua;75,00", "05;receita;salario;Empresa;4900,00"],
+                     ["Água;despesa;Moradia;80,00;11", SALARIO])
+    assert r["comprometido_restante"]["faltando"][0]["possiveis"] == ["conta de agua"]
+    assert r["receitas_a_cair"]["em_duvida"][0]["possiveis"] == ["Empresa"]
+
+
+def test_conta_lancada_duas_vezes_e_avisada(tmp_path):
+    """Estimativa e valor real no mesmo mes somam 393,40 de luz. O status mostra as duas linhas para conferir."""
+    livro = ["10;despesa;Moradia;Conta de luz;180,00", "12;despesa;Moradia;conta de luz;213,40"]
+    cadastro = ["Conta de luz;despesa;Moradia;180,00;10", ALUGUEL]
+    c = com_cadastro(tmp_path, livro, cadastro)["comprometido_restante"]
+    assert c["lancadas_mais_de_uma_vez"] == [{"nome": "Conta de luz", "lancamentos": [
+        {"data": "2026-06-10", "valor": "180.00"}, {"data": "2026-06-12", "valor": "213.40"}]}]
+    assert [f["nome"] for f in c["ja_lancadas"]] == ["Conta de luz"] and "lancadas_com_outro_valor" not in c
+    # Duas contas com o mesmo nome no cadastro: duas linhas sao o esperado.
+    c = com_cadastro(tmp_path, livro, [*cadastro, "Conta de luz;despesa;Casa;213,40;12"])["comprometido_restante"]
+    assert "lancadas_mais_de_uma_vez" not in c and len(c["ja_lancadas"]) == 2

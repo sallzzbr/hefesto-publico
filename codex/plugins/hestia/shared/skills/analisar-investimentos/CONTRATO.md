@@ -8,7 +8,7 @@ argument-hint: "[foco opcional] ex.: 'proventos do semestre', 'evolução', 'met
 
 Esta skill lê a carteira, os movimentos, os snapshots e as metas, e devolve **pensamento com
 números**: onde o patrimônio está, quanto veio de aporte vs rendimento, se as metas estão no
-ritmo, e o que as projeções dizem — sempre com premissas explícitas.
+ritmo, e o que as projeções dizem, sempre com premissas explícitas.
 
 ## Guardrail de investimentos (leia primeiro)
 
@@ -23,103 +23,32 @@ sempre com o disclaimer: **não é assessoria; a decisão é sua**. É PROIBIDO,
 
 ## Regras invioláveis
 
-1. **100% leitura.** Única escrita possível: salvar relatório em arquivo SEPARADO (ex.:
-   `Financas/hestia/investimentos/analise-2026-07.md`), com confirmação. Atualizar o
-   `aporte_mensal_planejado` de uma meta é escrita da skill `investimentos` — delegue.
-2. **Dados via conector do Drive**, pela subpasta `investimentos/` da pasta-base resolvida
-   (regra única em `${CLAUDE_PLUGIN_ROOT}/skills/orcamento/references/defaults.md`: workspace →
-   defaults do usuário → default `Financas/hestia/`; caminho, nunca ID — exemplos citam o
-   default ilustrativamente). Indisponível → PARE e peça para conectar; nunca invente números.
-3. **Números na frente das frases**, em BRL, com período e base explícitos.
+1. **Os cálculos rodam em script, não de cabeça.** Nunca calcule rendimento, meta ou projeção mentalmente:
+   materialize os CSVs em arquivo temporário local, rode o script e **narre o JSON de saída**. Quando ele recusar
+   ou devolver `null`, diga o motivo e o que faltaria; não estime por fora.
+2. **100% leitura.** Única escrita possível: salvar relatório em arquivo SEPARADO (ex.:
+   `Financas/hestia/investimentos/analise-2026-07.md`), com confirmação. Mudar o `aporte_mensal_planejado` de uma
+   meta é escrita da skill `investimentos`: delegue.
+3. **Dados via conector do Drive**, pela subpasta `investimentos/` da pasta-base resolvida pela regra única de
+   `../orcamento/references/defaults.md` (workspace → defaults do usuário → default `Financas/hestia/`; caminho,
+   nunca ID; os exemplos citam o default de forma ilustrativa). Indisponível → PARE e peça para conectar; nunca
+   invente números.
+4. **Números na frente das frases**, em BRL, com período e base explícitos.
 
-## Os cálculos rodam em SCRIPT, não de cabeça
-
-**Nunca calcule rendimento, meta ou projeção mentalmente.** Até 2026-07-28 estas contas eram
-feitas pelo modelo lendo esta prosa, e duas execuções da mesma pergunta podiam divergir sem
-nada perceber. Agora existem scripts determinísticos, com `Decimal` e golden tests:
+## Rodar o `rendimento.py`
 
 ```bash
 # carteira atual, vencimentos e posições desatualizadas
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/rendimento.py --carteira <carteira.csv> --hoje AAAA-MM-DD
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/rendimento.py" --carteira <carteira.csv> --hoje AAAA-MM-DD
 
 # rendimento separado de aporte, proventos e evolução pela classe atual
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/rendimento.py \
-  --snapshots <snapshots.csv> [--carteira <carteira.csv>] [--movimentos <movimentos.csv>] [--inicio AAAA-MM-DD] [--fim AAAA-MM-DD]
-
-# acompanhamento de meta: progresso, ritmo, projeção de chegada, aporte que corrige
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/meta.py \
-  --metas <metas.csv> --acumulado "<nome da meta>=<valor>" [--movimentos <movimentos.csv>]
-
-# ritmo de uma meta em cadastro com varios potes: movimentos JA RECORTADOS para ela
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/meta.py \
-  --metas <metas.csv> --meta "<nome>" --acumulado <valor> \
-  --movimentos <movimentos-da-meta.csv> --movimentos-da-meta "<nome>"
-
-# Omitir movimentos só com ausência de fluxos confirmada. Falha de leitura exige parar.
-# Separe cenários por ponto e vírgula entre aspas. 8,5 é uma taxa, "8,5;10;12" são três.
-# simulação: projeção ou objetivo, sempre 3 cenários com as taxas que o usuário aceitou
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/juros_compostos.py projecao \
-  --inicial <v> --aporte <v> --meses <n> --taxas "8;10;12"
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/juros_compostos.py objetivo \
-  --inicial <v> --alvo <v> --meses <n> --taxas "8;10;12"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/rendimento.py" \
+  --snapshots <snapshots.csv> --carteira <carteira.csv> --movimentos <movimentos.csv> [--inicio AAAA-MM-DD] [--fim AAAA-MM-DD]
 ```
 
-Como usar: o conector do Drive busca os CSVs, você os materializa em arquivo temporário local,
-roda o script e **narra o JSON de saída**. Os scripts não acessam o Drive nem a rede — a regra
-de que a skill não lê arquivo sozinha continua valendo, e é o que os mantém testáveis.
-
-### Tributação: o script sabe, ou recusa
-
-Onde entra o quê — a regra que vale para todo cálculo do hestia:
-
-| | |
-|---|---|
-| **valor** (taxa esperada, CDI de hoje, IPCA projetado) | entra na chamada, e aparece declarado na saída |
-| **regra** (como o IR escalona, IOF antes de IR) | vive em `scripts/ir.py` |
-| **tabela que muda por lei** (as alíquotas) | vive em `tabelas/*.json`, versionada |
-
-Alíquota **nunca** chega por parâmetro. Se você informasse "o IR aqui é 15%", a conta teria
-voltado para a sua cabeça — e alíquota errada produz número plausível, que ninguém contesta.
-
-`--tributacao` trata **IR e IOF como eixos separados**, porque são impostos diferentes:
-`cdb`/`tesouro`/`renda-fixa`/`lc` pagam IR regressivo e IOF regressivo; `lci`/`lca`/`cri`/`cra`/
-`debenture-incentivada` são isentos de **IR** (não de IOF); `poupanca` é isenta dos dois.
-
-**Dentro dos primeiros 30 dias, os regimes isentos de IR são RECUSADOS**: a incidência de IOF
-neles nessa janela não está modelada com confiança, e chutar daria número exato e errado. Acima
-de 30 dias o IOF é zero para todos e o cálculo é seguro. Se o usuário perguntar por resgate em
-menos de 30 dias numa LCI, diga que a conta não é confiável ali — não estime.
-
-**Recusa, com exit 1**, três casos — e a recusa é o comportamento certo:
-`fundo` (come-cotas depende do histórico de antecipações, que não está na entrada), `acoes`
-(a isenção de R$ 20 mil depende do total vendido no mês) e `fii` (regra própria). Quando o
-script recusar, **diga ao usuário o que faltaria**; não estime por fora.
-
-**`--tributacao` só existe no modo `projecao`.** No modo `objetivo` ele é **recusado com
-exit 1**, e de propósito: o aporte calculado leva ao alvo BRUTO, e chegar ao alvo LÍQUIDO
-exigiria saber a data do resgate para envelhecer cada aporte. Aceitar e ignorar seria pior.
-Fluxo certo: rode `objetivo` sem o flag e confira o líquido depois com `projecao --tributacao`.
-
-**Sem `--tributacao`, o resultado vem rotulado `montante_final_bruto` e com
-`montante_final_liquido: null` mais um aviso.** Narre o aviso. Para CDB, Tesouro ou debênture,
-o valor que a pessoa recebe é menor que o bruto, e omitir isso é o erro mais caro possível aqui.
-
-Três coisas que eles fazem e que você não deve desfazer na narração:
-
-- **Recusam calcular sem base.** Ativo com menos de 2 snapshots vai para `sem_base_de_calculo`
-  e meta sem histórico desde a primeira das três competências devolve `ritmo_mensal: null` com o motivo. Diga o motivo ao
-  usuário; não preencha o buraco com estimativa.
-- **`meta.py` exige `--acumulado` por meta.** Metas são potes distintos; reaproveitar o valor
-  de uma na outra produziria progresso falso, e por isso o script para em vez de adivinhar.
-- **Ritmo também precisa de recorte por meta.** Com várias metas no cadastro, um histórico
-  global não pode ser aplicado integralmente a cada pote: o script mantém o progresso, mas
-  devolve ritmo/projeção indisponíveis. `--meta` apenas seleciona a meta, não filtra movimentos.
-  Use `--movimentos-da-meta "<nome>"` somente após materializar movimentos comprovadamente
-  atribuídos àquela meta; o flag declara o recorte, não o executa nem autoriza rateio inventado.
-  Sem informação para separar os potes, narre a ausência de base.
-- **`juros_compostos.py` não tem taxa default.** Premissa é decisão do usuário — proponha,
-  espere o ok e só então rode. Taxa embutida seria a IA prevendo mercado, o que o guardrail
-  proíbe.
+Omita `--movimentos` só com a ausência de fluxos confirmada. Sem ele, o ativo comprado antes do primeiro print fica
+fora do total da evolução; sem `--carteira`, o script não sabe quem já saiu. Falha de leitura exige parar. Metas usam
+o `meta.py` (`references/metas.md`), e simulação, o `juros_compostos.py` (`references/simular-e-tributar.md`).
 
 ## Base de leitura
 
@@ -127,24 +56,35 @@ Contratos definidos na skill `investimentos`: `carteira.csv` (estado atual), `mo
 (aportes/resgates/proventos), `snapshots.csv` (série histórica de saldos), `metas.csv`.
 
 Degradação com aviso (padrão da casa):
-- evolução/rendimento de um ativo pede **2+ snapshots** dele;
-- ritmo de meta pede **3+ meses** de histórico (primeiro aporte ou resgate até o primeiro mês da janela) — antes disso, mostre só o progresso simples e
-  diga que o ritmo ainda não é confiável;
+- evolução/rendimento de um ativo pede **2+ snapshots** dele; com menos, ele vai para `sem_base_de_calculo`;
+- ritmo de meta pede **3+ meses** de histórico; antes disso, mostre só o progresso simples e diga que o ritmo ainda
+  não é confiável;
 - carteira vazia → explique e ofereça cadastrar pela skill `investimentos`.
 
 Rendimento de um período = (saldo final − saldo inicial, via snapshots) − aportes + resgates do
 intervalo efetivo dos snapshots de cada ativo. Diga sempre as datas efetivamente usadas;
 elas podem não cobrir toda a janela pedida. O script informa em `movimentos_fora_do_intervalo`
 os fluxos anteriores ao primeiro snapshot ou posteriores ao último; não os esconda nem some
-ao rendimento. Como os snapshots de prints não guardam horário, fluxo não nulo na mesma data
-de uma fronteira torna a ordem ambígua: o ativo vai para `sem_base_de_calculo` e seus fluxos
-para `fora_do_calculo`. Não presuma fechamento do dia nem recalcule por fora.
+ao rendimento. O print não guarda horário, e aporte ou resgate no dia do primeiro ou do último
+só entra na conta com a resposta gravada no snapshot (`inclui_movimentos_do_dia`). Sem ela, o
+ativo vai para `sem_base_de_calculo` com `dias_sem_resposta`: pergunte se o saldo daquele dia já
+trazia o movimento e ofereça gravar a resposta pela `investimentos`. Não presuma nem recalcule por fora.
+
+`saldo_mudou_sem_movimento` traz os ativos sem aporte nem resgate entre os prints, com a variação inteira
+contada como rendimento. Pode ser só rendimento, ou dinheiro que entrou apenas no orçamento: diga quais são,
+do maior percentual ao menor, e pergunte se faltou registrar algum movimento antes de dizer que renderam.
+
+Total `null` quer dizer que nada foi calculado: dê o `motivo`, nunca "rendeu zero". Ativo em
+`sem_base_de_calculo` com `snapshots_no_periodo: 0` não tem print no período: pode não ter sido
+atualizado ou já ter saído. Diga isso e pergunte. Com `snapshot_antes_do_inicio`, há um print antes do
+período pedido (o do último dia do mês, por exemplo): diga e ofereça rodar com o `inicio_sugerido`. Com
+`falta_snapshot_no_fim`, o único print está no começo do período e falta o do fim: diga e, se vier
+`fim_sugerido`, ofereça rodar até essa data. Em `grafias_unidas`, mostre os nomes que foram tratados
+como o mesmo ativo. `--ativo` que não existe em nenhum arquivo para com erro e lista os nomes que há.
 
 ## Saídas
 
 Sem foco no pedido, entregue as seções 1 a 4; com foco ("proventos do semestre", "evolução", "metas"), só a pedida.
-
-Quando houver projeção, use `atraso_dias` para informar a diferença exata entre chegada e alvo. Valor positivo indica atraso, negativo indica antecipação e zero indica a data exata. Em `atraso_meses`, frações contam como um mês no sentido da diferença. Para intervalos curtos, prefira dias. Uma última parcela disponível em `meses_ate_alvo` pode vencer hoje.
 
 ### 1. Visão da carteira (`/hestia:analisar-investimentos`)
 
@@ -164,36 +104,24 @@ Acessível direto ("mostra só meus proventos do semestre"):
 
 ### 3. Evolução
 
-Use `evolucao_por_classe` de `rendimento.py` com `--snapshots` e `--carteira`. Cada data agrupa os saldos observados pela classe do cadastro atual. Um ativo encerrado pode ficar sem classe. Datas com ativos ausentes ou repetidos apresentam subtotais parciais e total indisponível. Só compare datas completas, sem transportar saldos entre datas.
+Use `evolucao_por_classe` de `rendimento.py` com `--snapshots`, `--carteira` e `--movimentos`. Cada data agrupa os saldos observados pela classe do cadastro atual e só cobra os ativos que existiam nela: os que têm snapshot ou movimento antes e depois, ou antes dela e seguem na carteira. Saldo zero registra o encerramento. Um ativo encerrado pode ficar sem classe. Datas com ativos em `sem_snapshot` ou repetidos apresentam subtotais parciais e total indisponível. Só compare datas completas, sem transportar saldos entre datas.
+
+`presumidos_inexistentes` são os ativos deixados fora daquele total porque nenhum arquivo prova que existiam na data. O que aparece com saldo bem maior que os aportes anotados provavelmente já existia. Ao comparar duas datas, cite quem está nessa lista só em uma delas e pergunte se ele já existia: se existia, o total está incompleto, e o salto entre as datas não é ganho nem perda.
 
 ### 4. Metas (acompanhamento)
 
-Para cada meta de `metas.csv`:
-- **progresso**: "R$ 18.400 de R$ 30.000 — 61%";
-- **ritmo real** (média de aportes menos resgates dos três meses calendário até hoje, incluindo o mês atual parcial e zeros nos meses sem movimento, sem rendimento) vs `aporte_mensal_planejado`;
-- **projeção honesta de chegada**: "no ritmo atual você chega em set/2027, 3 meses depois do
-  alvo — para voltar ao prazo, o aporte precisa ir de R$ 800 para R$ 1.050".
-
-Descrever + mostrar a conta; a decisão de ajustar é do usuário. Se ele decidir mudar o aporte
-planejado, delegue a escrita à skill `investimentos`.
+Leia antes `references/metas.md`. **Pergunte quanto já foi juntado em cada meta, a cada análise**: nenhum arquivo
+guarda esse valor, e a resposta diz que ele foi informado agora. Para cada meta, dê o progresso, o ritmo real
+contra o planejado e a projeção de chegada. Com mais de uma meta no cadastro, **ritmo e projeção só saem com os
+movimentos de cada meta separados**. A decisão de ajustar é do usuário.
 
 ### 5. Simular (`/hestia:simular`)
 
-Dois sentidos:
-- **Projeção**: "aportando R$ X/mês a Y% a.a., em Z anos → R$ W".
-- **Objetivo**: "para chegar em R$ W até <data>, o aporte precisa ser R$ X/mês".
-
-Regras da simulação:
-- **Sempre 3 cenários** — conservador / base / otimista — com as taxas MOSTRADAS e justificadas
-  como hipóteses (ex.: ancoradas em CDI atual, IPCA+ histórico); nunca como previsão.
-- Juros compostos com aportes mensais; considerar o patrimônio inicial quando a simulação parte
-  da carteira ou de uma meta existente.
-- Pode ancorar numa meta de `metas.csv` (usa alvo, prazo e progresso atuais) — e ao final
-  oferecer atualizar o `aporte_mensal_planejado` (escrita delegada à skill `investimentos`).
-- **Sem premissa aceita pelo usuário, não simule** — proponha as taxas e espere o ok; nunca
-  calcule com número inventado silenciosamente.
-- Feche sempre com: rentabilidade passada não garante rentabilidade futura; simulação é
-  hipótese, não promessa.
+Leia antes `references/simular-e-tributar.md`. **Projeção** ("aportando R$ X por mês, chego onde?") ou **objetivo**
+("para chegar em R$ W, aporto quanto?"), sempre em **3 cenários**. **Sem premissa aceita pelo usuário, não
+simule**: proponha as taxas como hipótese e espere o ok. Alíquota nunca vem da sua cabeça nem do pedido. Sem
+tributação, o resultado é bruto: diga isso. Feche com: rentabilidade passada não garante rentabilidade futura;
+simulação é hipótese, não promessa.
 
 ### 6. Educar
 
@@ -207,9 +135,18 @@ Só quando o usuário perguntar explicitamente ("o que você acha?", "o que voc�
 comente a **alocação entre classes** com os números da carteira ("hoje você está 78% em renda
 fixa e 22% em bolsa; concentração de 40% num único emissor é o ponto que mais chama atenção") e
 feche com o disclaimer: **isto não é assessoria de investimento; a decisão é sua**. Dentro dos
-limites do guardrail — nunca ativo específico, nunca compre/venda.
+limites do guardrail: nunca ativo específico, nunca compre/venda.
 
 ## Fecho padrão
 
 Toda análise termina com 2–3 frases de observação (não ordem), e o lembrete curto de que nada
 aqui é recomendação de ativo.
+
+## Leitura por fase
+
+Depois de um resumo automático da conversa, estes arquivos não voltam: leia de novo o da fase antes de agir.
+
+| Quando | Leia |
+|---|---|
+| Acompanhar meta: progresso, ritmo e projeção | `references/metas.md` |
+| Simular, e qualquer conta de IR ou IOF | `references/simular-e-tributar.md` |

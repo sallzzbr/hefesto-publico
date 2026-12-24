@@ -70,3 +70,20 @@ test('4.0.3: a cópia dos candidatos de módulo em loop.mjs devolve o mesmo que 
   assert.deepEqual(daCopia[1], EXTENSOES_DE_MODULO);
   for (const p of ['src/constants', 'src/x.js', 'a/b.jsx', 'c.mjs', 'd.cjs', 'dados.json', 'src', '.', '.js']) assert.deepEqual(daCopia[0](p), candidatosDoModulo(p), p);
 });
+
+test('296: a cópia dos candidatos de módulo Python em loop.mjs devolve o mesmo que modulo-ausente.mjs', async () => {
+  const { candidatosPython } = await import(resolve(SCRIPTS, 'modulo-ausente.mjs'));
+  const linhas = readFileSync(LOOP, 'utf8').split('\n');
+  const inicio = linhas.indexOf('function candidatosPython(esp, pastas) {');
+  assert.ok(inicio >= 0, 'loop.mjs perdeu candidatosPython');
+  const daCopia = new Function(`${linhas.slice(inicio, linhas.indexOf('}', inicio) + 1).join('\n')}\nreturn candidatosPython;`)();
+  for (const [esp, pastas] of [['app.novo', ['src/app']], ['novo', ['tests', '.']], ['a.b.c', ['x/a/b']], ['a', []]]) assert.deepEqual(daCopia(esp, pastas), candidatosPython(esp, pastas), esp);
+});
+
+test('296: loop.mjs e mutantes.mjs reconhecem `uv run` pela mesma expressão', () => {
+  const [doLoop, doScript] = [LOOP, resolve(SCRIPTS, 'mutantes.mjs')].map(p => /^const USA_UV_RUN = (\/.*\/);?$/m.exec(readFileSync(p, 'utf8'))?.[1]);
+  assert.ok(doLoop, 'loop.mjs perdeu USA_UV_RUN');
+  assert.equal(doLoop, doScript);
+  const usa = new Function(`return ${doLoop}`)();
+  for (const [comando, esperado] of [['uv run pytest a.py', true], ['uv run --frozen pytest a.py', true], ["node 'r.mjs' pytest 'a.py' 'uv run pytest' 'a.py'", true], ['uv run --no-sync pytest a.py', false], ['.venv/bin/python -m pytest a.py', false], ['poetry run pytest a.py', false]]) assert.equal(usa.test(comando), esperado, comando);
+});

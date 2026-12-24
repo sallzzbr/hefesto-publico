@@ -38,12 +38,18 @@ e no `unit-economics` como pedidos por mês para cobri-lo.
 
 ## Indicadores derivados
 
-- **Pedidos** e **ticket médio** (receita ÷ pedidos)
-- **CAC real** = ads ÷ pedidos atribuíveis · **ROAS real** = receita ÷ ads. **Boost fora da
-  régua:** gasto que NÃO otimiza por conversão (boost/impulsionamento e afins — identificado
-  pelo `optimization_goal`/objetivo da campanha, NUNCA pelo nome) entra na cascata como
-  dinheiro real, mas sai do denominador de CAC real e ROAS real e aparece numa linha própria,
-  rotulada — gasto sem compra no denominador contamina a régua e derruba decisão boa.
+- **Pedidos** e **ticket médio** (receita líquida ÷ pedidos)
+- **CAC real** = ads de venda ÷ pedidos atribuíveis · **ROAS real** = receita líquida desses
+  mesmos pedidos ÷ ads de venda. Os dois usam a mesma base: com bases diferentes, um diz lucro e
+  o outro diz prejuízo no mesmo mês. **Boost fora da régua:** gasto que NÃO otimiza por conversão
+  (boost/impulsionamento e afins — identificado pelo `optimization_goal`/objetivo da campanha,
+  NUNCA pelo nome) entra na cascata como dinheiro real, mas fica fora de CAC real e ROAS real e
+  aparece numa linha própria, rotulada — gasto sem compra nessa conta contamina a régua e derruba
+  decisão boa.
+- **Números gerais**, quando pedidos ou quando o ledger não diz a origem do pedido:
+  **custo de anúncio por pedido total** (ads ÷ todos os pedidos) e **receita total por real de
+  anúncio** (receita líquida do mês ÷ ads). Use esses nomes e não os compare com o CAC máximo nem
+  com o ROAS breakeven.
 - **Margem %** por linha da cascata
 - **Confronto com a régua**: CAC real vs CAC máximo do `unit-economics` mais recente
   (lookup do relatório — nunca número de memória) — acima/abaixo e por quanto.
@@ -55,8 +61,14 @@ atribui com os pedidos do ledger (mesmo mês, mesmas fronteiras de data). Mostre
 contagens, a diferença e as causas possíveis: pedidos internos, janela de atribuição,
 evento de compra reenviado (recarregar a página de confirmação ou a do Pix), compra de teste
 do lojista, pedido sem atribuição. Não declare causa sem conciliar por dia; diferença sem
-explicação aparece como "inexplicada". O fator CPA do ledger ÷ CPA da plataforma deste mês é o
-que as skills diárias citam.
+explicação aparece como "inexplicada".
+
+**Fator ledger ÷ plataforma** = CPA do ledger ÷ CPA da plataforma, no mesmo mês e com os mesmos ads de
+venda. O CPA do ledger é o CAC real acima, então o fator também é compras atribuídas pela plataforma ÷ esses
+pedidos atribuíveis. Ledger que não diz a origem do pedido não dá CAC real nem fator. Acima de 1, a venda
+custa mais do que a plataforma mostra. É a única definição do fator, e as outras skills só o citam, com o
+período: não multiplique por ele o CPA de outro período nem o lucro (o lucro real sai da
+`hermes:regua-decisao` rodada de novo com os pedidos do ledger).
 
 ## Regras
 

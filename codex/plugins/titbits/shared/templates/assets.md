@@ -1,5 +1,7 @@
 # Inventário integrado de assets
 
+Lista única do jogo, em producao/assets.md, comum a arte, áudio, UX e produção.
+
 Cada item tem necessidade concreta em um sistema/fase/fluxo. Paths relativos à base do jogo ou referência externa explicitamente identificada; não ler fora do workspace automaticamente.
 
 | ID do requisito | Asset/função | Disciplina/responsável | Estado/revisão | Fonte editável/exportação | Restrições de integração | Origem/licença | Evidência/build |

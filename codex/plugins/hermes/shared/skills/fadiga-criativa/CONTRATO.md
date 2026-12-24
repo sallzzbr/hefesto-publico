@@ -52,6 +52,7 @@ Só 1-2 condições = observar, não agir. E o contraste central:
    decisão humana; esta skill só recomenda). KILL e SCALE exigem o veredito da
    `hermes:regua-decisao` (`pausar` / `escalar`, com motivo e rótulo citados, e o lucro do
    período ao lado, de plataforma, absoluto e por real investido); sem ele, a ação cai para ITERATE ou observação.
+   Peça o veredito com a janela padrão da régua, não com os 7d da comparação de fadiga, e cite a janela usada.
 6. **Grave** em `marketing/inteligencia/fadiga-criativa/AAAA-MM-DD.md`; atualize status no
    registry de criativos do workspace quando ele existir (trilha de decisão).
 

@@ -12,6 +12,8 @@ atualiza, no `index.html` do curso, de forma idempotente:
 Uso:
     python atualizar_indice_curso.py <dir-do-curso>
 """
+from __future__ import annotations
+
 import re
 import sys
 from decimal import Decimal

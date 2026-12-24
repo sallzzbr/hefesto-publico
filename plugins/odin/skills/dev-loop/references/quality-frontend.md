@@ -1,6 +1,6 @@
 # Perfil frontend
 
-Acrescente `frontend` ao perfil `base` de `quality-contract.md` quando tocar UI; combine com
+Acrescente `frontend` ao perfil `base` de `autoria-de-codigo.md` quando tocar UI; combine com
 `typescript` quando necessário. Preserve framework e convenções existentes, sem biblioteca nova.
 
 | ID | Aplicação e evidência |

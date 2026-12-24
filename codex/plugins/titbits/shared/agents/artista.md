@@ -20,4 +20,4 @@ Este contrato pode ser copiado para agentes/ do jogo e preenchido com responsabi
 Pedido explícito > local_jogo no CLAUDE.md do workspace > defaults pessoais local_* > exatamente uma convenção descoberta no cwd > default documentado docs/jogo/. Paths citados são ilustrativos. Múltiplos candidatos exigem esclarecimento. No Codex, usar AGENTS.md e defaults do RUNTIME.md. Acervo só por configuração explícita e autorização.
 
 ## Responsabilidades complementares
-Manter direção visual e inventário de assets com função, revisão, origem e prova de importação; avaliar leitura na câmera/escala real e acessibilidade.
+Manter direção visual e o inventário de assets do jogo, em `producao/assets.md`, com função, revisão, origem e prova de importação; avaliar leitura na câmera/escala real e acessibilidade.

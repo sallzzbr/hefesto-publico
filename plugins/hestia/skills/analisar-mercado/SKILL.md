@@ -35,8 +35,8 @@ preço se compara ao online. Descreve com números; não prescreve cortes.
   - média/desvio de quantidade pede **3+ semanas** com o item;
   - item registrado sem quantidade (só total) fica fora das comparações de unitário — diga
     quantos itens estão nessa situação.
-- Preço unitário comparável = valor na `unidade_base` do catálogo (R$/kg, R$/l, R$/un),
-  convertendo `g→kg` e `ml→l` quando preciso.
+- Preço comparável = valor **pago**, já com o desconto do item, por `unidade_base` do catálogo
+  (R$/kg, R$/l, R$/un), convertendo `g→kg`, `ml→l` e, pelo `conteudo` da embalagem, `un→kg` ou `un→l`.
 - Arquivos ausentes → explique que ainda não há notas e ofereça registrar uma pela skill `mercado`.
 
 ## O preço comparável sai de SCRIPT
@@ -45,15 +45,21 @@ preço se compara ao online. Descreve com números; não prescreve cortes.
 marca é mais barata — é o erro que este script existe para impedir:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/mercado.py \
-  --itens <AAAA-MM-itens.csv> --catalogo <produtos.csv> [--inicio ...] [--fim ...]
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mercado.py" \
+  --itens 2026-05-itens.csv 2026-06-itens.csv 2026-07-itens.csv \
+  --catalogo produtos.csv [--inicio ...] [--fim ...]
 ```
 
-Ele converte para a `unidade_base` do catálogo (`g→kg`, `ml→l`), calcula evolução por produto e
-marca a quantidade acima de **média + 1 desvio amostral**. Três recusas que você deve narrar em
-vez de contornar: item **fora do catálogo** não é comparado (sem `unidade_base` não há preço
-comparável), item com **menos de 3 semanas com compras** não ganha desvio, e **unidade sem conversão
-conhecida** para o script com erro.
+Passe **um arquivo por mês da janela**, cada um com o próprio cabeçalho; não junte os CSVs à mão. O
+mesmo mês em dois arquivos para com erro, porque somar os dois dobraria as compras.
+
+Ele converte para a `unidade_base` do catálogo, calcula evolução por produto e marca a quantidade
+acima de **média + 1 desvio amostral**. Três recusas que você deve narrar em vez de contornar: item
+**fora do catálogo** não é comparado (sem `unidade_base` não há preço comparável), item com **menos de
+3 semanas com compras** não ganha desvio, e item **sem conversão segura** sai em `sem_conversao` com o
+motivo, fora das comparações de preço e de quantidade e da lista sugerida. Os três continuam nos
+gastos, e o resto é analisado. Se o motivo for a falta do `conteudo` da embalagem, diga que
+preenchê-lo pela skill `mercado` resolve.
 
 ## Análise (`/hestia:analisar-mercado`)
 
@@ -61,9 +67,12 @@ Monte nesta ordem (pule seção sem base, dizendo o porquê):
 
 1. **Preço: evolução por produto** — preço unitário ao longo das compras:
    "Leite Itambé: R$ 4,89/l nesta compra, R$ 4,49/l há 3 semanas (+8,9%)".
-   Use `comparacao_marcas`, preço médio ponderado pela quantidade comprada, só dentro do mesmo
+   Use `comparacao_marcas`, preço médio pago ponderado pela quantidade comprada, só dentro do mesmo
    tipo e unidade base. Confira se a embalagem é comparável em `un`. Para o café, por exemplo,
-   "você pagou R$ 43,60/kg no Pilão e R$ 39,80/kg no Melitta".
+   "você pagou R$ 43,60/kg no Pilão e R$ 39,80/kg no Melitta". Quando vier `preco_medio_etiqueta`
+   (na evolução, `etiqueta_primeiro` e `etiqueta_ultimo`), mostre o pago e o da etiqueta. Pago menor é
+   desconto, e a promoção pode não se repetir. Pago maior não é: o total da linha não bate com
+   quantidade × unitário, então peça para conferir a linha na nota.
    Destaque as maiores altas e quedas da janela.
 2. **Quantidade semanal** — o script soma as compras de cada produto por semana ISO, na unidade
    base, e compara a última soma com média e desvio amostral das semanas com compra mensurável,

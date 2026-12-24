@@ -10,7 +10,7 @@ description: "Preview disk cleanup on macOS and clean rebuildable Chrome, Claude
 Requer Node.js 22 ou posterior. Execute o coletor na conta do usuário em modo de leitura.
 
 ```sh
-node "${CLAUDE_PLUGIN_ROOT}/scripts/diagnostico.mjs" computador
+node "${CLAUDE_PLUGIN_ROOT}/scripts/diagnostico.mjs" computador --resumo
 ```
 
 O coletor mede blocos alocados em diretórios conhecidos de cache de navegadores e aplicativos. Em Downloads, separa instaladores, compactados e demais entradas visíveis do primeiro nível, incluindo o conteúdo de pastas. Transferências incompletas reconhecidas por nome no primeiro nível e os arquivos finais associados ficam fora do potencial. A Lixeira da conta exige decisão. Em Mesa, Documentos e Filmes, considera arquivos diretos de pelo menos 500 MB. Relatórios de falha com pelo menos 30 dias também entram para revisão. Para caches de compiladores e simuladores, use `limpar-desenvolvimento`.
@@ -23,17 +23,19 @@ Informe os limites em `espaco.limites` e `espaco.limitesInventario`. Uma pasta i
 
 ## Revisar arquivos pessoais
 
-Quando o usuário pedir detalhes de uma categoria, use `espaco.itens`. Mostre nome, pasta de origem, tamanho em blocos alocados (`bytes`), ação (`acao`) e motivo. Indique medição parcial ou indisponível conforme `completa` e os limites do relatório. Preserve os arquivos parciais ou de controle reconhecidos por sufixo e os nomes finais associados no grupo Downloads incompletos. Pastas, Lixeira e relatórios antigos ficam em revisão. Para recuperar algo da Lixeira, use o Finder.
+O resumo mostra os maiores itens primeiro e diz em `omitidos` quantos ficaram de fora. Quando o usuário pedir detalhes de uma categoria, troque `--resumo` por `--filtro "<categoria>"`. Mostre nome, pasta de origem, tamanho em blocos alocados (`bytes`), ação (`acao`) e motivo. Indique medição parcial ou indisponível conforme `completa` e os limites do relatório. Preserve os arquivos parciais ou de controle reconhecidos por sufixo e os nomes finais associados no grupo Downloads incompletos. Pastas, Lixeira e relatórios antigos ficam em revisão. Para recuperar algo da Lixeira, use o Finder.
 
 Mostre a ocupação dos itens examinados e a ocupação da quarentena em linhas próprias. Use `preservarBytes` das categorias de quarentena para informar o espaço ainda ocupado. O subtotal em revisão é uma estimativa de ocupação. A movimentação e a restauração no mesmo volume registram zero bytes liberados.
 
 ## Limpar caches de apps selecionados
 
-No macOS com Python 3, em conta de usuário, use os identificadores `chrome`, `claude` e `slack` para Google Chrome, Claude Desktop e Slack instalados em Aplicativos. Passe apenas os apps pedidos. A lista abaixo exemplifica os três.
+No macOS com Python 3, em conta de usuário, use os identificadores `chrome`, `claude` e `slack` para Google Chrome, Claude Desktop e Slack instalados em Aplicativos. Passe apenas os apps pedidos.
 
 ```sh
-python3 -I -B "${CLAUDE_PLUGIN_ROOT}/scripts/caches-apps.py" prever chrome claude slack
+python3 -I -B "${CLAUDE_PLUGIN_ROOT}/scripts/caches-apps.py" prever chrome slack
 ```
+
+Limpar um app fecha esse app. Numa sessão aberta no Claude Desktop, `claude` é o app da própria sessão: a limpeza encerraria esta e as outras conversas abertas nele. O executor recusa nesse caso, antes de fechar qualquer app. Deixe `claude` fora da seleção e limpe os outros. Se o usuário quiser limpar o Claude Desktop, meça com `prever claude` e entregue o comando `aplicar <plano> claude`, com o caminho real do script, para ele rodar no app Terminal do Mac, fora do Claude. Avise que as sessões abertas serão encerradas.
 
 Mostre uma linha para cada app de `porApp`, com estado, GB decimais e percentual da capacidade do volume. Acesso negado resulta em “não medido” com o código do erro. Um app sem pastas de cache reconhecidas conta como medido com zero bytes. Use `rotulo`, `potencialGB` e `percentual` para apresentar TOTAL ou SUBTOTAL MEDIDO. Se nenhum app foi medido, informe que o potencial é desconhecido. O comando já consulta todos os apps selecionados em uma chamada.
 
@@ -44,7 +46,7 @@ O plano identifica as pastas existentes na conta atual. O conteúdo de um cache 
 A prévia é só leitura. Quando houver autorização explícita para a limpeza desses apps, use o identificador retornado pela prévia e a mesma seleção. O executor pede o encerramento normal e abre os aplicativos selecionados, inclusive se estavam fechados e tinham cache.
 
 ```sh
-python3 -I -B "${CLAUDE_PLUGIN_ROOT}/scripts/caches-apps.py" aplicar <plano> chrome claude slack
+python3 -I -B "${CLAUDE_PLUGIN_ROOT}/scripts/caches-apps.py" aplicar <plano> chrome slack
 ```
 
 O executor isola as pastas após o encerramento e aguarda o app reabrir com um processo de renderização antes de expurgar os caches isolados. Mostre por aplicativo os bytes alocados antes da limpeza e depois da reabertura. Informe o ganho líquido em GB decimais e percentual do disco e, separadamente, a variação do espaço livre de todo o volume. Outros processos podem alterar essa última medida. A verificação cobre inicialização e renderização. Identifique apps sem cache, falhas e subtotais parciais na saída.

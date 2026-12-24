@@ -21,7 +21,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from brl import ErroDeEntrada  # noqa: E402
-from ir import aliquota_ir, aliquota_iof, tributar  # noqa: E402
+from executar import rodar  # noqa: E402
+from ir import REGIMES, aliquota_ir, aliquota_iof, tributar  # noqa: E402
 
 
 def d(x: str) -> Decimal:
@@ -92,7 +93,27 @@ def test_isentos_de_ir_nao_pagam_ir(regime):
     assert t["rendimento_liquido"] == d("1000")
 
 
-@pytest.mark.parametrize("regime", ["lci", "lca", "cri", "cra", "debenture", "isento"])
+IR_DE_CADA_REGIME = {
+    **dict.fromkeys(("renda-fixa", "cdb", "tesouro", "lc", "debenture"), ("315.00", "11785.00")),
+    **dict.fromkeys(("lci", "lca", "cri", "cra", "debenture-incentivada", "isento", "poupanca"),
+                    ("0.00", "12100.00")),
+}
+
+
+def test_a_lista_de_regimes_testados_e_a_do_codigo():
+    assert set(IR_DE_CADA_REGIME) == set(REGIMES)
+
+
+@pytest.mark.parametrize("regime,ir,liquido", [(r, *v) for r, v in IR_DE_CADA_REGIME.items()])
+def test_cada_regime_na_simulacao_de_ponta_a_ponta(regime, ir, liquido):
+    """10.000,00 por 24 meses a 10% a.a. rendem 2.100,00, e a faixa acima de 720 dias e 15%. Marcar
+    o Tesouro como isento prometia 315,00 a mais com a suite inteira verde."""
+    c, = rodar("juros_compostos.py", "projecao", "--inicial", "10000", "--aporte", "0", "--meses", "24",
+               "--taxas", "10", "--tributacao", regime)["cenarios"]
+    assert (c["imposto"]["ir"], c["montante_final_liquido"]) == (ir, liquido)
+
+
+@pytest.mark.parametrize("regime", ["lci", "lca", "cri", "cra", "debenture", "debenture-incentivada", "isento"])
 def test_isencao_de_ir_nao_e_isencao_de_iof(regime):
     """ERRO CONCEITUAL da primeira versao: "isento" virou isento de TUDO, e LCI em 10 dias saia
     com liquido igual ao bruto. IR e IOF sao impostos DIFERENTES. Onde a incidencia dentro dos
@@ -221,3 +242,10 @@ def test_tabela_de_iof_cobre_todos_os_dias_ate_o_corte():
     corte = tab["zera_a_partir_de_dias"]
     faltando = [d for d in range(1, corte) if str(d) not in tab["por_dia_pct"]]
     assert not faltando, f"dias sem aliquota de IOF na tabela: {faltando}"
+
+
+def test_os_29_dias_da_tabela_de_iof():
+    """Decreto 6.306/2007, anexo. Trocar 24 dos 29 valores nao derrubava teste nenhum."""
+    assert [int(aliquota_iof(dia) * 100) for dia in range(1, 30)] == [
+        96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50,
+        46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3]

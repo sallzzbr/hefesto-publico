@@ -178,7 +178,8 @@ validações verdes, evidência registrada, doc/instrução de uso quando aplic�
   ID de unidade repetido, mais de uma coluna de arquivos ou de uma tabela de unidades bloqueiam.
   SPEC antiga sem a tabela neste formato segue aceita, exceto quando aprova testes legados.
 - **Uma unidade = implementável e testável de forma independente.** Se duas unidades tocam o
-  mesmo arquivo, ou viram uma, ou o contrato define quem cria e quem consome.
+  mesmo arquivo, ou viram uma, ou a coluna Contrato define quem cria e quem consome. Sem contrato, o
+  preflight bloqueia; com ele, o loop roda as duas em sequência, na ordem da tabela.
 - **A tabela `critério ↔ teste` é viva:** o portão TDD a atualiza com os paths reais dos testes
   escritos; critério sem teste = portão aberto = implementação não começa.
 - **Path da tabela é relativo à raiz do workspace**, inclusive em monorepo: é o arquivo protegido

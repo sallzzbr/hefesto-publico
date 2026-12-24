@@ -17,9 +17,19 @@ otimizar verba em cima de estrutura ruim é polir o pior lugar.
 
 1. **Objetivo da campanha** coerente com a meta declarada (conversão pra vender; tráfego só
    com propósito declarado).
-2. **Nº de campanhas ativas** vs verba: verba pequena pulverizada em muitas campanhas =
-   nenhuma sai da learning phase (🛑 quando a verba média por campanha não sustenta ~50
-   conversões/semana).
+2. **Nº de campanhas e conjuntos ativos** vs verba: verba pequena pulverizada = nenhum conjunto
+   junta sinal. O volume de eventos para sair do aprendizado (`hermes:regua-decisao`,
+   **Aprendizado em conta pequena**, em `references/arvore.md`) vale por conjunto, não por campanha.
+   - ✅ a verba média por conjunto paga esse volume em 7 dias.
+   - 🛑 só quando a divisão é o problema: a verba média por conjunto não paga nem o piso de diagnóstico
+     (`piso_diagnostico`) na janela mínima, e com menos conjuntos pagaria esse piso. Recomende juntar
+     conjuntos até cada um passar do piso, com o custo de reiniciar o aprendizado ao lado.
+   - ⚠️ nos demais casos em que não paga o volume. Não impede veredito, que sai por dias sem edição e piso
+     de gasto. Some a verba de todos os conjuntos antes de aconselhar:
+     - não paga esse volume nem num conjunto só: é o normal em conta pequena. Explique isso e não recomende
+       juntar campanhas só por este item.
+     - com menos conjuntos pagaria: a verba está pulverizada. Recomende avaliar a junção, com o custo de
+       reiniciar o aprendizado ao lado.
 3. **Bid strategy** explícita e consistente (lowest cost vs cost cap vs bid cap — e por quê).
 4. **Sobreposição de públicos**: conjuntos ativos disputando a mesma audiência (leilão
    interno). Sinal: um conjunto starved com outro escalando no mesmo público.

@@ -26,7 +26,7 @@ solicitada ou em curso. Preserve o step aberto e volte a ele só se houver traba
 ## Formas de entrada
 
 Com trabalho iniciado, SPEC indicada ou pedido de revisão, siga primeiro a
-[entrada pelo meio](steps-detalhados.md#entrada-pelo-meio).
+[entrada pelo meio](continuidade-e-retomada.md#entrada-pelo-meio).
 Se o pedido for só de análise, responda em leitura e encerre antes de abrir uma entrega.
 
 | Forma | Exemplo | Rota |
@@ -48,8 +48,8 @@ documentado. As menções literais nesta skill são ilustrativas do default, nã
 `<dirDesafios>/*/entregas/*.md` e `<dirSpecs>/*-spec.md` pela entrega que case
 com o pedido e ainda esteja aberta. Um `entregue` com fechamento por confirmar também
 entra na retomada: confira o commit local ou a ponta remota conforme o
-[protocolo de fechamento](steps-detalhados.md#fechamento-versionado-steps-911).
-Achou 1 → retomada. Achou 2+ → perguntar qual (1 pergunta com a lista). Com issue, case pelo vínculo canônico conforme `references/fonte-de-tarefas.md`, inclusive se o título mudou. Nenhum → confira se há [trabalho iniciado fora do Odin](steps-detalhados.md#trabalho-iniciado-fora-do-odin) antes de tratar como entrega nova.
+[protocolo de fechamento](commit-e-pr.md#fechamento-versionado-steps-911).
+Achou 1 → retomada. Achou 2+ → perguntar qual (1 pergunta com a lista). Com issue, case pelo vínculo canônico conforme `references/fonte-de-tarefas.md`, inclusive se o título mudou. Nenhum → confira se há [trabalho iniciado fora do Odin](continuidade-e-retomada.md#trabalho-iniciado-fora-do-odin) antes de tratar como entrega nova.
 
 Resumo, status, reunião, workshop ou conversa SOBRE o desafio não acionam entrega.
 Pergunte só se a intenção for ambígua.
@@ -117,15 +117,15 @@ Esta skill **invoca** (sem duplicar lógica):
 
 | Arquivo | Quando carregar |
 |---|---|
-| `references/steps-detalhados.md` | Ao escrever a spec da entrega no Step 2/4, no gate de qualidade do modo Solo, no registro de desvios, no reporte final e ao retomar entrega interrompida (protocolo de retomada) |
 | `references/tipos-de-entrega.md` | No Step 1, quando a entrega não é (só) código de software — taxonomia, adaptação dos steps por tipo e estados da entrega |
 | `../descobrir/references/metodologias-investigacao.md` | Step 4a exploração — arqueologia git, mapa de dependências, tracing; compartilhada com `descobrir` |
 | `references/patterns-por-projeto.md` | Ao começar a trabalhar num repo — se ele estiver lá, use os valores sem re-detectar |
 | `references/convencoes-formatacao.md` | Antes de escrever/editar código pela primeira vez na sessão |
 | `references/defaults.md` | Ao ler, criar ou atualizar defaults do usuário |
-| `../dev-loop/references/quality-contract.md` | Step 4 e Step 7 em ambos os modos: convenções, sete regras base, perfis por área e decomposição; carregar especialidades selecionadas |
-| `../dev-loop/references/escada-ponytail.md` | Step 4 (planejamento) e Step 7 modo Solo — regras ponytail P1–P18 + resumo do portão TDD (fonte única, compartilhada com a `dev-loop`) |
+| `../dev-loop/references/quality-contract.md` | Step 4: **Planejamento e contrato da SPEC**; com alvo acima de 400 linhas, **Decomposição antes e durante a implementação**; se a entrega refatora código existente, **Refatoração de legado**. No Solo, inteiro antes do Step 7 |
+| `../dev-loop/references/autoria-de-codigo.md` | Step 4, para escolher os checks: **Regras base** e **Perfis por área**, com as especialidades selecionadas. No Solo, inteiro antes do primeiro diff do Step 7 |
+| `../dev-loop/references/escada-ponytail.md` | Step 4: **P1–P7**, **P8–P9**, **P10–P14** e **P15–P18** (fonte única, compartilhada com a `dev-loop`). No Solo, inteiro, com o resumo do portão TDD |
 | `../descobrir/references/capa-template.md` | Quando a entrega pertence a um desafio |
 | `../descobrir/references/contrato-de-conversa.md` | SEMPRE que precisar de informação do dono — 1 pergunta por vez, "não sei" vira pendência, mostrar o que mudou |
 
-As regras ponytail (P1–P18) e o portão TDD têm fonte única em `../dev-loop/references/escada-ponytail.md` (carregue ESSA reference quando este fluxo os citar — não a `dev-loop/SKILL.md` inteira). O Plano de custo/rigor e o roteamento de modelos continuam definidos na skill **`dev-loop`** (`../dev-loop/SKILL.md`), carregada só no modo Loop.
+As regras ponytail (P1–P18) e o portão TDD têm fonte única em `../dev-loop/references/escada-ponytail.md` (leia ali as seções da tabela acima, não a `dev-loop/SKILL.md` inteira). O Plano de custo/rigor e o roteamento de modelos continuam definidos na skill **`dev-loop`** (`../dev-loop/SKILL.md`), carregada só no modo Loop.

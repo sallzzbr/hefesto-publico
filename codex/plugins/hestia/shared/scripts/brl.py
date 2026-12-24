@@ -30,6 +30,15 @@ getcontext().prec = 28
 
 CENTAVO = Decimal("0.01")
 
+# Um valor inteiro, do comeco ao fim: `R$` so na frente, milhar so em grupos de tres digitos e nada
+# entre os digitos. Limpar o texto antes de conferir juntava o que a leitura separou: `18 90`, a virgula
+# perdida de um cupom, entrava como 1.890,00, e `1.5,00` como 15,00.
+VALOR = re.compile(r"""
+    (?: (?P<fora>-) \s* )?  (?: R\$ \s* )?  (?: (?P<dentro>-) \s* )?
+    (?: (?P<milhar> [1-9][0-9]{0,2} (?:\.[0-9]{3})+ ) (?: ,(?P<centavos>[0-9]+) )?
+      | (?P<inteiro> [0-9]+ ) (?: [.,](?P<decimal>[0-9]+) )? )
+""", re.VERBOSE)
+
 
 class ErroDeEntrada(ValueError):
     """Entrada malformada. Sobe ate o main e vira exit 1 com mensagem, nunca numero inventado."""
@@ -41,6 +50,10 @@ def brl(texto: str | Decimal | int, campo: str = "valor") -> Decimal:
     Aceita `1234,56` (padrao BR nos CSVs), `1234.56`, `1.234,56` (milhar com ponto),
     `R$ 1.234,56` e negativos. Recusa o resto — silenciosamente virar zero seria pior que
     parar, porque zero se propaga como numero legitimo.
+
+    `1.500` sem virgula e milhar, nao um real e cinquenta (auditoria de 2026-09-01: chegava pela
+    CLI do juros_compostos). `0.500` e `1234.56` seguem decimais. `1,234.56` (formato EN) e recusado:
+    seria ambiguo com o BR, e o dado do hestia e BR.
     """
     if isinstance(texto, (Decimal, int)):
         return Decimal(texto)
@@ -49,25 +62,13 @@ def brl(texto: str | Decimal | int, campo: str = "valor") -> Decimal:
     if not bruto:
         raise ErroDeEntrada(f"{campo}: vazio")
 
-    limpo = bruto.replace("R$", "").replace(" ", "").replace(" ", "")
-
-    # `1.234,56` -> ponto e milhar, virgula e decimal. `1234,56` -> virgula e decimal.
-    # `1,234.56` (formato EN) NAO e aceito: seria ambiguo com o BR e o dado do hestia e BR.
-    # A recusa do EN e explicita — a ordem dos replaces abaixo leria `1,234.56` como 1234,56.
-    if "," in limpo:
-        if "." in limpo.rsplit(",", 1)[1]:
-            raise ErroDeEntrada(f"{campo}: {bruto!r} mistura virgula e ponto no formato EN — use 1.234,56")
-        limpo = limpo.replace(".", "").replace(",", ".")
-    # `1.500` sem virgula -> milhar, nao um real e cinquenta. Grupos de exatamente 3 digitos
-    # depois de um primeiro grupo sem zero a esquerda; `0.500` e `1234.56` seguem decimais.
-    # Achado da auditoria de 2026-09-01: chegava pela CLI do juros_compostos e lia 1.500 como 1,5.
-    elif re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", limpo):
-        limpo = limpo.replace(".", "")
-
-    if not re.fullmatch(r"-?\d+(\.\d+)?", limpo):
-        raise ErroDeEntrada(f"{campo}: {bruto!r} nao e um valor monetario reconhecido")
-
-    return Decimal(limpo)
+    lido = VALOR.fullmatch(bruto)
+    if not lido or lido["fora"] and lido["dentro"]:
+        raise ErroDeEntrada(
+            f"{campo}: {bruto!r} nao e um valor monetario reconhecido; escreva como 1234,56 ou 1.234,56")
+    inteiro = (lido["milhar"] or lido["inteiro"]).replace(".", "")
+    valor = Decimal(f"{inteiro}.{lido['centavos'] or lido['decimal'] or ''}")
+    return -valor if lido["fora"] or lido["dentro"] else valor
 
 
 def quantidade(texto: str, campo: str = "quantidade") -> Decimal:
@@ -119,7 +120,7 @@ def centavos_exatos(bruto: str, campo: str, porque: str) -> Decimal:
 
 
 def arredondar(v: Decimal) -> Decimal:
-    return v.quantize(CENTAVO, rounding=ROUND_HALF_UP)
+    return v.quantize(CENTAVO, rounding=ROUND_HALF_UP) + 0  # `+ 0` tira o sinal do zero: -0,004 sai 0,00
 
 
 def dinheiro(v: Decimal) -> str:
@@ -128,4 +129,4 @@ def dinheiro(v: Decimal) -> str:
 
 
 def pct(v: Decimal, casas: str = "0.01") -> str:
-    return str((v * Decimal(100)).quantize(Decimal(casas), rounding=ROUND_HALF_UP))
+    return str((v * Decimal(100)).quantize(Decimal(casas), rounding=ROUND_HALF_UP) + 0)

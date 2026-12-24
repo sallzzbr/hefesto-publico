@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 const root = path.resolve(import.meta.dirname, '..');
 const cli = path.join(root, 'scripts/continuidade.mjs');
 const hook = path.join(root, 'scripts/hook.mjs');
@@ -13,6 +14,7 @@ const distribuicoes = {
   claude: {cli, hook, gdd: path.join(root, 'templates/gdd.md')},
   codex: {cli: path.join(codexTitbits, 'shared/scripts/continuidade.mjs'), hook: path.join(codexTitbits, 'shared/scripts/hook.mjs'), gdd: path.join(codexTitbits, 'shared/templates/gdd.md')},
 };
+const pacotes = {claude: [root, 'SKILL.md'], codex: [path.join(codexTitbits, 'shared'), 'CONTRATO.md']};
 function fixture(t, d = distribuicoes.claude) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'titbits-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -107,7 +109,7 @@ test('blocos de exemplo não declaram nós e o parser retoma após a cerca exter
 });
 
 test('cercas malformadas literais em exemplos não invalidam declarações ativas CRLF', t => {
-  for(const literal of ['  ```titbits-relacoes\n[]\n  ```','~~~titbits-relacoes\n[]\n~~~','```titbits-relacoes json\n[]\n```']) {
+  for(const literal of ['  ```titbits-relacoes\n[]\n  ```','~~~titbits-relacoes\n[]\n~~~','```titbits-relacoes json\n[]\n```','```titbits-relacao\n[]\n```']) {
     const f=fixture(t);
     f.write('docs/jogo/gdd/exemplo.md',('````markdown\n'+literal+'\n````\n'+f.node('UX-002')).replaceAll('\n','\r\n'));
     const r=f.run('reconciliar');assert.equal(r.status,0,r.stdout);
@@ -421,4 +423,198 @@ test('colisão de cache preserva o temporário preexistente', async t => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '');
   assert.equal(fs.readFileSync(prefix + r.pid + '.tmp', 'utf8'), 'preservar');
+});
+
+test('CLI chamada por symlink dá a mesma saída e o mesmo código do caminho real', t => {
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    const f = fixture(t, d), links = path.join(f.dir, 'links');
+    fs.mkdirSync(links);
+    fs.symlinkSync(path.dirname(d.cli), path.join(links, 'pasta'));
+    fs.symlinkSync(d.cli, path.join(links, 'arquivo.mjs'));
+    const chamar = (script, acao) => spawnSync(process.execPath, [script, acao, '--workspace', f.dir, '--jogo', 'docs/jogo'], {encoding:'utf8'});
+    const conferir = (acao, status) => {
+      const real = chamar(d.cli, acao);
+      assert.equal(real.status, status, nome + ' ' + acao + ': ' + real.stdout);
+      for (const link of ['pasta/continuidade.mjs', 'arquivo.mjs']) {
+        const r = chamar(path.join(links, link), acao);
+        assert.deepEqual([r.status, r.stdout], [real.status, real.stdout], nome + ' ' + acao + ' por ' + link);
+      }
+    };
+    f.baseline();
+    conferir('verificar', 0);
+    conferir('reconciliar', 0);
+    f.write('docs/jogo/gdd/mecanica.md', f.node('MEC-001') + 'nova regra');
+    conferir('verificar', 1);
+    conferir('reconciliar', 1);
+    conferir('comando-que-nao-existe', 2);
+    // Quem importa o módulo com um argumento que não é arquivo não pode cair na checagem do caminho.
+    const importado = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(d.cli).href)})`, 'nao-e-arquivo'], {encoding:'utf8'});
+    assert.deepEqual([importado.status, importado.stdout], [0, ''], nome + ': ' + importado.stderr);
+  }
+});
+
+test('bloco com nome parecido é recusado com arquivo e linha, nunca ignorado', t => {
+  const cercas = ['```titbits-relações', '```titbits_relacoes', '```titbits-relacao', '```Titbits-Relacoes', '```titbits', '~~~titbits-relação'];
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    const f = fixture(t, d);
+    f.baseline();
+    for (const cerca of cercas) {
+      f.write('docs/jogo/gdd/audio.md', '# Áudio\n\n' + f.node('AUD-001', ['MEC-001']).replace('```titbits-relacoes', cerca));
+      for (const acao of ['verificar', 'reconciliar']) {
+        const r = f.run(acao), o = JSON.parse(r.stdout);
+        assert.equal(r.status, 2, [nome, cerca, acao, r.stdout].join(' '));
+        assert.match(o.motivo, /^gdd\/audio\.md: .*linha 3: .*```titbits-relacoes/, [nome, cerca, acao].join(' '));
+      }
+    }
+  }
+});
+
+test('citar titbits em linha ou em exemplo indentado não abre bloco', t => {
+  const textos = ['```titbits``` é o plugin que confere este GDD.\n', '```titbits-relacoes``` é o bloco que a conferência lê.\n',
+    'Exemplo:\n\n    ```titbits-relacao\n    []\n    ```\n', '> ```titbits-relacoes\n> [{"id":"ART-009","relacoes":[]}]\n> ```\n'];
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    for (const texto of textos) {
+      const f = fixture(t, d);
+      f.write('docs/jogo/gdd/nota.md', texto + '\n' + f.node('UX-001'));
+      const ids = f.baseline().nos.map(n => n.id);
+      assert.ok(ids.includes('UX-001') && !ids.includes('ART-009'), nome + ': ' + texto);
+      assert.equal(f.run('verificar').status, 0, nome + ': ' + texto);
+    }
+  }
+});
+
+test('campo desconhecido no nó ou na relação é recusado com o nome do campo', t => {
+  const casos = {
+    depende_de: {id:'AUD-001', depende_de:['MEC-001'], relacoes:[]},
+    relacao: {id:'AUD-001', relacao:[{alvo:'MEC-001', tipo:'depende_de'}]},
+    motivo: {id:'AUD-001', relacoes:[{alvo:'MEC-001', tipo:'depende_de', motivo:'trilha da mecânica'}]},
+    ID: {ID:'AUD-001', relacoes:[]},
+  };
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    const f = fixture(t, d);
+    f.baseline();
+    for (const [campo, no] of Object.entries(casos)) {
+      f.write('docs/jogo/gdd/audio.md', '```titbits-relacoes\n' + JSON.stringify([no]) + '\n```\n');
+      const r = f.run('verificar');
+      assert.equal(r.status, 2, [nome, campo, r.stdout].join(' '));
+      const quem = no.id ?? 'nó sem id';
+      assert.match(JSON.parse(r.stdout).motivo, new RegExp('^gdd/audio\\.md: campo desconhecido em ' + quem + ': ' + campo + ';'), nome);
+    }
+  }
+});
+
+test('verificar lista documentos sem ID e avisa arquivo que não leu, mesmo sem alterações', t => {
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    const f = fixture(t, d);
+    for (const p of ['gdd/notas.md', 'producao/tarefas/lista.md', 'propostas/ideia.md']) f.write('docs/jogo/' + p, '# Sem ID\n');
+    for (const p of ['gdd/NARRATIVA.MD', 'producao/roteiro.markdown']) f.write('docs/jogo/' + p, f.node('NAR-001'));
+    // Na primeira baseline ainda não há o que verificar: os avisos saem no stderr e o candidato segue puro.
+    const candidato = f.run('reconciliar');
+    assert.match(candidato.stderr, /gdd\/NARRATIVA\.MD.*\n.*producao\/roteiro\.markdown.*\n.*sem ID.*: gdd\/notas\.md, gdd\/README\.md, producao\/tarefas\/lista\.md\n$/, nome);
+    const base = f.baseline();
+    assert.deepEqual(JSON.parse(candidato.stdout), base, nome);
+    assert.deepEqual(Object.keys(base).sort(), ['arquivos', 'formato', 'gdd_versao', 'nos'], nome);
+    assert.ok(!Object.keys(base.arquivos).some(p => /narrativa|roteiro/i.test(p)), nome);
+
+    const r = f.run('verificar'), o = JSON.parse(r.stdout);
+    assert.deepEqual([r.status, o.estado, o.cobertura], [0, 'sem_alteracoes', 'declarada'], nome);
+    // propostas/ entra no inventário, mas não é documento vigente.
+    assert.deepEqual(o.sem_id, ['gdd/notas.md', 'gdd/README.md', 'producao/tarefas/lista.md'], nome);
+    assert.equal(o.avisos.length, 2, nome);
+    assert.match(o.avisos.join('\n'), /gdd\/NARRATIVA\.MD.*\n.*producao\/roteiro\.markdown/, nome);
+
+    f.write('docs/jogo/gdd/notas.md', f.node('UX-001'));
+    assert.deepEqual(JSON.parse(f.run('verificar').stdout).sem_id, ['gdd/README.md', 'producao/tarefas/lista.md'], nome);
+  }
+});
+
+test('no hook os documentos sem ID vão contados, sem empurrar a retomada para fora do contexto', t => {
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    const f = fixture(t, d);
+    for (let i = 0; i < 90; i++) f.write(`docs/jogo/gdd/notas/anotacao-de-nome-comprido-para-encher-o-contexto-${i}.md`, '# Nota\n');
+    f.write('docs/jogo/gdd/NARRATIVA.MD', '# Não lida\n');
+    f.baseline();
+    const contexto = JSON.parse(f.event('SessionStart').stdout).hookSpecificOutput.additionalContext;
+    assert.match(contexto, /"documentos_sem_id":91,"arquivos_nao_lidos":1/, nome);
+    assert.match(contexto, /testar o espelho/, nome);
+    assert.doesNotMatch(contexto, /truncado|anotacao-de-nome/, nome);
+  }
+});
+
+// Jogo sintético de 14 requisitos: ninguém depende de MEC-001.
+const JOGO = {
+  'MEC-001': [], 'MEC-002': [], 'MEC-003': ['MEC-002'],
+  'FAS-001': ['MEC-002'], 'FAS-002': ['MEC-002', 'FAS-001'], 'FAS-003': ['MEC-003'],
+  'NAR-001': ['FAS-001'], 'ART-001': ['FAS-001'], 'ART-002': [], 'AUD-001': ['FAS-002'],
+  'UX-001': ['MEC-002'], 'UX-002': ['MEC-003'], 'TEC-001': ['MEC-003'], 'TEC-002': [],
+};
+function jogoPorEndereco(t, d, endereco) {
+  const f = fixture(t, d);
+  for (const p of ['gdd/mecanica.md', 'gdd/fase.md', 'gdd/audio.md', 'producao/evidencia.md']) fs.unlinkSync(path.join(f.dir, 'docs/jogo', p));
+  const documentos = {};
+  for (const [id, alvos] of Object.entries(JOGO)) documentos[endereco(id)] = (documentos[endereco(id)] ?? '') + '# ' + id + '\n' + f.node(id, alvos) + '\nRegra de ' + id + '.\n\n';
+  for (const [p, texto] of Object.entries(documentos)) f.write('docs/jogo/' + p, texto);
+  f.baseline();
+  f.write('docs/jogo/' + endereco('MEC-001'), documentos[endereco('MEC-001')].replace('Regra de MEC-001.', 'Regra nova de MEC-001.'));
+  return f;
+}
+
+test('no endereço que o modelo de GDD dá a cada requisito, mudar uma mecânica não marca as vizinhas', t => {
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    const mapa = Object.fromEntries([...fs.readFileSync(d.gdd, 'utf8').matchAll(/^\|[^|]+\| *(MEC|FAS|NAR|ART|AUD|UX|TEC) *\| *`([^`]+)` *\|/gm)].map(m => [m[1], m[2]]));
+    const endereco = id => 'gdd/' + mapa[id.split('-')[0]].replace('<id>', id);
+    assert.equal(new Set(Object.keys(JOGO).map(endereco)).size, 14, nome + ': o modelo junta requisitos no mesmo arquivo');
+    const f = jogoPorEndereco(t, d, endereco);
+    assert.deepEqual(JSON.parse(f.run('verificar').stdout).afetados, ['MEC-001'], nome);
+    const r = f.run('reconciliar');
+    assert.equal(r.status, 0, nome + ' pediu confirmação de requisito que não mudou: ' + r.stdout);
+  }
+});
+
+test('vários IDs no mesmo arquivo compartilham o sinal: o limite que o modelo evita', t => {
+  const porDominio = {MEC:'gdd/sistemas.md', FAS:'gdd/progressao.md', NAR:'gdd/narrativa.md', ART:'gdd/arte.md', AUD:'gdd/audio.md', UX:'gdd/ux.md', TEC:'gdd/tecnica.md'};
+  for (const [nome, d] of Object.entries(distribuicoes)) {
+    const f = jogoPorEndereco(t, d, id => porDominio[id.split('-')[0]]);
+    const {afetados} = JSON.parse(f.run('verificar').stdout);
+    // Só os dois requisitos sem dependência de mecânica escapam, e nenhum dos doze mudou além de MEC-001.
+    assert.deepEqual(Object.keys(JOGO).filter(id => !afetados.includes(id)), ['ART-002', 'TEC-002'], nome);
+    const r = f.run('reconciliar');
+    assert.equal(r.status, 1, nome + ': ' + r.stdout);
+    assert.ok(JSON.parse(r.stdout).pendentes.length > 5, nome);
+  }
+});
+
+test('inventário de assets e fichas de fase têm endereço no contrato e nas skills que os usam', t => {
+  const enderecos = ['producao/assets.md', 'gdd/fases/<id>.md'];
+  for (const [nome, [base, arquivo]] of Object.entries(pacotes)) {
+    const ler = p => fs.readFileSync(path.join(base, p), 'utf8');
+    for (const endereco of enderecos) {
+      assert.ok(ler('references/contrato.md').includes('`' + endereco + '`'), nome + ': contrato sem ' + endereco);
+      for (const skill of ['criar-gdd', 'direcionar-arte', 'planejar-audio', 'planejar-producao']) {
+        assert.ok(ler(`skills/${skill}/${arquivo}`).includes('`' + endereco + '`'), `${nome}: ${skill} sem ${endereco}`);
+      }
+    }
+    // Frase inteira: "Não criar um arquivo por mecânica" também traria as palavras soltas.
+    assert.match(ler(`skills/criar-gdd/${arquivo}`), /\. Criar um arquivo por mecânica ou requisito, no endereço que o mapa do índice dá ao prefixo, /, nome);
+    assert.match(ler('references/contrato.md'), /\. Nunca abrir uma segunda lista\.$/m, nome);
+    // Os contratos de papel são copiados para o jogo e usados sem a skill.
+    for (const papel of ['artista', 'designer-sonoro', 'produtor']) assert.ok(ler(`agents/${papel}.md`).includes('`producao/assets.md`'), `${nome}: ${papel}`);
+    assert.ok(ler('agents/game-designer.md').includes('`gdd/fases/<id>.md`'), `${nome}: game-designer`);
+    // Endereço fora do alcance da conferência não serviria: mudança ali passaria calada.
+    const f = fixture(t, distribuicoes[nome]);
+    for (const endereco of enderecos) f.write('docs/jogo/' + endereco.replace('<id>', 'FAS-002'), '# Registro\n');
+    assert.deepEqual(['producao/assets.md', 'gdd/fases/FAS-002.md'].filter(p => !f.baseline().arquivos[p]), [], nome);
+  }
+});
+
+test('referência copiada para o jogo só aponta para modelo que o preparar-jogo também copia', () => {
+  for (const [nome, [base, arquivo]] of Object.entries(pacotes)) {
+    const ler = p => fs.readFileSync(path.join(base, p), 'utf8');
+    const copiados = ler(`skills/preparar-jogo/${arquivo}`).split(/(?<=\.)\s/).filter(f => f.includes('templates') && f.includes('modelos/')).join(' ');
+    for (const referencia of ['contrato', 'historico', 'compartilhamento', 'avaliacao', 'continuidade']) {
+      for (const [, modelo] of ler(`references/${referencia}.md`).matchAll(/\]\(\.\.\/templates\/([\w-]+)\.md\)/g)) {
+        assert.match(copiados, new RegExp(`\\b${modelo}\\b`), `${nome}: ${referencia}.md aponta para ${modelo}.md, que não vai para o jogo`);
+      }
+    }
+  }
 });

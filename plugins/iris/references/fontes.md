@@ -74,7 +74,8 @@ Uma lista vazia `[]` verifica apenas os cartões e as fontes. Exemplo de argumen
 Os identificadores usam `provedor/produto/id` em minúsculas. O provedor é o nome do cartão.
 O ID pode conter letras, dígitos, pontos, hífens e sublinhados.
 Use o ID público do produto. Vencidos, próximos sete dias (incluindo o dia do prazo) e pares
-sem cobertura são avisos de manutenção. Erro de leitura, formato ou integridade sai com código 1.
+sem cobertura são avisos de manutenção. No relatório, `semGuia` traz os pares da sua lista que já
+foram consultados e não têm guia. Eles não são pendência. Erro de leitura, formato ou integridade sai com código 1.
 Sem lista o verificador não descobre lançamentos.
 
 Uma revisão semanal opcional, externa ao plugin, pode comparar as notas de
@@ -89,7 +90,10 @@ Cada ID, inclusive dentro da faixa, deve constar no cabeçalho do cartão e na t
 
 1. Verifique cada orientação no produto e versão indicados. Registre o ID da fonte, acesso e
    data. Em URL móvel, anote qual versão foi lida. Separe o histórico que não foi revisto.
-2. Atualize `cobertura` no cartão com os pares produto/ID verificados. Registre a data da
-   consulta e um novo prazo. Uma regra específica fica no cartão do destino.
+2. Atualize `cobertura` no cartão com os pares produto/ID verificados. Par consultado que não
+   tem guia vai em `semGuia`, no mesmo formato e com a evidência no corpo do cartão: as skills
+   usam a versão portátil sem repetir a consulta. Registre a data da consulta e um novo prazo,
+   que valem para as duas listas. Ao renovar a data, confira de novo os pares de `semGuia` ou
+   retire-os. Se não sobrar nenhum, apague a linha. Uma regra específica fica no cartão do destino.
 3. Em PR revisado, confira o relatório offline, os testes da Iris, a sincronização Codex e os
    cenários comportamentais nos dois clientes. Atualize versões e changelogs.

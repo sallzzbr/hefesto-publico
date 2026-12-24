@@ -55,11 +55,12 @@ const PII = [
   ['endereço', (t) => /(?<![\p{L}\p{N}])(?:r|av|rua|avenida|travessa|alameda|estrada|rodovia|pra[cç]a)\.?[ \t]+[^\n]{1,60}?[,\s]\s*\d+/iu.test(t)],
 ];
 const tipoPII = (texto) => { const t = normalizarPII(texto); return PII.find(([, teste]) => teste(t))?.[0] ?? null; };
-function* strings(v, caminho = '') { // [caminho, valor] só de strings; chave fora de \w{1,40} vira "?" (a chave também pode ser PII)
+function* strings(v, caminho = '') { // [caminho, valor] das strings e dos nomes de campo; no caminho, chave fora de \w{1,40} vira "?" (também pode ser PII)
   if (typeof v === 'string') yield [caminho, v];
   else if (v && typeof v === 'object') {
     for (const [k, x] of Object.entries(v)) {
       const kk = /^\w{1,40}$/.test(k) ? k : '?';
+      if (!Array.isArray(v)) yield [`${caminho || 'entrada'} (no nome de um campo)`, k];
       yield* strings(x, Array.isArray(v) ? `${caminho}[${k}]` : caminho ? `${caminho}.${kk}` : kk);
     }
   }
@@ -89,7 +90,7 @@ function erfc(x) { // Numerical Recipes erfcc, erro relativo < 1,2e-7
 }
 
 function comparar(escopo, a, b, A, B) {
-  if (A.views <= 0 || B.views <= 0) return null;
+  if (A.views <= 0 || B.views <= 0 || A.compras === null || B.compras === null) return null;
   if (A.compras > A.views || B.compras > B.views) { // taxa > 100%: GA4 conta unidades; não há teste válido
     return { escopo, a, b, viewsA: A.views, viewsB: B.views, comprasA: A.compras, comprasB: B.compras, taxaA: A.compras / A.views, taxaB: B.compras / B.views, z: 0, p: 1, nMinimo: null, semPoder: false, rotulo: 'dados inconsistentes (compras > views)' };
   }
@@ -158,6 +159,8 @@ function validar(e) {
   const CAMPOS = ['meta_impressoes', 'meta_cliques', 'ga4_views', 'ga4_compras'];
   for (const l of e.itens) {
     if (typeof l?.item !== 'string' || !l.item) falhar('itens: linha sem "item"');
+    // nome de campo errado some da conta sem erro; só o `eixos` da linha segue ignorado
+    for (const k of Object.keys(l)) if (!['item', 'eixos', ...CAMPOS].includes(k)) falhar(`itens: campo desconhecido "${k}" em "${l.item}" (aceitos: ${CAMPOS.join(', ')})`);
     if (!CAMPOS.some((k) => l[k] != null)) falhar(`itens: linha sem dados de nenhuma fonte ("${l.item}")`);
     for (const k of CAMPOS) if (l[k] != null && (typeof l[k] !== 'number' || !Number.isFinite(l[k]) || l[k] < 0)) falhar(`itens: "${k}" inválido em "${l.item}"`);
     // funil coerente por fonte: taxa > 100% quebra nMinimo (raiz negativa) e o ajuste por estratos
@@ -185,6 +188,13 @@ function validar(e) {
 }
 
 // ── análise ──────────────────────────────────────────────────────────────────
+// Visita sem compra informada não é venda zero: o total fica desconhecido em qualquer ordem, como nos cliques.
+function somarGa4(s, l) {
+  s.views += l.ga4_views ?? 0;
+  if (l.ga4_views > 0 && l.ga4_compras == null) s.compras = null;
+  else if (s.compras !== null) s.compras += l.ga4_compras ?? 0;
+}
+
 function juntar(e, parametros) {
   const porNorm = new Map(e.catalogo.map((c) => [norm(c.item), c]));
   const excecoes = new Map((e.excecoes ?? []).map((x) => [norm(x.de), porNorm.get(norm(x.para))]));
@@ -201,15 +211,27 @@ function juntar(e, parametros) {
     }
     return max >= parametros.jaccardMinimo && melhor.length === 1 ? { alvo: melhor[0], aprox: true, jaccard: max } : null;
   };
-  const soma = new Map(e.catalogo.map((c) => [c.item, { impressoes: null, cliques: 0, views: 0, compras: 0 }]));
+  const soma = new Map(e.catalogo.map((c) => [c.item, { impressoes: null, cliques: 0, ga4: false, views: 0, compras: 0 }]));
   const naoCasou = [];
+  let foraMeta = false; // anúncio com impressão que não casou: a vitrine ficou incompleta
+  let foraGa4 = null; // { nomes, views, compras } do GA4 que não casaram: podem ser de qualquer item do catálogo
   const aprox = new Map(); // `${norm}|${alvo}` -> { de, para, jaccard }
   const nomesPorAlvo = new Map(); // `${fonte}|${alvo}` -> Map(norm -> nome cru)
   const grafiasPorAlvo = new Map(); // alvo -> Map(norm -> { nome, aprox })
   for (const l of e.itens) {
     const m = casar(l.item);
     const fontes = [(l.meta_impressoes != null || l.meta_cliques != null) && 'meta', (l.ga4_views != null || l.ga4_compras != null) && 'ga4'].filter(Boolean);
-    if (!m) { for (const fonte of fontes) naoCasou.push({ item: l.item, fonte }); continue; }
+    if (!m) {
+      for (const fonte of fontes) naoCasou.push({ item: l.item, fonte });
+      // sem impressão ou sem visita nada ficou de fora: o nome só aparece na junção
+      foraMeta ||= l.meta_impressoes > 0;
+      if (l.ga4_views > 0) {
+        foraGa4 ??= { nomes: new Set(), views: 0, compras: 0 };
+        foraGa4.nomes.add(norm(l.item));
+        somarGa4(foraGa4, l);
+      }
+      continue;
+    }
     const { alvo } = m, n = norm(l.item);
     const s = soma.get(alvo.item);
     if (l.meta_impressoes != null) {
@@ -218,7 +240,8 @@ function juntar(e, parametros) {
       if (l.meta_impressoes > 0 && l.meta_cliques == null) s.cliques = null;
       else if (s.cliques !== null) s.cliques += l.meta_cliques ?? 0;
     }
-    s.views += l.ga4_views ?? 0; s.compras += l.ga4_compras ?? 0;
+    somarGa4(s, l);
+    s.ga4 ||= fontes.includes('ga4');
     if (m.aprox) aprox.set(`${n}|${alvo.item}`, { de: l.item, para: alvo.item, jaccard: m.jaccard });
     if (!grafiasPorAlvo.has(alvo.item)) grafiasPorAlvo.set(alvo.item, new Map());
     grafiasPorAlvo.get(alvo.item).set(n, { nome: l.item, aprox: m.aprox });
@@ -228,6 +251,8 @@ function juntar(e, parametros) {
       nomesPorAlvo.get(k).set(n, l.item);
     }
   }
+  // Item com anúncio e nenhuma linha do GA4: faltou o dado, não é visita zero.
+  for (const s of soma.values()) if (s.impressoes > 0 && !s.ga4) s.compras = null;
   const col = new Map(); // auditoria de colisões
   const marca = (alvo, nomes) => { if (!col.has(alvo)) col.set(alvo, new Set()); for (const n of nomes) col.get(alvo).add(n); };
   for (const [k, nomes] of nomesPorAlvo) { // >1 nome distinto na MESMA fonte
@@ -239,10 +264,10 @@ function juntar(e, parametros) {
     if (difere) marca(alvo, ap.map(([, g]) => g.nome));
   }
   const colisoes = [...col].map(([alvo, o]) => ({ alvo, origens: [...o] }));
-  return { soma, juncao: { naoCasou, colisoes, aproximados: [...aprox.values()] } };
+  return { soma, juncao: { naoCasou, colisoes, aproximados: [...aprox.values()] }, foraMeta, foraGa4: foraGa4 && { ...foraGa4, nomes: foraGa4.nomes.size } };
 }
 
-const somar = (itens) => itens.reduce((t, i) => ({ views: t.views + i.views, compras: t.compras + i.compras }), { views: 0, compras: 0 });
+const somar = (itens) => itens.reduce((t, i) => ({ views: t.views + i.views, compras: t.compras === null || i.compras === null ? null : t.compras + i.compras }), { views: 0, compras: 0 });
 
 // Controle de confusão por Cochran-Mantel-Haenszel nos estratos que os dois grupos compartilham
 // (`dim` = os demais eixos do perfil, cada estrato é uma combinação dos valores deles):
@@ -268,7 +293,7 @@ function ajustarPorEstratos(dentro, total, dim) {
 }
 
 function analisar(e, parametros) {
-  const { soma, juncao } = juntar(e, parametros);
+  const { soma, juncao, foraMeta: anunciosIncompletos, foraGa4 } = juntar(e, parametros);
   const eixos = e.eixos;
   const linhas = e.catalogo.map((c) => ({ ...c, ...soma.get(c.item) }));
   const valoresDe = Object.fromEntries(eixos.map((x) => [x, [...new Set(linhas.map((l) => l.eixos[x]))].sort()]));
@@ -296,17 +321,21 @@ function analisar(e, parametros) {
     });
   });
 
-  const anunciosIncompletos = juncao.naoCasou.some(n => n.fonte === 'meta');
   const totImp = linhas.reduce((t, l) => t + (l.impressoes ?? 0), 0);
   const cliquesAusentes = linhas.filter(l => l.cliques === null).map(l => l.item);
   const totCli = cliquesAusentes.length ? null : linhas.reduce((t, l) => t + l.cliques, 0);
+  // Compra ausente ou perdida na junção: a média e o "resto" de TODOS os itens dependem do número que falta.
+  const comprasAusentes = linhas.filter(l => l.compras === null).map(l => l.item);
+  const comprasIncompletas = comprasAusentes.length > 0 || foraGa4 !== null;
+  // Sem anúncio e sem linha do GA4: item parado é comum e não suspende nada, mas a média não o inclui.
+  const semLinhaGa4 = linhas.filter(l => !l.ga4 && l.compras !== null).map(l => l.item);
   const tot = somar(linhas);
-  const media = tot.views > 0 ? tot.compras / tot.views : 0;
+  const media = comprasIncompletas ? null : tot.views > 0 ? tot.compras / tot.views : 0;
   const ctrMedio = totImp > 0 && totCli !== null ? totCli / totImp : null;
   const vitrine = linhas.map((l) => {
     const fatia = !anunciosIncompletos && l.impressoes !== null && totImp > 0 ? l.impressoes / totImp : null;
-    const taxaCompra = l.views > 0 ? l.compras / l.views : null;
-    const razao = taxaCompra !== null && taxaCompra <= 1 && media > 0 ? taxaCompra / media : null;
+    const taxaCompra = l.views > 0 && l.compras !== null ? l.compras / l.views : null;
+    const razao = taxaCompra !== null && taxaCompra <= 1 && media > 0 ? taxaCompra / media : null; // média null: nenhum sinal nem bloco
     let sinal = '';
     if (fatia !== null && razao !== null && l.views >= parametros.minViewsSinal) {
       if (fatia >= parametros.fatiaAlta && razao <= parametros.razaoConversaoBaixa) sinal = 'fatia-alta-conversao-baixa';
@@ -316,7 +345,7 @@ function analisar(e, parametros) {
       : sinal === 'fatia-baixa-conversao-alta' ? 'investir'
       : razao !== null && l.views >= parametros.minViewsSinal && razao >= parametros.razaoConversaoAlta ? 'produzir' : '';
     // ação só com evidência: item vs resto, p < 0,05 COM poder (mesma regra do rótulo "comprovado")
-    const teste = taxaCompra !== null && taxaCompra <= 1 ? comparar('item', l.item, 'resto', { views: l.views, compras: l.compras }, { views: tot.views - l.views, compras: tot.compras - l.compras }) : null;
+    const teste = !comprasIncompletas && taxaCompra !== null && taxaCompra <= 1 ? comparar('item', l.item, 'resto', { views: l.views, compras: l.compras }, { views: tot.views - l.views, compras: tot.compras - l.compras }) : null;
     const evidencia = teste ? teste.rotulo : null;
     const bloco = evidencia === 'comprovado' ? candidato : '';
     // re-estética (bom clique, compra fraca): CTR >= razaoCliqueAlta x o médio e compra <= razaoCompraBaixa x a média,
@@ -332,7 +361,7 @@ function analisar(e, parametros) {
       reestetica = { item: l.item, eixos: l.eixos, ctr, razaoClique, taxaCompra, razaoCompra: razao,
         evidenciaClique: clique ? clique.rotulo : null, pClique: clique ? clique.p : null, evidenciaCompra: evidencia, pCompra: teste ? teste.p : null, comprovada };
     }
-    return { item: l.item, eixos: l.eixos, impressoes: l.impressoes, cliques: l.impressoes === null ? null : l.cliques, views: l.views, compras: l.compras, fatia, taxaCompra, sinal, bloco, candidato, evidencia, pEvidencia: teste ? teste.p : null, reestetica };
+    return { item: l.item, eixos: l.eixos, impressoes: l.impressoes, cliques: l.impressoes === null ? null : l.cliques, views: l.ga4 ? l.views : null, compras: l.ga4 ? l.compras : null, fatia, taxaCompra, sinal, bloco, candidato, evidencia, pEvidencia: teste ? teste.p : null, reestetica };
   });
   // lacunas de portfólio: célula do CATÁLOGO (contagem de itens, não de venda) com até lacunaMaxItens.
   // Com 1 ou 2 eixos a célula tem um valor por eixo. Com 3 ou mais, o produto cartesiano explodia (4 eixos de
@@ -348,7 +377,7 @@ function analisar(e, parametros) {
   }).sort((x, y) => x.itens - y.itens);
   const lacunas = todasLacunas.slice(0, MAX_LACUNAS_EMITIDAS);
   const lacunasOmitidas = todasLacunas.length - lacunas.length;
-  return { comparacoes, juncao, vitrine, media, ctrMedio, cliquesAusentes, lacunas, lacunasOmitidas, gruposDeEixos, reestetica: vitrine.map((v) => v.reestetica).filter(Boolean) };
+  return { comparacoes, juncao, anunciosIncompletos, foraGa4, semLinhaGa4, vitrine, media, ctrMedio, cliquesAusentes, comprasAusentes, comprasIncompletas, lacunas, lacunasOmitidas, gruposDeEixos, reestetica: vitrine.map((v) => v.reestetica).filter(Boolean) };
 }
 
 // Sugestão de conjunto (Fase 1: SÓ sugestão; nada é criado). Casa o nome do conjunto com o catálogo pela
@@ -377,9 +406,10 @@ function sugerirConjunto(e, vitrine) {
   return { checou_conta: informado, reusar, candidatas_novo: candidatas, fora_do_catalogo: [...fora.values()], aviso: AVISO_CONJUNTO, temEvidencia: comEvidencia.length > 0 };
 }
 
-function secaoConjunto(sc) {
+const SUSPENSO = 'Suspenso: dados de compra incompletos (veja o aviso no topo).';
+function secaoConjunto(sc, incompletas) {
   const out = ['## Sugestão de conjunto', ''];
-  if (!sc.temEvidencia) out.push('Nenhum item tem evidência estatística para conjunto próprio. Não criar conjunto agora.');
+  if (!sc.temEvidencia) out.push(`${incompletas ? SUSPENSO : 'Nenhum item tem evidência estatística para conjunto próprio.'} Não criar conjunto agora.`);
   else if (!sc.checou_conta) {
     out.push('Não foi informada a lista de conjuntos existentes: não dá para checar se algum já serve. Confira na conta antes de criar qualquer um.', '',
       `- Com evidência: candidatas a conjunto próprio: ${sc.candidatas_novo.map(linha1).join(', ')}`);
@@ -420,9 +450,14 @@ function relatorio(e, r, parametros) {
   const ressalva = (c) => c.confundida || c.inseparavel;
   const afirmado = r.comparacoes.filter((c) => c.rotulo === 'comprovado' && !ressalva(c));
   const nao = r.comparacoes.filter((c) => c.rotulo !== 'comprovado' || ressalva(c));
+  // "nenhum" é resultado de teste feito: com a compra incompleta o teste não foi feito
+  const nada = (texto) => `- ${r.comprasIncompletas ? SUSPENSO : texto}`;
+  // as comparações com o dado que existe continuam: aí o vazio é resultado, só que parcial
+  const semLinhas = (completo, parcial) => (r.comprasIncompletas && r.comparacoes.length ? `- Nenhuma das comparações feitas ${parcial}. Faltam dados de compra (veja o aviso no topo).` : nada(completo));
+  const vazio = nada('Nenhum item com evidência.');
   const bloco = (nome, criterio) => {
     const itens = r.vitrine.filter((v) => v.bloco === nome);
-    return [criterio, '', ...(itens.length ? itens.map((v) => `- ${linha1(v.item)} (${valores(v)}): conversão ${pct(v.taxaCompra)} (média ${pct(r.media)}), fatia de impressões ${v.fatia === null ? 'indisponível' : pct(v.fatia)}`) : ['- Nenhum item com evidência.']), ''];
+    return [criterio, '', ...(itens.length ? itens.map((v) => `- ${linha1(v.item)} (${valores(v)}): conversão ${pct(v.taxaCompra)} (média ${pct(r.media)}), fatia de impressões ${v.fatia === null ? 'indisponível' : pct(v.fatia)}`) : [vazio]), ''];
   };
   const obs = r.vitrine.filter((v) => v.candidato && !v.bloco);
   // re-estética: só a comprovada recomenda; a sem evidência entra em Observações, sem recomendação
@@ -433,39 +468,48 @@ function relatorio(e, r, parametros) {
     ...obs.map((v) => `- ${linha1(v.item)} (${valores(v)}): conversão ${pct(v.taxaCompra)} (média ${pct(r.media)}), fatia de impressões ${v.fatia === null ? 'indisponível' : pct(v.fatia)}; evidência: ${evid(v.evidencia, v.pEvidencia)}`),
     ...r.reestetica.filter((x) => !x.comprovada).map((x) => `- ${leituraRe(x)}; evidência de re-estética: clique ${evid(x.evidenciaClique, x.pClique)}; compra ${evid(x.evidenciaCompra, x.pCompra)}`),
   ];
+  const f = r.foraGa4, semLinha = r.semLinhaGa4.length;
+  const avisos = [
+    ...(r.comprasAusentes.length ? [`> **Compras ausentes no GA4: ${r.comprasAusentes.map(linha1).join(', ')}.** Ausente não é zero. As comparações que incluem esses itens não aparecem. Preencha \`ga4_views\` e \`ga4_compras\` (0 só quando o export mediu zero, ou cobre o catálogo inteiro e o item não aparece nele) e rode de novo.`, ''] : []),
+    ...(f ? [`> **${f.nomes} ${f.nomes === 1 ? 'nome' : 'nomes'} do GA4 fora do catálogo, com ${f.compras === null ? 'compras não informadas' : `${f.compras} compras`} em ${f.views} views fora da conta.** Essas vendas podem ser de qualquer item abaixo, inclusive nas comparações. Confira a junção no fim do relatório e reconcilie os nomes.`, ''] : []),
+    ...(r.comprasIncompletas ? ['> Produzir, Investir, Rever e re-estética ficam suspensos até completar os dados de compra.', ''] : []),
+    ...(semLinha ? [`> **${semLinha} ${semLinha === 1 ? 'item do catálogo não tem linha no GA4 e ficou' : 'itens do catálogo não têm linha no GA4 e ficaram'} fora da média** (nomes no fim do relatório, na junção). Se algum deles vende, o export veio incompleto e os blocos abaixo podem mudar: complete e rode de novo.`, ''] : []),
+  ];
   const out = [
     `# Análise de produto ${linha1(e.periodo)}`, '',
+    ...avisos,
     `Itens do catálogo: ${e.catalogo.length}. Vendas internas retiradas da fonte de vendas: ${e.vendas_internas_excluidas} unidades. A fonte de tráfego (GA4) não as separa: as taxas de compra abaixo (GA4) podem incluí-las.`, '',
     '> Aviso: o canal "sem anúncio" do GA4 vem contaminado por pedidos internos e de conhecidos (entram como tráfego sem anúncio). Leia esse canal como piso de contaminação, nunca como demanda orgânica pura.', '',
     '## Leitura estatística: afirmado (p < 0,05)', '',
-    ...(afirmado.length ? afirmado.map(linhaComparacao) : ['- Nenhuma diferença atingiu p < 0,05 com amostra suficiente.']), '',
+    ...(afirmado.length ? afirmado.map(linhaComparacao) : [semLinhas('Nenhuma diferença atingiu p < 0,05 com amostra suficiente.', 'teve diferença comprovada')]), '',
     '## Leitura estatística: não comprovado', '',
-    ...(nao.length ? nao.map((c) => linhaComparacao(c) + ` => ${ressalva(c) ? motivoConfusao(c) : c.rotulo}`) : ['- Nada nesta categoria.']), '',
+    ...(nao.length ? nao.map((c) => linhaComparacao(c) + ` => ${ressalva(c) ? motivoConfusao(c) : c.rotulo}`) : [semLinhas('Nada nesta categoria.', 'ficou sem prova')]), '',
     '## Produzir', ...bloco('produzir', `Só entra com p < 0,05 e poder (item contra o resto); conversão >= ${parametros.razaoConversaoAlta}x a média com pelo menos ${parametros.minViewsSinal} views, sem sinal de vitrine.`),
-    ...(r.juncao.naoCasou.some(n => n.fonte === 'meta')
+    ...(r.anunciosIncompletos
       ? ['**Sinais de vitrine não confiáveis.** Há anúncios sem correspondência no catálogo. Confira a junção antes de decidir sobre verba.', ''] : []),
     '## Investir', ...bloco('investir', `Só entra com p < 0,05 e poder; fatia de impressões <= ${pct(parametros.fatiaBaixa)} e conversão >= ${parametros.razaoConversaoAlta}x a média: converte e quase não aparece.`),
     '## Rever', ...bloco('rever', `Só entra com p < 0,05 e poder; fatia de impressões >= ${pct(parametros.fatiaAlta)} e conversão <= ${parametros.razaoConversaoBaixa}x a média: ocupa a vitrine e converte pouco.`),
     '## Candidatas a re-estética', `Só entra com clique maior e compra menor que o resto, os dois com p < 0,05 e poder; CTR >= ${parametros.razaoCliqueAlta}x o CTR médio e compra <= ${parametros.razaoCompraBaixa}x a média, com pelo menos ${parametros.minViewsSinal} views.`, '',
     ...(r.cliquesAusentes.length ? [`- Cliques ausentes em ${r.cliquesAusentes.map(linha1).join(', ')}. A comparação de CTR e a recomendação de re-estética ficam suspensas.`]
-      : reComprovadas.length ? reComprovadas.map((x) => `- ${leituraRe(x)}; p clique ${fp(x.pClique)}, p compra ${fp(x.pCompra)}: mesma ideia, nova cor, fonte ou estrutura.`) : ['- Nenhum item com evidência.']), '',
+      : reComprovadas.length ? reComprovadas.map((x) => `- ${leituraRe(x)}; p clique ${fp(x.pClique)}, p compra ${fp(x.pCompra)}: mesma ideia, nova cor, fonte ou estrutura.`) : [vazio]), '',
     '## Observações (não comprovado)', '',
     'Passaram o corte de conversão, vitrine ou re-estética, mas sem p < 0,05 com poder contra o resto. Leitura apenas, sem recomendação.', '',
-    ...(linhasObs.length ? linhasObs : ['- Nenhuma observação.']), '',
+    ...(linhasObs.length ? linhasObs : [nada('Nenhuma observação.')]), '',
     '## Lacunas de portfólio', '',
     e.eixos.length <= 2
       ? `Células ${e.eixos.map(linha1).join(' × ')} do catálogo com até ${parametros.lacunaMaxItens} item(ns). Contagem do catálogo, não de venda: lacuna não prova demanda.`
       : `Células por PAR de eixos (${r.gruposDeEixos.map((g) => g.map(linha1).join(' × ')).join('; ')}) do catálogo com até ${parametros.lacunaMaxItens} item(ns). Com 3 ou mais eixos o produto de todos explodiria; o par mostra onde falta item. Contagem do catálogo, não de venda: lacuna não prova demanda.`, '',
     ...(r.lacunas.length ? r.lacunas.map((c) => `- ${Object.keys(c.celula).map((x) => linha1(c.celula[x])).join(' × ')}${e.eixos.length > 2 ? ` (${Object.keys(c.celula).map(linha1).join(' × ')})` : ''}: ${c.itens} ${c.itens === 1 ? 'item' : 'itens'} no catálogo`) : ['- Nenhuma lacuna.']),
     ...(r.lacunasOmitidas > 0 ? ['', `Aviso: lista limitada a ${MAX_LACUNAS_EMITIDAS} linhas; ${r.lacunasOmitidas} lacuna(s) a mais não foram emitidas. Reduza os eixos ou suba o limite de itens por célula só se precisar.`] : []), '',
-    ...secaoConjunto(r.sugestao),
+    ...secaoConjunto(r.sugestao, r.comprasIncompletas),
     '## Qualidade da junção de nomes', '',
     `- Colisões (grafias distintas no mesmo alvo): ${r.juncao.colisoes.length ? '' : 'nenhuma'}`,
     ...r.juncao.colisoes.map((c) => `  - colisão em "${linha1(c.alvo)}": ${c.origens.map(linha1).join(' + ')}; confira se são variantes (v1/v2) que deveriam ser somadas ou itens diferentes`),
     `- Casamentos aproximados (nem exatos nem por exceção; somados no alvo, confira): ${r.juncao.aproximados.length ? '' : 'nenhum'}`,
     ...r.juncao.aproximados.map((a) => `  - "${linha1(a.de)}" => "${linha1(a.para)}" (jaccard ${fx(a.jaccard)})`),
     `- Não casaram com o catálogo: ${r.juncao.naoCasou.length ? '' : 'nenhuma'}`,
-    ...r.juncao.naoCasou.map((n) => `  - ${linha1(n.item)} (fonte ${n.fonte})`), '',
+    ...r.juncao.naoCasou.map((n) => `  - ${linha1(n.item)} (fonte ${n.fonte})`),
+    ...(semLinha ? [`- Itens do catálogo sem linha no GA4: ${r.semLinhaGa4.map(linha1).join(', ')}`] : []), '',
   ];
   return out.join('\n');
 }
@@ -491,6 +535,9 @@ function principal() {
     lacunas_omitidas: r.lacunasOmitidas,
     reestetica: r.reestetica,
     ...(r.cliquesAusentes.length ? { cliques_ausentes: r.cliquesAusentes } : {}),
+    ...(r.comprasAusentes.length ? { compras_ausentes: r.comprasAusentes } : {}),
+    ...(r.foraGa4 ? { ga4_fora_do_catalogo: r.foraGa4 } : {}),
+    ...(r.semLinhaGa4.length ? { sem_linha_no_ga4: r.semLinhaGa4 } : {}),
     sugestao_conjunto: (({ temEvidencia, ...resto }) => resto)(r.sugestao),
   };
   // nada com PII (nem eco de nome de item, valor de eixo ou período) chega ao disco ou ao stdout

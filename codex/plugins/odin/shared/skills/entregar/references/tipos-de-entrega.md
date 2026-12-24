@@ -71,7 +71,7 @@ Os steps do SKILL.md valem com estas substituições — os demais (0.5 portão 
 
 ## Estados da entrega
 
-Vocabulário fechado (campo `**Estado:**` do arquivo da entrega, ver `steps-detalhados.md`):
+Vocabulário fechado (campo `**Estado:**` do arquivo da entrega, ver o [Step 2](planejamento-da-spec.md#step-2--arquivo-da-entrega)):
 
 `planejado → em execução → implementado → validado → entregue`, com os desvios
 `parcialmente validado` (parte dos critérios com evidência), `bloqueado` (dependência ou

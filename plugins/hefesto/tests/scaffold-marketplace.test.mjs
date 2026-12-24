@@ -14,8 +14,7 @@ function fixture(t, dual = true) {
   if (dual) {
     put('codex/resources.json', { arquivos: [] });
     put('codex/.agents/plugins/marketplace.json', { plugins: [] });
-    put('codex/runtime/RUNTIME.md', readFileSync(join(repoRoot, 'codex/runtime/RUNTIME.md'), 'utf8'));
-    put('codex/runtime/MODELOS.md', readFileSync(join(repoRoot, 'codex/runtime/MODELOS.md'), 'utf8')); put('LICENSE', 'MIT\n');
+    put('codex/runtime/RUNTIME.md', readFileSync(join(repoRoot, 'codex/runtime/RUNTIME.md'), 'utf8')); put('LICENSE', 'MIT\n');
   }
   const create = (kind = 'plugin', name = 'exemplo') => scaffold({ repo: root, kind, plugin: 'exemplo', name, description: 'Write useful content. Use when criar conteúdo.' });
   return { root, put, create };
@@ -28,7 +27,7 @@ function snapshot(root) {
 test('scaffold dual cria manifestos, registros, skill nativa e cópias inventariadas', t => {
   const { root, create } = fixture(t); create(); create('skill', 'escrever');
   const inventory = JSON.parse(readFileSync(join(root, 'codex/resources.json'))).arquivos;
-  assert.equal(inventory.length, 5);
+  assert.equal(inventory.length, 4);
   for (const e of inventory) assert.equal(readFileSync(join(root, e.source), 'utf8'), readFileSync(join(root, 'codex', e.target), 'utf8'));
   assert.match(readFileSync(join(root, 'codex/plugins/exemplo/skills/escrever/SKILL.md'), 'utf8'), /\.\.\/\.\.\/RUNTIME.md/);
   assert.equal(JSON.parse(readFileSync(join(root, '.claude-plugin/marketplace.json'))).metadata.version, '1.3.0');
@@ -151,6 +150,41 @@ test('forja não ensina comando com nome de skill e decide os demais atalhos pel
     assert.doesNotMatch(texto,/commands\/<nome>\.md/);
     assert.doesNotMatch(texto,/padrão da casa é ter/);
   }
+});
+
+test('criar-plugin atualiza README e AGENTS.md antes de rodar o validador, que reprova os dois', () => {
+  const texto = readFileSync(join(repoRoot, 'plugins/hefesto/skills/criar-plugin/SKILL.md'), 'utf8');
+  const passos = texto.split('\n## After\n')[1].split('\n## ')[0].split('\n').filter(linha => /^\d+\. /.test(linha));
+  const inventario = passos.findIndex(passo => passo.includes('`README.md`') && passo.includes('`AGENTS.md`'));
+  // A autochecagem do criar-skill é o mesmo validador, então o passo que chama a skill também conta.
+  const validador = passos.findIndex(passo => passo.includes('scripts/validar.mjs') || passo.includes('`criar-skill`'));
+  assert.ok(inventario >= 0 && inventario < validador, passos.join('\n'));
+});
+
+test('a frase de inventário que o layout-canonico mostra passa no validador sem erro nem aviso', t => {
+  const layout = readFileSync(join(repoRoot, 'plugins/hefesto/skills/criar-plugin/references/layout-canonico.md'), 'utf8');
+  const { root, put } = fixture(t, false);
+  put('.claude-plugin/marketplace.json', { name: 'hefesto', owner: { name: 'Equipe' }, metadata: { version: '1.0.0', license: 'MIT', repository: 'https://example.org/repo' }, plugins: [] });
+  for (const name of ['nome', 'outro']) scaffold({ repo: root, kind: 'plugin', name, plugin: name, description: 'Exemplo', tags: 'dados', category: 'writing' });
+  const validar = () => spawnSync(process.execPath, [join(repoRoot, 'plugins/hefesto/skills/validar-plugin/scripts/validar.mjs'), root], { encoding: 'utf8' });
+  for (const [arquivo, marca] of [['README.md', '**nome**'], ['AGENTS.md', '`nome`']]) {
+    put(arquivo, '# Catálogo\n');
+    assert.equal(validar().status, 1);
+    const frase = layout.split('\n').find(linha => /^publica os plugins/i.test(linha) && linha.includes(marca));
+    assert.ok(frase, `layout-canonico.md sem a frase de ${arquivo}`);
+    put(arquivo, `# Catálogo\n\n${frase}\n`);
+    assert.match(validar().stdout, /0 erro\(s\), 0 aviso\(s\)/);
+  }
+});
+
+// `/plugin` não tem o subcomando `update`: o Claude Code abre o menu, ignora o resto e a pessoa acha que atualizou (issue 305).
+test('nenhum texto distribuído manda atualizar plugin com o subcomando que o Claude Code ignora', () => {
+  const textos = ['codex', 'plugins'].flatMap(dir => readdirSync(join(repoRoot, dir), { recursive: true })
+    .filter(nome => nome.endsWith('.md')).map(nome => join(dir, nome)));
+  assert.ok(textos.length > 100, 'a varredura precisa ler os textos das duas distribuições');
+  assert.deepEqual(['README.md', ...textos].filter(nome => /\/plugin\s+update\b/.test(readFileSync(join(repoRoot, nome), 'utf8'))), []);
+  const atualizar = /^## Atualizar\n([\s\S]*?)^## /m.exec(readFileSync(join(repoRoot, 'README.md'), 'utf8'))[1];
+  for (const plugin of ['odin', 'hefesto', 'iris']) assert.ok(atualizar.includes(`\`claude plugin update ${plugin}@hefesto\``), plugin);
 });
 
 test('plugin e duas skills produzem inventário válido e metadados do marketplace', t => {

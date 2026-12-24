@@ -5,9 +5,12 @@ description: Use quando o usuário quiser entender carteira, proventos, rendimen
 
 # Analisar Investimentos
 
-Na primeira utilização, leia `../../RUNTIME.md`,
-`../../shared/skills/analisar-investimentos/CONTRATO.md` e `../../shared/skills/orcamento/references/defaults.md`.
-Este entrypoint e o runtime prevalecem para paths, ferramentas e autorização.
+Na primeira utilização, leia `../../RUNTIME.md` e `../../shared/skills/orcamento/references/defaults.md`.
+Antes de executar este fluxo, leia `../../shared/skills/analisar-investimentos/CONTRATO.md`, que traz as regras e
+as proibições, e, antes de cada fase, a reference que ele indica em **Leitura por fase**
+(`../../shared/skills/analisar-investimentos/references/`). Após uma compactação, releia esta skill, o contrato e
+a reference da fase atual antes de agir. Este entrypoint e o runtime prevalecem para paths, ferramentas e
+autorização.
 
 ## Fluxo nativo
 
@@ -15,13 +18,24 @@ Este entrypoint e o runtime prevalecem para paths, ferramentas e autorização.
    pare com instrução útil; nunca estime dados ausentes.
 2. Para rendimento, metas e simulação, execute respectivamente `../../shared/scripts/rendimento.py`,
    `meta.py` e `juros_compostos.py`. Use as tabelas em `../../shared/tabelas/`. Narre recusas,
-   base insuficiente, bruto/líquido e tributação exatamente como o contrato define. Rendimento usa
-   somente fluxos entre os snapshots efetivos de cada ativo. Omita `--movimentos` apenas se a ausência de fluxos foi confirmada. Um fluxo na mesma data da fronteira,
-   sem horário, deixa a ordem incerta e o ativo fora do cálculo. Com várias metas no cadastro,
+   base insuficiente, bruto/líquido e tributação exatamente como o contrato e a reference da fase definem. Rendimento usa
+   somente fluxos entre os snapshots efetivos de cada ativo. Omita `--movimentos` apenas se a ausência de fluxos foi confirmada. Aporte ou resgate no dia
+   do primeiro ou do último print só entra na conta com a resposta gravada no snapshot
+   (`inclui_movimentos_do_dia`). Sem ela, o ativo fica fora, com `dias_sem_resposta`: pergunte se o saldo daquele
+   dia já trazia o movimento e ofereça gravar a resposta pela `investimentos`. `saldo_mudou_sem_movimento` traz
+   os ativos com a variação inteira contada como rendimento: diga quais são, do maior percentual ao menor.
+   Pergunte se faltou registrar algum aporte ou resgate antes de dizer que renderam. Total `null` significa nada
+   calculado, com o motivo, nunca rendimento zero; com `snapshot_antes_do_inicio`, diga que há print
+   anterior e ofereça o `inicio_sugerido`; com `falta_snapshot_no_fim`, diga que falta o print do fim e ofereça
+   o `fim_sugerido`, se vier. Ativo com `snapshots_no_periodo: 0` pode não ter sido atualizado ou já ter saído:
+   pergunte. Para metas, pergunte quanto já foi juntado em cada meta, a
+   cada análise: nenhum arquivo guarda esse valor, e a resposta diz que ele foi informado agora. Com várias metas no cadastro,
    `--meta` não atribui fluxos: ritmo exige histórico realmente recortado e declaração
    `--movimentos-da-meta <nome>`, ou permanece indisponível sem inventar rateio.
    Com `rendimento.py --carteira <arquivo> --hoje AAAA-MM-DD`, narre a alocação atual.
-   Para evolução pela classe atual inclua `--snapshots` e só compare datas completas.
+   Para evolução pela classe atual inclua `--snapshots` e `--movimentos` e só compare datas completas.
+   Ativo em `presumidos_inexistentes` ficou fora daquele total porque nenhum arquivo prova que existia na data:
+   pergunte se já existia antes de ler o salto entre duas datas como ganho ou perda.
    `--movimentos` também fornece os proventos do período por mês e ativo, mesmo sem snapshots.
 3. Simulação exige premissas aceitas e sempre usa três cenários. Use `--taxas "8,5;10;12"` para três percentuais, com vírgula decimal e ponto e vírgula entre cenários. Taxas são hipóteses declaradas,
    nunca previsão. Não calcule de cabeça nem contorne exit de recusa.

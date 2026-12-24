@@ -6,11 +6,11 @@
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, statSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, statSync, truncateSync, writeFileSync, chmodSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as esperar } from 'node:timers/promises';
-import { delimiter, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const SCRIPTS = resolve(import.meta.dirname, '../skills/dev-loop/scripts');
@@ -141,6 +141,114 @@ test('copia-base não escreve através de symlink commitado na base (nem absolut
   assert.match(p.stderr, /symlink/);
   assert.equal(readFileSync(join(root, 'spec/soma.test.js'), 'utf8'), 'rastreado original\n', 'arquivo rastreado do workspace intacto');
   assert.deepEqual(readdirSync(pai), [], 'falha depois de criar a cópia não deixa a base para trás');
+});
+
+// Issue 296 (odin-29): as travas que protegem os arquivos da pessoa. Cada caso falha sem a trava que descreve.
+const COMMIT = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null'];
+const pastaTemporaria = (t, nome) => { const d = realpathSync(mkdtempSync(resolve(tmpdir(), nome))); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const criarCopia = (cwd, ref, pai, ...resto) => node(cwd, 'copia-base.mjs', 'criar', ref, '["tests/soma.test.js"]', '--pai', pai, ...resto);
+
+test('296: teste que na base é link absoluto vira arquivo da cópia, e o alvo real do projeto fica intacto', t => {
+  const { root, git } = repo(t);
+  const pai = pastaTemporaria(t, 'odin-base-final-');
+  const teste = join(root, 'tests/soma.test.js');
+  const comoBase = preparar => {
+    rmSync(teste, { recursive: true, force: true }); preparar();
+    git('add', '-A'); git(...COMMIT, 'commit', '-qm', 'base');
+    rmSync(teste, { recursive: true, force: true }); writeFileSync(teste, 'teste novo\n');
+    return git('rev-parse', 'HEAD');
+  };
+  mkdirSync(join(root, 'spec')); writeFileSync(join(root, 'spec/alvo.test.js'), 'arquivo real do projeto\n');
+  const p = criarCopia(root, comoBase(() => symlinkSync(join(root, 'spec/alvo.test.js'), teste)), pai);
+  assert.equal(readFileSync(join(root, 'spec/alvo.test.js'), 'utf8'), 'arquivo real do projeto\n');
+  assert.equal(p.status, 0, p.stderr);
+  const { dir } = JSON.parse(p.stdout);
+  assert.ok(lstatSync(join(dir, 'tests/soma.test.js')).isFile());
+  assert.equal(readFileSync(join(dir, 'tests/soma.test.js'), 'utf8'), 'teste novo\n');
+  rmSync(dir, { recursive: true });
+  // Pasta no lugar do teste: a mensagem diz qual path, e a cópia pela metade não fica para trás.
+  const pasta = criarCopia(root, comoBase(() => { mkdirSync(teste); writeFileSync(join(teste, 'x.js'), 'x\n'); }), pai);
+  assert.equal(pasta.status, 1);
+  assert.match(pasta.stderr, /destino é diretório na base: tests\/soma\.test\.js/);
+  assert.deepEqual(readdirSync(pai), []);
+});
+
+test('296: teste ou apoio que leva para fora do workspace, ou que não é arquivo, é recusado antes da cópia', t => {
+  const { root, base } = repo(t);
+  const pai = pastaTemporaria(t, 'odin-base-origem-'), fora = pastaTemporaria(t, 'odin-base-fora-');
+  writeFileSync(join(fora, 'alheio.js'), 'conteúdo de fora\n');
+  const pasta = criarCopia(root, base, pai, '--apoio', '["src"]');
+  assert.equal(pasta.status, 1);
+  assert.match(pasta.stderr, /teste ou apoio fora do workspace ou não regular: src$/m);
+  symlinkSync(join(fora, 'alheio.js'), join(root, 'tests/apoio.js'));
+  const apoio = criarCopia(root, base, pai, '--apoio', '["tests/apoio.js"]');
+  assert.match(apoio.stderr, /teste ou apoio fora do workspace ou não regular: tests\/apoio\.js/);
+  rmSync(join(root, 'tests/soma.test.js')); symlinkSync(join(fora, 'alheio.js'), join(root, 'tests/soma.test.js'));
+  const teste = criarCopia(root, base, pai);
+  assert.match(teste.stderr, /teste ou apoio fora do workspace ou não regular: tests\/soma\.test\.js/);
+  assert.deepEqual([apoio.status, teste.status, readdirSync(pai)], [1, 1, []]);
+});
+
+test('296: árvore da base com caminho para fora ou link no meio do caminho não escreve fora da cópia', t => {
+  const { root } = repo(t);
+  const pai = pastaTemporaria(t, 'odin-base-arvore-'), fora = pastaTemporaria(t, 'odin-base-alvo-');
+  const git = (input, ...args) => { const p = spawnSync('git', args, { cwd: root, env, input, encoding: 'utf8' }); assert.equal(p.status, 0, p.stderr); return p.stdout.trim(); };
+  const blob = texto => git(texto, 'hash-object', '-w', '--stdin');
+  const arvore = (...linhas) => git(linhas.map(l => l + '\n').join(''), 'mktree');
+  const commit = raiz => git('', ...COMMIT, 'commit-tree', raiz, '-m', 'x');
+  const interna = arvore(`100644 blob ${blob('x')}\tescapou.txt`);
+  for (const [raiz, mensagem] of [
+    [arvore(`040000 tree ${interna}\t..`), /path ou entrada inválida na base/],
+    [arvore(`040000 tree ${interna}\t.`), /path ou entrada inválida na base/],
+    [arvore(`120000 blob ${blob(fora)}\tatalho`, `040000 tree ${interna}\tatalho`), /symlink ou arquivo no caminho da base: atalho\/escapou\.txt/],
+  ]) {
+    const p = criarCopia(root, commit(raiz), pai);
+    assert.equal(p.status, 1, p.stdout);
+    assert.match(p.stderr, mensagem);
+    assert.deepEqual([readdirSync(pai), readdirSync(fora)], [[], []], 'nada escrito fora da cópia, que também não fica para trás');
+  }
+});
+
+test('296: blob ausente ou acima do limite para a cópia e diz qual arquivo', t => {
+  const { root, git, base } = repo(t);
+  const pai = pastaTemporaria(t, 'odin-base-blob-');
+  truncateSync(join(root, 'src/soma.js'), 64 * 1024 * 1024 + 1);
+  git('add', 'src'); git(...COMMIT, 'commit', '-qm', 'arquivo enorme');
+  const enorme = criarCopia(root, 'HEAD', pai);
+  const oid = git('rev-parse', `${base}:src/soma.js`);
+  rmSync(join(root, '.git/objects', oid.slice(0, 2), oid.slice(2)));
+  const ausente = criarCopia(root, base, pai);
+  for (const p of [enorme, ausente]) {
+    assert.equal(p.status, 1, p.stdout);
+    assert.match(p.stderr, /blob ausente, inválido ou acima de 64 MiB: src\/soma\.js/);
+  }
+  assert.deepEqual(readdirSync(pai), []);
+});
+
+test('296: criar fora da raiz do workspace é recusado', t => {
+  const { root, base } = repo(t);
+  const pai = pastaTemporaria(t, 'odin-base-raiz-');
+  const p = criarCopia(join(root, 'src'), base, pai);
+  assert.equal(p.status, 1, p.stdout);
+  assert.match(p.stderr, /execute da raiz física do workspace/);
+  assert.deepEqual(readdirSync(pai), []);
+});
+
+test('296: remover recusa caminho relativo e pasta com marca sem o sha', t => {
+  const { root, base } = repo(t);
+  const pai = pastaTemporaria(t, 'odin-base-remover-');
+  const { dir } = JSON.parse(criarCopia(root, base, pai).stdout);
+  const relativo = node(pai, 'copia-base.mjs', 'remover', basename(dir));
+  assert.equal(relativo.status, 1, relativo.stdout);
+  assert.match(relativo.stderr, /caminho absoluto/);
+  assert.ok(existsSync(join(dir, 'src/soma.js')));
+  for (const marca of ['{}', 'null']) {
+    writeFileSync(join(dir, '.odin-copia-base'), marca);
+    const p = node(root, 'copia-base.mjs', 'remover', dir);
+    assert.equal(p.status, 1, p.stdout);
+    assert.match(p.stderr, /sem marca de cópia da base; nada removido/);
+    assert.ok(existsSync(join(dir, 'src/soma.js')));
+  }
 });
 
 test('copia-base com teste inexistente falha antes de criar a cópia', t => {

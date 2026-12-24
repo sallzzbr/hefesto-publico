@@ -1,8 +1,8 @@
 {
   "aportes": [],
   "criterios": {
-    "aporte": "despesa na categoria 'Investimentos' (sem caixa nem acento) e aporte: transferencia para o proprio patrimonio, fora de `despesas`, da quebra por categoria e das maiores despesas, somada em `investido_no_mes`",
-    "resgate": "receita na categoria 'Investimentos' (sem caixa nem acento) e resgate: transferencia de volta do proprio patrimonio, fora de `receitas` e da taxa de poupanca, somada em `resgatado_no_mes`",
+    "aporte": "despesa na categoria 'Investimentos' (ou no singular; sem caixa nem acento) e aporte: transferencia para o proprio patrimonio, fora de `despesas`, da quebra por categoria e das maiores despesas, somada em `investido_no_mes`",
+    "resgate": "receita na categoria 'Investimentos' (ou no singular; sem caixa nem acento) e resgate: transferencia de volta do proprio patrimonio, fora de `receitas` e da taxa de poupanca, somada em `resgatado_no_mes`",
     "saldo_em_caixa": "receitas + resgatado_no_mes - despesas - investido_no_mes: o resgate entrou na conta e o aporte saiu dela",
     "taxa_de_poupanca": "poupanca_do_mes / receitas, com poupanca_do_mes = receitas - despesas: o aporte conta como poupanca e o resgate nao conta como renda"
   },

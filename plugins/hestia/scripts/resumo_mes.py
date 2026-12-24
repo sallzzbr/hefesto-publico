@@ -27,8 +27,13 @@ Regras que vem da skill e que ficam travadas por golden test:
 - **Cabecalho antigo sem `tipo`** (ate a 0.2.0) e lido como tudo despesa, exatamente como a
   secao de compatibilidade da skill manda — e o resultado diz que aplicou isso.
 - **Comprometido restante**: recorrencia de despesa conta como ja lancada quando existe linha
-  com o mesmo nome COMO DESCRICAO e o mesmo valor (estimativa do relatorio, nao a reconciliacao do journal). O que sobrar sai do
-  saldo em caixa no saldo projetado.
+  com o mesmo nome COMO DESCRICAO, mesmo que o valor seja outro (decisao do dono, hestia-20): a luz
+  estimada em 180,00 e paga por 213,40 seguia como conta a pagar. A diferenca sai em
+  `lancadas_com_outro_valor`. E estimativa do relatorio, nao a reconciliacao do journal.
+- **Dois saldos projetados** (decisao do dono, hestia-13): um so desconta as contas que faltam, o
+  outro soma tambem a receita cadastrada que ainda nao caiu. So com o primeiro, o comeco do mes
+  mostrava -2600,00 sem dizer que faltava o salario. Receita que talvez ja tenha caido com outra
+  descricao fica em `em_duvida`, fora da soma: contar o salario duas vezes e pior que perguntar.
 
 100% leitura. Nao grava nada, nao acessa o Drive: o CSV chega por caminho ou stdin.
 """
@@ -38,11 +43,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 from brl import ErroDeEntrada, brl, dinheiro, pct
-from dados import grafias_de_despesa, casar_recorrencias, conferencia_proventos, CATEGORIA_APORTE, eh_aporte, eh_resgate, ler_csv
+from dados import (grafias_de_despesa, casar_recorrencias, chave_de_ativo, conferencia_proventos, CATEGORIA_APORTE, eh_aporte,
+                   eh_resgate, ler_csv)
 
 CABECALHO_ATUAL = ["data", "tipo", "categoria", "descricao", "valor", "metodo"]
 
@@ -127,12 +133,12 @@ def resumir(linhas: list[dict], legado: bool) -> dict:
         "maiores_despesas": maiores,
         "criterios": {
             "aporte": (
-                f"despesa na categoria '{CATEGORIA_APORTE}' (sem caixa nem acento) e aporte: "
+                f"despesa na categoria '{CATEGORIA_APORTE}' (ou no singular; sem caixa nem acento) e aporte: "
                 f"transferencia para o proprio patrimonio, fora de `despesas`, da quebra por "
                 f"categoria e das maiores despesas, somada em `investido_no_mes`"
             ),
             "resgate": (
-                f"receita na categoria '{CATEGORIA_APORTE}' (sem caixa nem acento) e resgate: "
+                f"receita na categoria '{CATEGORIA_APORTE}' (ou no singular; sem caixa nem acento) e resgate: "
                 f"transferencia de volta do proprio patrimonio, fora de `receitas` e da taxa de "
                 f"poupanca, somada em `resgatado_no_mes`"
             ),
@@ -165,25 +171,79 @@ def resumir(linhas: list[dict], legado: bool) -> dict:
     return resultado
 
 
-def comprometido_restante(linhas: list[dict], recorrencias: list[dict]) -> dict:
-    """Recorrencias de despesa ainda nao lancadas, pela estimativa nome igual a descricao + valor; nao reconcilia o journal."""
-    lancadas, faltando = [], []
-    despesas = [r for r in recorrencias if r["tipo"].lower() == "despesa"]
-    for r, par, possiveis in casar_recorrencias(linhas, despesas):
-        (lancadas if par else faltando).append({
-            "nome": r["nome"], "valor": dinheiro(brl(r["valor"])),
-            **({"possiveis": possiveis} if possiveis else {}),
-            "categoria": r.get("categoria"), "dia": r.get("dia"),
-            "parcelas_restantes": r.get("parcelas_restantes") or None,
-        })
-    zeradas = [r["nome"] for r in despesas if (r.get("parcelas_restantes") or "").strip() and not r["parcelas_restantes"].strip().strip("0")]
-    total = sum((brl(f["valor"]) for f in faltando), Decimal(0))
+def situacao_das_recorrencias(linhas: list[dict], recorrencias: list[dict], tipo: str) -> tuple[dict, list[dict]]:
+    """Recorrencias de um tipo contra o livro do mes, e as linhas desse tipo que ficaram sem dono."""
+    do_tipo = [r for r in recorrencias if r["tipo"].lower() == tipo]
+    do_livro = [l for l in linhas if l.get("tipo", "despesa").lower() == tipo]
+    lancadas, com_outro_valor, faltando, usadas = [], [], [], set()
+    for r, par, possiveis in casar_recorrencias(do_livro, do_tipo):
+        previsto = brl(r["valor"])
+        ficha = {"nome": r["nome"], "categoria": r.get("categoria"), "dia": r.get("dia"),
+                 "parcelas_restantes": r.get("parcelas_restantes") or None}
+        if not par:
+            faltando.append({**ficha, "valor": dinheiro(previsto), **({"possiveis": possiveis} if possiveis else {})})
+            continue
+        usadas.add(id(par))
+        lancado = brl(par["valor"])
+        if lancado == previsto:
+            lancadas.append({**ficha, "valor": dinheiro(previsto)})
+        else:
+            com_outro_valor.append({**ficha, "valor_previsto": dinheiro(previsto), "valor_lancado": dinheiro(lancado),
+                                    "diferenca": dinheiro(lancado - previsto)})
+
+    esperadas = Counter(chave_de_ativo(r["nome"]) for r in do_tipo)
+    repetidas = []
+    for chave, nome in {chave_de_ativo(r["nome"]): r["nome"] for r in do_tipo}.items():
+        achadas = [l for l in do_livro if chave_de_ativo(l.get("descricao", "")) == chave]
+        if len(achadas) > esperadas[chave]:
+            repetidas.append({"nome": nome, "lancamentos": [
+                {"data": l["data"], "valor": dinheiro(brl(l["valor"]))} for l in achadas]})
+    zeradas = [r["nome"] for r in do_tipo
+               if (r.get("parcelas_restantes") or "").strip() and not r["parcelas_restantes"].strip().strip("0")]
     return {
         **({"parcelas_zeradas": zeradas} if zeradas else {}),
         "ja_lancadas": lancadas,
+        **({"lancadas_com_outro_valor": com_outro_valor} if com_outro_valor else {}),
+        **({"lancadas_mais_de_uma_vez": repetidas} if repetidas else {}),
         "faltando": faltando,
-        "total_faltando": dinheiro(total),
-        "criterio": "descricao igual ao nome, mesmo tipo e valor, sem reutilizar lancamento (estimativa; abertura usa efeito completo e journal)",
+    }, [l for l in do_livro if id(l) not in usadas]
+
+
+def somar(itens: list[dict]) -> str:
+    return dinheiro(sum((brl(i["valor"]) for i in itens), Decimal(0)))
+
+
+def comprometido_restante(linhas: list[dict], recorrencias: list[dict]) -> dict:
+    """Recorrencias de despesa ainda nao lancadas. Estimativa pelo nome; nao reconcilia o journal."""
+    situacao, _ = situacao_das_recorrencias(linhas, recorrencias, "despesa")
+    return {
+        **situacao,
+        "total_faltando": somar(situacao["faltando"]),
+        "criterio": "descricao igual ao nome e mesmo tipo, sem reutilizar lancamento; valor igual tem preferencia, e "
+                    "com outro valor conta como lancada (estimativa; abertura usa efeito completo e journal)",
+    }
+
+
+def receitas_a_cair(linhas: list[dict], recorrencias: list[dict]) -> dict:
+    """Receitas do cadastro ainda nao lancadas. A que parece ja ter caido fica fora da soma."""
+    situacao, sem_dono = situacao_das_recorrencias(linhas, recorrencias, "receita")
+    faltando, em_duvida = [], []
+    for f in situacao["faltando"]:
+        parecidas = [l.get("descricao", "") for l in sem_dono
+                     if chave_de_ativo(f["nome"]) in chave_de_ativo(l.get("descricao", ""))
+                     or f["categoria"] and chave_de_ativo(l.get("categoria", "")) == chave_de_ativo(f["categoria"])
+                     or brl(l["valor"]) == brl(f["valor"])]
+        if parecidas:
+            em_duvida.append({**f, "possiveis": parecidas})
+        else:
+            faltando.append(f)
+    return {
+        **situacao,
+        "faltando": faltando,
+        **({"em_duvida": em_duvida} if em_duvida else {}),
+        "total_faltando": somar(faltando),
+        "criterio": "mesma regra do comprometido. Com receita sem dono no livro de nome, categoria ou valor "
+                    "parecido, a recorrencia vai para em_duvida e nao entra no total",
     }
 
 
@@ -204,10 +264,17 @@ def main(argv=None) -> int:
 
         if args.recorrencias:
             rec = ler_csv(args.recorrencias, ["nome", "tipo", "valor"], "recorrencias.csv", permitir_vazio=True, lancamentos=True)
-            comprometido = comprometido_restante(linhas, rec)
+            comprometido, a_cair = comprometido_restante(linhas, rec), receitas_a_cair(linhas, rec)
+            sem_receitas = brl(resultado["saldo_em_caixa"]) - brl(comprometido["total_faltando"])
             resultado["comprometido_restante"] = comprometido
-            resultado["saldo_projetado"] = dinheiro(
-                brl(resultado["saldo_em_caixa"]) - brl(comprometido["total_faltando"])
+            resultado["receitas_a_cair"] = a_cair
+            resultado["saldo_projetado"] = {
+                "sem_receitas_a_cair": dinheiro(sem_receitas),
+                "com_receitas_a_cair": dinheiro(sem_receitas + brl(a_cair["total_faltando"])),
+            }
+            resultado["criterios"]["saldo_projetado"] = (
+                "saldo_em_caixa menos as contas do cadastro que faltam; o segundo soma as receitas_a_cair. "
+                "Gasto variavel fora do cadastro nao entra em nenhum dos dois"
             )
     except ErroDeEntrada as e:
         print(f"ERRO: {e}", file=sys.stderr)

@@ -79,7 +79,7 @@ use o núcleo portátil e as seções do Codex abaixo.
 Abaixo estão as orientações arquivadas e as observações do cliente daquela época.
 Não estenda os desvios do Astra original a versões novas.
 
-### GPT-6 na consulta original
+### GPT-6 Astra na consulta original
 
 - **Não reescreva um prompt que funciona.** Mude prompt por falha medida, exigência documentada
   de migração ou pedido explícito; edite cirurgicamente o trecho ligado à falha [O2].

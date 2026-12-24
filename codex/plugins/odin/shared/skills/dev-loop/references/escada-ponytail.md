@@ -7,7 +7,8 @@
 >
 > Reference **compartilhada**: a `entregar` (Step 4 e gate de qualidade do modo Solo) e a
 > `dev-loop` (harness, agentes e fallback) citam este arquivo em vez de duplicar as regras.
-> O modo Solo carrega este arquivo e `quality-contract.md`, sem carregar a `dev-loop/SKILL.md` inteira.
+> O modo Solo carrega este arquivo, `quality-contract.md` e `autoria-de-codigo.md`, sem carregar a `dev-loop/SKILL.md` inteira.
+> No Loop, o agente principal lê só as seções P1 a P18, ao planejar; o resumo do portão é para o Solo e os agentes.
 >
 > **Não confundir com as lentes de revisão** R1/R2/R3 (`protocolo-revisao-adversarial.md`):
 > `P` = regra ponytail (o que fazer ao escrever), `R` = lente de revisão (como refutar depois).
@@ -22,12 +23,12 @@ modificou o que existia declara `semCriacao: true`, e a auditoria confronta o di
 - **P1.** Não escreva o que não precisa existir — YAGNI é a primeira pergunta, não a última.
 - **P2.** Busque antes de criar. Reuse o componente que já responde pela regra quando seu
   contrato serve à mudança. Se a solução vizinha espalha a regra ou exige mais exceções,
-  aplique a orientação de autoria de `quality-contract.md` para simplificar dentro da unidade.
+  aplique a orientação de `autoria-de-codigo.md` para simplificar dentro da unidade.
 - **P3.** A stdlib da linguagem faz isso? Use a stdlib.
 - **P4.** É feature nativa da plataforma? Use a plataforma.
 - **P5.** Alguma dependência **já instalada** faz isso? Use ela.
 - **P6.** Prefira a expressão direta legível; não comprima passos distintos para caber em uma linha.
-- **P7.** Só então: implementação suficiente, coesa e testável, conforme `quality-contract.md`.
+- **P7.** Só então: implementação suficiente, coesa e testável, conforme `autoria-de-codigo.md`.
 
 ## ⛔ P8–P9 — O que a escada nunca corta
 
@@ -105,8 +106,8 @@ Vale pra qualquer modo de implementação (Solo da `entregar` ou harness do `dev
 - **O implementador não edita o teste** que precisa passar — nem afrouxa/skipa pra ficar verde.
 - **Teste que passa não prova teste que protege (3.1.0).** No harness, a fase Mutar (perfis
   balanceado e máximo) muda as linhas acrescentadas numa cópia descartável (`../scripts/mutantes.mjs`)
-  e cobra que os testes da SPEC falhem; sobrevivente real volta ao operário como pedido de **caso novo
-  em arquivo de reforço**, declarado em `reforcos[]`, nunca edição do teste da SPEC nem do apoio. O
+  e cobra que os testes da SPEC, ou os que o projeto já tinha, falhem; sobrevivente real volta ao operário
+  como pedido de **caso novo em arquivo de reforço**, declarado em `reforcos[]`, nunca edição do teste da SPEC nem do apoio. O
   reforço só vale com o mutante morto na medição seguinte e passa a ser protegido por hash como os
   testes. Mutante equivalente não bloqueia; ambiente e zero candidato são `nao-medida`, nunca "100%
   morto". Sem o harness, a mesma pergunta cabe na autorrevisão: este teste perceberia a troca de `<`

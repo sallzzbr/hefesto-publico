@@ -49,7 +49,7 @@ Medem **execução**, não ideia. **Qualquer bloqueante fail = veredito FAIL.** 
   "tecnicamente correto mas genérico" é o que este critério barra. Sem baseline → sinalização.
 - **E `fidelidade_mockup`** — **bloqueante mesmo sem baseline de vencedora**: com o mockup do
   produto fornecido, o produto do render (forma, cor, proporção, acabamento) corresponde a ele;
-  diferente do mockup é fail. Sem mockup → skip, com o motivo.
+  diferente do mockup é fail. Sem mockup → skip, salvo produto que não é o do brief ou do catálogo: fail.
 - **F `naturalidade_ia`** — cena crível como fotografia: anatomia, caimento de tecido,
   física de sombra/reflexo (skip se não há imagem IA).
 - **G `texto_correto`** — todo texto do render E a copy lidos como PT-BR: ortografia,
@@ -72,7 +72,7 @@ Medem **execução**, não ideia. **Qualquer bloqueante fail = veredito FAIL.** 
 acabamento impecável já aprovou peça sem ideia. Rode os sete, sempre, depois do render.
 
 - **K `tres_segundos`** — olhe 3 segundos, como no feed, e escreva em UMA frase o que a peça
-  comunicou. Frase genérica ("uma marca de produtos"), ou precisar reler pra responder = fail.
+  comunicou (`comunica3s`). Frase genérica ("uma marca de produtos"), ou precisar reler pra responder = fail.
 - **L `miniatura`** — reduza ao tamanho real de feed. H pergunta se o texto continua legível;
   L pergunta se a **ideia** sobrevive: reduzida, a peça ainda diz algo específico ou virou
   mancha bonita?
@@ -121,7 +121,7 @@ Aprovar exige as quatro coisas juntas: **ideia específica**, **fala natural**,
 1. Colete paths (render, brief, rota/direção, baseline da vencedora, mockup, copy) — os
    obrigatórios ausentes abortam com mensagem clara.
 2. Rode o pre-flight; capture o JSON.
-3. Invoque o agent `hermes:validador-de-criativo` via Agent tool (isolamento é obrigatório —
+3. Leia `references/contrato-da-critica.md` e invoque o agent `hermes:validador-de-criativo` via Agent tool (isolamento é obrigatório —
    o produtor tem confirmation bias) com todos os paths; findings só com evidência concreta
    (região/trecho + cenário de dano); na dúvida `plausivel`.
 4. Finding plausível → **confirmação** por segunda chamada independente antes de virar
@@ -133,37 +133,30 @@ Aprovar exige as quatro coisas juntas: **ideia específica**, **fala natural**,
    ideia (K-Q) que não se resolve trocando a headline nem recompondo **não é caso de
    iteração**: escale pra rota/brief — iterar só melhora o acabamento de uma peça vazia.
 6. **Grave SEMPRE** — pass ou fail, avulso ou orquestrado:
-   `marketing/registry/criativos/<slug>__validacao_iter<N>.md` (frontmatter: slug, iteracao,
-   veredito, criterios_falhos, criado_em + os dois reports formatados) e append em
-   `_validacoes.csv` (criar com header `slug,iteracao,veredito,criterios_falhos,criado_em`).
+   `marketing/registry/criativos/<slug>__rota<n>__validacao_iter<N>.md` (frontmatter: slug, rota,
+   iteracao, veredito, criterios_falhos, criado_em + os dois reports formatados, a frase dos 3 segundos
+   e os critérios pulados com o motivo) e append em
+   `_validacoes.csv` (criar com header `slug,iteracao,veredito,criterios_falhos,criado_em,rota`; se o
+   arquivo existe sem a coluna `rota`, acrescente só `,rota` ao header, sem mexer nas linhas). Peça que não
+   veio de uma rota numerada sai sem `__rota<n>` no nome e com a última coluna vazia.
 
-## Calibração (regra de TDD do validador)
+## Resposta do crítico e calibração
 
-Mudou critério ou prompt do validador → rode a suite de calibração contra casos reais do
-workspace: renders aprovados devem passar, defeitos conhecidos devem falhar (concordância
-errada → G; overlay pequeno → H; oferta/rodapé ausente → I; copy institucional → J; headline
-que sobrevive à troca do termo definidor → Q; painel opaco dominando a mancha desfocada → M;
-elemento que some sem a peça piorar → N; promessa de produto inexistente → P). **Inclua na
-suite ao menos um render tecnicamente impecável e sem ideia — ele TEM de reprovar**; se
-passar, a camada 3 não está valendo. Sem calibração verde, a mudança não entra.
+**Antes de chamar o agente, e antes de mudar critério ou prompt dele, leia
+`references/contrato-da-critica.md`**: campos da resposta, justificativa mínima, severidade, resposta
+inválida e calibração. Depois de um resumo automático da conversa, leia de novo: só o começo desta skill
+volta sozinho.
+
+- Toda crítica traz `comunica3s` e `criteriosPulados` (com o motivo de cada pulo). Sem achado e sem os
+  dois, ela é inválida e a peça não é aprovada.
+- Os 17 critérios bloqueiam, mesmo com o achado declarado `nao-bloqueante`. As três exceções estão no arquivo.
+- Mudança de critério ou prompt só entra com a calibração verde.
 
 ## Regras
 
 - Nunca alterar o render, o registry canônico ou a copy — só validar e reportar.
 - Subagent que falha/retorna lixo = FAIL com ação "revisar manualmente" (fail-closed).
 - Iteração começa em 1. Português BR.
-
-## Justificativa dos vereditos
-
-O campo `porque` exige no mínimo 20 caracteres, desconsiderando espaços e caracteres invisíveis, e pelo menos uma letra ou número (Unicode). Explique o problema apontado e por que a evidência sustenta a confirmação ou a refutação. A checagem de tamanho não garante a qualidade do argumento. Refutação inválida não descarta nem rebaixa o achado; a regra vale também para `promessaFalsa: false`. O schema recusa texto bruto menor que 20; o controlador confere a contagem sem espaços/invisíveis e a presença de letra ou número antes de aceitar uma refutação.
-
-## Formato dos achados
-
-Cada item de `findings` aceita somente `criterio`, `resumo`, `evidencia`, `cenario`, `severidade`, `confianca` e `custoCorrecao` (obrigatórios), mais `acaoSugerida` e `alvo` (opcionais). O schema recusa qualquer campo extra. Metadados como `criterioOriginal`, `reclassificacao` e `porquePromessa` pertencem ao controlador e não podem ser enviados pelo crítico. No bridge Codex, resposta recusada não altera o estado; corrija a resposta da solicitação pendente, sem repetir efeitos já executados.
-
-## Resposta inválida no confirmador de promessa
-
-`promessaFalsa: false` com justificativa inválida encerra como `erro`, natureza `resposta_invalida`, identificando a solicitação `promessa:i<N>`. Não reclassifique o achado como verdade comercial, não gere correção ou pacote e não libere a entrega. Corrija a justificativa antes de retomar. O mínimo continua sendo 20 caracteres sem espaços/invisíveis e pelo menos uma letra ou número, com explicação da evidência. Uma promessa falsa confirmada continua bloqueando.
 
 ## Fonte dos dados
 

@@ -121,7 +121,7 @@ test('alteracoes separa em adicionados o que a base não tem, sem contar modific
 }));
 test('argumento extra e base malformada, inexistente ou de intervalo saem 1 sem stdout', () => comImplementacaoCommitada(({ raw, base }) => {
   for (const args of [
-    ['diff', '[]', base, 'extra'], ['diff', '[]', '-x'], ['diff', '[]', '--output=/tmp/x'], ['diff', '[]', 'HEAD~1..HEAD'], ['diff', '[]', 'HEAD~1 HEAD'], ['diff', '[]', 'naoexiste'],
+    ['diff', '[]', base, 'extra'], ['diff', '[]', base, '--parte'], ['diff', '[]', '-x'], ['diff', '[]', '--output=/tmp/x'], ['diff', '[]', 'HEAD~1..HEAD'], ['diff', '[]', 'HEAD~1 HEAD'], ['diff', '[]', 'naoexiste'],
     ['staged', '["src/a.js"]', 'HEAD'], ['alteracoes', base, 'extra'], ['alteracoes', '-x'], ['alteracoes', 'main...HEAD'], ['alteracoes', '[]'],
     ['outro', '[]'], ['diff'],
   ]) {
@@ -313,16 +313,17 @@ test('timeout de quality nomeia git diff e o limite; ajustar o ambiente permite 
   const comandos = resolve(root, '.git');
   const realGit = spawnSync('/bin/sh', ['-c', 'command -v git'], { env, encoding: 'utf8' }).stdout.trim();
   writeFileSync(resolve(comandos, 'git'), `#!/bin/sh
-if [ "$3" = diff ]; then sleep 0.6; fi
+if [ "$3" = diff ]; then sleep "$ATRASO_DIFF"; fi
 exec "$GIT_REAL_FIXTURE" "$@"
 `, { mode: 0o755 });
-  const medir = limite => spawnSync(process.execPath, [CLI, 'quality', '["src/a.js"]'], {
-    cwd: root, env: { ...env, PATH: comandos + delimiter + env.PATH, GIT_REAL_FIXTURE: realGit, ODIN_GIT_TIMEOUT_MS: limite },
-    encoding: 'utf8', timeout: 10000,
+  const medir = (limite, atraso = '0.6') => spawnSync(process.execPath, [CLI, 'quality', '["src/a.js"]'], {
+    cwd: root, env: { ...env, PATH: comandos + delimiter + env.PATH, GIT_REAL_FIXTURE: realGit, ATRASO_DIFF: atraso, ODIN_GIT_TIMEOUT_MS: limite },
+    encoding: 'utf8', timeout: 30000,
   });
-  const curto = medir('250');
+  // O limite vale para todo comando git: com folga curta, a máquina ocupada estourava outro comando antes do diff.
+  const curto = medir('2000', '3');
   assert.equal(curto.status, 1, curto.stderr);
-  assert.match(JSON.parse(curto.stdout).errors.join(' '), /git diff excedeu o limite de 250 ms.*ODIN_GIT_TIMEOUT_MS/);
+  assert.match(JSON.parse(curto.stdout).errors.join(' '), /git diff excedeu o limite de 2000 ms.*ODIN_GIT_TIMEOUT_MS/);
   const suficiente = medir('5000');
   assert.equal(suficiente.status, 0, suficiente.stderr);
   assert.equal(JSON.parse(suficiente.stdout).files[0].path, 'src/a.js');
@@ -448,4 +449,120 @@ test('acrescimos: import da base que só ganhou nomes, espaço no fim e BOM vale
     a = medir(texto);
     assert.equal(a.removidas, 1, nome);
   }
+}));
+
+// 297 (odin-11): a ferramenta de shell do agente corta a saída acima de 30.000 caracteres sem avisar no lugar
+// certo. Acima do limite, `diff` devolve um índice, e cada parte cabe numa resposta.
+const LIMITE_DA_SAIDA = 28000;
+const linhas = (n, texto) => Array.from({ length: n }, (_, i) => `${texto} ${i} "aspas" \\ barra\n`).join('');
+function emPartes(raw, args) {
+  const inteira = raw('diff', ...args); assert.equal(inteira.status, 0, inteira.stderr);
+  assert.ok(inteira.stdout.length <= LIMITE_DA_SAIDA + 1, `índice com ${inteira.stdout.length} caracteres`);
+  const indice = JSON.parse(inteira.stdout);
+  const partes = Array.from({ length: indice.partes }, (_, i) => {
+    const p = raw('diff', ...args, '--parte', String(i + 1)); assert.equal(p.status, 0, p.stderr);
+    assert.ok(p.stdout.length <= LIMITE_DA_SAIDA + 1, `parte ${i + 1} com ${p.stdout.length} caracteres`);
+    const parte = JSON.parse(p.stdout); assert.equal(parte.parte, i + 1); assert.equal(parte.partes, indice.partes);
+    return parte;
+  });
+  return { indice, partes, junto: campo => partes.map(p => p[campo]).join('') };
+}
+test('297: quality marca o arquivo pedido que não tem mudança contra a base', () => fixture(({ root, git }) => {
+  const base = git('rev-parse', 'HEAD').trim(), todos = ['outside.md', 'src/a.js'];
+  const rodar = (...a) => { const p = spawnSync(process.execPath, [CLI, 'quality', ...a], { cwd: root, env, encoding: 'utf8', timeout: 10000 }); assert.equal(p.status, 0, p.stderr); return JSON.parse(p.stdout); };
+  const inalterados = (...paths) => rodar(JSON.stringify(paths), base).inalterados;
+  const escrever = texto => writeFileSync(resolve(root, 'src/a.js'), texto);
+  assert.deepEqual(inalterados(...todos), todos);
+  escrever('mudou\n');
+  assert.deepEqual(inalterados(...todos), ['outside.md']);
+  git('add', '--', 'src/a.js'); escrever('original\n');
+  assert.deepEqual(inalterados(...todos), ['outside.md'], 'o próximo commit ainda levaria a mudança');
+  escrever('mudou\n');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'muda');
+  assert.deepEqual(inalterados(...todos), ['outside.md'], 'mudança já commitada na branch segue no diff');
+  writeFileSync(resolve(root, 'src/novo.js'), 'novo\n'); rmSync(resolve(root, 'outside.md'));
+  assert.equal(inalterados(...todos, 'src/novo.js'), undefined, 'novo e removido são mudança');
+  escrever('original\n');
+  assert.deepEqual(inalterados('src/a.js', 'src/novo.js'), ['src/a.js'], 'desfeito volta a ser igual à base');
+  // O recibo da Spec é copiado com conferência e não usa a marca: fica como era.
+  assert.ok(!Object.hasOwn(rodar('--recibo', JSON.stringify(['src/a.js']), base, '--pedido', '123e4567-e89b-42d3-a456-426614174000'), 'inalterados'));
+}));
+test('297: diff acima do limite devolve índice com o tamanho de cada arquivo, e as partes somam o diff inteiro', () => fixture(({ root, git }) => {
+  const raw = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+  const escrever = (path, texto) => { mkdirSync(resolve(root, path, '..'), { recursive: true }); writeFileSync(resolve(root, path), texto); };
+  const base = { 'src/medio.js': linhas(20, 'base'), 'src/removido.js': linhas(30, 'some'), 'src/velho.js': linhas(40, 'igual'), 'src/tipo.js': 'vira link\n', 'src/ação "x".js': 'antes\n', 'src/recriado': linhas(1200, 'texto da base') };
+  for (const [path, texto] of Object.entries(base)) escrever(path, texto);
+  git('add', '-A'); git(...identidade, 'commit', '-qm', 'base');
+  const ref = git('rev-parse', 'HEAD').trim();
+  escrever('src/medio.js', linhas(200, 'medio')); escrever('src/ação "x".js', 'depois\n');
+  rmSync(resolve(root, 'src/removido.js')); git('mv', 'src/velho.js', 'src/novo-nome.js');
+  rmSync(resolve(root, 'src/tipo.js')); symlinkSync('medio.js', resolve(root, 'src/tipo.js'));
+  escrever('src/a.js', linhas(1500, 'grande')); git('add', 'src/a.js');
+  escrever('src/novo.js', linhas(1200, 'novo')); escrever('src/curto.js', 'curto\n'); escrever('src/dados.bin', Buffer.from([0, 1, 2]));
+  git('rm', '-q', '--cached', 'src/recriado'); escrever('src/recriado', Buffer.from([0, 9]));
+  escrever('nota.md', 'fora do escopo\n');
+  const novos = ['src/novo.js', 'src/curto.js', 'src/dados.bin', 'src/recriado'];
+  const { indice, partes, junto } = emPartes(raw, [JSON.stringify([...novos, 'ausente.js']), ref]);
+
+  assert.ok(indice.partes > 3); assert.equal(indice.limite, LIMITE_DA_SAIDA); assert.ok(indice.tamanhoTotal > LIMITE_DA_SAIDA);
+  assert.match(indice.leitura, /--parte 1.*--parte \d+/s);
+  assert.deepEqual(indice.declaradosNaoInspecionados, ['ausente.js']); assert.deepEqual(indice.novosNaoIncluidos, ['nota.md']);
+  assert.equal(indice.rastreados, undefined); assert.equal(indice.novos, undefined);
+  const esperados = ['src/a.js', 'src/ação "x".js', 'src/medio.js', 'src/novo-nome.js', 'src/removido.js', 'src/tipo.js', ...novos];
+  assert.deepEqual(indice.indice.map(f => f.path).sort(), [...esperados].sort());
+  const tamanho = Object.fromEntries(indice.indice.map(f => [f.path, f.tamanho]));
+  assert.ok(tamanho['src/a.js'] > tamanho['src/medio.js'] && tamanho['src/medio.js'] > tamanho['src/curto.js']);
+
+  // Nada some nem muda entre o diff do Git e a soma das partes.
+  const porTrecho = texto => texto.split(/(?<=\n)(?=diff --git )/).sort();
+  assert.deepEqual(porTrecho(junto('rastreados')), porTrecho(git('diff', ref, '--'))); assert.deepEqual(porTrecho(junto('staged')), porTrecho(git('diff', '--cached', '--')));
+  const conteudo = path => partes.flatMap(p => p.novos).filter(n => n.path === path).map(n => n.conteudo).join('');
+  assert.equal(conteudo('src/novo.js'), linhas(1200, 'novo')); assert.equal(conteudo('src/curto.js'), 'curto\n');
+  for (const path of ['src/dados.bin', 'src/recriado']) assert.deepEqual(partes.flatMap(p => p.novos).filter(n => n.path === path), [{ path, binario: true, conteudo: null }]);
+
+  // O índice diz em que parte cada arquivo está; o que não cabe numa parte fica no fim, em partes só dele.
+  for (const { path, parte: onde } of indice.indice) {
+    const [de, ate = de] = onde.split('-').map(Number);
+    partes.forEach((p, i) => assert.equal(p.arquivos.some(a => a === path || a.startsWith(`${path} (trecho `)), i + 1 >= de && i + 1 <= ate, `${path} na parte ${i + 1}`));
+    if (ate > de) for (const p of partes.slice(de - 1, ate)) assert.equal(p.arquivos.length, 1, path);
+  }
+  const grandes = indice.indice.map(f => f.parte.includes('-'));
+  assert.ok(grandes[0] === false && grandes.at(-1) && grandes.lastIndexOf(false) < grandes.indexOf(true), JSON.stringify(indice.indice));
+}));
+test('297: diff que cabe no limite sai como sempre; linha maior que o limite e centenas de arquivos também cabem em partes', () => fixture(({ root, git }) => {
+  const raw = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: root, env, encoding: 'utf8', timeout: 20000, maxBuffer: 1 << 26 });
+  writeFileSync(resolve(root, 'src/a.js'), 'curto\n');
+  const curto = raw('diff', '[]'); assert.equal(curto.status, 0, curto.stderr);
+  assert.deepEqual(Object.keys(JSON.parse(curto.stdout)), ['comparadoCom', 'rastreados', 'staged', 'novos', 'declaradosNaoInspecionados', 'novosNaoIncluidos']);
+  const unica = JSON.parse(raw('diff', '[]', '--parte', '1').stdout);
+  assert.deepEqual([unica.partes, unica.arquivos, unica.rastreados], [1, ['src/a.js'], JSON.parse(curto.stdout).rastreados]);
+  for (const parte of ['0', '2', '']) {
+    const p = raw('diff', '[]', '--parte', parte); assert.equal(p.status, 1, parte); assert.equal(p.stdout, '', parte); assert.match(p.stderr, /parte/, parte);
+  }
+
+  const minificado = `${'😀"\u0001'.repeat(4000)}\n`;
+  writeFileSync(resolve(root, 'src/min.js'), minificado);
+  const deUmaLinha = emPartes(raw, ['["src/min.js"]']);
+  assert.equal(deUmaLinha.partes.flatMap(p => p.novos).map(n => n.conteudo).join(''), minificado);
+  // Emoji ocupa duas posições do texto. Nas três linhas o corte cai em lugares diferentes, um deles no meio de um emoji, que vai inteiro para a parte seguinte.
+  writeFileSync(resolve(root, 'src/emoji.js'), [0, 1, 2].map(n => `${'a'.repeat(n)}${'😀"'.repeat(8000)}\n`).join(''));
+  const deEmoji = emPartes(raw, ['["src/emoji.js"]']).partes.flatMap(p => p.novos).map(n => n.conteudo);
+  assert.ok(deEmoji.length > 3 && deEmoji.every(c => c.isWellFormed()), 'nenhuma parte termina com meio emoji');
+
+  // Cor e formato de submódulo da configuração da pessoa não mudam a leitura.
+  git('config', 'color.ui', 'always'); git('config', 'diff.submodule', 'log');
+  mkdirSync(resolve(root, 'muitos'));
+  const muitos = Array.from({ length: 330 }, (_, i) => `muitos/arquivo-com-nome-comprido-para-encher-o-indice-${String(i).padStart(3, '0')}.js`);
+  for (const path of muitos) writeFileSync(resolve(root, path), 'antes\n');
+  mkdirSync(resolve(root, 'sub'));
+  const submodulo = sha => git('update-index', '--add', '--cacheinfo', `160000,${sha},sub`);
+  submodulo('1'.repeat(40));
+  git('add', 'src', 'muitos'); git(...identidade, 'commit', '-qm', 'muitos');
+  submodulo('2'.repeat(40));
+  for (const path of muitos) writeFileSync(resolve(root, path), 'depois\n');
+  for (let i = 0; i < 500; i++) writeFileSync(resolve(root, `sobra-com-nome-comprido-para-encher-a-lista-${i}.txt`), 'x\n');
+  const { indice, partes } = emPartes(raw, ['[]']);
+  assert.deepEqual(partes.flatMap(p => p.arquivos), [...muitos, 'sub'], 'cada parte diz os arquivos que traz, mesmo os que não couberam no índice');
+  assert.equal(indice.indice.length + indice.omitidos.indice, 331);
+  assert.equal(indice.novosNaoIncluidos.length + indice.omitidos.novosNaoIncluidos, 500);
 }));

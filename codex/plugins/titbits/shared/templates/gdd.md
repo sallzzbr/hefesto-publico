@@ -21,6 +21,20 @@ Conceito, público, pilares de experiência, plataforma/controles e limites. Sep
 | UX e acessibilidade | ux.md | designer + QA | rascunho |
 | Restrições técnicas | tecnica.md | programador | rascunho |
 
+Os documentos acima dão a visão de cada domínio e não declaram ID. Cada mecânica ou requisito tem o próprio arquivo, com um ID só, criado quando o requisito nasce:
+
+| Requisito | Prefixo | Arquivo |
+|---|---|---|
+| Mecânica ou regra | MEC | `mecanicas/<id>.md` |
+| Fase | FAS | `fases/<id>.md` |
+| Narrativa | NAR | `narrativa/<id>.md` |
+| Direção de arte | ART | `arte/<id>.md` |
+| Áudio | AUD | `audio/<id>.md` |
+| Fluxo ou interface | UX | `ux/<id>.md` |
+| Restrição técnica | TEC | `tecnica/<id>.md` |
+
+A conferência compara o arquivo inteiro. Com dois requisitos no mesmo arquivo, mudar um marca também o outro e tudo o que depende dele.
+
 ## Requisitos
 | ID | Regra/experiência esperada | Estado | Responsável | Verificação | Histórico |
 |---|---|---|---|---|---|
@@ -32,7 +46,7 @@ Escopo aprovado, fora de escopo, placeholders, dependências, hipóteses a testa
 Links para DEC/EXP; texto substituído fica em ../historico/, não como regra vigente.
 
 ## Mapa de sistemas e relações
-Para cada sistema: intenção, entradas, saídas, estados, dependências confirmadas, dúvidas e dono. Declarar IDs uma única vez nos documentos de domínio seguindo ../referencias/continuidade.md do jogo preparado. Cobertura não mapeada permanece pendente. Relacionar sistemas a fases, UX, narrativa, inventário de assets e fichas de produção.
+Para cada sistema: intenção, entradas, saídas, estados, dependências confirmadas, dúvidas e dono. Declarar cada ID uma única vez, no arquivo do próprio requisito, seguindo ../referencias/continuidade.md do jogo preparado. Cobertura não mapeada permanece pendente. Relacionar sistemas a fases, UX, narrativa, inventário de assets e fichas de produção.
 
 ## Experiência e conteúdo
 Fluxos/controles/feedback, falhas e retomada, acessibilidade e validação por plataforma. Narrativa: intenção, estados, pré-requisitos e consequências. Economia/progressão quando aplicáveis: fontes/gastos, curvas, risco de estratégia dominante e dados necessários.

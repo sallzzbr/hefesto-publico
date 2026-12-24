@@ -20,6 +20,7 @@ const rel = (path) => relative(CODEX, path);
 // Moeda e heurísticas vêm do perfil do negócio (E3): a régua não guarda valor próprio.
 const PERFIL_DA_REGUA = {
   moeda: 'BRL',
+  dias_desde_ultimo_degrau: null, // confirmado sem aumento de verba
   config: {
     piso_diagnostico: 50, piso_opiniao_fadiga: 100, piso_veredito_pausa: 200, conversoes_minimas_escala: 10,
     intervalo_minimo_degrau_dias: 7, lucro_por_real_referencia_min: 0.7, lucro_por_real_referencia_max: 1.5,
@@ -158,10 +159,10 @@ test('analisar-produto nativa traz lacunas e re-estética', () => {
   assert.deepEqual(faltas, []);
 });
 
-test('auditoria-cro nativa traz modo concorrente, celular a 390 e capacidades do painel', () => {
+test('auditoria-cro nativa traz modo concorrente, celular primeiro e capacidades do painel', () => {
   const faltas = [];
   const skill = nativa('auditoria-cro', faltas);
-  if (skill) for (const termo of ['concorrente', '390', 'capacidades do painel']) {
+  if (skill) for (const termo of ['concorrente', 'no celular primeiro, na largura do contrato', 'capacidades do painel']) {
     if (!contem(skill.texto, termo)) faltas.push(`${rel(skill.path)} sem "${termo}"`);
   }
   assert.deepEqual(faltas, []);
@@ -326,7 +327,7 @@ test('HERMES-1: resumo nativo do validar-criativo manda a verdade comercial da h
   const skill = nativa('validar-criativo', faltas);
   if (skill) {
     if (!contem(skill.texto, 'promessa falsa da headline é verdade_comercial, nunca headline_tem_ideia')) faltas.push(`${rel(skill.path)} sem a regra de P para a promessa da headline`);
-    if (contem(skill.texto, 'headline nos quatro testes')) faltas.push(`${rel(skill.path)} ainda põe os quatro testes em Q`);
+    for (const termo of ['headline nos quatro testes', 'headline nos testes de copy']) if (contem(skill.texto, termo)) faltas.push(`${rel(skill.path)} ainda põe os testes de copy em Q`);
   }
   assert.deepEqual(faltas, []);
 });
@@ -400,6 +401,50 @@ test('o exemplo nativo do criativo-fluxo chega ao primeiro agente do controlador
   let chamados = 0;
   const resultado = await executar(exemplo, async () => { chamados++; return null; }, () => {}, () => {}, tarefas => Promise.all(tarefas.map(t => t())));
   assert.ok(chamados > 0 && resultado.fase !== 'Args', JSON.stringify(resultado));
+});
+
+// No Codex o resumo nativo é lido junto do contrato: nome de arquivo ou coluna diferente faz a rota 2 regravar a 1.
+test('relatórios, CSV e parcial do criativo têm os mesmos nomes no controlador e nos resumos nativos', () => {
+  const ler = (...partes) => readFileSync(join(PACOTE, ...partes), 'utf8');
+  const [header] = ler('shared', 'skills', 'criativo-fluxo', 'harness', 'criativo.mjs').match(/slug,iteracao,[a-z_,]+/);
+  const validar = ler('skills', 'validar-criativo', 'SKILL.md');
+  const execucao = ler('skills', 'criativo-fluxo', 'references', 'execucao.md');
+  assert.ok(header.endsWith(',rota'), header);
+  assert.deepEqual(validar.match(/slug,iteracao,[a-z_,]+/g), [header]);
+  assert.ok(validar.includes('<slug>__rota<n>__validacao_iter<N>.md'));
+  assert.ok(execucao.includes('`<slug>__rota<n>__cand<k>_iter<N>.png`'), 'modo Solo também não regrava a imagem paga de outra rota');
+  assert.equal(execucao.split('`<slug>__cand*`').length, 3, 'com o controlador e no Solo, a imagem paga com o nome da versão anterior também conta');
+  for (const termo of ['`requerReconciliacao: true`', '`parcial`', '`parcial.geracao`', '`continuacao.parcial`', '`emCurso`', 'gerar.rough', '`composicao_final: true`', '`textoDaArte`']) assert.ok(execucao.includes(termo), termo);
+  // Projeto novo prova os scripts sem custo; imagem já paga da mesma rota tem saída que não paga de novo.
+  for (const termo of ['componha e valide um PNG de exemplo fora de renders, sem custo, antes da primeira imagem paga', 'aceitar --log-render e imprimir checks com texto_fiel em pass',
+    'sem sobrescrever declarado no manifesto', 'o caminho dela em compor.base, com semGeracao: true, promptIa: null e sem a ação gerar', 'continuacao.parcial.geracoes', 'texto da arte não conferido',
+    'voltar a uma já paga', 'em rota com imagem isso paga outra rodada']) {
+    assert.ok(prosa(execucao).includes(termo), termo);
+  }
+  const fluxo = ler('skills', 'criativo-fluxo', 'SKILL.md');
+  for (const [nome, texto] of [['execucao', execucao], ['criativo-fluxo', fluxo], ['validar-criativo', validar]]) assert.ok(prosa(texto).includes('produto que não é o do brief ou do catálogo'), nome);
+  for (const termo of ['`comunica3s`', '`criteriosPulados`', 'a frase dos 3 segundos, os critérios pulados', '`rotasPath` no lugar de `briefPath`', '`variacao`']) assert.ok(fluxo.includes(termo), termo);
+});
+
+// O resumo nativo pedia comando pronto por rota, que o controlador recusa, e mandava a variação para o caminho de rotas distintas.
+test('rotas avulsas e variação controlada: o resumo nativo pede o que o controlador aceita', () => {
+  const ler = (...partes) => readFileSync(join(PACOTE, 'skills', ...partes), 'utf8');
+  const direcao = ler('direcao-de-arte', 'SKILL.md');
+  assert.doesNotMatch(prosa(direcao), /prompts\/comandos/);
+  for (const termo of ['`segmento`', '`acoes`', '`textoEsperado`', '`rotasPath`', '`variavel`', '`variacao`', '../../shared/skills/direcao-de-arte/references/artefato-de-rotas.md']) assert.ok(direcao.includes(termo), termo);
+  assert.ok(prosa(ler('criativo-fluxo', 'references', 'execucao.md')).includes('uma rota só, igual à do pai menos a variável'), 'modo Solo');
+  assert.ok(existsSync(join(PACOTE, 'shared/skills/direcao-de-arte/references/artefato-de-rotas.md')));
+  // O que saiu do contrato para uma reference só é lido se o resumo nativo apontar para ela.
+  for (const nome of ['direcao-de-arte', 'sugerir-criativos', 'validar-criativo']) {
+    const pasta = `shared/skills/${nome}/references`;
+    for (const arquivo of readdirSync(join(PACOTE, pasta))) assert.ok(ler(nome, 'SKILL.md').includes(`../../${pasta}/${arquivo}`), `${nome}: ${arquivo}`);
+  }
+  const fonte = readFileSync(join(PACOTE, 'shared/skills/criativo-fluxo/harness/criativo.mjs'), 'utf8');
+  const variaveis = [...fonte.split('const VARIAVEIS = {\n')[1].split('\n}')[0].matchAll(/^  (\w+):/gm)].map(m => m[1]);
+  assert.ok(variaveis.length);
+  for (const [nome, texto] of [['evoluir-vencedor', ler('evoluir-vencedor', 'SKILL.md')], ['execucao', ler('criativo-fluxo', 'references', 'execucao.md')]]) {
+    for (const termo of ['`baseado_em`', '`variavel`', '`rotasPathPai`', '`imagemBase`', ...variaveis.map(v => `\`${v}\``)]) assert.ok(texto.includes(termo), `${nome}: ${termo}`);
+  }
 });
 
 test('resumos nativos remetem os limiares de decisão aos contratos sincronizados', () => {

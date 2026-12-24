@@ -85,4 +85,4 @@ After generating, report:
 Para os comandos acima, resolva `<python-do-venv-resolvido>` no venv do workspace
 (`.venv/bin/python` em POSIX ou `.venv/Scripts/python.exe` no Windows). Verifique o
 interpretador e as dependências de `requirements.txt` antes de executar; se faltarem,
-pare com mensagem de ambiente e indique o bootstrap de `gerar-curso`, sem instalar sozinho.
+pare com mensagem de ambiente e indique o bootstrap de `../gerar-curso/references/preparacao.md`, sem instalar sozinho.
