@@ -1,5 +1,10 @@
 # Changelog — hestia
 
+## 2.2.2 (2026-12-24)
+
+- A busca no Drive é lida até a última página, antes de gravar e de analisar. No teste no Drive de verdade, o segundo arquivo de mesmo nome só apareceu na segunda página; quem parasse na primeira veria um arquivo só e poderia dar um total errado, sem aviso (issue 293).
+- Arquivo recém-mandado para a lixeira que ainda aparece na busca é ignorado, e não contado como repetido.
+
 ## 2.2.1 (2026-12-24)
 
 - Os 19 comandos que as skills mandam rodar trazem o caminho do script entre aspas. Com espaço no caminho do plugin, nenhum deles rodava.

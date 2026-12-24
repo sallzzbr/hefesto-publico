@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2 (2026-12-24)
+
+- A busca no Drive é lida até a última página, antes de gravar e de analisar. No teste no Drive de verdade, o segundo arquivo de mesmo nome só apareceu na segunda página; quem parasse na primeira veria um arquivo só e poderia dar um total errado, sem aviso (issue 293).
+- Arquivo recém-mandado para a lixeira que ainda aparece na busca é ignorado, e não contado como repetido.
+
 ## 1.4.1 (2026-12-24)
 
 - O `RUNTIME.md` manda abrir sem a conversa herdada (`fork_turns: "none"`), com brief completo, o papel que exige contexto separado ou tem modelo ou esforço pedido. Preferência que a sessão não puder atender é avisada, sem troca em silêncio. Nenhuma skill deste pacote abre esses papéis hoje (issue 303).

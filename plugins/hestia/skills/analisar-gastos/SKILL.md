@@ -19,7 +19,7 @@ cortes.
    (regra única em `${CLAUDE_PLUGIN_ROOT}/skills/orcamento/references/defaults.md`: workspace →
    defaults do usuário → default `Financas/hestia/`; caminho, nunca ID — exemplos citam o
    default ilustrativamente). Conector indisponível → PARE e peça para conectar; nunca invente
-   números.
+   números. Leia todas as páginas da busca. Dois arquivos com o mesmo nome: pare e pergunte qual vale.
 3. **Números na frente das frases.** "Alimentação está 32% acima da tua média de 6 meses", não
    "Alimentação subiu bastante". Tudo em BRL (`R$ 1.234,56`).
 4. **Descrever, não prescrever.** A skill aponta padrões e diferenças; a decisão de cortar,

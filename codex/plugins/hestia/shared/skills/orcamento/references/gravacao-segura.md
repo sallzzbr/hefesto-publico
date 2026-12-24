@@ -9,9 +9,10 @@ outra sessão de gravar ao mesmo tempo.
 
 ## Passo a passo
 
-1. **Ache o arquivo** pelo nome exato, na pasta resolvida, fora da lixeira. Nenhum: ele será criado
-   (`--novo` no passo 3). Mais de um: pare e siga "Dois arquivos com o mesmo nome". Se o conector
-   informar que não pode mandar este arquivo para a lixeira, leia "Lixeira recusada" antes de pedir o ok.
+1. **Ache o arquivo** pelo nome exato, na pasta resolvida, fora da lixeira, e leia todas as páginas da
+   busca: o segundo arquivo de mesmo nome pode estar na seguinte. Nenhum: ele será criado (`--novo` no passo
+   3). Mais de um: pare e siga "Dois arquivos com o mesmo nome". Se o conector informar que não pode mandar
+   este arquivo para a lixeira, leia "Lixeira recusada" antes de pedir o ok.
 2. **Baixe o conteúdo do arquivo**, e não uma prévia em texto, para um temporário fora do workspace e do
    Drive. Confira o tamanho com o que o conector informa.
 3. **Monte a cópia com o script.** Ele mantém como estão as linhas que não mudam, põe cada valor na
@@ -25,8 +26,8 @@ outra sessão de gravar ao mesmo tempo.
    Se ele parar com erro, nada foi criado. Resolva o que ele apontou; não monte o CSV à mão.
 4. **Mostre e espere o ok**: o arquivo de destino, as `acrescentadas`, o antes e o depois das
    `trocadas`, as `removidas`, o `migrado` e os `avisos`. Resolva `conferir` (abaixo) antes do ok.
-5. **Releia imediatamente antes de gravar.** Procure de novo pelo nome: só pode haver o arquivo que você
-   baixou. Baixe outra vez e compare:
+5. **Releia imediatamente antes de gravar.** Procure de novo pelo nome, em todas as páginas: só pode haver o
+   arquivo que você baixou. Baixe outra vez e compare:
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gravacao.py" comparar --esperado <baixado.csv> --relido <agora.csv>
@@ -39,9 +40,9 @@ outra sessão de gravar ao mesmo tempo.
    se o conector aceitar um arquivo. Sem resposta clara, siga "Timeout ou resposta incerta".
 7. **Releia depois de gravar.** Baixe o arquivo criado e compare com o de `--saida`. `iguais: false`:
    siga "O arquivo criado saiu diferente".
-8. **Procure outra vez pelo nome.** Tem de haver dois: o antigo e o que você criou. Se o novo ainda não
-   aparece, espere um pouco e procure de novo: a busca pode atrasar. Um terceiro, ou o antigo já fora dali:
-   siga "Duas sessões ao mesmo tempo".
+8. **Procure outra vez pelo nome.** Leia todas as páginas: tem de haver dois: o antigo e o que você criou.
+   Se o novo ainda não aparece, espere um pouco e procure de novo: a busca pode atrasar. Um terceiro, ou o
+   antigo já fora dali: siga "Duas sessões ao mesmo tempo".
 9. **Só então mande o antigo para a lixeira** e confirme que sobrou só o novo.
 10. Diga o que foi gravado, com os valores em BRL, e apague os temporários.
 

@@ -8,7 +8,7 @@ O repo é um **marketplace** que publica plugins e descreve aqui o catálogo pú
 
 > **Migração v3**: as skills de voz (`escrever-como-autor`, `analisar-voz`, `gerenciar-personas`) saíram do plugin `hefesto` e agora vivem no plugin `bragir`. Se você as usava, rode `/plugin install bragir@hefesto`. O artefato de perfil de voz agora se chama `perfil-de-voz.md` (projetos com `voice-profile.md` legado continuam funcionando; a skill oferece renomear).
 
-> Snapshot 9.0.11: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.5. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). No Bragir, `escrever-como-autor` exige um perfil de voz preenchido, que fica fora do pacote.
+> Snapshot 9.0.12: 9 plugins, 69 skills Claude e 71 skills Codex, com Iris 0.2.5. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest). No Bragir, `escrever-como-autor` exige um perfil de voz preenchido, que fica fora do pacote.
 
 ## Como instalar no Codex
 
@@ -25,7 +25,7 @@ Para atualizar depois, siga [Atualizar](#atualizar). O Codex lê o manifesto `.a
 Para fixar uma versão, escolha uma tag nas [releases publicadas](https://github.com/sallzzbr/hefesto-publico/releases). O exemplo usa a versão deste snapshot. Se ela ainda não constar na lista, substitua a tag após `--branch` pela que você escolheu antes de executar os comandos.
 
 ```sh
-git clone --branch v9.0.11 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
+git clone --branch v9.0.12 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
 cd hefesto-publico &&
 codex plugin marketplace add . &&
 codex plugin add iris@hefesto &&

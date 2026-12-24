@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "9.0.11"
+    "version": "9.0.12"
   },
   "plugins": [
     {
@@ -51,7 +51,7 @@
       "name": "hestia",
       "source": "./plugins/hestia",
       "description": "Héstia — economia doméstica: despesas e receitas com saldo, recorrências, análise de gastos, notas de supermercado com comparação de preços, e carteira de investimentos com metas e simulações. Dados em CSVs no Google Drive, em BRL.",
-      "version": "2.2.1",
+      "version": "2.2.2",
       "category": "finance",
       "tags": [
         "financas",

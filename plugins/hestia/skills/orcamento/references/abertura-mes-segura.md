@@ -14,8 +14,8 @@ de outro mês.
 
 ## Preparar, sem escrever
 
-1. Liste os arquivos `abertura-*` da pasta. Um `-em-andamento`, de qualquer mês, vem primeiro: retome-o por
-   "Gravar, e retomar o que parou".
+1. Liste os arquivos `abertura-*` da pasta, em todas as páginas da busca. Um `-em-andamento`, de qualquer
+   mês, vem primeiro: retome-o por "Gravar, e retomar o que parou".
 2. Baixe `recorrencias.csv` e o livro do mês. Sem cadastro, ofereça criá-lo pelo Fluxo 3.
 3. Rode o plano. Mês que ainda não tem livro: `--novo` no lugar de `--livro`.
 

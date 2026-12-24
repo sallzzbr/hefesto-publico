@@ -30,6 +30,13 @@ citados em exemplos e templates são **ilustrativos do default, não hardcode**.
 por domínio são fixas relativamente à base resolvida: `orcamento/`, `mercado/`,
 `investimentos/`.
 
+## Procurar um arquivo no Drive
+
+A busca pode vir em páginas, e o segundo arquivo de mesmo nome pode estar na página seguinte. Siga
+até não haver outra página, mesmo que uma venha vazia ou só com o arquivo esperado. Procure fora da
+lixeira. Se a busca não filtrar, ignore o que vier marcado como na lixeira: um arquivo recém-descartado
+ainda pode aparecer. Só depois disso diga que o arquivo é um só ou que ele não existe.
+
 ## Dois arquivos com o mesmo nome
 
 O Drive permite. Se houver mais de um arquivo com o nome procurado, não escolha: mostre os dois e

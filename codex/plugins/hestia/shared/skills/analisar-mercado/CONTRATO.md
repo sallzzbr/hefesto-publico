@@ -19,7 +19,7 @@ preço se compara ao online. Descreve com números; não prescreve cortes.
    (regra única em `${CLAUDE_PLUGIN_ROOT}/skills/orcamento/references/defaults.md`: workspace →
    defaults do usuário → default `Financas/hestia/`; caminho, nunca ID — exemplos citam o
    default ilustrativamente). Conector indisponível → PARE e peça para conectar; nunca invente
-   números.
+   números. Leia todas as páginas da busca. Dois arquivos com o mesmo nome: pare e pergunte qual vale.
 3. **Números na frente das frases**, tudo em BRL. "Leite subiu 8,9%" com os valores ao lado, não
    "leite subiu bastante".
 4. **Descrever, não prescrever.** Padrões e diferenças, sim; ordem de cortar, não. Sem conselho

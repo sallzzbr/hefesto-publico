@@ -32,7 +32,7 @@ sempre com o disclaimer: **não é assessoria; a decisão é sua**. É PROIBIDO,
 3. **Dados via conector do Drive**, pela subpasta `investimentos/` da pasta-base resolvida pela regra única de
    `../orcamento/references/defaults.md` (workspace → defaults do usuário → default `Financas/hestia/`; caminho,
    nunca ID; os exemplos citam o default de forma ilustrativa). Indisponível → PARE e peça para conectar; nunca
-   invente números.
+   invente números. Leia todas as páginas da busca. Dois arquivos com o mesmo nome: pare e pergunte qual vale.
 4. **Números na frente das frases**, em BRL, com período e base explícitos.
 
 ## Rodar o `rendimento.py`

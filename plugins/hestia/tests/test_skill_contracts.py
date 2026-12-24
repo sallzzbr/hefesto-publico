@@ -493,6 +493,26 @@ def test_quem_so_le_tambem_para_diante_de_dois_arquivos_com_o_mesmo_nome():
             assert "defaults" in texto, nome
 
 
+def test_busca_no_drive_le_todas_as_paginas_e_ignora_a_lixeira():
+    """No teste real da issue 293, o segundo `2026-07.csv` so veio na segunda pagina da busca, e o descartado ainda
+    aparecia, marcado. Quem para na primeira pagina ve um arquivo so e da total errado sem aviso."""
+    busca = _secao(PLUGIN / "skills/orcamento/references/defaults.md", "Procurar um arquivo no Drive")
+    assert "até não haver outra página" in busca and "mesmo que uma venha vazia" in busca
+    assert "marcado como na lixeira" in busca
+    passos = _secao(GRAVACAO, "Passo a passo")
+    assert "todas as páginas da busca" in passos.partition("2. **Baixe")[0]
+    assert "todas as páginas" in passos.partition("5. **Releia")[2].partition("6. **Crie")[0]
+    assert "todas as páginas" in passos.partition("8. **Procure")[2].partition("9. **Só então")[0]
+    for nome in sorted(ESCREVEM):
+        for texto in (skill(nome), skill_codex(nome)):
+            primeiro = " ".join(texto.split()).partition("1. Ache o arquivo")[2].partition(" 2. Baixe")[0]
+            assert "todas as páginas da busca" in primeiro and "fora da lixeira" in primeiro, nome
+    for nome in sorted(SO_LEITURA):
+        texto = " ".join(skill(nome).split())
+        assert "todas as páginas da busca" in texto and "mesmo nome: pare e pergunte qual vale" in texto, nome
+    assert "todas as páginas da busca" in _secao(ABERTURA, "Preparar, sem escrever").partition(" 2. ")[0]
+
+
 def test_nenhum_texto_manda_acrescentar_no_arquivo_nem_converter_valor_a_mao():
     manda = re.compile(r"\bappend|\bapenda|linhas? no fim do arquivo|converta\s+para\s+vírgula|numa só operação do\s+conector", re.I)
     for caminho in TEXTOS_DO_PLUGIN:

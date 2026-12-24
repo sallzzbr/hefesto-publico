@@ -51,7 +51,8 @@ O conector não edita arquivo nem acrescenta linha: ele cria arquivo e manda arq
 gravação cria a versão nova do arquivo inteiro. Antes da primeira da sessão, leia
 `../../shared/skills/orcamento/references/gravacao-segura.md`. Sempre nesta ordem:
 
-1. Ache o arquivo pelo nome exato. Dois com o mesmo nome: pare e pergunte qual vale, também para ler.
+1. Ache o arquivo pelo nome exato, fora da lixeira, em todas as páginas da busca. Dois com o mesmo nome: pare
+   e pergunte qual vale, também para ler.
 2. Baixe o arquivo, monte a cópia com o `gravacao.py`, mostre o que ele devolveu e espere o ok.
 3. Releia imediatamente antes de gravar. Se mudou, interrompa e mostre o novo lote para confirmação.
 4. Crie o arquivo novo como CSV, sem converter em planilha do Google.

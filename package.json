@@ -27,8 +27,8 @@
     "premutation": "node scripts/manutencao.mjs premutation",
     "mutation": "stryker run stryker.conf.json && stryker run stryker.regua.conf.json",
     "postmutation": "node scripts/verificar-mutantes.mjs && node scripts/verificar-mutantes.mjs regua",
-    "test:py:hestia": "node scripts/manutencao.mjs pytest hestia 1006",
-    "cobertura:hestia": "node scripts/manutencao.mjs cobertura hestia 1006"
+    "test:py:hestia": "node scripts/manutencao.mjs pytest hestia 1007",
+    "cobertura:hestia": "node scripts/manutencao.mjs cobertura hestia 1007"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^9.2.0"
