@@ -1,6 +1,6 @@
 ---
 name: criar-gdd
-description: "Write a multidisciplinary game design document. Use when pedir criar GDD, documentar mecânicas, desenhar fases ou organizar visão e progressão de um jogo; explicitar decisões, hipóteses e pendências por disciplina."
+description: "Write a progressive game design document. Use when pedir criar GDD, caderno visual ou GDD navegável, documentar mecânicas, desenhar fases ou organizar a visão, as decisões e a progressão de um jogo."
 ---
 
 # criar-gdd

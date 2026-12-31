@@ -11,6 +11,9 @@ Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 ## Input
 GDD vigente e incremento pretendido, brief, decisões anteriores e artefatos disponíveis. A revisão é leitura do GDD; grava apenas o relatório e o estado de revisão, nunca corrige o design por conta própria.
 
+## Revisão da experiência
+Se houver caderno visual, seguir uma jogada sem consultar a conversa. Comparar o fluxo e a situação de falha com as fichas vigentes, abrir os vínculos disponíveis e verificar edição, controles, leitura e autoridade das aprovações. Registrar separadamente divergências, lacunas de cobertura e verificações que dependem de aparelho. Não corrigir o caderno durante a revisão.
+
 ## Output
 Criar a pasta revisoes/ na base documental resolvida, fora do inventário de produção. Gravar revisoes/revisao-gdd-v<versao>.md com versão e escopo, veredito pronto/bloqueado/pronto_com_hipoteses_autorizadas e tabela: achado, arquivo/seção e IDs, cenário concreto, evidência, impacto, responsável decisor e critério de liberação. Preservar revisão anterior com sufixo de rodada quando já existir.
 

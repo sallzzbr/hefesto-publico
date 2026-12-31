@@ -9,7 +9,10 @@ description: "Prepare a portable game workspace. Use when pedir iniciar um jogo,
 Brief do jogo, diretório consumidor e responsáveis conhecidos. Engine, estilo, orçamento e grupo podem estar pendentes; não inventar.
 
 ## Before
-Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md` e `${CLAUDE_PLUGIN_ROOT}/references/compartilhamento.md`. Resolva local_jogo pela regra de paths do contrato. Pedir preparação autoriza criar documentação, não sobrescrever arquivos existentes. Inventariar conteúdo existente e adaptar o índice; divergência exige decisão antes de substituir. Consulta e registro de aprendizado seguem o contrato comum.
+Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md` e `${CLAUDE_PLUGIN_ROOT}/references/compartilhamento.md`. Estabeleça primeiro a raiz autorizada do jogo conforme o contrato. Só então resolva local_jogo a partir dela e mantenha os arquivos de instruções nessa raiz. Se a base documental for externa, aplicar a exceção documental do contrato e não ativar hooks. Sem destino inequívoco, preserve a proposta no chat. Pedir preparação autoriza criar documentação, não sobrescrever arquivos existentes. Inventariar conteúdo existente e adaptar o índice; divergência exige decisão antes de substituir. Consulta e registro de aprendizado seguem o contrato comum.
+
+## Abertura assistida
+Para ideia, primeiro marco, repositório ou issues, consultar `${CLAUDE_PLUGIN_ROOT}/references/abertura.md`. Na exploração, entregar opções no chat e parar antes do scaffold. Se a abertura foi solicitada, conferir o alcance por ação e preservar o que já existe. Verificar a visibilidade privada antes de enviar dados do projeto. Entregar o brief local e passar o planejamento de tarefas a titbits:planejar-producao. Não deduzir aprovação de produção da criação do projeto.
 
 ## Output
 Na base resolvida, criar somente arquivos ausentes: projeto.md a partir do template, gdd/README.md a partir do template em estado rascunho e sem versão, historico/indice.md, aprendizados/indice.md, producao/estado.md e agentes/ com os seis contratos de `${CLAUDE_PLUGIN_ROOT}/agents/`. Preencher objetivo e pendências conhecidos. Não registrar versão no índice do GDD: quem registra a versão 1 é o titbits:criar-gdd, ao preenchê-lo. No scaffold, criar os documentos referenciados pelo índice do GDD como rascunhos com responsável, perguntas e histórico, ou remover do mapa entradas ainda não criadas: nenhum link quebrado.
@@ -27,3 +30,6 @@ Pedido explícito > local_jogo no CLAUDE.md do workspace > defaults pessoais loc
 ## Continuidade opcional
 Copiar também a referência continuidade.md para referencias/ e templates gdd.md, prototipo.md, lancamento.md, assets.md e ux.md para modelos/, adaptando links locais. Documentação do jogo permanece suficiente sem scripts ou instalação. Consultar `${CLAUDE_PLUGIN_ROOT}/references/continuidade.md`.
 Só com pedido explícito de ativação, gravar/mesclar .titbits/config.json na raiz do workspace, formato 1, enabled:true e local_jogo relativo já resolvido. Adicionar .titbits/cache/ ao .gitignore sem substituir regras existentes; não mudar hooks/permissões globais ou de outros plugins. Conferir Node 22+ e registro dos eventos no runtime; ausência fica pendente. Migração 0.1 preserva conteúdo/IDs e precisa mapear relações e conferir baseline explicitamente. Preparar documentação por si só não ativa hooks.
+
+## Recursos do primeiro marco
+Copiar abertura.md em referencias/ e incluir incremento.md e caderno.html entre os templates em modelos/ quando ausentes. Adaptar os links locais e manter contrato.md e abertura.md juntos. Copiar o modelo visual não cria uma edição preenchida. Em projetos existentes, apontar diferenças de versão do método sem substituir adaptações locais.

@@ -21,3 +21,6 @@ Uma chamada de skill produz documentos, não prova que código, arte ou áudio f
 
 ## Scripts e hooks
 CLI documental em shared/scripts/continuidade.mjs. Hooks nativos em hooks/hooks.json usam o adaptador Codex, com Node.js 22+, opt-in por workspace e sem bloqueio. Não instalar runtime ou alterar confiança/permissões automaticamente. Somente SessionStart e UserPromptSubmit são registrados e emitem contexto. O Codex só executa hooks de plugin depois que o usuário revisa e confia neles; não alterar essa confiança. A mesma identidade de workspace acompanha configuração, fontes e cache; o prazo cooperativo inclui versão e baseline. I/O síncrono travado pode produzir silêncio pelo timeout do supervisor. Aceite de runtime deve registrar eventos reais, não apenas fixtures.
+
+## Abertura e primeiro marco
+Seguir [abertura](shared/references/abertura.md) e [contrato](shared/references/contrato.md). Um pedido de ideia ou scaffold não autoriza envio. A fonte padrão de tarefas é local. Para GitHub, conferir escopo, visibilidade privada e recibos antes de escrever. Com Odin, consultar o contrato vigente de fonte de tarefas em sua distribuição. Sem acesso, entregar a prévia e indicar pendências. A verificação de relações não valida a edição visual nem sincroniza o Git.

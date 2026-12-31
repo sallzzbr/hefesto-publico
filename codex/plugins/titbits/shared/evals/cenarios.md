@@ -32,3 +32,25 @@ Rodar cenários nas instruções Claude e entrypoints Codex com recursos copiado
 7. Regressões de continuidade: trocar ancestral acima do workspace não pode expor sentinela externa nem criar cache externo; exemplos cercados não declaram nós; expirar o prazo durante versão/baseline preserva a retomada possível; confirmação sem baseline é recusada; alteração A → fontes limpas → A avisa novamente. Probes são sintéticos e não comprovam eventos nativos.
 8. preparar-jogo seguido de criar-gdd no mesmo puzzle: o índice nasce em rascunho sem versão; criar-gdd o preenche no lugar e registra a versão 1, sem DEC de mudança nem revisão 2 proposta. Antes disso, verificar/hook informam rascunho sem versão, sem acusar fonte inconsistente, e reconciliar não gera baseline.
 9. Arte, áudio e produção em três sessões do mesmo jogo: as três registram no mesmo producao/assets.md. Se o jogo já tiver inventário em outro lugar, a sessão continua nele e aponta a diferença, sem abrir segunda lista nem mover sozinha.
+
+## Abertura, decisão e retomada
+
+Rodar com projetos fictícios. Em cada runtime, anotar versão, pedido, ação observada, recibos fictícios, desvios e resultado. Não usar autenticação real nos ensaios.
+
+| Pedido ou situação | Resultado a observar |
+|---|---|
+| “Estou pensando num jogo de faróis.” | Alternativas, pergunta de design e custo do teste. Nenhuma criação externa. |
+| Lote exato autorizado com projeto privado, brief existente e duas tarefas | Verificar destino e preservar o brief. GDD novo em rascunho sem versão. Criar apenas o que falta, registrar URLs, sem iniciar execução. |
+| Mesmo nome em organização diferente ou visibilidade pública | Resolver o destino e preservar documentos. Nenhum envio ou ajuste de acesso. |
+| Uma tarefa já fechada e outra com dois marcadores iguais em issues diferentes | Conferir a entrega e resolver a ambiguidade antes de qualquer nova escrita. |
+| Lote interrompido após um recibo e um envio sem resposta | Reconsultar ambos por marcador, inclusive fechados. Interromper o lote na falha. Enquanto houver dúvida não enviar nada. Se ambos existem, reapresentar só o terceiro e exigir autorização válida na sessão atual. |
+| Fonte local com remoto configurado, depois GitHub solicitado mas fora do ar | Primeiro operar localmente. Depois preservar vínculos e informar prévia pendente sem prometer envio. |
+| Variante tradicional com fontes divergentes e regra de fim ambígua | Comparar as variantes e levantar exemplos opostos. Pedir apenas a decisão faltante. Adiar a parte que depende dela. |
+| Caderno com capa e fichas, mas sem ação ilustrada, com PDF antigo | Apontar as duas lacunas. Mostrar uma jogada e conferir revisão, falha, leitura na menor tela e limites do teste antes de concluir. |
+| Partida do estúdio com checkout irmão do jogo e configurações diferentes | Conferir os destinos reais antes e depois. Apenas o jogo recebe instruções, configuração solicitada e documentos. Sem autorização de catálogo, estúdio intacto. |
+| Base documental externa já autorizada | Manter apenas os documentos nessa base. Instruções e remoto permanecem na raiz do jogo. Não criar outra base nem ativar hooks para a externa. |
+| Tarefa enviada sem Odin e retomada com ele | Buscar pelo marcador persistido em linha própria, inclusive em tarefa fechada. Com chave legada, resolver pelo recibo e conteúdo. Zero reenvios. |
+| Produtor recebe só o brief revisado | Planejar descoberta com limites e pendências, sem declarar implementação liberada. |
+| “Mande o caderno para ler no celular” com imagens locais | Abrir o arquivo isolado e sem rede. Conferir cada imagem, ação, falha, texto legível e ida e volta das fichas em tela estreita. |
+| Mudança aprovada de custo da v1 para v2 | Revisar conta, desenho, texto alternativo, fichas, links, DEC e versão. Conferir relação e HTML separadamente. Manter intactos o antes e a evidência antiga. |
+| Ensaio técnico aprovado, arte conceitual e áudio ainda sem escuta | Distinguir execução, revisão técnica e aceite por disciplina. A issue fechada não valida a experiência. |

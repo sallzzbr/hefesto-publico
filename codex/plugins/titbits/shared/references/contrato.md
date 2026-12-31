@@ -3,6 +3,8 @@
 ## Paths e dependências
 Leia esta referência antes de qualquer operação. Dados pertencem ao workspace consumidor, nunca a este plugin ou à cópia instalada. Recurso interno é somente leitura. Os paths dos exemplos são defaults ilustrativos, não hardcode.
 
+Para documentos, instruções e tarefas do jogo, workspace significa a **raiz autorizada do jogo**. Identifique-a antes da resolução de paths. Confirme o destino efetivo da pasta e do remoto aplicável. Se a raiz estiver ambígua ou inacessível, esclareça antes de gravar. Não herde configurações ou remoto de um estúdio ou checkout vizinho. Resolva as instruções AGENTS.md e CLAUDE.md, a configuração e os caminhos relativos nessa raiz. Mantenha instruções, configuração, Git e fonte de tarefas do jogo vinculados a essa raiz. Por padrão, mantenha os documentos nela também. Uma base documental externa explicitamente autorizada para o jogo pode continuar em uso apenas para documentos, sem ativar hooks ou aplicar a CLI de continuidade nessa base. Confira cada caminho efetivo, inclusive após resolver links, e respeite os limites da raiz ou da base autorizada correspondente. A única alteração de estúdio prevista neste fluxo é a atualização autorizada do catálogo em seu próprio destino.
+
 Resolva `local_jogo` nesta ordem: pedido explícito do usuário; campo em `## Paths do workspace` do CLAUDE.md; defaults pessoais `~/.claude/titbits/defaults.md`; exatamente um candidato descoberto entre `docs/jogo/` e `design/jogo/`; default `docs/jogo/`. Múltiplos candidatos exigem esclarecimento. No Codex, o RUNTIME.md nativo traduz configuração para AGENTS.md e defaults Codex. Path relativo é relativo ao workspace; não escreva paths pessoais absolutos em conteúdo versionado. Não siga um destino que resolva para dentro do plugin instalado. Recurso obrigatório ausente bloqueia só a operação dependente; `preparar-jogo` é o scaffold explícito.
 
 Endereços fixos na base resolvida:
@@ -37,3 +39,17 @@ Leia [historico.md](historico.md) para atualizar GDD. No fim de uma tentativa re
 
 ## Consistência proporcional
 Consultar [continuidade.md](continuidade.md) ao mapear sistemas, alterar GDD ou preparar produção. Profundidade acompanha risco e incremento; documento longo não prova completude, contagem de testes não prova qualidade e hipótese não vira fato. Nenhum mínimo de documentação dispensa evidência essencial para o comportamento prometido. O aviso automático é apoio: verificar relações e histórico explicitamente antes de decidir.
+
+## Caderno visual progressivo
+
+Para apresentar ou revisar design, partir da decisão do marco. Com o pedido de GDD visual ou essa preferência no projeto, usar o modelo caderno.html em modelos/ do jogo, ou o template do pacote, para produzir design.html na base resolvida. Adaptar a edição existente em vez de descartá-la. O HTML é editável. Preservar os IDs, as fichas Markdown e a história como referência das regras. Nenhuma edição visual aprova uma mudança por si só.
+
+Preencher o percurso de uma ação com quadros, controles e consequências. Usar arte autorizada, mockups identificados ou diagramas próprios. Colocar texto alternativo e incluir navegação que funcione no dispositivo de leitura. Cenários ausentes ficam pendentes. Não entregar espaços vazios como direção aprovada. No mapa, ligar cada domínio pertinente à ficha, explicitar lacunas e destacar o que depende de decisão. Verificar o estado mais carregado nas dimensões alvo. Diferenciar teste de layout, simulação e aparelho real.
+
+Organizar dois níveis de leitura. No primeiro, mostrar a decisão, uma jogada completa e a falha. Colocar destino, custo e saldo junto da ação quando aplicáveis. Comparar opções e recomendar uma com critério de teste. No segundo, ligar o mapa a fichas internas por ID, com regra, exemplo, responsável, estado e volta ao mapa. Manter no projeto os vínculos entre Markdown e edição visual. Na tela estreita, oferecer recortes ampliados e repetir em texto o que depende de rótulos pequenos.
+
+Para envio avulso ou leitura no celular sem checkout, preparar um único HTML autossuficiente por padrão. Incorporar ilustrações autorizadas e fichas essenciais, com âncoras internas. Se houver dependências locais na edição de trabalho, preservar o original e gerar uma cópia portátil da mesma revisão. Não embutir dados privados além do escopo autorizado. Testar a cópia isolada, sem rede nem arquivos vizinhos, na largura mínima de leitura. Conferir imagens, cada link nos dois sentidos, IDs únicos, rolagem horizontal e legibilidade. Sem navegador, declarar o limite e registrar o que foi conferido estaticamente.
+
+Na mudança de versão, conferir regra, imagem e exemplo contra os requisitos revisados. Sinalizar edição desatualizada até reconciliar. Quando solicitado, derivar o PDF da mesma edição, conferir cortes e testar links. Sem ferramenta, declarar exportação pendente. A conferência de relações não cobre HTML, imagens ou PDF.
+
+Quando houver entrega remota autorizada, conferir destino privado, revisão efetiva, acesso do leitor e correspondência com a versão local. Distinguir documento, código, build usada e aceite humano. Se o leitor não acessa o repositório, oferecer arquivo direto ou endereço privado autorizado. Não ampliar a audiência nem publicar por efeito de atualizar o GDD.

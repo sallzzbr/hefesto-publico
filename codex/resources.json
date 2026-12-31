@@ -1037,6 +1037,10 @@
       "target": "plugins/titbits/shared/references/contrato.md"
     },
     {
+      "source": "plugins/titbits/references/abertura.md",
+      "target": "plugins/titbits/shared/references/abertura.md"
+    },
+    {
       "source": "plugins/titbits/references/historico.md",
       "target": "plugins/titbits/shared/references/historico.md"
     },
@@ -1055,6 +1059,10 @@
     {
       "source": "plugins/titbits/templates/gdd.md",
       "target": "plugins/titbits/shared/templates/gdd.md"
+    },
+    {
+      "source": "plugins/titbits/templates/caderno.html",
+      "target": "plugins/titbits/shared/templates/caderno.html"
     },
     {
       "source": "plugins/titbits/templates/fase.md",

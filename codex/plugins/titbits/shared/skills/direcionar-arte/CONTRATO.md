@@ -11,6 +11,9 @@ Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 ## Input
 GDD e câmera, intenção visual, plataforma/escala, inventário e restrições. Ferramentas/engine ausentes são pendências, não motivo para inventar especificações técnicas finais.
 
+## Antes de escalar a produção
+Na exploração, usar o brief disponível e marcar o GDD pendente. Propor uma cena representativa com interface em escala e uma variação com a maior carga visual prevista. Conferir entrada, foco, área útil e legibilidade na menor dimensão alvo. Se nenhuma imagem foi produzida, entregar brief e registrar a validação pendente. Distinguir ajuste de acessibilidade de mudança de direção que exige nova decisão.
+
 ## Output
 Usar `${CLAUDE_PLUGIN_ROOT}/templates/brief-arte.md` para producao/arte/<id>.md. Se direção aberta, comparar 2–3 rotas concretas para mesma câmera e escala, com referências e licença/proveniência. Escolher representante pequeno: personagem, trecho de ambiente, UI e animação pertinente. Critérios incluem silhueta, contraste, leitura no tamanho real, consistência, integração e custo de revisão. Quantidade solicitada não autoriza produzir lote antes de validar direção e amostra.
 

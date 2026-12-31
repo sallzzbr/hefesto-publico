@@ -1,6 +1,6 @@
 ---
 name: planejar-producao
-description: "Plan game production increments from an approved GDD. Use when pedir fasear desenvolvimento, criar tarefas, SPECs para Odin, briefs de arte e áudio ou organizar dependências e critérios de aceite por disciplina."
+description: "Plan a game milestone. Use when pedir organizar o primeiro marco, abrir ou retomar issues de um jogo, criar tarefas de descoberta, derivar SPECs para Odin ou planejar produção, dependências e aceite por disciplina."
 ---
 
 # Planejar produção
@@ -9,10 +9,15 @@ description: "Plan game production increments from an approved GDD. Use when ped
 Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md`, `${CLAUDE_PLUGIN_ROOT}/references/historico.md` e `${CLAUDE_PLUGIN_ROOT}/references/compartilhamento.md`. Consulte o GDD e histórico relacionados antes de nova tentativa; registre resultado relevante conforme o contrato comum.
 
 ## Input
-GDD vigente e incremento aprovado, orçamento/autonomia, dependências, responsáveis e ferramentas disponíveis. Sem aprovação de escopo, plano fica proposto. Consulta do histórico evita reabrir alternativas sem motivo.
+Brief e objetivo para descoberta, ou GDD vigente e incremento aprovado para produção. Conferir orçamento, autonomia, dependências, responsáveis e ferramentas disponíveis. Sem aprovação de escopo, plano fica proposto. Consulta do histórico evita reabrir alternativas sem motivo.
+
+## Primeiro marco e retomada de tarefas
+Ler `${CLAUDE_PLUGIN_ROOT}/references/abertura.md` e aplicar a fonte de tarefas e o procedimento de retomada. Antes de um GDD versionado, usar origem e revisão do brief para descoberta ou ensaio explicitamente autorizado. Registrar a decisão a tomar, o limite do ensaio e o que fica fora da produção. Nesse recorte, substituir referências a versão e IDs ainda ausentes por pendências. Não liberar implementação de produto com base no rascunho.
+
+Quando houver issues, vincular os recibos ao incremento e manter a execução na fonte escolhida. Registrar no estado efeitos parciais, marcadores, divergências e próxima ação. Conferir evidência de cada disciplina e autorização de execução separadamente.
 
 ## Output
-Usar `${CLAUDE_PLUGIN_ROOT}/templates/incremento.md` em producao/<incremento>/README.md. Cada tarefa referencia versão e IDs GDD, objetivo observável, dependências, responsável, arquivos que pode alterar, contrato de saída, critério de aceite/evidência, orçamento de tentativas/tempo/custo e parada. Número não definido fica pendente; não inventar orçamento aprovado. Distinguir protótipo, fatia vertical e produção de conteúdo conforme risco, sem confundir com fases jogáveis.
+Usar `${CLAUDE_PLUGIN_ROOT}/templates/incremento.md` em producao/<incremento>/README.md. Na produção, cada tarefa referencia versão e IDs GDD, objetivo observável, dependências, responsável, arquivos que pode alterar, contrato de saída, critério de aceite/evidência, orçamento de tentativas/tempo/custo e parada. Número não definido fica pendente; não inventar orçamento aprovado. Distinguir protótipo, fatia vertical e produção de conteúdo conforme risco, sem confundir com fases jogáveis.
 
 Código recebe SPEC técnica separada. Se Odin disponível, ler seu formato vigente e preparar objetivo, critérios/testes, restrições, unidades/interfaces, validações, riscos, dependências e prontidão; encaminhar a odin:dev-loop apenas quando execução autorizada e pré-requisitos satisfeitos. Se Odin ausente, entregar SPEC documental com os mesmos campos essenciais e execução não realizada. Nunca instalar Odin nem alterar seu contrato para encaixar o GDD.
 

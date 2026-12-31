@@ -10,11 +10,11 @@ Esta página descreve os plugins e as skills nativas Codex destinados ao [market
 | Odin | 8 | Investigar, definir e entregar desafios com SPEC e TDD |
 | Mimyr | 5 | Planejar, escrever e revisar cursos |
 | Hermes | 19 | Diagnóstico de marketing, réguas de decisão e produção de criativos |
-| TitBits | 11 | GDD, direção audiovisual, produção, playtests e aprendizados privados |
+| TitBits | 11 | GDD visual, primeiro marco, direção audiovisual, produção e playtests |
 | Higeia | 4 | Diagnóstico do Mac, de IA, caches e simuladores e arquivamento de worktrees |
 | Iris | 2 | Prompts e briefs de delegação adequados ao modelo de destino |
 
-> Snapshot 9.0.12: 9 plugins, 71 skills nesta distribuição. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest).
+> Snapshot 9.1.0: 9 plugins, 71 skills nesta distribuição. O snapshot pode estar à frente da [última release pública](https://github.com/sallzzbr/hefesto-publico/releases/latest).
 
 ## Instalação
 
@@ -31,7 +31,7 @@ O Codex lê o manifesto `.agents/plugins/marketplace.json` da raiz do repositór
 Para fixar uma versão, escolha uma tag nas [releases publicadas](https://github.com/sallzzbr/hefesto-publico/releases). O exemplo usa a versão deste snapshot. Se ela ainda não constar na lista, substitua a tag após `--branch` pela que você escolheu antes de executar os comandos.
 
 ```sh
-git clone --branch v9.0.12 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
+git clone --branch v9.1.0 --depth 1 https://github.com/sallzzbr/hefesto-publico.git &&
 cd hefesto-publico &&
 codex plugin marketplace add . &&
 codex plugin add iris@hefesto &&

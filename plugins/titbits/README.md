@@ -18,7 +18,13 @@ Plugin de game design e produção documental. Independente de engine e de repos
 | `preparar-lancamento` | Avaliar candidato e preparar distribuição/recuperação, sem publicar |
 | `manter-aprendizados` | Consultar, registrar e consolidar conhecimento privado autorizado |
 
-## Fluxo
+## Primeiro marco
+
+Comece pela [decisão de abertura](references/abertura.md). A exploração pode parar no brief ou num ensaio. Em jogo com regras conhecidas, confirme a variante antes de produzir o trecho afetado. Para GDD visual, use o [caderno editável](templates/caderno.html) e o [contrato de leitura](references/contrato.md). Para leitura avulsa, peça ou entregue um HTML único com a jogada e as fichas internas. Confira a edição isolada após cada mudança de regra. Diferencie a edição vigente das exportações e dos testes em dispositivo.
+
+O planejamento funciona localmente. GitHub é opcional. Em abertura autorizada, confira o destino privado e registre os efeitos por item. Aproveite a fonte de tarefas do Odin quando disponível. A retomada confere o que aconteceu antes de propor novas escritas. Nenhum hook publica, cria issues ou encerra entregas.
+
+## Fluxo de produção
 Preparar projeto → criar/revisar GDD → aprovar incremento → planejar produção → execução autorizada → playtest → propor/aplicar mudanças. Consultar histórico antes de tentar e registrar tentativas relevantes. Usuário pode invocar qualquer capacidade diretamente quando entradas estiverem disponíveis.
 
 Seis papéis reutilizáveis em agents/: produtor, game-designer (inclui narrativa e fases), programador, artista, designer-sonoro e qa. O projeto registra responsabilidades reais; não exige seis agentes simultâneos. Copiar contratos mínimos para o jogo permite continuidade sem instalação do plugin.

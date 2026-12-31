@@ -11,6 +11,9 @@ Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 ## Input
 Pergunta de design, requisito/versão, incerteza, tentativas relevantes, ferramentas disponíveis, limites de autonomia/tempo/custo e decisor. Ausentes continuam pendentes. Pedido de planejamento autoriza plano documental, não build, geração paga ou recrutamento de participantes.
 
+## Experimento anterior ao GDD
+Quando ainda não houver versão, ancorar a hipótese na revisão do brief, aplicar `${CLAUDE_PLUGIN_ROOT}/references/abertura.md` e registrar os requisitos pendentes. Especificar quais elementos são descartáveis. Resultados só orientam a passagem para produção depois de uma decisão explícita.
+
 ## Output
 Criar producao/prototipos/<id>/README.md com `${CLAUDE_PLUGIN_ROOT}/templates/prototipo.md`; se já existir, reconciliar estado antes de repetir. Escolher a menor representação que responda à pergunta: papel, mock de interação ou trecho jogável. Comparar alternativas pela pergunta e custo quando houver mais de uma opção plausível, indicando recomendação e pressupostos. Não escolher engine só para preencher o plano.
 

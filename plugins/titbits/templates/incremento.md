@@ -26,3 +26,14 @@ Trecho representativo do loop e disciplinas integradas; hipótese sobre viabilid
 
 ## Rastreabilidade
 IDs de requisitos → fichas de SPEC/tarefas → entregas/assets → critérios/evidências, com versões consumidas. Aplicar referências de continuidade locais. Mudança em dependência exige revisão; índice atualizado não aceita a tarefa automaticamente.
+
+## Item do primeiro marco
+Repetir por item local ou na prévia de cada issue. Com issue vinculada, conservar aqui a referência e a evidência técnica, sem duplicar a fila.
+
+- título, motivo, decisão que o resultado informa:
+- origem, revisão do brief ou versão do GDD e IDs aplicáveis:
+- escopo, exclusões, artefatos previstos ou já verificados:
+- dependências, aprovação necessária, responsável, prioridade e marco se definidos:
+- cenário, ação, resultado observável e evidência esperada:
+- destino, marcador GitHub persistido em linha própria conforme abertura.md, rótulos existentes, número e URL ou pendência por item, se aplicável:
+- vínculos posteriores com SPEC, PR, versão testada e resultado:

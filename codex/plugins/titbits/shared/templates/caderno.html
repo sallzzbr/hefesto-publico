@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caderno de design · Rascunho</title>
+<style>
+:root{color-scheme:light;--texto:#192c40;--fundo:#faf9f4;--destaque:#9a3e26}
+*{box-sizing:border-box}
+body{margin:0;color:var(--texto);background:var(--fundo);font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+nav{background:var(--texto);display:flex;flex-wrap:wrap;justify-content:center}
+nav a{padding:.8rem;color:white;text-underline-offset:.3em}
+main{max-width:72rem;margin:auto;padding:0 clamp(1rem,5vw,4rem) 3rem}
+header,section{padding:2rem 0;border-bottom:1px solid #bbb}
+h1,h2{font:normal clamp(1.8rem,5vw,3.2rem)/1.12 Georgia,serif;margin:.6em 0}
+h2{font-size:2rem}
+small,dt{font-size:.9rem;color:var(--destaque);font-weight:700}
+ol,dl{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));padding:0;list-style:none}
+li,figure,dl div{margin:0;break-inside:avoid}
+.quadro,figure img{display:block;width:100%;border:1px solid #83909b}
+.quadro{display:grid;place-items:center;aspect-ratio:4/3;background:#e1e8e8;padding:1rem;text-align:center}
+figcaption,dd{margin:.6rem 0}
+@page{margin:16mm}
+@media print{
+  nav{display:none}
+  body{background:white;font-size:11pt}
+  main{padding:0}
+  header,section{padding:.6rem 0}
+  h1,h2,h3{break-after:avoid}
+  ol{grid-template-columns:repeat(3,1fr)}
+  #direcao{break-before:page}
+}
+</style>
+</head>
+<body>
+<nav aria-label="Caderno"><a href="#decisao">Decisão</a><a href="#jogada">Jogada</a><a href="#direcao">Direção</a><a href="#mapa">Cobertura</a></nav>
+<main>
+<header id="decisao">
+<small>Rascunho · Revisão pendente · Sem aceite</small>
+<h1>Nome do jogo</h1>
+<p>Quem joga, qual ação repete e por que vale a pena voltar?</p>
+<h2>Que decisão precisamos tomar?</h2>
+<p>Apresente alternativas, recomendação, custo de experimentar, responsável e evidência necessária.</p>
+</header>
+<section id="jogada">
+<h2>Uma jogada completa</h2>
+<p>Mostre como entrar nesta situação. Identifique a regra, a modalidade e a plataforma.</p>
+<!-- Mostrar a ação e seu efeito no mesmo quadro. Na entrega avulsa incorporar as imagens com texto alternativo ou usar SVG acessível. Repetir rótulos essenciais em texto legível. -->
+<ol>
+<li><figure><div class="quadro">Cena inicial pendente</div><figcaption><b>1. Situação.</b> O que o jogador percebe e qual é seu objetivo?</figcaption></figure></li>
+<li><figure><div class="quadro">Interação pendente</div><figcaption><b>2. Escolha.</b> Qual comando usa e que alternativas tem?</figcaption></figure></li>
+<li><figure><div class="quadro">Resposta pendente</div><figcaption><b>3. Consequência.</b> Mostre a mudança, o retorno visual e sonoro e a próxima ação.</figcaption></figure></li>
+</ol>
+<h3>Se a ação falhar</h3>
+<p>Mostre uma exceção, sua explicação para quem joga e como tentar de novo ou concluir.</p>
+</section>
+<section id="direcao">
+<h2>Direção e legibilidade</h2>
+<p>Identifique o que é conceito, captura real ou provisório. Mostre o cenário mais cheio na menor janela prevista, controles, foco, contraste e movimento reduzido. Descreva como jogar em silêncio.</p>
+<p>Associe personagens, ambientes e sons definidos a referências, autoria, direitos e estado de aprovação.</p>
+</section>
+<section id="mapa">
+<h2>Cobertura da experiência</h2>
+<p>Para cada domínio, indique estado, revisão, responsável e ficha. Explique o que não se aplica.</p>
+<dl>
+<div><dt>Experiência</dt><dd>Entrada, ciclo, progressão, encerramento e retomada.</dd></div>
+<div><dt>Sistemas</dt><dd>Regras, limites, exemplos, variantes e testes.</dd></div>
+<div><dt>Conteúdo</dt><dd>Fases, narrativa, personagens e inventário audiovisual.</dd></div>
+<div><dt>Interface</dt><dd>Mapa de telas, estados, comandos e acessibilidade.</dd></div>
+<div><dt>Tecnologia</dt><dd>Plataformas, controles, restrições e persistência.</dd></div>
+<div><dt>Decisões</dt><dd>Última mudança, versão testada, evidência e pendências.</dd></div>
+</dl>
+<h3>Fichas da revisão</h3>
+<!-- Repetir por requisito relevante. Trocar os IDs de exemplo pelo ID real na ficha e no vínculo do mapa. -->
+<p><a href="#ficha-exemplo">Consultar a regra da jogada</a></p>
+<article id="ficha-exemplo">
+<h4>Regra e verificação</h4>
+<p>Identifique ID, revisão, responsável e estado. Compare uma ação válida com uma inválida e explique o resultado esperado.</p>
+<p><a href="#mapa">Voltar ao mapa</a></p>
+</article>
+<h3>Próxima decisão</h3>
+<p>Indique o menor teste, o sinal que mudaria a recomendação e quem decide.</p>
+</section>
+</main>
+</body>
+</html>

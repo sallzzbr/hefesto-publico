@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Abertura assistida com primeiro marco, fonte de tarefas local ou GitHub opcional, conferência de destino privado e retomada por recibos. O planejamento aproveita o contrato do Odin quando disponível.
+- Pesquisa de variantes e cena de referência antes de produzir conteúdo. O modelo de GDD ganha um caderno HTML progressivo com uma ação completa, cobertura por domínio e revisão de evidências.
+- Abertura na raiz do jogo, retomada de lotes interrompidos por sessão e marcadores compatíveis com Odin. O caderno para leitura avulsa reúne jogada ilustrada e fichas navegáveis no mesmo HTML.
+- Preparação local e entrega remota continuam separadas. Sem mudança de formato das relações, instalação automática ou publicação por hook.
+
 ## 0.3.0 (2026-12-23)
 
 - `verificar` e `reconciliar` rodam também quando a pasta do plugin é acessada por symlink. Antes terminavam sem escrever nada e com código 0, que significa "sem alterações".

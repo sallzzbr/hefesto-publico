@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Hefesto — forja de skills reutilizáveis para Claude Code.",
-    "version": "9.0.12"
+    "version": "9.1.0"
   },
   "plugins": [
     {
@@ -93,7 +93,7 @@
       "name": "titbits",
       "source": "./plugins/titbits",
       "description": "Game design, GDD vivo, direção audiovisual, produção e aprendizados privados.",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "category": "productivity",
       "tags": [
         "gamedev",

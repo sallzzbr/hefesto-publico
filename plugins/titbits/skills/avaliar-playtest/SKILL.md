@@ -11,6 +11,9 @@ Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 ## Input
 GDD, build/dispositivo quando disponíveis, protocolo e registros de observação/relatos. Ausência de dados não autoriza inventar participantes, métricas ou resultados.
 
+## Fechar o marco
+Vincular a observação ao cenário, requisito e tarefa, quando houver. Distinguir regra violada de preferência de balanceamento. Para ideias de agente, separar aceitação, ajustes, recusa ou adiamento do efeito observado em teste. Contar cada proposta uma vez e apresentar denominadores e inconclusivos. Não inferir sucesso de uma sugestão aceita sem teste. Registrar a próxima decisão de portfólio com links autorizados, sem replicar o backlog.
+
 ## Output
 Usar `${CLAUDE_PLUGIN_ROOT}/templates/playtest.md` em playtests/<id>.md. Registrar pergunta original, condições/amostra, evidência literal ou referência permitida e limitações. Cada achado recebe classe, impacto, reprodução/relato, hipótese de causa e próxima ação. Classes: defeito de implementação, compreensão, ritmo/balanceamento, preferência, hipótese de design.
 

@@ -11,6 +11,9 @@ Leia `${CLAUDE_PLUGIN_ROOT}/references/contrato.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 ## Input
 Mudança solicitada, GDD vigente, requisitos/arquivos afetados e aprovação ou limite de autonomia explícito. Não confundir relato de playtest com autorização.
 
+## Edições de leitura
+Incluir o caderno e as exportações existentes na análise de impacto. Após mudança aprovada, aplicar a seção de caderno visual do contrato comum. Na DEC, preservar a edição anterior e registrar a revisão da nova ou o que permanece defasado. Comparar os exemplos afetados antes e depois, recalcular percursos, custos e desfechos e atualizar também diagramas, textos alternativos, fichas internas e cópias portáteis. Conferir âncoras e navegação nos dois sentidos. Distinguir evidência da versão anterior da validação atual. Registrar separadamente o resultado da conferência visual e o das relações. Não declarar igualdade entre revisão local e remota sem verificar ambas.
+
 ## Output
 Aplicar a sequência de references/historico.md: DEC proposto sem alterar vigente quando aprovação ausente; DEC preparando antes de mutação aprovada; preservar antes/depois; atualizar seções e links; revisar tarefas/evidências afetadas; conferir consistência; incrementar versão central e finalizar DEC aplicado. Usar `${CLAUDE_PLUGIN_ROOT}/templates/registro.md`. Manter EXP/APR anteriores e marcar conclusão superada sem apagá-la.
 

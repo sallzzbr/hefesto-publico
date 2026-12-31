@@ -1,6 +1,6 @@
 ---
 name: planejar-producao
-description: "Plan game production increments from an approved GDD. Use when pedir fasear desenvolvimento, criar tarefas, SPECs para Odin, briefs de arte e áudio ou organizar dependências e critérios de aceite por disciplina."
+description: "Plan a game milestone. Use when pedir organizar o primeiro marco, abrir ou retomar issues de um jogo, criar tarefas de descoberta, derivar SPECs para Odin ou planejar produção, dependências e aceite por disciplina."
 ---
 
 # planejar-producao

@@ -50,3 +50,11 @@ Para cada sistema: intenção, entradas, saídas, estados, dependências confirm
 
 ## Experiência e conteúdo
 Fluxos/controles/feedback, falhas e retomada, acessibilidade e validação por plataforma. Narrativa: intenção, estados, pré-requisitos e consequências. Economia/progressão quando aplicáveis: fontes/gastos, curvas, risco de estratégia dominante e dados necessários.
+
+## Decisão e caderno visual
+- decisão solicitada, alternativas, proposta recomendada e evidência que mudaria a escolha:
+- fluxo de entrada, situação, comando, resposta, exceção, desfecho e retorno:
+- referências da modalidade, variante escolhida e exemplos permitidos e proibidos, se aplicáveis:
+- índice de telas e estados, arte conceitual ou captura, dispositivos e limites verificados:
+- edição visual correspondente, revisão de origem, responsável e pendências:
+- aprovação por assunto, fonte e alcance, próxima decisão e teste:
